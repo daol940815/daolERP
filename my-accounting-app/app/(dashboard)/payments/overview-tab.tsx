@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import Link from 'next/link'
 import { PAY_METHOD_TAG_CLS, PAY_METHOD_TAG_LABEL, PAY_STAGE_CLS, PAY_STAGE_LABEL, showMethodTag, type PayState } from '@/lib/pay-state'
 import PayFilterBar, { passPayFilter, usePayFilter, type StaffScope } from '@/components/payments/PayFilterBar'
@@ -203,6 +204,11 @@ export default function OverviewTab() {
                               </div>
                             ))}
                             {det && r.records.length === 0 && det.matches.length === 0 && <div className="text-slate-500 py-1">결제 기록과 수금 매칭이 없습니다.</div>}
+                            {/* 결제 기록 이력 — 최근 10건 (2026-11-30) */}
+                            <div className="mt-2.5 pt-2 border-t border-slate-200">
+                              <div className="text-slate-700 font-semibold">결제 기록 이력</div>
+                              <PayRecordLogs src={`/api/payment-records/logs?order_id=${r.order_id}`} foldable={false} limit={10} moreHref={`/orders/${r.order_id}`} />
+                            </div>
                             <div className="flex gap-2 flex-wrap mt-2.5">
                               {pendingRec && <Link href={`/payments?tab=match&q=${encodeURIComponent(r.order_no ?? '')}`} className={btnCls('primary', 'sm')}>매칭 대기에서 열기</Link>}
                               {(r.pay.stage === 'unpaid' || r.pay.stage === 'partial_pay') && <Link href={`/payments?tab=guide&q=${encodeURIComponent(r.order_no ?? '')}`} className={btnCls('primary', 'sm')}>결제 안내에서 열기</Link>}

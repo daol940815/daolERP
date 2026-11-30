@@ -849,3 +849,7 @@
   미룬 개발 — 계산서 확인 탭 "홈택스에 없음" 정리 · 다른 입금 찾기 통장 원본 키워드 칸 · 결제 상태 계산 DB 이전(주문 2,000건 전후) · 입금대장 코드 정리.
 - **2026-11-30 사용자 질문 "결제내역 수정한 기록은 어디서 확인?"**: 이력은 `order_payment_record_logs`에 전부 남지만(입력 · 수정 전→후 · 삭제 · 취소 · 확정 · 해제 + 사람 · 시각 · 사유) 모아 보는 화면이 없음(주문 상세 배지 마우스 오버로 마지막 사유만).
   삭제 기록은 기록 ↔ 주문 연결이 같이 지워져 주문을 알 수 없음. 시안 `docs/mockups/결제기록_이력_시안.html`(주문 상세 접이식 "결제 기록 이력" + 전체 현황 펼침, 1311 = 이력에 order_ids). 확인 대기.
+- **2026-11-30 사용자 "시안대로 진행" — 결제 기록 이력 구현(빌드 통과, 실데이터 미검증, 1311 실행 대기)**:
+  마이그레이션 `1311_payment_record_log_orders.sql`(이력에 order_ids + GIN 색인, 남아 있는 기록의 과거 이력 채움). `writeLog`가 주문 id를 함께 저장(삭제는 지우기 전에 읽어 넘김, 1311 전이면 칸 없이 저장).
+  `lib/payment-record-logs.ts` `loadRecordLogsOfOrder`(지금 묶인 기록의 이력 + order_ids에 이 주문이 든 줄, 지운 기록 이름표는 입력 · 삭제 요약에서). API `/api/orders-portal/orders/[id]/pay-record-logs`(주문) · `/api/payment-records/logs?order_id=`(수금).
+  화면 부품 `components/payments/PayRecordLogs.tsx` — 주문 상세 결제 내역 아래 접이식(전체, 칩 3개) · 결제 확인 전체 현황 펼침(최근 10건 + 주문 상세 링크). 시각은 KST.
