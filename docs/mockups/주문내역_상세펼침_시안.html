@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주문내역 상세 펼침 시안</title>
+<style>
+  :root {
+    --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8;
+    --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family: "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--s600); font-size: 13px; margin: 0 0 18px; line-height:1.6; }
+  .label { display:inline-block; font-size:12px; font-weight:700; color:#fff; background:var(--s700); padding:2px 8px; border-radius:4px; margin-bottom:8px; }
+  .label.new { background:#1d4ed8; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; overflow-x:auto; margin-bottom:22px; }
+  table { border-collapse: collapse; width:100%; }
+  .list { min-width: 1100px; font-size:13px; }
+  .list thead th { background:var(--s200); color:var(--s700); font-weight:700; border-bottom:2px solid var(--s400); font-size:12px; text-align:left; padding:8px 10px; white-space:nowrap; }
+  .list td { padding:8px 10px; border-bottom:1px solid var(--s200); vertical-align:top; }
+  .r { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--s500); }
+  .xs { font-size:12px; }
+  .b { font-weight:700; }
+  .badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .bd-amber { background:#fef3c7; color:#92400e; }
+  .bd-green { background:#d1fae5; color:#047857; }
+  .bd-blue { background:#eff6ff; color:#2563eb; }
+  .bd-violet { background:#f5f3ff; color:#7c3aed; }
+  .bd-rose { background:#fff1f2; color:#e11d48; }
+  .bd-slate { background:var(--s200); color:var(--s600); }
+  .bd-red { background:#fef2f2; color:#dc2626; }
+  .tag { display:inline-block; padding:0 5px; border:1px solid #93c5fd; border-radius:4px; font-size:12px; font-weight:600; color:#1d4ed8; background:#fff; margin-right:4px; }
+  .btn-dark { display:inline-block; padding:2px 8px; font-size:12px; border-radius:4px; background:var(--s900); color:#fff; margin-right:4px; }
+  .btn-line { display:inline-block; padding:2px 8px; font-size:12px; border-radius:4px; border:1px solid var(--s400); color:var(--s600); margin-right:4px; }
+  .link { color:#1d4ed8; font-size:12px; white-space:nowrap; }
+  .link.hl { background:#fef9c3; outline:2px dashed #ca8a04; outline-offset:2px; border-radius:3px; padding:0 2px; }
+  .red { color:#dc2626; } .green { color:#047857; } .amber { color:#d97706; } .violet { color:#7c3aed; } .teal { color:#0f766e; }
+  tr.open > td { background: #eff6ff80; }
+  td.detail { background:#eff6ff66; padding:10px 20px 14px; }
+  /* 상세 표 */
+  .dt { font-size:12px; background:#fff; border:1px solid var(--s300); border-radius:8px; overflow:hidden; }
+  .dt th { background:var(--s100); color:var(--s700); font-weight:700; border-bottom:1px solid var(--s400); padding:5px 8px; text-align:left; white-space:nowrap; }
+  .dt td { padding:5px 8px; border-top:1px solid var(--s200); white-space:nowrap; }
+  .dt td.name { white-space:normal; min-width:190px; }
+  .dt tr.cancel td { color:var(--s500); text-decoration: line-through; }
+  .dt tr.cancel td .nl { text-decoration:none; display:inline-block; }
+  .dt tr.sum td { background:var(--s50); font-weight:700; border-top:2px solid var(--s300); }
+  .sub-mark { color:var(--s500); margin-right:4px; }
+  .kind { display:inline-block; padding:0 4px; border-radius:3px; background:var(--s100); color:var(--s600); margin-left:5px; }
+  /* 지금 모습 */
+  .old { font-size:12px; }
+  .old .ln { display:grid; grid-template-columns: 1fr auto auto auto auto; gap: 0 24px; padding:1px 0; }
+  .notes { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:14px 18px; font-size:13px; line-height:1.75; color:var(--s700); }
+  .notes h3 { margin:0 0 6px; font-size:14px; color:var(--s900); }
+  .notes ul { margin:0; padding-left:18px; }
+  .pin { display:inline-block; width:18px; height:18px; line-height:18px; text-align:center; border-radius:50%; background:#1d4ed8; color:#fff; font-size:11px; font-weight:700; margin-right:4px; vertical-align:1px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>영업 · 주문 › 주문내역 — '상세' 펼침 시안</h1>
+  <p class="sub">행 오른쪽 '상품 N'을 <b>'상세 N'</b>으로 바꾸고, 펼치면 회계 · 재무 'ERP 주문내역'처럼 칸이 나뉜 품목 표가 나옵니다. 행을 누르면 주문 상세로 가는 동작은 그대로입니다. 아래 숫자는 예시입니다.</p>
+
+  <span class="label">지금 모습</span>
+  <div class="card" style="padding:10px 20px;">
+    <div class="old">
+      <div class="ln"><span>프리미엄 다이어리 2027 (A5) × 100</span><span class="num">판매 850,000</span><span class="num muted">배송비 0</span><span class="num muted">매입 520,000 (배송비 0)</span><span class="num green">마진 330,000 <span class="muted">(주)한빛문구</span></span></div>
+      <div class="ln"><span style="padding-left:18px" class="muted"><span class="sub-mark">└</span>로고 박 인쇄 × 100</span><span class="num">판매 50,000</span><span class="num muted">배송비 0</span><span class="num muted">매입 30,000 (배송비 0)</span><span class="num green">마진 20,000 <span class="muted">(주)한빛문구</span></span></div>
+      <div class="ln"><span>탁상 달력 2027 × 50 <span class="teal">재고 출고</span></span><span class="num">판매 315,000</span><span class="num muted">배송비 15,000</span><span class="num muted">매입 0 (배송비 0) <span class="teal">· 재고 원가 170,000</span></span><span class="num green">마진 145,000</span></div>
+      <div class="ln" style="color:var(--s400);text-decoration:line-through"><span>볼펜 세트 × 20 <span style="color:#f87171">취소</span></span><span class="num">판매 60,000</span><span class="num">배송비 0</span><span class="num">매입 36,000 (배송비 0)</span><span class="num">마진 24,000</span></div>
+      <div class="ln"><span>VIP 선물세트 × 1</span><span class="num">판매 50,000</span><span class="num muted">배송비 0</span><span class="num muted">매입 0 (배송비 0)</span><span class="num green">마진 50,000</span></div>
+    </div>
+  </div>
+
+  <span class="label new">바뀐 뒤</span>
+  <div class="card">
+    <table class="list">
+      <thead><tr>
+        <th>주문일 / 번호</th><th>업체(은행)</th><th>부서(지점)</th><th>담당자 (주문처)</th><th>직원 / 상담자</th><th>구분</th>
+        <th style="text-align:right">총금액</th><th style="text-align:right">미수금</th><th>결제</th><th>발주</th><th>회신</th><th></th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td><div class="xs b num">2026-11-29</div><div class="xs muted num">D261129-002</div></td>
+          <td class="b">하나은행</td><td>을지로지점</td><td>박제현 님</td><td>김보현 <span class="muted">/ 김보현</span></td>
+          <td><span class="badge bd-blue">계산서</span></td>
+          <td class="r">420,000</td><td class="r muted">0</td>
+          <td><span class="tag">카드</span><span class="badge bd-green">완료</span></td>
+          <td><span class="badge bd-green">발주완료</span></td><td class="muted xs">-</td>
+          <td style="white-space:nowrap"><span class="btn-line">수금 매칭</span><span class="link">상세 2 ▸</span></td>
+        </tr>
+        <tr class="open">
+          <td><div class="xs b num">2026-11-28</div><div class="xs muted num">D261128-004</div></td>
+          <td class="b">KB국민은행</td><td>여의도지점</td><td>권오병 부장님<div class="xs muted num">010-1234-5678</div></td><td>김승현 <span class="muted">/ 김주연</span></td>
+          <td><span class="badge bd-rose">VIP</span></td>
+          <td class="r">1,265,000</td><td class="r red b">215,000<div class="xs muted" style="font-weight:400">기록 1,000,000</div></td>
+          <td><span class="tag">이체</span><span class="badge bd-amber">부분 입금</span></td>
+          <td><span class="badge bd-green">발주완료</span></td><td class="muted xs">-</td>
+          <td style="white-space:nowrap"><span class="btn-dark">수금 매칭</span><span class="link hl">상세 5 ▾</span></td>
+        </tr>
+        <tr>
+          <td colspan="12" class="detail">
+            <table class="dt">
+              <thead><tr>
+                <th>품명</th><th>매입처</th><th style="text-align:right">수량</th><th style="text-align:right">판매가</th><th style="text-align:right">배송비</th><th style="text-align:right">매출합계</th>
+                <th style="text-align:right">매입가</th><th style="text-align:right">매입합계</th><th style="text-align:right">마진</th><th style="text-align:right">마진율</th><th>결제일자</th><th>구분</th><th>비고</th>
+              </tr></thead>
+              <tbody>
+                <tr>
+                  <td class="name">프리미엄 다이어리 2027 (A5)</td><td>(주)한빛문구</td>
+                  <td class="r">100</td><td class="r">8,500</td><td class="r muted">0</td><td class="r">850,000</td>
+                  <td class="r">5,200</td><td class="r">520,000</td><td class="r green">330,000</td><td class="r">38.8%</td>
+                  <td class="green">2026-11-29</td><td class="muted">-</td><td>로고 박 인쇄 포함</td>
+                </tr>
+                <tr>
+                  <td class="name" style="padding-left:24px"><span class="sub-mark">└</span>로고 박 인쇄</td><td>(주)한빛문구</td>
+                  <td class="r">100</td><td class="r">500</td><td class="r muted">0</td><td class="r">50,000</td>
+                  <td class="r">300</td><td class="r">30,000</td><td class="r green">20,000</td><td class="r">40.0%</td>
+                  <td class="green">2026-11-29</td><td class="muted">-</td><td class="muted">-</td>
+                </tr>
+                <tr>
+                  <td class="name">탁상 달력 2027 <span class="teal xs">재고 출고</span></td><td>다올 재고</td>
+                  <td class="r">50</td><td class="r">6,000</td><td class="r">15,000</td><td class="r">315,000</td>
+                  <td class="r muted">-</td><td class="r">170,000<div class="xs teal">재고 원가</div></td><td class="r green">145,000</td><td class="r">46.0%</td>
+                  <td class="amber">2026-11-29 부분</td><td class="muted">-</td><td class="muted">-</td>
+                </tr>
+                <tr class="cancel">
+                  <td class="name">볼펜 세트</td><td>모닝문구</td>
+                  <td class="r">20</td><td class="r">3,000</td><td class="r">0</td><td class="r">60,000</td>
+                  <td class="r">1,800</td><td class="r">36,000</td><td class="r">24,000</td><td class="r">40.0%</td>
+                  <td>-</td><td><span class="nl badge bd-slate">취소</span></td><td>고객 요청 취소</td>
+                </tr>
+                <tr>
+                  <td class="name">VIP 선물세트</td><td class="muted">-</td>
+                  <td class="r">1</td><td class="r">50,000</td><td class="r muted">0</td><td class="r">50,000</td>
+                  <td class="r muted">0</td><td class="r muted">0</td><td class="r muted">-</td><td class="r muted">-</td>
+                  <td class="muted">-</td><td><span class="badge bd-rose">VIP</span></td><td class="muted">-</td>
+                </tr>
+                <tr class="sum">
+                  <td colspan="5">합계 <span class="xs muted" style="font-weight:400">(취소 · VIP · 선매입 입고 제외)</span></td>
+                  <td class="r">1,215,000</td><td></td><td class="r">720,000</td><td class="r green">495,000</td><td class="r">40.7%</td>
+                  <td colspan="3" class="xs" style="font-weight:400">입금 매칭 1,000,000 · <span class="red b">미수 215,000</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td><div class="xs b num">2026-11-27</div><div class="xs muted num">D261127-011</div></td>
+          <td class="b">신한은행</td><td>강남중앙지점</td><td>이수민 과장님</td><td>한정호 <span class="muted">/ 한정호</span></td>
+          <td><span class="badge bd-violet">선결제</span></td>
+          <td class="r">2,000,000</td><td class="r muted">0</td>
+          <td><span class="badge bd-green">완료</span></td>
+          <td class="muted xs">-</td><td class="muted xs">-</td>
+          <td style="white-space:nowrap"><span class="btn-line">수금 매칭</span><span class="link">상세 1 ▸</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="xs muted" style="padding:8px 14px;border-top:1px solid var(--s200)">행 클릭 = 주문 상세 · 상세 N = 행에서 품목 표 펼치기</div>
+  </div>
+
+  <div class="notes">
+    <h3>정해 둔 것</h3>
+    <ul>
+      <li><span class="pin">1</span>버튼 글자 '상품 N' → <b>'상세 N'</b>. 아래 안내 글도 같이 바꿉니다.</li>
+      <li><span class="pin">2</span>칸: 품명 · 매입처 · 수량 · 판매가 · 배송비 · 매출합계 · 매입가 · 매입합계 · 마진 · 마진율 · 결제일자 · 구분 · 비고. ERP 주문내역의 칸에 지금 주문내역에만 있던 배송비 · 재고 표시 · 하위 품목(└) · 주문 종류를 더했습니다.</li>
+      <li><span class="pin">3</span>송장번호 · 배송상태 칸은 뺍니다. 옛 ERP 파일에서만 채워지던 값이라 새 주문에서는 늘 비어 있습니다.</li>
+      <li><span class="pin">4</span>재고에서 나간 품목은 매입합계 자리에 재고 원가를 넣고 '재고 원가'로 표시합니다. 선매입 입고 줄은 마진 대신 '재고로 보관'으로 나옵니다(지금과 같음).</li>
+      <li><span class="pin">5</span>결제일자: 입금 매칭을 날짜순으로 위 품목부터 채운 날짜입니다. 다 못 채운 품목은 '부분'(주황), 취소 · VIP · 선결제 품목은 '-'. 실제로 품목별로 입금된 날이 아니라 계산상 표시입니다. 환불(마이너스 매칭)은 빼고 계산합니다.</li>
+      <li><span class="pin">6</span>맨 아래 합계 줄: 매출 · 매입 · 마진 합계와 마진율, 입금 매칭과 미수. 필요 없으면 뺍니다.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

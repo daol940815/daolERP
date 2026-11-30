@@ -436,7 +436,7 @@ export default function ContactDetailPage() {
                   <tbody>
                     {d.orders.map(o => (
                       <tr key={o.id} className="border-b border-slate-200 hover:bg-slate-50 cursor-pointer"
-                        onClick={() => router.push(`/erp-orders?q=${encodeURIComponent(o.order_no)}`)}>
+                        onClick={() => router.push(`/orders/${o.id}`)} title="주문 상세 열기">
                         <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-slate-600">{o.order_date}</td>
                         <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-xs text-slate-800">{o.order_no}</td>
                         <td className="py-1.5 pr-3 max-w-[220px] truncate text-slate-800">{o.vendor_name}</td>

@@ -11,8 +11,10 @@ import { Button, FilterRow, KpiCard, KpiGrid, PageHeader, btnCls, fieldBox } fro
 import { FIELD_SHORT, MINE_FILTERS, ORDERS_LIST_URL_KEY, SEARCH_FIELDS, decodeCond, encodeCond, parseFreeText, parseMine, type MineFilter, type SearchCond, type SearchField } from '@/lib/order-search-fields'
 import { INVOICE_FLAG_LABEL, PAY_METHOD_TAG_CLS, PAY_METHOD_TAG_LABEL, PAY_STAGE_CHIPS, PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, showMethodTag, type PayState } from '@/lib/pay-state'
 import { STOCK_ROLE_LABEL, marginCostOf } from '@/lib/stock-cost'
+import { itemPayDates } from '@/lib/item-pay-dates'
 
-// 주문내역(2026-11-12 '주문 현황'에서 이름 변경) (시안 v2) — KPI(클릭=필터) + 통합 검색 + 칩 필터 + 행내 상품 펼치기.
+// 주문내역(2026-11-12 '주문 현황'에서 이름 변경) (시안 v2) — KPI(클릭=필터) + 통합 검색 + 칩 필터 + 행내 '상세' 품목 표 펼치기.
+// '상세' 표(2026-11-30, 시안 docs/mockups/주문내역_상세펼침_시안.html): 옛 회계 · 재무 'ERP 주문내역'의 주문번호 펼침을 옮김.
 // 검사 상태(정의 미확정)·배송 컬럼(3단계)은 제외 상태 — 트랙 문서 참고.
 // 마진·매입 정보는 전 직원 공개 (2026-08-13 사용자 결정).
 
@@ -60,9 +62,17 @@ interface Item {
   shipping_fee: number; line_total: number; purchase_total: number
   stock_role?: 'in' | 'out' | null; stock_cost?: number | null   // 재고 칸 · 재고 원가 (1400)
   purchase_shipping: number | null
+  // '상세' 표 (2026-11-30) — 주문 상세 API가 품목 전체 칸을 내려준다
+  is_vip?: boolean | null
+  sale_price?: number | null; purchase_price?: number | null
+  discount_amount?: number | null; purchase_discount?: number | null
+  memo?: string | null
 }
+interface ItemMatch { amount: number | null; paid_date: string | null }
+interface Detail { items: Item[]; matches: ItemMatch[] }
 
 const won = (n: number) => (n ?? 0).toLocaleString('ko-KR')
+const unit = (n: number | null | undefined) => (Number(n) || 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })   // 매입가는 소수 둘째 자리까지(518)
 
 const COLLECT_BADGE: Record<string, { label: string; cls: string }> = {
   collected:   { label: '수금완료', cls: 'bg-emerald-100 text-emerald-700' },
@@ -118,7 +128,7 @@ export default function OrdersHomePage() {
 
   // 행내 펼치기
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [itemsCache, setItemsCache] = useState<Record<string, Item[]>>({})
+  const [itemsCache, setItemsCache] = useState<Record<string, Detail>>({})
   const [exporting, setExporting] = useState(false)
 
   // 필터 유지 (2026-11-11 실사용자 요청 · 사용자 승인): 필터 · 페이지를 주소(URL)에 적어 두고, 화면이 열릴 때 주소에서 다시 읽는다.
@@ -278,7 +288,7 @@ export default function OrdersHomePage() {
     if (!itemsCache[id]) {
       const res = await fetch(`/api/orders-portal/orders/${id}`)
       const json = await res.json()
-      if (res.ok) setItemsCache(prev => ({ ...prev, [id]: json.items }))
+      if (res.ok) setItemsCache(prev => ({ ...prev, [id]: { items: json.items ?? [], matches: json.payments?.matches ?? [] } }))
     }
   }
 
@@ -416,7 +426,7 @@ export default function OrdersHomePage() {
                   : COLLECT_BADGE[r.collect_status ?? ''] ?? { label: r.collect_status ?? '-', cls: 'bg-slate-100 text-slate-600' }
                 const payTitle = pay && pay.stage !== 'canceled'
                   ? `${PAY_STAGE_HINT[pay.stage]}\n기록 ${won(pay.recorded)} · 매칭 ${won(pay.matched)} / 미수 ${won(r.outstanding_amount)}` : undefined
-                const items = itemsCache[r.id]
+                const detail = itemsCache[r.id]
                 return (
                   <Fragment key={r.id}>
                     <tr onClick={() => openOrder(r.id)}
@@ -519,7 +529,7 @@ export default function OrdersHomePage() {
                         {r.item_count > 0 && (
                           <button onClick={e => { e.stopPropagation(); toggleExpand(r.id) }}
                             className="text-xs text-blue-700 hover:underline">
-                            상품 {r.item_count} {expanded === r.id ? '▾' : '▸'}
+                            상세 {r.item_count} {expanded === r.id ? '▾' : '▸'}
                           </button>
                         )}
                       </td>
@@ -527,43 +537,7 @@ export default function OrdersHomePage() {
                     {expanded === r.id && (
                       <tr className="border-b border-slate-200">
                         <td colSpan={12} className="bg-blue-50/30 px-6 py-2.5">
-                          {!items ? <div className="text-xs text-slate-500 py-1">불러오는 중...</div> : (
-                            <div className="space-y-0.5">
-                              {items.map(it => (
-                                <div key={it.id}
-                                  className={`grid grid-cols-[1fr_auto_auto_auto_auto] gap-x-6 text-xs items-center ${it.is_canceled ? 'text-slate-400 line-through' : ''}`}>
-                                  <span className={it.parent_line_no ? 'pl-5 text-slate-600' : ''}>
-                                    {it.parent_line_no && <span className="text-slate-500 mr-1 no-underline">└</span>}
-                                    {it.item_name} × {it.quantity}
-                                    {it.order_kind && (
-                                      <span className="ml-1.5 no-underline inline-block px-1 py-0 rounded text-xs bg-slate-100 text-slate-600">{it.order_kind}</span>
-                                    )}
-                                    {it.is_canceled && <span className="ml-1 text-xs text-red-400 no-underline">취소</span>}
-                                    {it.stock_role && (
-                                      <span className={`ml-1 text-xs no-underline ${it.stock_role === 'in' ? 'text-violet-600' : 'text-teal-700'}`}>{STOCK_ROLE_LABEL[it.stock_role]}</span>
-                                    )}
-                                  </span>
-                                  <span className="tabular-nums">판매 {won(it.line_total)}</span>
-                                  <span className="tabular-nums text-slate-500">배송비 {won(it.shipping_fee)}</span>
-                                  {showCost ? (
-                                    <span className="tabular-nums text-slate-600">
-                                      매입 {won(it.purchase_total)}
-                                      <span className="text-slate-500"> (배송비 {won(it.purchase_shipping ?? 0)})</span>
-                                      {it.stock_role === 'out' && <span className="text-teal-700"> · 재고 원가 {won(Number(it.stock_cost) || 0)}</span>}
-                                    </span>
-                                  ) : <span />}
-                                  {showCost ? (
-                                    it.stock_role === 'in'
-                                      ? <span className="text-violet-600" title="선매입 입고 — 재고로 보관, 마진 집계 제외">재고로 보관{it.purchase_vendor_name && <span className="text-slate-500 ml-1.5">{it.purchase_vendor_name}</span>}</span>
-                                      : <span className={`tabular-nums ${it.line_total - marginCostOf(it) >= 0 ? 'text-emerald-700' : 'text-red-500'}`}>
-                                      마진 {won(it.line_total - marginCostOf(it))}
-                                      {it.purchase_vendor_name && <span className="text-slate-500 ml-1.5">{it.purchase_vendor_name}</span>}
-                                    </span>
-                                  ) : <span />}
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                          {!detail ? <div className="text-xs text-slate-500 py-1">불러오는 중...</div> : <ItemDetailTable d={detail} outstanding={r.outstanding_amount} showCost={showCost} />}
                         </td>
                       </tr>
                     )}
@@ -588,11 +562,116 @@ export default function OrdersHomePage() {
         </div>
       </div>
       <p className="text-xs text-slate-500 mt-2">
-        행 클릭 = 상세 · 상품 N = 행에서 펼치기 · 기존 ERP 업로드분과 직접 입력분이 함께 보입니다
+        행 클릭 = 주문 상세 · 상세 N = 행에서 품목 표 펼치기
       </p>
       {collectFor && (
         <CollectMatchModal orderId={collectFor} onClose={() => setCollectFor(null)} onSaved={() => load()} hideAccountingLinks />
       )}
+    </div>
+  )
+}
+
+// '상세' 품목 표 (2026-11-30) — 칸: 품명 · 매입처 · 수량 · 판매가 · 배송비 · 매출합계 · 매입가 · 매입합계 · 마진 · 마진율 · 결제일자 · 구분 · 비고.
+// 송장번호 · 배송상태는 옛 ERP 업로드에서만 채워지던 값이라 뺐다. 합계 · 마진은 순매출 기준(취소 · VIP · 선결제 · 선매입 입고 제외).
+function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding: number; showCost: boolean }) {
+  const payDates = itemPayDates(d.items, d.matches)
+  const inSales = (it: Item) => !it.is_canceled && !it.is_vip && !it.is_prepayment && it.stock_role !== 'in'
+  const sales = d.items.filter(inSales)
+  const sumSale = sales.reduce((s, it) => s + (Number(it.line_total) || 0), 0)
+  const sumCost = sales.reduce((s, it) => s + marginCostOf(it), 0)
+  const sumMargin = sumSale - sumCost
+  const matched = d.matches.reduce((s, m) => s + (Number(m.amount) || 0), 0)
+  const rate = (sale: number, margin: number) => (sale > 0 ? `${((margin / sale) * 100).toFixed(1)}%` : '-')
+  const th = 'px-2 py-1.5 text-left text-xs whitespace-nowrap'
+  const thR = 'px-2 py-1.5 text-right text-xs whitespace-nowrap'
+  const td = 'px-2 py-1.5 align-top whitespace-nowrap'
+  const tdR = 'px-2 py-1.5 align-top text-right tabular-nums whitespace-nowrap'
+  const dash = <span className="text-slate-400">-</span>
+  return (
+    <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
+      <table className="w-full text-xs">
+        <thead>
+          <tr>
+            <th className={th}>품명</th><th className={th}>매입처</th><th className={thR}>수량</th><th className={thR}>판매가</th>
+            <th className={thR}>배송비</th><th className={thR}>매출합계</th>
+            {showCost && <><th className={thR}>매입가</th><th className={thR}>매입합계</th><th className={thR}>마진</th><th className={thR}>마진율</th></>}
+            <th className={th}>결제일자</th><th className={th}>구분</th><th className={th}>비고</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.items.map((it, i) => {
+            const cost = marginCostOf(it)
+            const margin = (Number(it.line_total) || 0) - cost
+            const payDate = payDates[i]
+            const strike = it.is_canceled ? 'line-through text-slate-500' : ''
+            return (
+              <tr key={it.id} className={`border-t border-slate-200 ${strike}`}>
+                <td className={`px-2 py-1.5 align-top min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
+                  {it.parent_line_no && <span className="text-slate-500 mr-1 no-underline">└</span>}
+                  {it.item_name ?? '-'}
+                  {it.order_kind && <span className="ml-1.5 inline-block px-1 rounded bg-slate-100 text-slate-600 no-underline">{it.order_kind}</span>}
+                  {it.stock_role && (
+                    <span className={`ml-1.5 no-underline ${it.stock_role === 'in' ? 'text-violet-600' : 'text-teal-700'}`}>{STOCK_ROLE_LABEL[it.stock_role]}</span>
+                  )}
+                </td>
+                <td className={`${td} max-w-[10rem] truncate`} title={it.purchase_vendor_name ?? ''}>{it.purchase_vendor_name ?? dash}</td>
+                <td className={tdR}>{won(it.quantity)}</td>
+                <td className={tdR}>{won(Number(it.sale_price) || 0)}</td>
+                <td className={tdR}>{it.shipping_fee ? won(it.shipping_fee) : <span className="text-slate-500">0</span>}</td>
+                <td className={tdR}>
+                  {won(it.line_total)}
+                  {(Number(it.discount_amount) || 0) > 0 && <span className="block text-slate-500">할인 -{won(Number(it.discount_amount))}</span>}
+                </td>
+                {showCost && <>
+                  <td className={tdR}>{it.stock_role === 'out' ? dash : unit(it.purchase_price)}</td>
+                  <td className={tdR}>
+                    {it.stock_role === 'out'
+                      ? <>{won(cost)}<span className="block text-teal-700">재고 원가</span></>
+                      : won(it.purchase_total)}
+                    {it.stock_role !== 'out' && (it.purchase_shipping ?? 0) > 0 && <span className="block text-slate-500">배송비 {won(it.purchase_shipping ?? 0)}</span>}
+                    {(Number(it.purchase_discount) || 0) > 0 && <span className="block text-slate-500">할인 -{won(Number(it.purchase_discount))}</span>}
+                  </td>
+                  {it.stock_role === 'in'
+                    ? <td colSpan={2} className={`${tdR} text-violet-600`} title="선매입 입고 — 재고로 보관, 마진 집계 제외">재고로 보관</td>
+                    : it.is_vip || it.is_prepayment
+                      ? <><td className={tdR}>{dash}</td><td className={tdR}>{dash}</td></>
+                      : <>
+                        <td className={`${tdR} ${it.is_canceled ? '' : margin >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{won(margin)}</td>
+                        <td className={`${tdR} ${it.is_canceled ? '' : margin < 0 ? 'text-red-600' : ''}`}>{rate(Number(it.line_total) || 0, margin)}</td>
+                      </>}
+                </>}
+                <td className={td}>
+                  {payDate ? <span className={payDate.endsWith('부분') ? 'text-amber-600' : 'text-emerald-700'}>{payDate}</span> : dash}
+                </td>
+                <td className={`${td} no-underline`}>
+                  <span className="inline-flex gap-1">
+                    {it.is_canceled && <span className="px-1 rounded bg-slate-200 text-slate-600">취소</span>}
+                    {it.is_vip && <span className="px-1 rounded bg-rose-50 text-rose-600">VIP</span>}
+                    {it.is_prepayment && <span className="px-1 rounded bg-violet-50 text-violet-600">선결제</span>}
+                    {!it.is_canceled && !it.is_vip && !it.is_prepayment && dash}
+                  </span>
+                </td>
+                <td className={`${td} max-w-[12rem] truncate text-slate-700`} title={it.memo ?? ''}>{it.memo || dash}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+            <td colSpan={5} className="px-2 py-1.5">합계 <span className="font-normal text-slate-600">(취소 · VIP · 선결제 · 선매입 입고 제외)</span></td>
+            <td className={tdR}>{won(sumSale)}</td>
+            {showCost && <>
+              <td />
+              <td className={tdR}>{won(sumCost)}</td>
+              <td className={`${tdR} ${sumMargin >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{won(sumMargin)}</td>
+              <td className={tdR}>{rate(sumSale, sumMargin)}</td>
+            </>}
+            <td colSpan={3} className="px-2 py-1.5 font-normal whitespace-nowrap">
+              입금 매칭 {won(matched)} · <span className={outstanding > 0 ? 'text-red-600 font-bold' : 'text-slate-600'}>미수 {won(outstanding)}</span>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }

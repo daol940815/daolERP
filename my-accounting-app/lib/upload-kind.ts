@@ -5,18 +5,23 @@ import * as XLSX from 'xlsx'
 // 각 import API가 쓰는 필수 컬럼 서명을 그대로 옮겼다 — 서버가 받아들이는 파일만 그쪽으로 보낸다.
 //   홈택스 계산서  app/api/tax-invoices/import   REQUIRED_COLS
 //   현금영수증     app/api/cash-receipts/import   SALES/PURCHASE_REQUIRED_COLS
-//   ERP 주문       app/api/erp-orders/import      REQUIRED_COLS (공백 제거 비교)
+//   (옛 ERP 주문 파일 — 2026-11-30 업로드 종료. 통장으로 잘못 읽히지 않게 서명만 남겨 'erp_orders_retired'로 알린다)
 //   카드매출       app/api/card-sales/import      TERMINAL/MANUAL_REQUIRED_COLS
 //   법인카드       app/api/card-expenses/import   STD/LOTTE/WOORI/INTEG_COLS
 //   통장           lib/file-parser.ts             날짜 + 금액 컬럼 (가장 느슨 — 반드시 마지막)
 // 서버 쪽 서명을 바꾸면 여기도 같이 바꿀 것.
 
-export type UploadKind = 'bank' | 'card_sales' | 'card_expenses' | 'tax_invoices' | 'cash_receipts' | 'erp_orders'
+export type UploadKind = 'bank' | 'card_sales' | 'card_expenses' | 'tax_invoices' | 'cash_receipts'
+// 더 이상 받지 않는 파일 종류 — 판별만 하고 올리지 않는다
+export type RetiredUploadKind = 'erp_orders_retired'
+export const RETIRED_UPLOAD_MESSAGE: Record<RetiredUploadKind, string> = {
+  erp_orders_retired: '옛 ERP 주문 파일입니다. ERP 주문 업로드는 2026-11-30에 종료했습니다 — 주문은 영업 · 주문에서 직접 입력하고, 주문내역에서 확인합니다.',
+}
 
-const SIGNATURES: { kind: UploadKind; anyOf: string[][]; normalize?: boolean }[] = [
+const SIGNATURES: { kind: UploadKind | RetiredUploadKind; anyOf: string[][]; normalize?: boolean }[] = [
   { kind: 'tax_invoices',  anyOf: [['작성일자', '승인번호', '공급자사업자등록번호', '공급받는자사업자등록번호', '합계금액']] },
   { kind: 'cash_receipts', anyOf: [['매출일시', '승인번호', '총금액', '거래구분'], ['매입일시', '승인번호', '매입금액', '거래구분']] },
-  { kind: 'erp_orders',    anyOf: [['주문번호', '주문일', '품명', '매입처이름', '합계금액', '총금액']], normalize: true },
+  { kind: 'erp_orders_retired', anyOf: [['주문번호', '주문일', '품명', '매입처이름', '합계금액', '총금액']], normalize: true },
   { kind: 'card_sales',    anyOf: [['거래일자', '거래유형', '카드번호', '승인번호', '금액'], ['결제일', '승인번호', '카드번호', '결제금액', '결제상태']] },
   { kind: 'card_expenses', anyOf: [['카드번호', '이용일', '승인금액', '가맹점명'], ['카드번호', '승인일자', '승인금액(원화)', '가맹점명'], ['이용일자', '승인번호', '이용카드', '이용가맹점명'], ['승인일시', '카드사', '카드번호', '가맹점', '승인금액', '상태']] },
 ]
@@ -37,11 +42,11 @@ function rowHas(row: unknown[], cols: string[], normalize: boolean): boolean {
 
 export const UPLOAD_KIND_LABEL: Record<UploadKind, string> = {
   bank: '은행 명세서', card_sales: '카드매출', card_expenses: '법인카드',
-  tax_invoices: '홈택스 계산서', cash_receipts: '현금영수증', erp_orders: 'ERP 주문',
+  tax_invoices: '홈택스 계산서', cash_receipts: '현금영수증',
 }
 
 // 파일 앞부분(각 시트 30행)만 읽어 종류를 판별한다. 못 가르면 null.
-export async function detectUploadKind(file: File): Promise<UploadKind | null> {
+export async function detectUploadKind(file: File): Promise<UploadKind | RetiredUploadKind | null> {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   if (!['xls', 'xlsx', 'csv'].includes(ext)) return null
 
