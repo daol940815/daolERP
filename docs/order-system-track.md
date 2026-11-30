@@ -1393,3 +1393,4 @@
   구현: `lib/ui-prefs.ts` `<html data-font>` 추가(htmlAttrs · applyUiPrefs — 공용 파일, 표시만 추가 · 다른 화면 영향 없음),
   `order-form.tsx` colgroup · 표 최소 너비에 `[html[data-font=lg]_&]:` 변형(열 추가 시 두 벌 + 99.25rem 함께 고칠 것),
   `form-shared.tsx` CustomerShipInput 둘째 줄 두 줄(주문서 · 상담일지 공용). 빌드된 CSS로 재측정: 크게 표 1,787 · 품명 225px / 보통 1,600 · 112 / 작게 1,603 · 221 (시안과 같음).
+- 2026-11-30 사용자 프리뷰 확인 후 '운영에 반영' — main 병합 3a1afec2 (품명 칸 '크게' 전용 · 택배비(판매) 둘째 줄 두 줄).
