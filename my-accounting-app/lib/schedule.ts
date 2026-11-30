@@ -1,8 +1,9 @@
-// 스케줄 — 저장하지 않고 기존 ERP 데이터에서 파생하는 일정 (docs/hr-track.md)
+// 스케줄 — 기존 ERP 데이터에서 파생하는 일정 (docs/scheduler-track.md, 이전 기록 docs/hr-track.md)
 //
-// 원칙: 스케줄 전용 테이블을 만들지 않는다. 휴가·공휴일·아르바이트·대출은 원본을 읽어
-// 화면에서 합치고, 세무 반복 마감은 법정 기한이라 코드 상수로 둔다. 원본 날짜가 바뀌면
-// 일정도 따라 바뀐다.
+// 원칙: 스케줄 전용으로 날짜를 저장하지 않는다. 휴가·공휴일·아르바이트·대출·생일은 원본을 읽어
+// 화면에서 합치고, ERP 원본에 자리가 없는 일정(급여·세무 마감·회사 행사·외근)만 관리 규칙
+// (schedule_rules, 202)에 조건으로 둔다. 반복은 날짜가 아니라 규칙을 저장하고 그 달 날짜로 펼친다.
+// 원본 날짜가 바뀌면 일정도 따라 바뀐다.
 //
 // 서버 라우트와 화면이 함께 쓰는 순수 함수만 둔다 (lib/attendance.ts의 날짜 유틸 재사용).
 
@@ -38,6 +39,19 @@ export interface ScheduleEvent {
   amount?: number | null     // 자금 항목 금액
   note?: string | null       // 원래 기한 등 보조 설명
   workDaysOnly?: boolean     // 기간 중 근무일 칸에만 표시 (휴가 — 주말·공휴일은 휴가가 아니다, 2026-11-04)
+  href?: string | null       // 원본 화면(드릴다운) — 서버가 보는 사람의 접근 가능 여부를 확인하고 붙인다
+}
+
+/** 일정 종류별 원본 화면. 서버에서 pathAccessible 로 걸러 붙인다(접근 못 하는 화면 링크는 주지 않음). */
+export const SOURCE_HREF: Partial<Record<ScheduleKind, string>> = {
+  leave: '/hr/leaves', leave_pending: '/hr/leaves',
+  parttime: '/employees', birthday: '/employees',
+  loan: '/loans',
+  payroll: '/hr/schedule?tab=rules', tax: '/hr/schedule?tab=rules', company: '/hr/schedule?tab=rules',
+  meeting: '/hr/schedule?tab=rules', other: '/hr/schedule?tab=rules',
+}
+export const SOURCE_LABEL: Record<string, string> = {
+  '/hr/leaves': '휴가 목록', '/employees': '직원 · 계정 · 권한', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
 }
 
 /** 기간형 일정을 실제로 그릴 구간들 — workDaysOnly 면 주말·공휴일에서 끊는다 */

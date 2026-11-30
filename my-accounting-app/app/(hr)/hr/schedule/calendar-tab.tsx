@@ -1,19 +1,22 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { chipCls } from '@/components/ui/kit'
+import { Card, btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { useNotifRefresh } from '@/lib/use-notif-refresh'
 import {
   DOW_LABEL, addDays, dayOfWeek, kstMonthNow, monthDates, monthRange,
   type HolidayMap,
 } from '@/lib/attendance'
 import {
-  KIND_LABEL, eventSegments, sortEvents, spreadByDate,
+  KIND_LABEL, SOURCE_LABEL, eventSegments, sortEvents, spreadByDate,
   type ScheduleEvent, type ScheduleKind,
 } from '@/lib/schedule'
 
-// 스케줄 (1단계) — 휴가 · 공휴일 · 아르바이트 근무기간 · 대출 상환일 · 세무 마감을
-// 한 달력에서 본다. 입력 화면이 아니라 조회 전용 — 각 항목은 원래 쓰던 화면에서 입력한다.
-// 자금 항목(대출·세무)은 회계 조회 권한자에게만 내려온다(서버에서 제외).
+// 스케줄 캘린더 — 휴가 · 공휴일 · 아르바이트 근무기간 · 생일 · 대출 상환일 · 관리 규칙(급여 · 세무 · 행사 · 외근)을
+// 한 달력에서 본다. 조회 전용 — 각 항목은 원래 쓰던 화면에서 입력하고, 상세의 "원본 보기"로 그 화면에 간다.
+// 자금 항목(대출·세무·finance_only 규칙)은 회계 조회 권한자에게만 내려온다(서버에서 제외).
+// 휴가 승인 등으로 알림 결과가 바뀌면 useNotifRefresh 로 다시 읽는다(자체 폴링 없음).
 
 interface Res {
   month: string
@@ -58,15 +61,18 @@ export default function CalendarTab() {
   const [view, setView] = useState<'month' | 'timeline'>('month')
   const [pickDate, setPickDate] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  // quiet = 자동 갱신(로딩 표시 · 선택한 날짜를 건드리지 않음)
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true)
     const res = await fetch(`/api/schedule?month=${month}`)
     const json = await res.json().catch(() => ({}))
-    setLoading(false)
-    if (!res.ok) { setError(json.error ?? '조회 실패'); return }
-    setError(null); setData(json); setPickDate(null)
+    if (!quiet) setLoading(false)
+    if (!res.ok) { if (!quiet) setError(json.error ?? '조회 실패'); return }
+    setError(null); setData(json)
+    if (!quiet) setPickDate(null)
   }, [month])
   useEffect(() => { load() }, [load])
+  useNotifRefresh(() => load(true))
 
   const toggle = (k: ScheduleKind) =>
     setOff(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
@@ -120,11 +126,11 @@ export default function CalendarTab() {
     <div>
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1">
-          <button onClick={() => moveMonth(-1)} className="px-2 py-1 border border-slate-400 rounded text-xs hover:bg-slate-50">이전</button>
-          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
-            className="border border-slate-400 rounded-lg px-2 py-1 text-sm" />
-          <button onClick={() => moveMonth(1)} className="px-2 py-1 border border-slate-400 rounded text-xs hover:bg-slate-50">다음</button>
-          <button onClick={() => setMonth(kstMonthNow())} className="px-2 py-1 border border-slate-400 rounded text-xs hover:bg-slate-50 ml-1">이번 달</button>
+          <button onClick={() => moveMonth(-1)} className={btnCls('secondary', 'sm')}>이전</button>
+          <input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)}
+            className={fieldBox({ size: 'sm', noWidth: true })} />
+          <button onClick={() => moveMonth(1)} className={btnCls('secondary', 'sm')}>다음</button>
+          <button onClick={() => setMonth(kstMonthNow())} className={btnCls('secondary', 'sm', 'ml-1')}>이번 달</button>
         </div>
         <div className="flex border border-slate-400 rounded-lg overflow-hidden text-xs font-medium">
           <button onClick={() => setView('month')}
@@ -155,7 +161,7 @@ export default function CalendarTab() {
 
       {loading ? <div className="text-center py-20 text-slate-500">로딩 중...</div> : data && (
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-4">
-          <div className="bg-white border border-slate-300 rounded-xl p-4">
+          <Card>
             {view === 'month' ? (
               <>
                 <div className="grid grid-cols-7 gap-1">
@@ -196,17 +202,17 @@ export default function CalendarTab() {
                   })}
                 </div>
                 <p className="text-xs text-slate-500 mt-2">
-                  날짜를 누르면 오른쪽에 그날 상세가 열립니다. 세무 마감과 대출 상환일이 주말·공휴일이면
-                  다음 영업일로 옮겨 표시하고 원래 기한을 함께 적습니다.
+                  날짜를 누르면 오른쪽에 그날 상세가 열리고, 상세의 ‘원본 보기’로 그 일정을 입력한 화면에 갑니다.
+                  세무 마감 · 대출 상환일이 주말 · 공휴일이면 다음 영업일로, 급여일은 직전 영업일로 옮겨 표시하고 원래 기한을 함께 적습니다.
                 </p>
               </>
             ) : (
               <Timeline data={data} events={shown} />
             )}
-          </div>
+          </Card>
 
           {/* 오른쪽 — 선택한 날 상세 또는 다가오는 일정 */}
-          <div className="bg-white border border-slate-300 rounded-xl p-4 h-fit">
+          <Card className="h-fit">
             {pickDate ? (<>
               <div className="flex items-center justify-between">
                 <h2 className="font-bold text-slate-900 text-sm">
@@ -228,6 +234,11 @@ export default function CalendarTab() {
                       )}
                     </div>
                     {e.note && <p className="text-xs text-slate-500 mt-0.5">{e.note}</p>}
+                    {e.href && (
+                      <Link href={e.href} className={btnCls('link', 'sm', '-ml-1 mt-0.5')}>
+                        원본 보기 — {SOURCE_LABEL[e.href] ?? e.href}
+                      </Link>
+                    )}
                   </div>
                 ))}
                 {!pickEvents.filter(e => e.kind !== 'holiday').length && (
@@ -252,7 +263,7 @@ export default function CalendarTab() {
                 )}
               </div>
             </>)}
-          </div>
+          </Card>
         </div>
       )}
     </div>
@@ -284,7 +295,7 @@ function Timeline({ data, events }: { data: Res; events: ScheduleEvent[] }) {
         <div className="grid" style={{ gridTemplateColumns: `110px repeat(${last}, 1fr)` }}>
           <span />
           {dates.map(d => (
-            <span key={d} className={`text-[0.5625rem] text-center ${
+            <span key={d} className={`text-xs text-center ${
               data.holidays[d] || dayOfWeek(d) === 0 ? 'text-red-400'
               : dayOfWeek(d) === 6 ? 'text-blue-400' : 'text-slate-500'}`}>
               {col(d)}
