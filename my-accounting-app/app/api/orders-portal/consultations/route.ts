@@ -134,10 +134,12 @@ export async function GET(req: NextRequest) {
   // 요청 진행 상태 (515 완료 회신) — 요청됨 / 처리 불가 / 회신 대기 / 완료 …
   const [reqMap, statusMap] = await Promise.all([
     has705 ? loadConsultReqMap(admin, (data ?? []) as unknown as ConsultReqRow[]) : Promise.resolve(new Map()),
-    // 상태 · 주문일 · 상태 갱신일 (2026-11-26) — 종결(자동) = 연결 주문의 발주 완료
+    // 상태 · 주문일 · 상태 갱신일 (2026-11-26) — 종결(자동) = 연결 주문의 발주 완료 (+ 요청 상담은 완료 회신)
     loadConsultStatusMap(admin, (data ?? []).map(r => ({
       id: r.id as string, status: (r.status as string | null) ?? null,
       closed_at: (r.closed_at as string | null) ?? null, close_reason: (r.close_reason as string | null) ?? null,
+      // 요청이 있었던 상담은 완료 회신까지 끝나야 종결 (2026-11-30)
+      order_assignee_id: (r.order_assignee_id as string | null) ?? null, order_requested_by: (r.order_requested_by as string | null) ?? null,
     }))),
   ])
 

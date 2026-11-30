@@ -64,7 +64,9 @@ export async function saveOrderRequest(
   if (error) return /order_/.test(error.message) ? ORDER_REQ_705_HINT : error.message
   if (!c) return '상담일지를 찾을 수 없습니다.'
   const sameAssignee = (c.order_assignee_id ?? null) === input.assignee_id
-  if (sameAssignee && (c.order_request_memo ?? null) === input.memo) return null
+  // 처리 불가로 되돌아온 요청(진행자 없음 · 요청자 있음)을 거두기 — 진행자가 같아(둘 다 없음) 보여도 취소로 처리 (2026-11-30)
+  const cancelReturned = !input.assignee_id && !c.order_assignee_id && !!c.order_requested_by
+  if (sameAssignee && !cancelReturned && (c.order_request_memo ?? null) === input.memo) return null
   if (c.status === '주문전환') return '주문으로 전환된 상담은 주문 진행 요청을 바꿀 수 없습니다.'
 
   // 이미 요청이 있었는데(진행 중이거나 처리 불가로 되돌아옴) 다른 직원으로 바꾸면 재요청 — 사유 필수 (711)
@@ -95,14 +97,14 @@ export async function saveOrderRequest(
   if (ue) return /order_/.test(ue.message) ? ORDER_REQ_705_HINT : ue.message
 
   const where = [c.bank_name, c.branch_name].filter(Boolean).join(' ') || '상담일지'
-  if (!sameAssignee) {
+  if (!sameAssignee || cancelReturned) {
     // 이력 (711)
     if (input.assignee_id) {
       await logRequestEvent(admin, {
         consultation_id: consultId, kind: isRerequest ? 'rerequest' : 'request', from: prevAssignee, to: input.assignee_id,
         by: me.employeeId, byName: me.employeeName, reason: isRerequest ? input.reason ?? null : input.memo,
       })
-    } else if (prevAssignee) {
+    } else if (prevAssignee || cancelReturned) {
       await logRequestEvent(admin, {
         consultation_id: consultId, kind: 'cancel', from: prevAssignee, to: null,
         by: me.employeeId, byName: me.employeeName, reason: input.reason ?? null,

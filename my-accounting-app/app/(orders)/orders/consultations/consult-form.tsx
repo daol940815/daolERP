@@ -890,7 +890,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         <div className="mt-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-900 text-sm rounded-lg">
           <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium mr-1.5 bg-red-100 text-red-700">처리 불가</span>
           <b>{requestStatus.by ?? ''}</b> 회신{requestStatus.memo ? `: “${requestStatus.memo}”` : ''}
-          <div className="mt-1 text-xs text-red-700">아래 &lsquo;다른 직원에게 재요청&rsquo;으로 다시 요청하거나, 직접 주문서로 전환하세요.</div>
+          <div className="mt-1 text-xs text-red-700">아래 &lsquo;다른 직원에게 재요청&rsquo;으로 다시 요청하거나, 직접 주문서로 전환하세요. 요청만 거두려면 &lsquo;요청 취소&rsquo;(상담은 진행중으로 남습니다).</div>
         </div>
       )}
       {/* 주문 진행 요청 (705) — 요청받은 직원에게는 요청 내용, 작성자에게는 진행 상태 */}
@@ -944,7 +944,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
             {canRerequest && (
               <>
                 <button type="button" onClick={() => setReqDialog('rerequest')} className={btnCls('secondary', 'sm')}>다른 직원에게 재요청</button>
-                {orderRequest && <button type="button" onClick={() => setReqDialog('cancel')} className={btnCls('danger', 'sm')}>요청 취소</button>}
+                {/* 처리 불가로 되돌아온 요청도 거둘 수 있다 (2026-11-30) — 상담은 진행중으로 남는다 */}
+                <button type="button" onClick={() => setReqDialog('cancel')} className={btnCls('danger', 'sm')}>요청 취소</button>
               </>
             )}
           </div>
