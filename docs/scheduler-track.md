@@ -51,7 +51,7 @@
   관리 규칙 → 관리 탭. `lib/schedule.ts` `SOURCE_HREF`, 서버가 `pathAccessible(me, href)`로 **들어갈 수 있는 화면만** `href`를 붙인다.
 - 자동 갱신: 캘린더가 `useNotifRefresh`로 조용히 재조회(알림 결과가 바뀔 때 — 예: 휴가 승인). 자체 폴링 없음.
 
-## 4. 일정 등록 설계 (2026-11-30 사용자 요청 — 제안 · 승인 대기)
+## 4. 일정 등록 설계 (2026-11-30 사용자 요청 — 승인 · 구현 완료, 아래 5절)
 
 사용자 요청:
 1. 다른 기능과 연계되어 자동으로 뜨는 일정 외에 **직접 등록**하는 기능
@@ -88,9 +88,56 @@
 - 시안: `docs/mockups/일정등록_시안.html` (2026-11-30) — 사용자 확인 대기. 시안 안의 질문 4개(수정 버튼 범위 · 알림 나간 일정 삭제 제한 ·
   일반 직원 겹침 확인에 타인 휴가 "휴가"로 표시 · 아르바이트 내 일정 허용).
 
+- 시안 질문 답(2026-11-30 사용자): ① 수정 · 취소 · 삭제 버튼 = 등록자 + 인사 · 총무 수정 권한자만(관련 인원은 보기만) ②
+  알림이 한 번이라도 나간 일정은 삭제 불가(취소만) ③ 일반 직원 겹침 확인에 다른 직원 휴가는 "휴가"로만(종류 · 사유 없이) —
+  모두 제안대로. ④ **아르바이트는 본인 관련 일정만 조회**(관련 인원 · 등록자인 일정 + 내 휴가 + 공휴일, 규칙 일정 없음).
+  등록 · 수정은 막음(Claude 해석 — 사용자 지시는 "조회"만이었으므로 더 좁은 쪽. 바꾸려면 `app/api/schedule/events/route.ts` POST 첫 검사).
+
+## 5. 일정 등록 구현 (2026-11-30, 1500 · 1501 실행 대기)
+
+**실행 순서(사용자, Supabase SQL 편집기)**: ① `1500_schedule_events.sql` → ② 아래 "1501 드라이런" SELECT 실행 → 결과 공유 · 승인 →
+③ `1501_move_once_rules.sql` → 검증 SELECT(파일 끝) 결과 공유. 1500 전에도 화면은 깨지지 않는다(등록 버튼 숨김 · 안내, 크론은 건너뜀).
+
+```sql
+-- 1501 드라이런 — 옮길 대상 · 남길 대상 (읽기만)
+SELECT finance_only, active, category, count(*) AS n,
+       count(employee_id) AS with_employee, count(amount) AS with_amount,
+       min(on_date) AS first_date, max(coalesce(end_date, on_date)) AS last_date
+FROM schedule_rules WHERE repeat_kind = 'once'
+GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+-- 표본 (옮길 행)
+SELECT id, title, category, on_date, end_date, employee_id, amount, active, memo
+FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY on_date LIMIT 20;
+```
+
+- 표(1500): `schedule_events`(구분 meeting · visit · education · company · other, 종일 / 시작 · 종료 시각, 공개 all · attendees,
+  `schedule_set_at` = 날짜 · 시각이 정해진 때 — 이보다 앞선 알림 회차는 안 보냄, 취소 = cancelled_at + 사유, `from_rule_id` = 1501 출처) ·
+  `schedule_event_attendees`(added_at — 늦게 추가된 사람에게 지난 회차 안 보냄) · `schedule_event_notices`(UNIQUE event · employee · slot · slot_key — 중복 방지 · 상세 "보냄") ·
+  `schedule_event_changes`(칸별 전/후).
+- 1501: 회계 전용이 아닌 "1회" 규칙 → 종일 · 전체 공개 일정, 대상 직원 → 관련 인원, 금액 → 메모, 꺼진 규칙 → 취소된 일정. 원래 규칙은 끔(지우지 않음). 두 번 실행해도 중복 없음.
+  회계 전용 "1회" 규칙은 관리 탭에 남고, 고칠 때만 "1회" 선택지가 보인다(새로 넣을 때는 매월 · 매년만).
+- 화면: `/hr/schedule` 탭 3개(캘린더 / 일정 목록 `?tab=events` / 관리 `?tab=rules`) · **`/me/schedule` 내 일정**(내 업무 메뉴, 탭 캘린더 / 일정 목록).
+  부품 `components/schedule/` — `CalendarView`(옛 calendar-tab, api 만 바꿔 두 화면 공용) · `EventFormModal` · `EventDetailModal` · `EventsList`.
+  `?event=<id>` 로 들어오면 그 일정 상세를 연다(PC 알림 링크 = `/me/schedule?event=`).
+- API: `/api/schedule/events`(내 업무 — GET 목록 · `?id=` 상세 · `?people=1` · `?conflict=1`, POST create · update · cancel · delete) ·
+  `/api/me/schedule`(내 일정 캘린더 — 공휴일 · 내 휴가 · 공개 규칙(금액 · 대상 직원 뺌) · 공개 일정) · `/api/schedule`(기존, 직접 등록 일정 추가) ·
+  `/api/schedule/cron`(예약 알림). 공용 로직 `lib/schedule-events.ts`(권한 · 회차 계산 · 겹침) · `lib/schedule-events-server.ts`(공개 범위 조회 · 발송 · 기록).
+- 알림: PC 알림 종류 2개 추가(`lib/push.ts` — `sched_remind` 일정 알림 · `sched_change` 추가 · 변경 · 취소), 둘 다 저절로 내려감, **1시간 전만 sticky**.
+  즉시 알림은 조작한 본인 제외. 변경 알림은 제목 · 날짜 · 시각 · 장소가 바뀔 때만(메모 · 구분 · 공개만 바뀌면 안 보냄). 관련 인원에서 빠진 사람 = "일정에서 제외".
+  예약: `vercel.json` `*/10 23,0-8 * * *` + `0 9 * * *`(UTC) — 미들웨어가 `/api/schedule/cron` 을 통과시키고 라우트가 CRON_SECRET 검사(기존 `/api/push/cron` 방식).
+  회차를 놓쳐도 60분 안이면 다음 실행이 보충(1시간 전은 시작 전까지), 18:09 이후 실행은 건너뜀.
+- 공개 범위 판정 `canSeeEvent`: 아르바이트 = 관련 · 등록만 / all = 전원 / attendees = 관련 · 등록 · 인사 · 총무 수정 권한. 수정 `canEditEvent` = 등록자 · 인사 · 총무 수정 권한(`isHrAdmin`), 아르바이트 불가.
+  겹침 확인의 휴가는 인사 · 총무 수정 권한자에게만 종류 · 상태, 그 외 "휴가". 볼 수 없는 일정과 겹치면 제목 대신 "다른 일정".
+- 관련 인원 고르기 = 재직 · 로그인 계정 있는 직원(계정 없는 상담자 21명 제외 — 알림을 받을 수 없음).
+- 다른 트랙 파일: `middleware.ts`(크론 통과 1줄) · `lib/push.ts`(알림 종류 2개 — 업무요청 트랙 문서에 한 줄) · `lib/menu-registry.ts`(내 일정 메뉴 · API 소유).
+- 회차 계산 점검(tsx 실행): 월요일 일정 → 금요일 09 · 13시, 성탄절 다음 토요일 → 12-24, 14:00 시작 → 13:00 1시간 전, 08:30 시작 → 당일 09:00 · 1시간 전 없음,
+  19:30 시작 → 1시간 전 없음(18:30 시간대 밖), 종일 → 1시간 전 없음. 실제 발송은 1500 실행 · 배포 후 확인 필요.
+
 ## 미결
 
-- [ ] 일정 등록 — 시안 확인 대기(질문 4개 포함). 확인 후 1500 마이그레이션 · 구현.
+- [ ] 1500 실행 → 1501 드라이런 결과 공유 · 승인 → 1501 실행 → 검증 결과 기록 (사용자)
+- [ ] 배포 후 확인: 일정 등록 → 관련 인원 즉시 알림, 다음 날 09:00 · 13:00 · 1시간 전 알림 도착, 상세 창 "보냄" 표시, Vercel 크론 로그 정상
+- [ ] 아르바이트 등록 차단이 맞는지 사용자 확인(지시는 "조회"만)
 - [ ] 알림 예약 작업 배포 후 1주 비용 · 부담 점검(Vercel · Supabase Usage 비교) — 구현 · 배포 후
 - [ ] 법인카드 출금일 날짜 — 사용자 확인 중.
 - [ ] 거래처 결제 조건(후보 1) — 100 · 600 트랙 조율.

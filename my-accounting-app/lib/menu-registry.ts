@@ -41,7 +41,8 @@ export const MENU: MenuGroup[] = [
   // ── 영업 · 주문 ─────────────────────────────────────
   { key: 'my', area: 'all', label: '내 업무', items: [
     { label: '내 대시보드', href: '/me', exact: true },
-    { label: '업무 요청', href: '/me/requests' },   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
+    { label: '업무 요청', href: '/me/requests' },
+    { label: '내 일정', href: '/me/schedule' },   // 직접 등록 일정 + 회사 일정 + 내 휴가 (스케줄러 1500, 2026-11-30)   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
     { label: '내 정보', href: '/me/profile' },   // 기본 정보 / 계정(비밀번호) / 내 업무 요약 / 알림 설정 (2026-10-01 · 2026-11-03)
     { label: '도움말', href: '/me/help' },   // 전체 도움말 목록 + 질문하기 (도움말 트랙, 2026-11-03). 화면별 패널은 AreaShell 의 HelpLauncher
     { label: '내 고객', href: '/sales-hub?mine=1', prefix: '/sales-hub?mine', requires: 'customers' },
@@ -235,6 +236,8 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   // 스케줄 — 인사·총무 + 경영 현황(any-of). mgmt는 viewOnly라 GET만 통과하고 관리 탭 POST는 hr 수정 권한 필요.
   // 자금 항목(대출·세무)은 라우트에서 회계 조회 권한으로 한 번 더 거른다
   { prefix: '/api/schedule', group: ['hr', 'mgmt'] },
+  // 직접 등록 일정(1500) — 전원. 공개 범위 · 수정 권한은 라우트에서(등록자 + 인사 · 총무 수정 권한, 아르바이트는 본인 관련 조회만)
+  { prefix: '/api/schedule/events', group: 'my' },
   // 팀 관리
   { prefix: '/api/team', group: 'team' },
   // 고객 · 영업

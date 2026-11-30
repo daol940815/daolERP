@@ -130,7 +130,8 @@ export default function RulesTab() {
 
       <div className="flex items-center gap-3 flex-wrap mb-3">
         <p className="text-xs text-slate-600">
-          휴가 · 공휴일 · 아르바이트 · 대출은 여기 등록하지 않습니다 — 각자 원래 화면의 값이 캘린더에 자동으로 뜹니다.
+          매월 · 매년 반복되는 일정(급여일 · 세무 마감 · 카드 출금일)만 여기 둡니다. 회의 · 외근 · 행사 같은 한 번의 일정은 캘린더의 &ldquo;+ 일정 등록&rdquo;으로.
+          휴가 · 공휴일 · 아르바이트 · 대출은 원래 화면의 값이 캘린더에 자동으로 뜹니다.
           {!showMoney && ' 회계 전용 일정(세무·지급)은 권한이 없어 표시되지 않습니다.'}
         </p>
         {canEdit && (
@@ -160,7 +161,8 @@ export default function RulesTab() {
               <select value={form.repeat_kind} onChange={e => setForm(f => ({ ...f, repeat_kind: e.target.value }))} className={inp}>
                 <option value="monthly">매월</option>
                 <option value="yearly">매년</option>
-                <option value="once">1회 (외근·회의 등)</option>
+                {/* 1회 일정은 일정 등록(1500)으로 옮겼다 — 회계 전용 등 기존 1회 규칙을 고칠 때만 보인다 */}
+                {form.id && form.repeat_kind === 'once' && <option value="once">1회 (기존 규칙)</option>}
               </select>
             </div>
 

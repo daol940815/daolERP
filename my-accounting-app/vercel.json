@@ -1,7 +1,9 @@
 {
   "regions": ["icn1"],
   "crons": [
-    { "path": "/api/push/cron", "schedule": "0 0 * * *" }
+    { "path": "/api/push/cron", "schedule": "0 0 * * *" },
+    { "path": "/api/schedule/cron", "schedule": "*/10 23,0-8 * * *" },
+    { "path": "/api/schedule/cron", "schedule": "0 9 * * *" }
   ],
   "git": {
     "deploymentEnabled": { "claude/**": false }
