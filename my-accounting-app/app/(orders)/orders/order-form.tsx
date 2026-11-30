@@ -1175,23 +1175,27 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           {totals.stockIn > 0 && <span className="text-violet-700 text-xs">선매입 입고 {won(totals.stockIn)}원은 재고로 보관 (마진 제외)</span>}
         </div>
         <SeasonDatalist id="order-season-options" options={seasonOptions(orderDate, [...usedSeasons, ...items.map(x => x.order_season)])} />
-        <table className={`${cellTableCls} text-xs w-full min-w-[1600px] table-fixed`}>
+        {/* '크게'(글자 크기 설정)에서만 칸 너비 · 표 최소 너비를 바꾼다 (2026-11-30 사용자 결정 — 시안 docs/mockups/주문서_품명칸_택배비둘째줄_시안.html).
+            rem 칸은 글자 크기를 따라 커지는데 최소 너비 1600px는 고정이라 '크게'에서 품명 칸(남는 폭)이 0이 되던 문제.
+            '크게': 짧은 칸 7개를 줄이고 표 최소 너비를 99.25rem(다른 칸 합 + 칸 간격 + 품명 최소 12rem)으로 — 화면이 넓으면 남는 폭은 품명이 가져간다.
+            '보통' · '작게'는 그대로. 열을 더하거나 너비를 바꿀 때는 두 벌(기본 · [html[data-font=lg]_&]) 과 99.25rem 을 함께 고칠 것 */}
+        <table className={`${cellTableCls} text-xs w-full min-w-[1600px] [html[data-font=lg]_&]:min-w-[99.25rem] table-fixed`}>
           {/* 그룹별 동일 폭: 금액 칸 6개는 같은 폭으로 세로 정렬을 맞춘다. 품명이 남는 폭 전부 차지 */}
           <colgroup>
-            <col className="w-[8.5rem]" />{/* 검색 */}
+            <col className="w-[8.5rem] [html[data-font=lg]_&]:w-[7rem]" />{/* 검색 */}
             <col />{/* 품명 — 남는 폭 전부 */}
             <col className="w-16" />{/* 배송종류 */}
             <col className="w-[6.5rem]" />{/* 재고 (1400) */}
-            <col className="w-[5rem]" />{/* 주문시기 */}
+            <col className="w-[5rem] [html[data-font=lg]_&]:w-[4.25rem]" />{/* 주문시기 */}
             <col className="w-28" />{/* 매입처 */}
-            <col className="w-[5.75rem]" />{/* 판매가 */}
+            <col className="w-[5.75rem] [html[data-font=lg]_&]:w-[5rem]" />{/* 판매가 */}
             <col className="w-14" />{/* 갯수 */}
             <col className="w-[5.75rem]" />{/* 배송비 */}
-            <col className="w-[5.75rem]" />{/* 판매할인 */}
+            <col className="w-[5.75rem] [html[data-font=lg]_&]:w-[5rem]" />{/* 판매할인 */}
             <col className="w-[5.75rem]" />{/* 합계 */}
-            <col className="w-[5.75rem]" />{/* 매입가 */}
-            <col className="w-[5.75rem]" />{/* 매입할인 */}
-            <col className="w-[5.75rem]" />{/* 매입배송비 */}
+            <col className="w-[5.75rem] [html[data-font=lg]_&]:w-[5.25rem]" />{/* 매입가 */}
+            <col className="w-[5.75rem] [html[data-font=lg]_&]:w-[5rem]" />{/* 매입할인 */}
+            <col className="w-[5.75rem] [html[data-font=lg]_&]:w-[5rem]" />{/* 매입배송비 */}
             <col className="w-[5.75rem]" />{/* 매입합계 */}
             <col className="w-24" />{/* 메모 */}
             <col className="w-8" />
