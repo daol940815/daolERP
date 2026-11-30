@@ -130,7 +130,7 @@ export default function MyDashboardPage() {
     },
     // 올해 연차 (207 연차 관리와 같은 계산 — 부여 원장이 있는 직원만, 2026-11-19)
     ...(data.leaveBalance ? [{
-      label: `${data.leaveBalance.year}년 남은 연차`, href: '/hr/attendance',
+      label: `${data.leaveBalance.year}년 남은 연차`, href: '/hr/attendance?tab=leave',
       value: data.leaveBalance.over > 0 ? `초과 ${data.leaveBalance.over}일` : `${data.leaveBalance.remainTotal}일`,
       sub: `부여 ${data.leaveBalance.granted} · 사용 ${data.leaveBalance.used}${data.leaveBalance.comp > 0 ? ` (남은 기본 ${data.leaveBalance.remainBase} · 보상 ${data.leaveBalance.remainComp})` : ''}`
         + (pendingDeduct > 0 ? ` · 승인 대기 ${pendingDeduct}일 (승인되면 ${afterPending >= 0 ? `남는 ${afterPending}일` : `초과 ${-afterPending}일`})` : ''),

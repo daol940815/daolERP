@@ -224,7 +224,7 @@ export default function LeaveListPage() {
       )}
       <p className="text-sm text-slate-600 mt-1">
         전 직원의 휴가 신청과 결재 진행을 한 목록에서 봅니다. 내 차례인 건은 노란 줄로 표시되고 그 줄에서 바로 처리합니다.
-        휴가 신청은 <Link href="/hr/attendance" className="underline">근태 · 휴가</Link>에서 합니다.
+        휴가 신청은 <Link href="/hr/attendance?tab=leave" className="underline">근태 · 휴가 › 휴가 탭</Link>에서 합니다.
       </p>
       {msg && <div className="my-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {error && <div className="my-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}

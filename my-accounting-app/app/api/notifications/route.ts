@@ -203,7 +203,7 @@ export async function GET() {
   if (!leaveMineRes.error) {
     const rows = (leaveMineRes.data ?? []) as unknown as Leave[]
     for (const l of rows.slice(0, 3)) {
-      items.push({ key: `leave:decided:${l.id}`, group: 'info', tone: 'blue', title: `내 휴가 신청 ${l.status === 'approved' ? '승인됨' : '반려됨'}`, detail: `${l.start_date}${l.end_date !== l.start_date ? ` ~ ${l.end_date}` : ''} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}`, href: '/hr/attendance', count: 1, at: l.decided_at })
+      items.push({ key: `leave:decided:${l.id}`, group: 'info', tone: 'blue', title: `내 휴가 신청 ${l.status === 'approved' ? '승인됨' : '반려됨'}`, detail: `${l.start_date}${l.end_date !== l.start_date ? ` ~ ${l.end_date}` : ''} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}`, href: '/hr/attendance?tab=leave', count: 1, at: l.decided_at })
     }
   }
   // 승인된 휴가 취소 요청(208) — 인사·총무: 처리할 요청 / 본인: 최근 7일 반려된 요청. 208 미적용이면 조용히 건너뜀
@@ -226,7 +226,7 @@ export async function GET() {
     }
     const rej = rejRes.error ? [] : ((rejRes.data ?? []) as unknown as CR[])
     for (const l of rej.slice(0, 3)) {
-      items.push({ key: `leave:cancel_rej:${l.id}`, group: 'info', tone: 'gray', title: '휴가 취소 요청 반려됨', detail: `${per(l)} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}${l.cancel_request_reply ? ` — ${l.cancel_request_reply}` : ''}`, href: '/hr/attendance', count: 1, at: l.cancel_replied_at })
+      items.push({ key: `leave:cancel_rej:${l.id}`, group: 'info', tone: 'gray', title: '휴가 취소 요청 반려됨', detail: `${per(l)} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}${l.cancel_request_reply ? ` — ${l.cancel_request_reply}` : ''}`, href: '/hr/attendance?tab=leave', count: 1, at: l.cancel_replied_at })
     }
   }
 
