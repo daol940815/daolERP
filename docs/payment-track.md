@@ -853,3 +853,4 @@
   마이그레이션 `1311_payment_record_log_orders.sql`(이력에 order_ids + GIN 색인, 남아 있는 기록의 과거 이력 채움). `writeLog`가 주문 id를 함께 저장(삭제는 지우기 전에 읽어 넘김, 1311 전이면 칸 없이 저장).
   `lib/payment-record-logs.ts` `loadRecordLogsOfOrder`(지금 묶인 기록의 이력 + order_ids에 이 주문이 든 줄, 지운 기록 이름표는 입력 · 삭제 요약에서). API `/api/orders-portal/orders/[id]/pay-record-logs`(주문) · `/api/payment-records/logs?order_id=`(수금).
   화면 부품 `components/payments/PayRecordLogs.tsx` — 주문 상세 결제 내역 아래 접이식(전체, 칩 3개) · 결제 확인 전체 현황 펼침(최근 10건 + 주문 상세 링크). 시각은 KST.
+- **2026-11-30 1311 적용 · 검증(사용자 실행)**: column_created 1 · 이력 209 · 주문 채워짐 207 · 비어 있음 2(이미 지운 기록의 이력 — 주문 알 수 없음, DB에만 남음). 기대대로.
