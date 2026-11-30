@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import PurchaseSection from './purchase-section'
@@ -525,6 +526,8 @@ export default function OrderDetailPage() {
         )}
         {/* 결제 기록 (1300) — 1차 수기 입력. 아래 목록은 실제 수금(2차 확인 · 직접 매칭)과 계산서 연결 */}
         {!canceled && <PayRecords orderId={String(id)} data={payRecords} outstanding={outstanding} onChanged={load} />}
+        {/* 결제 기록 이력 (2026-11-30) — 입력 · 수정 · 삭제 · 취소 · 매칭 확정 · 해제, 지운 기록 포함(1311) */}
+        <PayRecordLogs src={`/api/orders-portal/orders/${id}/pay-record-logs`} refreshKey={payRecords} />
         {/* 결제 안내 연락 기록 (1301) — 표시만. 입력은 결제 확인 › 결제 안내 대상 */}
         {payContacts.length > 0 && (
           <div className="mb-3 pb-3 border-b border-slate-200">

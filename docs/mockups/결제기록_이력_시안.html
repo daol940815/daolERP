@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 기록 이력 시안</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; background:#eef1f5; color:#1e293b; font-size:13px; }
+  .frame { max-width:1180px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:20px; color:#0f172a; }
+  h2 { font-size:15px; color:#0f172a; margin:30px 0 4px; }
+  .desc { font-size:12px; color:#64748b; margin:4px 0 14px; line-height:1.65; }
+  .panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px 18px; margin-bottom:12px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .panel.new { border:2px solid #3b82f6; box-shadow:0 0 0 4px rgba(59,130,246,.08); }
+  .lab { font-size:11px; font-weight:bold; color:#64748b; margin-bottom:8px; }
+  .chips { display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px; align-items:center; }
+  .chip { border-radius:8px; padding:5px 11px; font-size:12.5px; color:#475569; background:#f1f5f9; }
+  .chip.on { background:#0f172a; color:#fff; }
+  .chip.nw { outline:2px solid #3b82f6; outline-offset:1px; }
+  .sep { width:1px; height:18px; background:#e2e8f0; margin:0 4px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; min-width:920px; }
+  th { text-align:left; font-weight:normal; color:#64748b; font-size:11.5px; padding:8px; border-bottom:1px solid #e2e8f0; white-space:nowrap; background:#f8fafc; }
+  td { padding:9px 8px; border-bottom:1px solid #f1f5f9; vertical-align:top; line-height:1.5; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td small { color:#94a3b8; display:block; font-size:11px; }
+  th.hl, td.hl { background:#eff6ff; }
+  .st { font-size:11px; font-weight:bold; padding:3px 8px; border-radius:999px; white-space:nowrap; }
+  .ok { background:#dcfce7; color:#166534; } .pt { background:#fef3c7; color:#92400e; } .no { background:#f1f5f9; color:#64748b; }
+  .btn { display:inline-block; border-radius:7px; padding:2px 8px; font-size:11px; border:1px solid #cbd5e1; background:#fff; color:#334155; white-space:nowrap; }
+  .btn.blue { border-color:#c7d2fe; background:#eef2ff; color:#4338ca; font-weight:bold; }
+  .btn.pri { background:#0f172a; color:#fff; border-color:#0f172a; padding:5px 11px; font-size:12px; }
+  .ord { color:#0f172a; font-variant-numeric:tabular-nums; }
+  .mut { color:#94a3b8; } .am { color:#b45309; }
+  .tag { font-size:10.5px; font-weight:bold; padding:1px 6px; border-radius:4px; white-space:nowrap; }
+  .t-auto { background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; }
+  .note { background:#fefce8; border:1px dashed #eab308; border-radius:8px; padding:9px 12px; font-size:11.5px; color:#713f12; margin-top:10px; line-height:1.75; }
+  .note b { color:#422006; }
+  .modal { border:1px solid #cbd5e1; border-radius:12px; background:#fff; box-shadow:0 12px 32px rgba(15,23,42,.18); overflow:hidden; }
+  .modal .mh { padding:12px 16px; font-weight:bold; border-bottom:1px solid #e2e8f0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .modal .mb { padding:14px 16px; }
+  .modal .mf { padding:10px 16px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:6px; background:#f8fafc; }
+  .seg { display:flex; gap:4px; margin-left:auto; }
+  .seg span { border:1px solid #cbd5e1; border-radius:7px; padding:3px 9px; font-size:11.5px; color:#475569; font-weight:normal; }
+  .seg span.on { background:#0f172a; color:#fff; border-color:#0f172a; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; }
+  .list { border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; }
+  .list .lh { background:#f8fafc; padding:7px 10px; font-size:11.5px; color:#64748b; border-bottom:1px solid #e2e8f0; }
+  .list .li { padding:7px 10px; border-bottom:1px solid #f1f5f9; font-size:12.5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .list .li:last-child { border-bottom:none; }
+  .list .li .a { margin-left:auto; font-weight:bold; font-variant-numeric:tabular-nums; }
+  .list .li.sel { background:#eff6ff; }
+  .prev { margin-top:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 11px; font-size:12px; line-height:1.7; }
+
+  .fgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px 12px; margin-top:12px; }
+  .f label { display:block; font-size:11px; color:#64748b; margin-bottom:4px; }
+  .f .in { border:1px solid #cbd5e1; border-radius:8px; padding:7px 10px; font-size:12.5px; background:#fff; color:#0f172a; }
+  .f .in.ph { color:#94a3b8; }
+  .pick { display:flex; gap:5px; flex-wrap:wrap; }
+  .pick span { border:1px solid #cbd5e1; border-radius:8px; padding:6px 13px; font-size:12.5px; color:#475569; background:#fff; }
+  .pick span.on { background:#0f172a; color:#fff; border-color:#0f172a; font-weight:bold; }
+  .pick span.dis { background:#f1f5f9; color:#cbd5e1; border-color:#e2e8f0; }
+  .newbox { border:2px solid #3b82f6; border-radius:10px; padding:10px 12px; background:#eff6ff; margin-top:12px; }
+  .newbox .row { display:flex; gap:24px; flex-wrap:wrap; }
+  .req { color:#dc2626; }
+  .bad { background:#fee2e2; color:#991b1b; }
+  .t-warn { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; }
+  .t-none { background:#f1f5f9; color:#64748b; border:1px solid #e2e8f0; }
+  .t-src { background:#f0fdf4; color:#166534; border:1px solid #bbf7d0; }
+  .bd-card { background:#e0e7ff; color:#3730a3; } .bd-inv { background:#fae8ff; color:#86198f; } .bd-tr { background:#ccfbf1; color:#115e59; }
+
+
+  .hid { border:1px dashed #94a3b8; background:#f8fafc; border-radius:8px; padding:7px 11px; font-size:12px; color:#475569; margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .hid.new { border:2px solid #3b82f6; background:#eff6ff; }
+  .li.off { background:#f8fafc; color:#94a3b8; }
+  .kd { font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid #cbd5e1; color:#475569; background:#fff; white-space:nowrap; }
+  .kd.tx { border-color:#bfdbfe; color:#1d4ed8; background:#eff6ff; } .kd.ex { border-color:#fde68a; color:#92400e; background:#fffbeb; }
+
+
+  tr.cx td { background:#fff7ed; }
+  tr.dead td { color:#94a3b8; } tr.dead td.amt { text-decoration:line-through; }
+  .cn { background:#ffedd5; color:#9a3412; } .cw { background:#fef3c7; color:#92400e; } .cd { background:#e2e8f0; color:#475569; }
+  .tip { position:relative; display:inline-block; cursor:help; border-bottom:1px dotted #94a3b8; }
+  .tipbox { display:inline-block; margin-top:5px; background:#0f172a; color:#fff; border-radius:8px; padding:7px 10px; font-size:11.5px; line-height:1.6; font-weight:normal; white-space:normal; max-width:280px; }
+  .combo { border:1px solid #cbd5e1; border-radius:8px; background:#fff; overflow:hidden; max-width:360px; }
+  .combo .q { padding:7px 10px; border-bottom:1px solid #e2e8f0; font-size:12.5px; }
+  .combo .opt { padding:6px 10px; font-size:12.5px; color:#334155; }
+  .combo .opt.on { background:#eff6ff; color:#1d4ed8; font-weight:bold; }
+  .combo .opt mark { background:#fde68a; color:inherit; }
+  .neg { color:#b91c1c; }
+  .sub { padding-left:18px; position:relative; } .sub:before { content:"└"; position:absolute; left:4px; color:#94a3b8; }
+
+
+  .tabs { display:flex; gap:2px; border-bottom:1px solid #e2e8f0; margin-bottom:12px; flex-wrap:wrap; }
+  .tabs span { padding:8px 14px; font-size:13px; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .tabs span.on { color:#0f172a; font-weight:bold; border-color:#0f172a; }
+  .tabs span.gone { text-decoration:line-through; color:#cbd5e1; }
+  .bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .sel { border:1px solid #cbd5e1; border-radius:8px; padding:5px 9px; font-size:12.5px; background:#fff; color:#334155; }
+  .srch { border:1px solid #cbd5e1; border-radius:8px; padding:5px 10px; font-size:12.5px; background:#fff; color:#94a3b8; min-width:220px; }
+  .cnt { font-size:11px; opacity:.75; margin-left:3px; }
+  .s-un { background:#fee2e2; color:#991b1b; } .s-pp { background:#ffedd5; color:#9a3412; } .s-mw { background:#fef3c7; color:#92400e; } .s-pm { background:#e0e7ff; color:#3730a3; } .s-dn { background:#dcfce7; color:#166534; }
+  tr.open td { background:#f8fafc; }
+  .inner { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; }
+  .who { color:#64748b; font-size:11px; display:block; }
+
+
+  .lk { color:#1d4ed8; text-decoration:underline; text-decoration-style:dotted; cursor:pointer; }
+  .fbar { border:2px solid #3b82f6; border-radius:10px; padding:8px 10px; background:#eff6ff; margin-bottom:10px; }
+  .kv { display:grid; grid-template-columns:90px 1fr; gap:4px 10px; font-size:12.5px; }
+  .kv span:nth-child(odd) { color:#64748b; }
+
+
+  .combo { border:1px solid #cbd5e1; border-radius:8px; background:#fff; overflow:hidden; max-width:360px; }
+  .combo .q { padding:7px 10px; border-bottom:1px solid #e2e8f0; font-size:12.5px; }
+  .combo .opt { padding:6px 10px; font-size:12.5px; color:#334155; }
+  .combo .opt.on { background:#eff6ff; color:#1d4ed8; font-weight:bold; }
+  .combo .opt mark { background:#fde68a; color:inherit; }
+
+  .s-pr { background:#e2e8f0; color:#334155; }
+</style>
+<style>
+  .step { display:inline-block; font-size:11px; font-weight:bold; padding:2px 7px; border-radius:6px; margin-right:4px; }
+  .s-done { background:#dcfce7; color:#166534; } .s-now { background:#dbeafe; color:#1e40af; } .s-wait { background:#f1f5f9; color:#64748b; }
+  .cand { border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; margin-bottom:5px; background:#f8fafc; }
+  .cand.strong { background:#f0fdf4; border-color:#bbf7d0; }
+  .cand .r { font-size:11px; color:#475569; }
+  .kw { margin-top:5px; font-size:11.5px; color:#1e293b; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:4px 7px; }
+  .tag { font-size:11px; padding:1px 6px; border-radius:5px; background:#ede9fe; color:#5b21b6; font-weight:bold; }
+  .note { font-size:12px; color:#334155; line-height:1.7; }
+  .note b { color:#0f172a; }
+  .q { background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 14px; font-size:12.5px; line-height:1.7; }
+</style>
+<style>
+  .fold { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:bold; color:#0f172a; cursor:pointer; }
+  .fold small { font-weight:normal; color:#64748b; font-size:12px; }
+  .act { display:inline-block; font-size:11.5px; font-weight:bold; padding:1px 7px; border-radius:5px; white-space:nowrap; }
+  .a-create { background:#e0f2fe; color:#075985; } .a-update { background:#fef3c7; color:#92400e; } .a-delete { background:#fee2e2; color:#991b1b; }
+  .a-cancel { background:#ffedd5; color:#9a3412; } .a-confirm { background:#dcfce7; color:#166534; } .a-release { background:#f1f5f9; color:#334155; }
+  .gone { color:#64748b; text-decoration:line-through; }
+  .diff b { color:#b45309; }
+</style>
+</head>
+<body><div class="frame">
+<h1>주문 상세 › 결제 기록 이력 시안</h1>
+<p class="desc">2026-11-30 · 주문 상세의 "결제 내역" 아래에 접이식 칸을 하나 둔다(지금의 "변경 이력" 칸과 같은 모양). 결제 확인 › 전체 현황에서 주문 줄을 펼쳐도 같은 표를 보여 준다. 파란 테두리 = 새로 생기는 부분. 데이터는 예시.</p>
+
+<h2>1. 주문 상세 — 접힌 상태</h2>
+<div class="panel new">
+  <div class="fold">▸ 결제 기록 이력 <small>7건 · 마지막 11-28 15:02 김주연 수정</small></div>
+</div>
+
+<h2>2. 펼친 상태</h2>
+<div class="panel new">
+  <div class="fold" style="margin-bottom:8px">▾ 결제 기록 이력 <small>7건 · 최근 것이 위</small></div>
+  <div class="chips"><span class="chip on">전체</span><span class="chip">수정 · 삭제 · 취소만</span><span class="chip">매칭 확정 · 해제만</span></div>
+  <div class="scroll"><table>
+    <tr><th>시각</th><th>사람</th><th>동작</th><th>결제 기록</th><th>내용</th><th>사유</th></tr>
+    <tr><td>11-28 15:02</td><td>김주연</td><td><span class="act a-update">수정</span></td><td>카드 11-12</td>
+      <td class="diff">카드결제(단말기 · 과세) 11-12 <b>100,000원</b> → 카드결제(단말기 · 과세) 11-12 <b>110,000원</b></td><td>금액 오기재</td></tr>
+    <tr><td>11-27 10:40</td><td>오철준</td><td><span class="act a-release">매칭 해제</span></td><td>카드 11-12</td>
+      <td>매칭 해제</td><td>금액을 잘못 배분</td></tr>
+    <tr><td>11-26 17:15</td><td>오철준</td><td><span class="act a-confirm">매칭 확정</span></td><td>카드 11-12</td>
+      <td>카드 매출 2026-11-12 100,000원</td><td>-</td></tr>
+    <tr><td>11-20 09:12</td><td>김보현</td><td><span class="act a-cancel">취소</span></td><td>계좌이체 11-18</td>
+      <td>계좌이체 300,000원 중 50,000원 취소 (11-20)</td><td>주문 취소 · 반품</td></tr>
+    <tr><td>11-19 11:03</td><td>김보현</td><td><span class="act a-delete">삭제</span></td><td class="gone">계산서 11-18</td>
+      <td>계산서 발행(과세) 11-18 300,000원</td><td>수단 오기재</td></tr>
+    <tr><td>11-18 16:20</td><td>김보현</td><td><span class="act a-create">입력</span></td><td>계좌이체 11-18</td>
+      <td>계좌이체 11-18 300,000원</td><td>-</td></tr>
+    <tr><td>11-12 14:00</td><td>김주연</td><td><span class="act a-create">입력</span></td><td>카드 11-12</td>
+      <td>카드결제(단말기 · 과세) 11-12 100,000원 · 주문 2건</td><td>-</td></tr>
+  </table></div>
+  <p class="note" style="margin-top:8px">삭제된 기록은 "결제 기록" 칸에 줄을 그어 표시. 결제 1건이 주문 여러 건을 묶었으면 어느 주문에서 열어도 같은 이력이 보인다.</p>
+</div>
+
+<h2>3. 결제 확인 › 전체 현황 — 주문 줄 펼침</h2>
+<div class="panel new"><p class="note">지금 펼치면 보이는 "결제 기록 · 매칭 내역" 아래에 같은 표(최근 10건 + "주문 상세에서 전체 보기")를 붙인다.</p></div>
+
+<h2>저장 (마이그레이션 1311)</h2>
+<div class="panel"><p class="note">
+이력 표(<code>order_payment_record_logs</code>)에 <b>주문 칸(order_ids)</b>을 더한다 — 기록을 지우면 기록 ↔ 주문 연결도 함께 지워져, 지금은 삭제 이력이 어느 주문 것인지 알 수 없다.<br>
+앞으로 남기는 이력은 주문 칸을 함께 저장. 지금 남아 있는 기록의 과거 이력은 마이그레이션이 채운다. <b>이미 지운 기록의 이력은 주문을 알 수 없어 채우지 못한다</b>(DB에는 남음).<br>
+마이그레이션 실행 전에도 화면은 동작한다 — 남아 있는 기록의 이력만 보인다.
+</p></div>
+</div></body></html>

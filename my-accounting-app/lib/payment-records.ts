@@ -150,12 +150,20 @@ export function validateRecordInput(raw: unknown, requireKind = false): RecordIn
 }
 
 export type Reason = { code: string; text: string }
-export async function writeLog(admin: SupabaseClient, recordId: string, action: string, editor: Editor, detail: string | null, reason?: Reason | null) {
-  await admin.from('order_payment_record_logs').insert({
+// orderIds: 이 기록이 묶은 주문들(1311 — 기록이 지워져도 주문 기준으로 이력을 찾는다). 안 주면 지금 연결에서 읽는다(삭제는 지우기 전에 읽어 넘길 것)
+export async function writeLog(admin: SupabaseClient, recordId: string, action: string, editor: Editor, detail: string | null, reason?: Reason | null, orderIds?: string[]) {
+  let ids = orderIds
+  if (!ids) {
+    const { data } = await admin.from('order_payment_record_orders').select('order_id').eq('record_id', recordId)
+    ids = Array.from(new Set((data ?? []).map(r => r.order_id as string)))
+  }
+  const row = {
     record_id: recordId, action, employee_id: editor.employeeId, employee_name: editor.employeeName,
     detail: reason ? [detail, `사유: ${reason.text}`].filter(Boolean).join(' · ') : detail,
     ...(reason ? { reason_code: reason.code, reason_text: reason.text } : {}),   // 사유 칸(1305) — 없는 환경에서는 사유를 넘기지 않는다
-  })
+  }
+  const { error } = await admin.from('order_payment_record_logs').insert({ ...row, ...(ids.length ? { order_ids: ids } : {}) })
+  if (error && /order_ids/.test(error.message)) await admin.from('order_payment_record_logs').insert(row)   // 1311 미적용
 }
 
 const summaryOf = (i: { method: PayMethod; pay_date: string; amount: number; card_entry?: CardEntry | null; vat_kind?: RecVat | null }, orderCount: number) =>
@@ -290,9 +298,12 @@ export async function updateRecord(admin: SupabaseClient, recordId: string, inpu
 export async function deleteRecord(admin: SupabaseClient, recordId: string, editor: Editor, reason?: Reason | null): Promise<{ error: string } | { ok: true }> {
   const cur = await loadPendingRecord(admin, recordId)
   if ('error' in cur) return cur
+  // 지우면 주문 연결도 사라지므로 먼저 읽어 이력에 남긴다 (1311)
+  const { data: links } = await admin.from('order_payment_record_orders').select('order_id').eq('record_id', recordId)
+  const orderIds = Array.from(new Set((links ?? []).map(r => r.order_id as string)))
   const { error } = await admin.from('order_payment_records').delete().eq('id', recordId).is('confirmed_at', null)
   if (error) return { error: errMsg(error.message) }
-  await writeLog(admin, recordId, 'delete', editor, summaryOf(cur.rec, 0), reason)
+  await writeLog(admin, recordId, 'delete', editor, summaryOf(cur.rec, 0), reason, orderIds)
   return { ok: true }
 }
 
