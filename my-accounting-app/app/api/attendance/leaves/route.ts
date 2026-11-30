@@ -199,6 +199,10 @@ export async function POST(req: NextRequest) {
   const myName = me.employeeName ?? '직원'
 
   if (action === 'request') {
+    // 아르바이트는 휴가 신청 대상이 아니다 (2026-11-30 사용자 결정 — 근태 · 휴가 화면의 휴가 탭도 숨김)
+    if (me.employmentType === 'parttime') {
+      return NextResponse.json({ error: '아르바이트는 휴가 신청 대상이 아닙니다. 근무 일정 조정은 인사 · 총무에 문의하세요.' }, { status: 403 })
+    }
     const leaveType = str('leave_type') as LeaveType
     const start = str('start_date')
     const end = str('end_date')
