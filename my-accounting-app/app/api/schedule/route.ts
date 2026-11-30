@@ -3,6 +3,7 @@ import { can } from '@/lib/permissions'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { pathAccessible } from '@/lib/area-shell'
+import { eventsAsSchedule, loadEvents, viewerOf } from '@/lib/schedule-events-server'
 import {
   kstToday, leaveDays, leavePeriodText, monthRange,
   type AttendanceLeave, type HolidayMap, type LeaveType,
@@ -113,6 +114,7 @@ export async function GET(req: NextRequest) {
     }
     for (const l of leaveRows) {
       events.push({
+        mine: l.employee_id === me.employeeId,
         kind: l.status === 'approved' ? 'leave' : 'leave_pending',
         date: l.start_date as string,
         endDate: l.end_date as string,
@@ -138,17 +140,22 @@ export async function GET(req: NextRequest) {
     events.push(...loanPayments(((loansRes?.data ?? []) as LoanRow[]), month, holidays))
   }
 
+  // 직접 등록 일정(1500) — 보는 사람에게 공개된 것만. 미적용이면 비움(eventsReady=false)
+  const evRes = await loadEvents(admin, viewerOf(me), { from: mStart, to: mEnd, includeCancelled: true })
+  events.push(...eventsAsSchedule(evRes.events))
+
   // 원본 화면 링크 — 보는 사람이 들어갈 수 있는 화면만 붙인다
   const okHref = new Map<string, boolean>()
   for (const ev of events) {
     const h = SOURCE_HREF[ev.kind]
-    if (!h) continue
+    if (!h || ev.eventId) continue   // 직접 등록 일정은 상세 창이 원본
     if (!okHref.has(h)) okHref.set(h, pathAccessible(me, h))
     if (okHref.get(h)) ev.href = h
   }
 
   return NextResponse.json({
     month, today: kstToday(), holidays, events, showMoney, birthdayReady,
+    eventsReady: evRes.ready, canCreate: me.employmentType !== 'parttime' && !!me.employeeId,
     holidayYearCount: Object.keys(holidays).length,
   })
 }

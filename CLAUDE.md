@@ -120,7 +120,8 @@
   매칭 · 해제 이력(1307 적용 2026-11-18): 손으로 수금 매칭을 저장할 때는 `lib/match-log.ts` `insertMatches`(누가 · 언제 + 이력)를 쓰고, 해제는 사유(`release` 항목) 필수 + `logUnmatch`. **수금 매칭 · 계산서 연결 · 계산서 입금(매출) · 선결제 사용을 푸는 조작은 모두 사유를 받는다**(화면은 `useReasonDialog`))** /
   **`1400번대` 재고 관리 트랙(인수인계: docs/inventory-track.md — 선매입 재고 · 부자재 · 비품. 1400 · 1401(확인 필요 처리 기록) 적용 2026-11-23. 주문 품목 행 재고 칸 `stock_role` + 재고 원가 `stock_cost`(선입선출, 저장 시 고정). `purchase_total` = 매입처에 줄 돈(뜻 불변), **마진 원가는 `lib/stock-cost.ts` `marginCostOf`(매입합계 + 재고 원가, 선매입 입고 행 제외)를 거칠 것**. 화면 `/orders/stock`(선매입 재고 · 샘플 재고 탭))** /
   **`1500번대` 스케줄러 트랙(인수인계: docs/scheduler-track.md — 스케줄 `/hr/schedule` 캘린더 · 관리 · 일정 등록, 2026-11-30 인사·총무 트랙에서 분리.
-  기존 스케줄 마이그레이션 202 · 203은 원래 번호 유지. 스케줄 전용으로 날짜를 저장하지 않고 원본에서 파생 — 일정 상세의 원본 링크는 `lib/schedule.ts` `SOURCE_HREF`)** /
+  기존 스케줄 마이그레이션 202 · 203은 원래 번호 유지. 스케줄 전용으로 날짜를 저장하지 않고 원본에서 파생 — 일정 상세의 원본 링크는 `lib/schedule.ts` `SOURCE_HREF`.
+  직접 등록 일정 `schedule_events`(1500, 실행 대기) · 내 일정 `/me/schedule` · 예약 알림 크론 `/api/schedule/cron`(08:00~18:00 10분 간격 — 배포 1주 뒤 Vercel · Supabase 사용량 점검). 공개 범위 · 수정 권한은 `lib/schedule-events.ts` `canSeeEvent` · `canEditEvent`)** /
   새 트랙은 다음 100번대를 사용(1100번대는 회의록 트랙이 사용 예정).
 - 원본 데이터 재적재(ERP 주문 정리본 교체, 2026-10-21 결정 — 마이그레이션 없음, 데이터 작업만):
   docs/erp-reload-track.md. **별도 세션에서 진행**(인수인계 섹션 참고). 2026-10-26 결정: 과거 내역은 재입력하지 않고 **전부 삭제 후

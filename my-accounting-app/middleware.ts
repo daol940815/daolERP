@@ -51,6 +51,8 @@ export async function middleware(request: NextRequest) {
 
   // Vercel Cron 호출(아침 09:00 PC 알림) — 로그인 세션이 없다. 라우트가 CRON_SECRET 으로 직접 검사한다. (업무요청 트랙 ⑦)
   if (pathname === '/api/push/cron') return NextResponse.next()
+  // 일정 예약 알림(스케줄러 1500, 08:00~18:00 10분마다) — 같은 방식으로 라우트가 CRON_SECRET 을 검사한다
+  if (pathname === '/api/schedule/cron') return NextResponse.next()
   request.headers.set('x-pathname', pathname + search)
 
   // 응답 객체를 먼저 생성 (쿠키 설정을 위해 필요)

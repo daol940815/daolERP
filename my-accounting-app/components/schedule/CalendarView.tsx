@@ -4,6 +4,9 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card, btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { useNotifRefresh } from '@/lib/use-notif-refresh'
+import EventFormModal from '@/components/schedule/EventFormModal'
+import EventDetailModal from '@/components/schedule/EventDetailModal'
+import type { EventView } from '@/lib/schedule-events'
 import {
   DOW_LABEL, addDays, dayOfWeek, kstMonthNow, monthDates, monthRange,
   type HolidayMap,
@@ -17,6 +20,8 @@ import {
 // 한 달력에서 본다. 조회 전용 — 각 항목은 원래 쓰던 화면에서 입력하고, 상세의 "원본 보기"로 그 화면에 간다.
 // 자금 항목(대출·세무·finance_only 규칙)은 회계 조회 권한자에게만 내려온다(서버에서 제외).
 // 휴가 승인 등으로 알림 결과가 바뀌면 useNotifRefresh 로 다시 읽는다(자체 폴링 없음).
+// 직접 등록 일정(1500): 일정 줄을 누르면 상세 창, 빈 날짜를 두 번 누르면 등록 창. 인사 · 총무(/hr/schedule)와
+// 내 일정(/me/schedule)이 같은 부품을 쓰고 api 만 다르다(보이는 범위는 서버가 정한다).
 
 interface Res {
   month: string
@@ -24,6 +29,9 @@ interface Res {
   holidays: HolidayMap
   events: ScheduleEvent[]
   showMoney: boolean
+  eventsReady?: boolean
+  canCreate?: boolean
+  myId?: string | null
 }
 
 const COLOR: Record<ScheduleKind, string> = {
@@ -36,6 +44,8 @@ const COLOR: Record<ScheduleKind, string> = {
   company: 'bg-emerald-100 text-emerald-700',
   meeting: 'bg-orange-100 text-orange-700',
   other: 'bg-slate-100 text-slate-700',
+  visit: 'bg-teal-100 text-teal-700',
+  education: 'bg-indigo-100 text-indigo-700',
   birthday: 'bg-fuchsia-100 text-fuchsia-700',
   holiday: 'bg-rose-100 text-rose-600',
 }
@@ -43,16 +53,22 @@ const DOT: Record<ScheduleKind, string> = {
   leave: 'bg-red-500', leave_pending: 'bg-red-200', parttime: 'bg-violet-500',
   loan: 'bg-amber-500', payroll: 'bg-yellow-500', tax: 'bg-sky-500',
   company: 'bg-emerald-500', meeting: 'bg-orange-500', other: 'bg-slate-400',
+  visit: 'bg-teal-500', education: 'bg-indigo-500',
   birthday: 'bg-fuchsia-500', holiday: 'bg-rose-300',
 }
 // 자금 항목 — 회계 권한이 없으면 서버가 아예 안 보내므로 칩도 숨긴다
 const MONEY_KINDS: ScheduleKind[] = ['loan', 'tax']
 const ALL_KINDS: ScheduleKind[] = [
-  'leave', 'leave_pending', 'birthday', 'meeting', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
+  'leave', 'leave_pending', 'birthday', 'meeting', 'visit', 'education', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
 ]
+const CANCEL_CLS = 'bg-slate-100 text-slate-500 line-through'
 const won = (n: number) => n.toLocaleString('ko-KR')
 
-export default function CalendarTab() {
+export default function CalendarView({ api = '/api/schedule', initialEventId, myId }: {
+  api?: string                 // /api/schedule (인사 · 총무 · 경영 현황) | /api/me/schedule (내 일정)
+  initialEventId?: string      // 알림을 눌러 들어오면 그 일정 상세를 연다
+  myId?: string | null
+}) {
   const [data, setData] = useState<Res | null>(null)
   const [month, setMonth] = useState(kstMonthNow())
   const [loading, setLoading] = useState(true)
@@ -60,17 +76,21 @@ export default function CalendarTab() {
   const [off, setOff] = useState<ScheduleKind[]>([])          // 꺼둔 항목
   const [view, setView] = useState<'month' | 'timeline'>('month')
   const [pickDate, setPickDate] = useState<string | null>(null)
+  const [showCancelled, setShowCancelled] = useState(false)
+  const [mineOnly, setMineOnly] = useState(false)
+  const [detailId, setDetailId] = useState<string | null>(initialEventId ?? null)
+  const [form, setForm] = useState<{ initial?: EventView | null; date?: string | null } | null>(null)
 
   // quiet = 자동 갱신(로딩 표시 · 선택한 날짜를 건드리지 않음)
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
-    const res = await fetch(`/api/schedule?month=${month}`)
+    const res = await fetch(`${api}?month=${month}`)
     const json = await res.json().catch(() => ({}))
     if (!quiet) setLoading(false)
     if (!res.ok) { if (!quiet) setError(json.error ?? '조회 실패'); return }
     setError(null); setData(json)
     if (!quiet) setPickDate(null)
-  }, [month])
+  }, [month, api])
   useEffect(() => { load() }, [load])
   useNotifRefresh(() => load(true))
 
@@ -78,14 +98,15 @@ export default function CalendarTab() {
     setOff(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
 
   const shown = useMemo(
-    () => (data?.events ?? []).filter(e => !off.includes(e.kind)),
-    [data, off])
+    () => (data?.events ?? []).filter(e => !off.includes(e.kind)
+      && (showCancelled || !e.cancelled) && (!mineOnly || e.mine || e.kind === 'holiday')),
+    [data, off, showCancelled, mineOnly])
   const byDate = useMemo(
     () => data ? spreadByDate(shown, data.month, data.holidays) : {},
     [shown, data])
   const counts = useMemo(() => {
     const c: Partial<Record<ScheduleKind, number>> = {}
-    for (const e of data?.events ?? []) c[e.kind] = (c[e.kind] ?? 0) + 1
+    for (const e of data?.events ?? []) if (!e.cancelled) c[e.kind] = (c[e.kind] ?? 0) + 1
     return c
   }, [data])
 
@@ -107,7 +128,12 @@ export default function CalendarTab() {
   }
 
   const label = (e: ScheduleEvent) =>
-    `${e.who ? `${e.who} · ` : ''}${e.title}${e.amount ? ` ${won(e.amount)}` : ''}`
+    `${e.time ? `${e.time} ` : ''}${e.who ? `${e.who} · ` : ''}${e.title}${e.amount ? ` ${won(e.amount)}` : ''}`
+  const cancelledCount = (data?.events ?? []).filter(e => e.cancelled).length
+  const canCreate = !!data?.canCreate && data.eventsReady !== false
+  const openCreate = (date?: string | null) => setForm({ date: date ?? pickDate ?? data?.today ?? null })
+  const openEdit = async (ev: EventView) => { setDetailId(null); setForm({ initial: ev }) }
+  const chipColor = (e: ScheduleEvent) => e.cancelled ? CANCEL_CLS : COLOR[e.kind]
 
   // 월 캘린더 칸 — 앞뒤 빈칸을 채워 7열을 맞춘다
   const cells = useMemo(() => {
@@ -138,7 +164,15 @@ export default function CalendarTab() {
           <button onClick={() => setView('timeline')}
             className={`px-3 py-1.5 ${view === 'timeline' ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'}`}>기간 타임라인</button>
         </div>
+        {canCreate && (
+          <button onClick={() => openCreate()} className={btnCls('primary', 'md', 'ml-auto')}>+ 일정 등록</button>
+        )}
       </div>
+      {data && data.eventsReady === false && (
+        <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-900 text-sm rounded-lg">
+          직접 등록 일정은 1500 마이그레이션 실행 후 쓸 수 있습니다. 지금은 기존 항목만 보입니다.
+        </div>
+      )}
 
       {error && <div className="my-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
 
@@ -157,6 +191,12 @@ export default function CalendarTab() {
             </button>
           )
         })}
+        {cancelledCount > 0 && (
+          <button onClick={() => setShowCancelled(v => !v)} className={chipCls(showCancelled)}>
+            <span className="w-2 h-2 rounded-sm bg-slate-300" />취소된 일정 {cancelledCount}
+          </button>
+        )}
+        <button onClick={() => setMineOnly(v => !v)} className={chipCls(mineOnly)}>내 일정만</button>
       </div>
 
       {loading ? <div className="text-center py-20 text-slate-500">로딩 중...</div> : data && (
@@ -175,7 +215,9 @@ export default function CalendarTab() {
                     const hol = data.holidays[date]
                     const evs = (byDate[date] ?? []).slice().sort(sortEvents)
                     return (
-                      <button key={date} onClick={() => setPickDate(date === pickDate ? null : date)}
+                      <div key={date} role="button" tabIndex={0}
+                        onClick={() => setPickDate(date === pickDate ? null : date)}
+                        onDoubleClick={() => { if (canCreate) openCreate(date) }}
                         className={`min-h-[86px] text-left rounded-lg border p-1.5 transition-colors ${
                           date === pickDate ? 'border-slate-900 ring-1 ring-slate-900'
                           : hol ? 'bg-rose-50 border-rose-200'
@@ -188,7 +230,9 @@ export default function CalendarTab() {
                           {hol && <span className="text-xs text-rose-600 font-medium truncate">{hol}</span>}
                         </div>
                         {evs.filter(e => e.kind !== 'holiday').slice(0, 3).map((e, j) => (
-                          <span key={j} className={`block rounded px-1 py-0.5 mt-0.5 text-xs truncate ${COLOR[e.kind]}`}>
+                          <span key={j}
+                            onClick={ev => { if (e.eventId) { ev.stopPropagation(); setDetailId(e.eventId) } }}
+                            className={`block rounded px-1 py-0.5 mt-0.5 text-xs truncate ${chipColor(e)} ${e.eventId ? 'cursor-pointer hover:ring-1 hover:ring-slate-400' : ''}`}>
                             {label(e)}
                           </span>
                         ))}
@@ -197,17 +241,17 @@ export default function CalendarTab() {
                             +{evs.filter(e => e.kind !== 'holiday').length - 3}건
                           </span>
                         )}
-                      </button>
+                      </div>
                     )
                   })}
                 </div>
                 <p className="text-xs text-slate-500 mt-2">
-                  날짜를 누르면 오른쪽에 그날 상세가 열리고, 상세의 ‘원본 보기’로 그 일정을 입력한 화면에 갑니다.
+                  날짜를 누르면 오른쪽에 그날 상세가 열리고, 직접 등록한 일정은 일정 줄을 누르면 상세 창이 열립니다{canCreate ? '(빈 날짜를 두 번 누르면 그 날짜로 등록)' : ''}. 상세의 ‘원본 보기’로 그 일정을 입력한 화면에 갑니다.
                   세무 마감 · 대출 상환일이 주말 · 공휴일이면 다음 영업일로, 급여일은 직전 영업일로 옮겨 표시하고 원래 기한을 함께 적습니다.
                 </p>
               </>
             ) : (
-              <Timeline data={data} events={shown} />
+              <Timeline data={data} events={shown} onPick={setDetailId} />
             )}
           </Card>
 
@@ -225,10 +269,11 @@ export default function CalendarTab() {
               )}
               <div className="mt-2 space-y-1.5">
                 {pickEvents.filter(e => e.kind !== 'holiday').map((e, i) => (
-                  <div key={i} className="border border-slate-200 rounded-lg px-2.5 py-1.5">
+                  <div key={i} onClick={() => { if (e.eventId) setDetailId(e.eventId) }}
+                    className={`border rounded-lg px-2.5 py-1.5 ${e.eventId ? 'border-slate-300 cursor-pointer hover:border-blue-500 hover:bg-blue-50' : 'border-slate-200'}`}>
                     <div className="flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-sm ${DOT[e.kind]}`} />
-                      <span className="text-xs font-medium">{e.who ? `${e.who} · ` : ''}{e.title}</span>
+                      <span className={`w-2 h-2 rounded-sm ${e.cancelled ? 'bg-slate-300' : DOT[e.kind]}`} />
+                      <span className={`text-xs font-medium ${e.cancelled ? 'line-through text-slate-500' : ''}`}>{e.time ? <b className="mr-1">{e.time}</b> : null}{e.who ? `${e.who} · ` : ''}{e.title}</span>
                       {e.amount != null && (
                         <span className="ml-auto text-xs tabular-nums font-semibold">{won(e.amount)}</span>
                       )}
@@ -249,10 +294,11 @@ export default function CalendarTab() {
               <h2 className="font-bold text-slate-900 text-sm">다가오는 일정 <span className="text-xs font-normal text-slate-500">2주</span></h2>
               <div className="mt-2 space-y-1.5">
                 {upcoming.filter(u => u.ev.kind !== 'holiday').map((u, i) => (
-                  <div key={i} className="flex items-center gap-1.5 text-xs">
+                  <div key={i} onClick={() => { if (u.ev.eventId) setDetailId(u.ev.eventId) }}
+                    className={`flex items-center gap-1.5 text-xs ${u.ev.eventId ? 'cursor-pointer hover:text-blue-700' : ''}`}>
                     <span className="tabular-nums text-slate-500 w-10 shrink-0">{u.date.slice(5)}</span>
-                    <span className={`w-2 h-2 rounded-sm shrink-0 ${DOT[u.ev.kind]}`} />
-                    <span className="truncate">{u.ev.who ? `${u.ev.who} · ` : ''}{u.ev.title}</span>
+                    <span className={`w-2 h-2 rounded-sm shrink-0 ${u.ev.cancelled ? 'bg-slate-300' : DOT[u.ev.kind]}`} />
+                    <span className={`truncate ${u.ev.cancelled ? 'line-through text-slate-500' : ''}`}>{u.ev.time ? `${u.ev.time} ` : ''}{u.ev.who ? `${u.ev.who} · ` : ''}{u.ev.title}</span>
                     {u.ev.amount != null && (
                       <span className="ml-auto tabular-nums text-slate-700 shrink-0">{won(u.ev.amount)}</span>
                     )}
@@ -266,12 +312,21 @@ export default function CalendarTab() {
           </Card>
         </div>
       )}
+
+      {detailId && (
+        <EventDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={() => load(true)} onEdit={openEdit} />
+      )}
+      {form && (
+        <EventFormModal initial={form.initial} date={form.date} myId={data?.myId ?? myId}
+          onClose={() => setForm(null)}
+          onSaved={id => { setForm(null); load(true); if (id) setDetailId(id) }} />
+      )}
     </div>
   )
 }
 
 // 기간 타임라인 — 사람·항목을 행으로 놓고 기간을 막대로. 연속 휴가·아르바이트 기간 확인용
-function Timeline({ data, events }: { data: Res; events: ScheduleEvent[] }) {
+function Timeline({ data, events, onPick }: { data: Res; events: ScheduleEvent[]; onPick: (id: string) => void }) {
   const dates = monthDates(data.month)
   const last = dates.length
   const col = (d: string) => Number(d.slice(8, 10))
@@ -321,7 +376,8 @@ function Timeline({ data, events }: { data: Res; events: ScheduleEvent[] }) {
                   const en = col(b > dates[last - 1] ? dates[last - 1] : b)
                   return (
                     <div key={`${i}-${j}`}
-                      className={`absolute top-1 h-5 rounded text-xs leading-5 px-1.5 truncate ${COLOR[e.kind]}`}
+                      onClick={() => { if (e.eventId) onPick(e.eventId) }}
+                      className={`absolute top-1 h-5 rounded text-xs leading-5 px-1.5 truncate ${e.cancelled ? CANCEL_CLS : COLOR[e.kind]} ${e.eventId ? 'cursor-pointer' : ''}`}
                       style={{ left: `${((s - 1) / last) * 100}%`, width: `${((en - s + 1) / last) * 100}%` }}
                       title={`${e.title}${e.note ? ` — ${e.note}` : ''}`}>
                       {e.title}

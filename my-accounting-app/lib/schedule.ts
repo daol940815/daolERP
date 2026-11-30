@@ -19,11 +19,14 @@ export type ScheduleKind =
   | 'birthday'       // 직원 생일 (employees.birth_date, 203) — 월·일만, 연도 비노출
   // 아래 5개는 관리 규칙(schedule_rules)의 category 를 그대로 쓴다
   | 'payroll' | 'tax' | 'company' | 'meeting' | 'other'
+  // 직접 등록 일정(schedule_events, 1500)의 구분 중 규칙에 없는 것 — 회의 · 회사 행사 · 기타는 위 종류를 같이 쓴다
+  | 'visit' | 'education'
 
 export const KIND_LABEL: Record<ScheduleKind, string> = {
   holiday: '공휴일', leave: '휴가', leave_pending: '휴가(대기)',
   parttime: '아르바이트', loan: '대출 상환', birthday: '생일',
-  payroll: '급여·지급', tax: '세무 마감', company: '회사 행사', meeting: '외근·회의', other: '기타',
+  payroll: '급여·지급', tax: '세무 마감', company: '회사 행사', meeting: '회의', other: '기타',
+  visit: '외근·방문', education: '교육',
 }
 
 /** 관리 탭에서 등록·수정하는 종류 (schedule_rules.category) */
@@ -40,6 +43,10 @@ export interface ScheduleEvent {
   note?: string | null       // 원래 기한 등 보조 설명
   workDaysOnly?: boolean     // 기간 중 근무일 칸에만 표시 (휴가 — 주말·공휴일은 휴가가 아니다, 2026-11-04)
   href?: string | null       // 원본 화면(드릴다운) — 서버가 보는 사람의 접근 가능 여부를 확인하고 붙인다
+  eventId?: string           // 직접 등록 일정(1500) — 누르면 상세 창
+  time?: string | null       // 시작 시각 'HH:MM' (직접 등록 일정)
+  cancelled?: boolean        // 취소된 직접 등록 일정 (기본 숨김)
+  mine?: boolean             // 내가 등록 · 관련된 일정, 내 휴가 ("내 일정만" 칩)
 }
 
 /** 일정 종류별 원본 화면. 서버에서 pathAccessible 로 걸러 붙인다(접근 못 하는 화면 링크는 주지 않음). */
@@ -51,7 +58,7 @@ export const SOURCE_HREF: Partial<Record<ScheduleKind, string>> = {
   meeting: '/hr/schedule?tab=rules', other: '/hr/schedule?tab=rules',
 }
 export const SOURCE_LABEL: Record<string, string> = {
-  '/hr/leaves': '휴가 목록', '/employees': '직원 · 계정 · 권한', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
+  '/hr/leaves': '휴가 목록', '/hr/attendance?tab=leave': '근태 · 휴가', '/hr/attendance': '근태 · 휴가', '/employees': '직원 · 계정 · 권한', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
 }
 
 /** 기간형 일정을 실제로 그릴 구간들 — workDaysOnly 면 주말·공휴일에서 끊는다 */
@@ -245,7 +252,8 @@ export function spreadByDate(
 
 /** 표시 우선순위 — 칸이 좁을 때 앞에 오는 순서 */
 const ORDER: ScheduleKind[] = [
-  'leave', 'leave_pending', 'birthday', 'meeting', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
+  'leave', 'leave_pending', 'birthday', 'meeting', 'visit', 'education', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
 ]
+/** 같은 날이면 종일 · 기간 일정이 먼저, 시각 있는 일정은 시각 순, 그다음 종류 순 */
 export const sortEvents = (a: ScheduleEvent, b: ScheduleEvent) =>
-  ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)
+  (a.time ? 1 : 0) - (b.time ? 1 : 0) || (a.time ?? '').localeCompare(b.time ?? '') || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)
