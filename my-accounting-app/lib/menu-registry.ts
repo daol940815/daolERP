@@ -21,6 +21,8 @@ export interface MenuItem {
   exact?: boolean         // 활성 판정을 정확 일치로
   // 그룹과 다른 권한이 필요한 항목 (예: 내 업무 그룹의 '내 고객'은 고객 권한 필요)
   requires?: GroupKey
+  // 아르바이트(employment_type=parttime)에게 숨기고 주소 접근도 막는 항목 (2026-11-30 휴가 목록)
+  noParttime?: boolean
 }
 
 // 그룹 소속 영역. 'all' = 모든 영역 사이드바에 나오는 공통 그룹(내 업무 — 2026-10-01: 회계·재무·인사·총무만 보는
@@ -46,7 +48,7 @@ export const MENU: MenuGroup[] = [
     { label: '영업일지', href: '/me/journal' },
     { label: '업무일지', href: '/me/worklog' },
     { label: '근태 · 휴가', href: '/hr/attendance' },
-    { label: '휴가 목록', href: '/hr/leaves' },   // 전 직원 휴가 + 3단계 결재 (2026-11-04, 옛 /hr/approvals 통합)
+    { label: '휴가 목록', href: '/hr/leaves', noParttime: true },   // 전 직원 휴가 + 3단계 결재 (2026-11-04, 옛 /hr/approvals 통합)
   ]},
   { key: 'customers', area: 'sales', label: '거래처 관리', items: [
     // 고객 관리(거래처 담당자, /sales-hub/contacts)는 매출처 관리 안의 [지점 기준|고객 기준] 토글로 진입
@@ -115,7 +117,7 @@ export const MENU: MenuGroup[] = [
   { key: 'hr', area: 'hr', label: '인사 · 총무', items: [
     { label: '직원 · 계정 · 권한', href: '/employees' },
     { label: '근태 현황', href: '/hr/admin' },
-    { label: '휴가 목록', href: '/hr/leaves' },
+    { label: '휴가 목록', href: '/hr/leaves', noParttime: true },
     { label: '연차 관리', href: '/hr/leave-balance' },   // 부여 · 사용 · 잔여 (207, 2026-11-18)
     { label: '스케줄', href: '/hr/schedule' },
   ]},
@@ -138,6 +140,16 @@ export const MENU: MenuGroup[] = [
 // 메뉴에 없는 경로(드릴다운 /source/…, 상세 /orders/[id] 등)는 접두가 가장 긴 항목을 따른다.
 // 'all' 그룹의 경로는 네 영역 모두에 속한다 — 어느 영역에서 들어가도 그 영역에 머문다.
 const expandArea = (area: MenuArea): AreaKey[] => area === 'all' ? AREAS.map(a => a.key) : [area]
+
+/** 아르바이트에게 막힌 경로인지 — noParttime 항목의 경로(와 하위 경로) */
+export function parttimeBlockedPath(pathname: string): boolean {
+  const path = pathname.split('?')[0]
+  return MENU.some(g => g.items.some(it => {
+    if (!it.noParttime) return false
+    const base = (it.prefix ?? it.href).split('?')[0]
+    return path === base || path.startsWith(base + '/')
+  }))
+}
 
 export function ownersOf(pathname: string): { area: AreaKey; group: MenuGroupKey }[] {
   const path = pathname.split('?')[0]

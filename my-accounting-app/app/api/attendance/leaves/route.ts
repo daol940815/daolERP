@@ -71,6 +71,10 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams
   const scope = sp.get('scope') === 'all' ? 'all' : 'self'
+  // 아르바이트는 전 직원 휴가 목록을 보지 않는다 (2026-11-30 사용자 결정 — 휴가 목록 메뉴 · 화면도 막음)
+  if (scope === 'all' && me.employmentType === 'parttime') {
+    return NextResponse.json({ error: '아르바이트는 휴가 목록을 볼 수 없습니다.' }, { status: 403 })
+  }
   const status = sp.get('status')
   const from = DATE_RE.test(sp.get('from') ?? '') ? sp.get('from') : null
   const to = DATE_RE.test(sp.get('to') ?? '') ? sp.get('to') : null
