@@ -151,6 +151,8 @@
 - 빌드 검증: `cd my-accounting-app && npm run build` (통과 후에만 커밋. `npx next build`는 도움말 검사를 건너뛰므로 쓰지 말 것)
 - 브랜치에서 작업 → main에 `--no-ff` 병합 → push → Vercel 자동배포.
   병행 세션이 있으므로 main 병합 전 원격 main을 먼저 pull/rebase 할 것.
+- **Vercel 빌드는 유료(Pro, 2026-11-16~)**: 작업 브랜치(`claude/**`) 미리보기 배포는 꺼져 있고(main만 배포), 앱 폴더(`my-accounting-app/`)가
+  안 바뀐 병합(문서만)은 빌드를 건너뛴다(`vercel.json` ignoreCommand). 문서 기록은 가능하면 코드 병합과 한 번에 올릴 것. docs/hosting-track.md.
 - Vercel 함수 리전은 서울(icn1) 고정 (`my-accounting-app/vercel.json`) — Supabase가
   ap-northeast-2에 있어 리전을 바꾸면 로딩이 수 초 느려진다.
 - Supabase 서비스 키는 저장소에 없다. DB 직접 조회가 필요하면 사용자에게 요청
