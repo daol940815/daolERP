@@ -21,7 +21,7 @@ export interface MenuItem {
   exact?: boolean         // 활성 판정을 정확 일치로
   // 그룹과 다른 권한이 필요한 항목 (예: 내 업무 그룹의 '내 고객'은 고객 권한 필요)
   requires?: GroupKey
-  // 아르바이트(employment_type=parttime)에게 숨기고 주소 접근도 막는 항목 (2026-11-30 휴가 목록)
+  // 아르바이트(employment_type=parttime)에게 숨기고 주소 접근도 막는 항목 (2026-11-30 휴가 목록 → 연차 내역)
   noParttime?: boolean
 }
 
@@ -48,8 +48,9 @@ export const MENU: MenuGroup[] = [
     { label: '내 고객', href: '/sales-hub?mine=1', prefix: '/sales-hub?mine', requires: 'customers' },
     { label: '영업일지', href: '/me/journal' },
     { label: '업무일지', href: '/me/worklog' },
-    { label: '근태 · 휴가', href: '/hr/attendance' },
-    { label: '휴가 목록', href: '/hr/leaves', noParttime: true },   // 전 직원 휴가 + 3단계 결재 (2026-11-04, 옛 /hr/approvals 통합)
+    { label: '근태', href: '/hr/attendance' },   // 출퇴근 체크 + 월별 기록 (2026-11-30 근태 · 휴가에서 휴가 분리)
+    // 연차 내역 = 휴가 목록(전 직원 휴가 + 3단계 결재 · 휴가 신청) | 연차 관리(인사 · 총무 조회 권한자만) 탭 (2026-11-30 통합)
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true },
   ]},
   { key: 'customers', area: 'sales', label: '거래처 관리', items: [
     // 고객 관리(거래처 담당자, /sales-hub/contacts)는 매출처 관리 안의 [지점 기준|고객 기준] 토글로 진입
@@ -77,7 +78,7 @@ export const MENU: MenuGroup[] = [
   ]},
   { key: 'team', area: 'sales', label: '팀 관리', items: [
     { label: '주문 수정 승인', href: '/orders/approvals' },
-    // 휴가 승인은 내 업무 › 휴가 목록으로 통합 (2026-11-04)
+    // 휴가 승인은 내 업무 › 연차 내역(휴가 목록 탭)으로 통합 (2026-11-04)
     { label: '팀 업무 현황', href: '/me/team-worklog' },
   ]},
 
@@ -117,8 +118,7 @@ export const MENU: MenuGroup[] = [
   { key: 'hr', area: 'hr', label: '인사 · 총무', items: [
     { label: '직원 · 계정 · 권한', href: '/employees' },
     { label: '근태 현황', href: '/hr/admin' },
-    { label: '휴가 목록', href: '/hr/leaves', noParttime: true },
-    { label: '연차 관리', href: '/hr/leave-balance' },   // 부여 · 사용 · 잔여 (207, 2026-11-18)
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
     { label: '스케줄', href: '/hr/schedule' },
   ]},
 
@@ -191,6 +191,7 @@ export const EXTRA_PATH_OWNERS: { prefix: string; area: MenuArea; group: MenuGro
   { prefix: '/customers', area: 'finance', group: 'accounting' },
   { prefix: '/erp-orders', area: 'finance', group: 'accounting' },   // ERP 주문내역 삭제(2026-11-30) — 주문내역으로 리다이렉트
   { prefix: '/vendors', area: 'finance', group: 'accounting' },
+  { prefix: '/hr/leave-balance', area: 'hr', group: 'hr' },   // 옛 연차 관리 주소 — 연차 내역 › 연차 관리 탭으로 리다이렉트 (2026-11-30)
   { prefix: '/hr', area: 'all', group: 'my' },
   { prefix: '/me', area: 'all', group: 'my' },
   { prefix: '/orders', area: 'sales', group: 'orders' },
@@ -232,7 +233,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/attendance', group: 'my' },
   // 공휴일은 전사 설정 — 조회·편집 모두 인사·총무 권한 (더 긴 접두가 우선 적용됨)
   { prefix: '/api/attendance/holidays', group: 'hr' },
-  { prefix: '/api/attendance/balance', group: 'hr' },   // 연차 관리 (207) — 내 잔여는 /api/attendance/my-balance (my)
+  { prefix: '/api/attendance/balance', group: 'hr' },   // 연차 내역 › 연차 관리 탭 (207) — 내 잔여는 /api/attendance/my-balance (my)
   // 스케줄 — 인사·총무 + 경영 현황(any-of). mgmt는 viewOnly라 GET만 통과하고 관리 탭 POST는 hr 수정 권한 필요.
   // 자금 항목(대출·세무)은 라우트에서 회계 조회 권한으로 한 번 더 거른다
   { prefix: '/api/schedule', group: ['hr', 'mgmt'] },

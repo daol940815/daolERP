@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
       note: leavePeriodText(
         { start_date: l.start_date as string, end_date: l.end_date as string, leave_type: l.leave_type as LeaveType },
         leaveDays({ start_date: l.start_date, end_date: l.end_date, leave_type: l.leave_type } as AttendanceLeave, undefined, undefined, holidays)),
-      href: v.parttime ? '/hr/attendance' : '/hr/attendance?tab=leave',
+      href: v.parttime ? '/hr/attendance' : '/hr/leaves?kpi=mine',
     })
   }
   // 규칙 일정 — 금액은 싣지 않는다(일반 직원 화면), 대상 직원 이름도 생략

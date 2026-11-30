@@ -269,7 +269,7 @@ function WorkTab({ p }: { p: Profile }) {
         {kpi(`${p.month.slice(5)}월 업무일지`, p.worklogCount === null ? '-' : `${p.worklogCount}건`, p.worklogs[0] ? `마지막 ${p.worklogs[0].work_date}` : undefined)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="근태 · 휴가" right={<Link href="/hr/attendance" className="text-blue-600 hover:underline">근태 · 휴가 화면 →</Link>}>
+        <Card title="휴가" right={<Link href="/hr/leaves?kpi=mine" className="text-blue-600 hover:underline">연차 내역 →</Link>}>
           {p.leaves.length === 0 ? <Empty t="휴가 신청 기록이 없습니다." /> : (
             <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-1.5 font-medium">구분</th><th className="py-1.5 font-medium">기간</th><th className="py-1.5 font-medium">상태</th></tr></thead>
               <tbody>{p.leaves.map(l => (

@@ -130,7 +130,7 @@ export default function MyDashboardPage() {
     },
     // 올해 연차 (207 연차 관리와 같은 계산 — 부여 원장이 있는 직원만, 2026-11-19)
     ...(data.leaveBalance ? [{
-      label: `${data.leaveBalance.year}년 남은 연차`, href: '/hr/attendance?tab=leave',
+      label: `${data.leaveBalance.year}년 남은 연차`, href: '/hr/leaves?kpi=mine',
       value: data.leaveBalance.over > 0 ? `초과 ${data.leaveBalance.over}일` : `${data.leaveBalance.remainTotal}일`,
       sub: `부여 ${data.leaveBalance.granted} · 사용 ${data.leaveBalance.used}${data.leaveBalance.comp > 0 ? ` (남은 기본 ${data.leaveBalance.remainBase} · 보상 ${data.leaveBalance.remainComp})` : ''}`
         + (pendingDeduct > 0 ? ` · 승인 대기 ${pendingDeduct}일 (승인되면 ${afterPending >= 0 ? `남는 ${afterPending}일` : `초과 ${-afterPending}일`})` : ''),
@@ -198,7 +198,7 @@ export default function MyDashboardPage() {
         <div className="bg-white border border-slate-300 rounded-xl p-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">오늘 근태</h2>
-            <Link href="/hr/attendance" className="text-xs text-slate-600 hover:text-slate-900">근태·휴가 화면</Link>
+            <Link href="/hr/attendance" className="text-xs text-slate-600 hover:text-slate-900">근태 화면</Link>
           </div>
           {data.attendanceReady ? (
             <div className="mt-3 text-sm text-slate-800">

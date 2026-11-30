@@ -366,7 +366,7 @@ export default function AttendanceAdminPage() {
           <span className="text-slate-600">진행 중 {pending.length}건
             {myTurn[0] && ` · ${myTurn[0].employee?.name ?? ''} ${LEAVE_TYPE_LABEL[myTurn[0].leave_type]} ${leavePeriodText(myTurn[0], myTurn[0].days)}${myTurn.length > 1 ? ` 외 ${myTurn.length - 1}` : ''}`}
           </span>
-          <Link href="/hr/leaves" className={btnCls('primary', 'sm', 'ml-auto')}>휴가 목록에서 처리</Link>
+          <Link href="/hr/leaves" className={btnCls('primary', 'sm', 'ml-auto')}>연차 내역에서 처리</Link>
         </div>
       )}
 

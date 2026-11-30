@@ -6,7 +6,7 @@ import { loadBalanceData } from '@/lib/leave-balance.server'
 
 export const dynamic = 'force-dynamic'
 
-// 내 연차 잔여 (207) — 근태 · 휴가 신청 양식의 잔여 표시 · 초과 경고용. 전원(API_OWNERS: /api/attendance → my).
+// 내 연차 잔여 (207) — 연차 내역의 내 연차 줄 · 휴가 신청 창의 잔여 표시 · 초과 경고용. 전원(API_OWNERS: /api/attendance → my).
 // 대상이 아니면(그해 부여 없음) managed=false — 화면은 잔여 줄을 숨긴다.
 export async function GET() {
   const ctx = await getAttendanceEmployee()

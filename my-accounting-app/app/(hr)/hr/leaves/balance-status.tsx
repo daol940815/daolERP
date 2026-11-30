@@ -3,32 +3,30 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { LEAVE_TYPE_LABEL } from '@/lib/attendance'
 import { GRANT_KIND_LABEL } from '@/lib/leave-balance'
-import ProxyLeaveDialog, { type ProxyEmp } from '@/components/hr/ProxyLeaveDialog'
-import { fetchBalance, fmt, type BalanceRes, type BalanceRow } from './types'
+import { fetchBalance, fmt, type BalanceRes, type BalanceRow } from './balance-types'
 
 import { chipCls } from '@/components/ui/kit'
-// 연차 관리 › 현황 — 엑셀 "연차일수" 시트와 같은 표. 행(또는 월 숫자)을 누르면 그 직원의 부여 · 사용 내역이 펼쳐진다.
+// 연차 내역 › 연차 관리 › 현황 — 엑셀 "연차일수" 시트와 같은 표. 행(또는 월 숫자)을 누르면 그 직원의 부여 · 사용 내역이 펼쳐진다.
 type Kpi = 'over' | 'nolog' | null
 const MONTHS = Array.from({ length: 12 }, (_, i) => i)
 
-export default function StatusTab() {
+// reloadKey: 화면 위 "휴가 대리 등록"(연차 내역 공용 버튼)으로 등록하면 바뀌어 다시 읽는다 (2026-11-30)
+export default function StatusTab({ reloadKey = 0 }: { reloadKey?: number }) {
   const [year, setYear] = useState(() => Number(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 4)))
   const [data, setData] = useState<BalanceRes | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [msg, setMsg] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [team, setTeam] = useState('all')
   const [kpi, setKpi] = useState<Kpi>(null)
   const [open, setOpen] = useState<{ id: string; month: number | null } | null>(null)
-  const [proxy, setProxy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     const r = await fetchBalance(year)
     setLoading(false); setError(r.error); setData(r.data)
   }, [year])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, reloadKey])
 
   const rows = useMemo(() => data?.rows ?? [], [data])
   const teams = useMemo(() => Array.from(new Set(rows.map(r => r.team).filter((t): t is string => !!t))).sort(), [rows])
@@ -61,7 +59,6 @@ export default function StatusTab() {
   const overRows = rows.filter(r => r.over > 0)
   return (
     <div>
-      {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {error && <div className="mb-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">{error}</div>}
 
       <div className="flex items-center gap-2 flex-wrap mb-3">
@@ -76,14 +73,9 @@ export default function StatusTab() {
           </div>
         )}
         <div className="ml-auto flex gap-1.5">
-          {data?.can_edit && <button onClick={() => setProxy(true)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-xs font-medium hover:bg-slate-50">휴가 대리 등록</button>}
           <button onClick={download} disabled={!rows.length} className="px-3 py-1.5 border border-slate-400 rounded-lg text-xs font-medium hover:bg-slate-50 disabled:opacity-40">엑셀(CSV) 다운로드</button>
         </div>
       </div>
-      {proxy && data && (
-        <ProxyLeaveDialog employees={data.employees as ProxyEmp[]} onClose={() => setProxy(false)}
-          onDone={m => { setProxy(false); setMsg(m); setTimeout(() => setMsg(null), 4000); load() }} />
-      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-3">
         <Kcard k="nolog" label="관리 대상" value={`${rows.length}명`} hint={`로그인 계정 없음 ${rows.filter(r => !r.has_login).length}명 (누르면 그분들만)`} tone="text-slate-900" />
@@ -185,7 +177,7 @@ function Detail({ r, data, month }: { r: BalanceRow; data: BalanceRes; month: nu
             <span className="text-slate-500">{l.source === 'excel' ? '엑셀 이관' : l.source === 'proxy' ? '대리 등록' : '신청'}</span>
           </div>
         )) : <p className="text-slate-500">사용 없음</p>}
-        <a href="/hr/leaves" className="inline-block mt-1 text-slate-700 underline">휴가 목록에서 보기</a>
+        <a href="/hr/leaves" className="inline-block mt-1 text-slate-700 underline">휴가 목록 탭에서 보기</a>
       </div>
     </div>
   )

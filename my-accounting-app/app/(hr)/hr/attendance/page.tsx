@@ -1,25 +1,19 @@
-import PageTabs from '@/components/ui/PageTabs'
+import { redirect } from 'next/navigation'
 import { getCurrentUser } from '@/lib/user-role'
 import AttendanceClient from './attendance-client'
 
-// 근태 · 휴가 (내 업무) — 2026-11-30 사용자 요청으로 근태 탭 / 휴가 탭 분리.
-// 근태: 오늘 출퇴근 체크 + 월별 기록 / 휴가: 휴가 신청 · 내 연차 잔여 · 내 휴가 목록(취소 · 취소 요청).
-// 아르바이트(employment_type=parttime)는 휴가 탭을 보여주지 않는다 — ?tab=leave 로 들어와도 근태 탭,
-// 휴가 신청 API 도 서버에서 막는다(같은 날 결정).
+// 근태 (내 업무) — 오늘 출퇴근 체크 + 월별 기록.
+// 2026-11-30: 휴가 탭(신청 · 내 연차 · 내 휴가)은 연차 내역(/hr/leaves)으로 옮겼다. 옛 주소 ?tab=leave 는 연차 내역의
+// "내 신청"으로 넘긴다. 아르바이트는 연차 내역이 막혀 있으므로 그대로 근태에 둔다.
 export default async function AttendancePage({ searchParams }: { searchParams: { tab?: string } }) {
-  const me = await getCurrentUser()
-  const partTime = me?.employmentType === 'parttime'
-  const tab = !partTime && searchParams.tab === 'leave' ? 'leave' : 'work'
+  if (searchParams.tab === 'leave') {
+    const me = await getCurrentUser()
+    if (me?.employmentType !== 'parttime') redirect('/hr/leaves?kpi=mine')
+  }
   return (
     <div>
-      <h1 className="text-2xl font-bold text-slate-900">{partTime ? '근태' : '근태 · 휴가'}</h1>
-      {!partTime && (
-        <PageTabs className="mt-3" active={tab} tabs={[
-          { key: 'work', label: '근태', href: '/hr/attendance' },
-          { key: 'leave', label: '휴가', href: '/hr/attendance?tab=leave' },
-        ]} />
-      )}
-      <AttendanceClient tab={tab} />
+      <h1 className="text-2xl font-bold text-slate-900">근태</h1>
+      <AttendanceClient />
     </div>
   )
 }

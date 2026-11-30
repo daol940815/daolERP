@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 휴가 · 연차 통합</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 200px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; letter-spacing: .05em; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side a.new { outline: 1px dashed #f59e0b; }
+  .side a.gone { text-decoration: line-through; color: #475569; }
+  .side .cnt { float: right; font-size: 10px; background: #f59e0b; color: #fff; border-radius: 999px; padding: 0 6px; font-weight: 700; }
+  .main { padding: 16px 18px; }
+  .head { display: flex; align-items: center; gap: 8px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12px; color: #64748b; margin: 3px 0 10px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin: 10px 0 12px; }
+  .tab { padding: 7px 14px; font-size: 13px; color: #475569; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: #0f172a; font-weight: 700; border-color: #0f172a; }
+  .seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  .seg span { padding: 5px 12px; font-size: 12px; color: #475569; border-right: 1px solid #cbd5e1; }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: #0f172a; color: #fff; font-weight: 700; }
+  .mybal { display: flex; align-items: center; gap: 18px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; background: #f8fafc; font-size: 12.5px; }
+  .mybal .n { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .mybal .lab { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi .l { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi.on { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+  .kpi.new { outline: 1px dashed #f59e0b; outline-offset: 2px; }
+  .kpi.amber .v { color: #d97706; } .kpi.green .v { color: #15803d; } .kpi.red .v { color: #dc2626; } .kpi.gray .v { color: #64748b; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; color: #475569; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .inp { border: 1px solid #94a3b8; border-radius: 7px; padding: 5px 9px; font-size: 12px; color: #64748b; background: #fff; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.lg { padding: 6px 14px; font-size: 12.5px; border-radius: 8px; }
+  .btn.r { color: #dc2626; border-color: #fecaca; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 11px; color: #334155; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; }
+  td { padding: 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  tr.turn td { background: #fffbeb; }
+  .num { font-variant-numeric: tabular-nums; font-size: 11.5px; white-space: nowrap; text-align: right; }
+  .muted { color: #94a3b8; font-size: 11px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .b-prog { background: #fef3c7; color: #b45309; } .b-ok { background: #dcfce7; color: #15803d; } .b-rej { background: #fee2e2; color: #dc2626; }
+  .me { font-size: 10px; padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-weight: 700; margin-left: 4px; }
+  .modal-bg { background: rgba(15,23,42,.35); border-radius: 12px; padding: 28px; display: flex; justify-content: center; }
+  .modal { background: #fff; border-radius: 12px; width: 560px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
+  .modal h3 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+  .f { display: grid; grid-template-columns: 90px 1fr; gap: 8px 10px; align-items: center; font-size: 12.5px; }
+  .f label { color: #334155; font-weight: 600; }
+  .info { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-top: 10px; line-height: 1.7; }
+  .warn { color: #b45309; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .box { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.8; }
+  .box h4 { font-size: 13px; margin-bottom: 4px; }
+  .arrow { color: #64748b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>요청 (2026-11-30)</b> — ① 내 업무의 "근태 · 휴가"에서 휴가를 떼어 근태만 남긴다. ② 휴가 목록과 연차 관리를 한 화면으로 합치고 탭으로 목록 / 관리를 나눈다.
+  ③ 합친 화면에서 휴가(연차)를 신청한다.<br>
+  이 시안은 화면 배치만 보여준다. 마이그레이션 없음 — 기존 API · 결재 규칙 · 권한은 그대로 쓴다.
+</div>
+
+<div class="note ask">
+  <b>확인할 것</b><br>
+  <b>A. 화면 이름</b> — 추천 <b>"휴가 · 연차"</b>. 휴가(신청 · 결재 목록)와 연차(부여 · 잔여 관리)를 둘 다 담는 이름이고, 메뉴에서 "근태"와 나란히 놓여도 헷갈리지 않는다.
+  다른 후보: "휴가" (짧지만 연차 관리가 숨어 보임) · "휴가 관리" ("관리"가 붙으면 일반 직원이 인사 화면으로 오해하기 쉬움).<br>
+  <b>B. 탭 구성</b> — 위 탭 2개 <b>[휴가 목록 | 연차 관리]</b>. 연차 관리 안에 기존 세 칸(현황 · 부여 내역 · 연말 · 연초 정리)을 작은 버튼 줄로 둔다.
+  연차 관리 탭은 <b>인사 · 총무 조회 권한자에게만</b> 보인다(지금 연차 관리 화면과 같은 권한). 일반 직원은 탭 줄 없이 휴가 목록만 본다.<br>
+  <b>C. 내 연차 · 내 휴가</b> — 지금 근태 · 휴가 › 휴가 탭에 있던 것(남은 연차 · 휴가 신청 · 내 신청 목록 · 취소 / 취소 요청)은 휴가 목록 탭으로 옮긴다:
+  위에 <b>내 연차 줄</b> + 오른쪽 위 <b>[휴가 신청]</b> 버튼(창으로 열림), 내 신청은 KPI <b>"내 신청"</b> 카드로 걸러 본다(결재 권한자에게도 "내 차례"와 함께 둘 다 보이게).<br>
+  <b>D. 메뉴</b> — 내 업무: "근태 · 휴가" → <b>"근태"</b>, "휴가 목록" → <b>"휴가 · 연차"</b>. 인사 · 총무: "휴가 목록" · "연차 관리" 두 줄 → <b>"휴가 · 연차"</b> 한 줄.
+  아르바이트는 지금처럼 휴가 화면 자체가 막히고 근태만 본다.<br>
+  <b>E. 옛 주소</b> — /hr/leave-balance · /hr/attendance?tab=leave 는 새 화면으로 넘겨준다(즐겨찾기 · 알림 링크가 깨지지 않게).
+</div>
+
+<h2>1. 메뉴 <small>왼쪽 = 지금, 오른쪽 = 바뀐 뒤</small></h2>
+<div class="two">
+  <div class="box">
+    <h4>지금</h4>
+    내 업무: … · 업무일지 · <b>근태 · 휴가</b>(근태 탭 / 휴가 탭) · <b>휴가 목록</b><br>
+    인사 · 총무: 직원 · 계정 · 권한 · 근태 현황 · <b>휴가 목록</b> · <b>연차 관리</b> · 스케줄
+  </div>
+  <div class="box">
+    <h4>바뀐 뒤</h4>
+    내 업무: … · 업무일지 · <b>근태</b> · <b>휴가 · 연차</b><br>
+    인사 · 총무: 직원 · 계정 · 권한 · 근태 현황 · <b>휴가 · 연차</b> · 스케줄<br>
+    <span class="muted">아르바이트: 근태만 (휴가 · 연차 숨김, 주소 접근도 차단 — 지금과 같음)</span>
+  </div>
+</div>
+
+<h2>2. 휴가 목록 탭 <small>인사 · 총무 담당자 화면 (연차 관리 탭이 보이는 경우)</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">daolERP</div>
+    <div class="g">내 업무</div>
+    <a>내 대시보드</a><a>업무 요청</a><a>내 정보</a><a>업무일지</a>
+    <a class="new">근태</a>
+    <a class="on new">휴가 · 연차 <span class="cnt">2</span></a>
+    <div class="g">인사 · 총무</div>
+    <a>직원 · 계정 · 권한</a><a>근태 현황</a><a class="new">휴가 · 연차</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head">
+      <h1>휴가 · 연차</h1>
+      <span style="margin-left:auto"></span>
+      <span class="btn lg">휴가 대리 등록</span>
+      <span class="btn p lg">+ 휴가 신청</span>
+    </div>
+    <div class="tabs"><span class="tab on">휴가 목록</span><span class="tab">연차 관리</span></div>
+
+    <div class="mybal">
+      <div><div class="lab">2026년 내 연차</div><div style="font-size:12px;color:#334155">부여 17.5일 (기본 16 · 보상 1.5)</div></div>
+      <div><div class="lab">사용</div><div class="n">16.5</div></div>
+      <div><div class="lab">남은 기본</div><div class="n">0</div></div>
+      <div><div class="lab">남은 보상</div><div class="n">1</div></div>
+      <div><div class="lab">진행 중 신청</div><div class="n" style="color:#d97706">1</div></div>
+      <div class="muted" style="margin-left:auto">남은 기본 연차는 연말 소멸, 보상 연차만 이월</div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi amber"><div class="l">내 차례</div><div class="v">2</div></div>
+      <div class="kpi new"><div class="l">내 신청</div><div class="v">4</div></div>
+      <div class="kpi"><div class="l">진행 중</div><div class="v">3</div></div>
+      <div class="kpi green"><div class="l">승인</div><div class="v">41</div></div>
+      <div class="kpi red"><div class="l">반려</div><div class="v">1</div></div>
+      <div class="kpi amber"><div class="l">취소 요청</div><div class="v">1</div></div>
+    </div>
+    <div class="bar">
+      <span class="chip">당월</span><span class="chip on">당년</span><span class="chip">전체 기간</span>
+      <span class="inp">2026-01-01 ~ 2026-12-31</span><span class="inp">이름 · 사유 검색</span>
+      <span class="chip on">전체 종류</span><span class="chip">연차</span><span class="chip">반차</span><span class="chip">병가</span>
+    </div>
+    <table>
+      <tr><th>신청자</th><th>종류</th><th>기간 · 일수</th><th>결재 진행</th><th>상태</th><th>사유</th><th style="text-align:right">처리</th></tr>
+      <tr class="turn"><td><b>김승현</b> <span class="muted">영업지원팀</span></td><td>연차</td><td class="num" style="text-align:left">12/04 (1일)</td><td>1차 통과 · <b style="color:#b45309">2차 내 차례</b></td><td><span class="badge b-prog">2차 진행</span></td><td>개인 일정</td><td style="text-align:right"><span class="btn p">승인</span> <span class="btn r">반려</span></td></tr>
+      <tr><td><b>김주연</b><span class="me">본인</span></td><td>반차(오전)</td><td class="num" style="text-align:left">12/10 (0.5일)</td><td>1차 대기</td><td><span class="badge b-prog">1차 진행</span></td><td>병원</td><td style="text-align:right"><span class="btn">신청 취소</span></td></tr>
+      <tr><td><b>김주연</b><span class="me">본인</span></td><td>연차</td><td class="num" style="text-align:left">11/06 (1일)</td><td>승인</td><td><span class="badge b-ok">승인</span></td><td>-</td><td style="text-align:right"><span class="btn">취소 요청</span></td></tr>
+    </table>
+    <p class="muted" style="margin-top:8px">일반 직원 화면: 탭 줄 · 대리 등록 · 취소 요청 KPI 없음. 내 연차 줄 · [+ 휴가 신청] · 목록은 같다. 연차 대상이 아닌 직원(그해 부여 없음)은 내 연차 줄 대신 신청 버튼만.</p>
+  </div>
+</div>
+
+<h2>3. 휴가 신청 창 <small>[+ 휴가 신청]을 누르면 — 지금 근태 · 휴가 › 휴가 탭의 입력 양식을 그대로 옮긴 것</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <h3>휴가 신청</h3>
+    <div class="f">
+      <label>종류</label><span class="inp" style="width:180px">연차 ▾</span>
+      <label>기간</label><span><span class="inp">2026-12-14</span> ~ <span class="inp">2026-12-15</span></span>
+      <label>사유</label><span class="inp" style="display:block">개인 일정</span>
+      <label>결재선</label><span style="font-size:12px">1차 홍창의 · 2차 옥광일 · 김재형 · 3차 강시현 &nbsp;<span class="muted">[ ] 1차 전결 &nbsp;[ ] 2차 전결 (부재 시, 사유 필수)</span></span>
+    </div>
+    <div class="info">
+      근무일 <b>2일</b> (주말 · 공휴일 제외)<br>
+      내 연차 잔여 <b>기본 0 · 보상 1</b> <span class="warn">→ 승인되면 1일 초과 사용 (신청은 가능, 결재자에게도 표시)</span>
+    </div>
+    <div style="text-align:right;margin-top:14px"><span class="btn lg">닫기</span> <span class="btn p lg">신청</span></div>
+  </div>
+</div>
+
+<h2>4. 연차 관리 탭 <small>인사 · 총무 조회 권한자만 — 지금 연차 관리 화면의 세 칸을 그대로 넣음</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">daolERP</div>
+    <div class="g">인사 · 총무</div>
+    <a>직원 · 계정 · 권한</a><a>근태 현황</a><a class="on">휴가 · 연차</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head">
+      <h1>휴가 · 연차</h1>
+      <span style="margin-left:auto"></span>
+      <span class="btn lg">휴가 대리 등록</span>
+      <span class="btn p lg">+ 휴가 신청</span>
+    </div>
+    <div class="tabs"><span class="tab">휴가 목록</span><span class="tab on">연차 관리</span></div>
+    <div class="seg"><span class="on">현황</span><span>부여 내역</span><span>연말 · 연초 정리</span></div>
+    <table>
+      <tr><th>이름</th><th>입사일</th><th style="text-align:right">기본</th><th style="text-align:right">보상</th><th style="text-align:right">합계</th><th style="text-align:right">사용</th><th style="text-align:right">남은 기본</th><th style="text-align:right">남은 보상</th><th>비고</th></tr>
+      <tr><td>김주연 대리</td><td class="num" style="text-align:left">2022-09-01</td><td class="num">16</td><td class="num">1.5</td><td class="num">17.5</td><td class="num">16.5</td><td class="num">0</td><td class="num">1</td><td></td></tr>
+      <tr><td>김보현 주임</td><td class="num" style="text-align:left">…</td><td class="num">…</td><td class="num">…</td><td class="num">…</td><td class="num">…</td><td class="num">0</td><td class="num">0</td><td><span class="badge b-rej">초과 1.5</span></td></tr>
+    </table>
+    <p class="muted" style="margin-top:8px">표 내용 · 부여 · 연말 정리 동작은 지금 연차 관리 화면과 같다. 바뀌는 것은 위치(탭)뿐. 화면 위 "휴가 대리 등록" 버튼은 두 탭이 공유한다(지금은 두 화면에 따로 있음).</p>
+  </div>
+</div>
+
+<h2>5. 함께 바뀌는 연결</h2>
+<div class="box">
+  근태 화면 — 탭 줄을 없애고 오늘 출퇴근 체크 + 월별 기록만. 제목 "근태".<br>
+  알림 "내 휴가 신청 승인됨 / 반려됨 · 취소 요청 반려됨" <span class="arrow">→</span> 휴가 · 연차(내 신청 카드가 눌린 상태)로 이동.<br>
+  내 대시보드 "남은 연차" 카드 · 내 정보의 근태 · 휴가 카드 <span class="arrow">→</span> 각각 휴가 · 연차 / 근태로 연결.<br>
+  도움말 — 근태 · 휴가 두 항목을 "근태" · "휴가 · 연차"로 정리하고, 연차 관리 도움말은 휴가 · 연차 › 연차 관리 탭으로 옮긴다.
+</div>
+
+</div>
+</body>
+</html>
