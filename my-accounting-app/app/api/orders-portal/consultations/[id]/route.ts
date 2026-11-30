@@ -114,7 +114,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     && (isOrderAssignee(c, me.employeeId) || (isManagerLike(me) && c.order_requested_by !== me.employeeId))
   // 상태 · 주문일 (2026-11-26) · 요청 진행 이력 (711)
   const [statusMap, history] = await Promise.all([
-    loadConsultStatusMap(admin, [{ id: params.id, status: c.status as string, closed_at: c.closed_at as string | null, close_reason: c.close_reason as string | null }]),
+    loadConsultStatusMap(admin, [{ id: params.id, status: c.status as string, closed_at: c.closed_at as string | null, close_reason: c.close_reason as string | null,
+      order_assignee_id: (c.order_assignee_id as string | null) ?? null, order_requested_by: (c.order_requested_by as string | null) ?? null }]),
     loadRequestHistory(admin, c),
   ])
   const requester = (c.order_requested_by as string | null) ?? null
