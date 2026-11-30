@@ -249,12 +249,14 @@ export function CustomerShipInput({ it, disabled, onChange, className }: {
             ? `받는 금액(합계)을 입력 — 직접 고친 매입배송비 ${won(it.purchase_shipping)}가 박스당 택배비${boxFeeOf(it) ? ` ${won(boxFeeOf(it))}` : '(품목 관리 값 없음)'}로 나누어떨어지지 않아 박스 수를 셀 수 없습니다`
             : '받는 금액(합계)을 그대로 입력 — 매입배송비가 없어 박스 계산이 없습니다'}
         className={className} placeholder="0" />
+      {/* 둘째 줄 — 긴 문구는 두 줄로 나눈다(2026-11-30 사용자 결정 가안: 한 줄이면 칸 밖으로 넘쳤다). '박스당' 표시는 남긴다(합계를 잘못 넣는 실수 방지) */}
       <div className={`text-xs mt-0.5 tabular-nums whitespace-nowrap ${needCheck ? 'text-amber-600' : 'text-slate-500'}`}>
-        {needCheck
-          ? `박스당 단가 확인 (${boxes}박스)`
+        {(needCheck
+          ? ['박스당 단가 확인', `(${boxes}박스)`]
           : boxes
-            ? `박스당 · ${boxes}박스${(it.shipping_fee || 0) > 0 ? ` = ${won(it.shipping_fee)}` : ''}`
-            : (it.purchase_shipping || 0) > 0 ? '박스 수 불명 · 합계 입력' : '합계 입력'}
+            ? [`박스당 · ${boxes}박스`, ...((it.shipping_fee || 0) > 0 ? [`= ${won(it.shipping_fee)}`] : [])]
+            : (it.purchase_shipping || 0) > 0 ? ['박스 수 불명', '합계 입력'] : ['합계 입력']
+        ).map(t => <div key={t}>{t}</div>)}
       </div>
     </>
   )

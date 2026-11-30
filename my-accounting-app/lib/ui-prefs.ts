@@ -43,13 +43,16 @@ export function decodeUiPrefs(s: string | undefined | null): UiPrefs {
 }
 
 // <html> 에 줄 속성 — 루트 레이아웃(서버)과 브라우저 적용이 같은 값을 쓴다
-export const htmlAttrs = (p: UiPrefs) => ({ 'data-theme': p.theme, style: { fontSize: FONT_SCALE_PERCENT[p.fontScale] } })
+// data-font: 화면이 글자 크기 단계별로 다른 배치를 줄 때 쓰는 표시(2026-11-30 — 주문서 품목 표가 '크게'에서만 칸 너비를 바꾼다:
+//   Tailwind 임의 변형 `[html[data-font=lg]_&]:w-[7rem]`). 글자 크기 자체는 font-size 하나로 정해진다.
+export const htmlAttrs = (p: UiPrefs) => ({ 'data-theme': p.theme, 'data-font': p.fontScale, style: { fontSize: FONT_SCALE_PERCENT[p.fontScale] } })
 
 // 브라우저: 즉시 적용 + 쿠키 사본 갱신(1년, 인증과 무관한 표시 설정)
 export function applyUiPrefs(p: UiPrefs) {
   if (typeof document === 'undefined') return
   const el = document.documentElement
   el.dataset.theme = p.theme
+  el.dataset.font = p.fontScale
   el.style.fontSize = FONT_SCALE_PERCENT[p.fontScale]
   document.cookie = `${UI_PREFS_COOKIE}=${encodeUiPrefs(p)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`
 }
