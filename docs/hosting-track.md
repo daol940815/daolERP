@@ -64,3 +64,22 @@
 - 2026-11-25 17:28 KST(08:28 UTC): 사용자가 `pg_stat_statements_reset()` 실행 — 60초 폴링 효과 측정 시작점.
   판정 기준: 알림 확인(`work_request_assignees` 조회) 하루 약 1,200회 안팎이면 예상대로(20초 시절 약 3,500회/일).
   재확인 시 상위 30개 조회 결과 + 확인 시각을 여기에 기록.
+
+## 2026-11-30 Pro 첫 결제 기간 점검 (11-15 ~ 12-15 중 11-30 기준, 사용자 캡처)
+
+- 합계 약 24.78달러: 포함 크레딧 20달러 소진 + 추가 4.78달러.
+- **Build CPU Minutes 102시간 = 21.48달러(약 87%)** — 비용 대부분이 빌드. Hobby에서는 빌드가 무료라 보이지 않던 항목.
+  - Fluid Active CPU 2시간(0.44달러), 메모리 21.75 GB-시간(0.30달러), 호출 16만 회(0.10달러), Observability Events 154만(1.73달러) 등은 작다.
+  - Fluid Active CPU: 11-16~30 daol-erp 2시간 37분, 평일 하루 약 12~24분(11-10~14 주 30~38분 대비 약 절반) — 숨은 탭 폴링 중지 효과.
+- 빌드가 많은 이유: 병행 세션이 많아 main 병합이 잦고(11-15 이후 main 1차 부모 커밋 256개, 그중 117개 = 46%는 앱 폴더 변경 없음 — 문서만),
+  claude/* 작업 브랜치 43개에 push할 때마다 미리보기 배포도 빌드됐다.
+- 추정: 이대로면 결제 기간 끝(12-15)에 합계 약 45~50달러. 예산 30달러 + 도달 시 일시 중지가 켜져 있어 ERP가 멈출 위험.
+- 조치(PR): `vercel.json`
+  - `git.deploymentEnabled: { "claude/**": false }` — 작업 브랜치 미리보기 배포 끔(main만 배포).
+  - `ignoreCommand: git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- .` — 직전 배포 이후 앱 폴더(my-accounting-app)가 안 바뀌었으면
+    빌드 생략(문서 · CLAUDE.md만 바뀐 병합). 비교 기준 커밋을 못 찾으면 git이 오류를 내고 빌드는 그대로 진행(안전 쪽).
+- 사용자 확인 필요: Settings › Build and Deployment › Build Machine 종류(Standard 4 vCPU가 가장 저렴), 예산이 크레딧 포함 합계 기준인지.
+- 주의(PR #9 이후): Vercel 환경변수를 바꾸면 직접 Redeploy 필요(문서 병합으로 빌드가 돌지 않음). 앱을 고쳤는데 반영이 안 되면
+  Deployments에서 "Canceled(Ignored)" 여부 확인 후 Redeploy.
+- 업데이트 후 문제 대응: Deployments › 이전 정상 배포 "…" › Instant Rollback(재빌드 없음, Pro는 지난 배포 어느 것으로든). DB 마이그레이션은 되돌아가지 않는다.
+- 시험 주소가 필요하면 `claude/` 가 아닌 브랜치(예: `preview/화면이름`)로 올리면 미리보기가 생긴다. 미리보기는 실제 DB에 연결 — 화면 확인용으로만.

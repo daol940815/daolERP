@@ -2,5 +2,9 @@
   "regions": ["icn1"],
   "crons": [
     { "path": "/api/push/cron", "schedule": "0 0 * * *" }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": { "claude/**": false }
+  },
+  "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- ."
 }
