@@ -79,3 +79,7 @@
   - `ignoreCommand: git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- .` — 직전 배포 이후 앱 폴더(my-accounting-app)가 안 바뀌었으면
     빌드 생략(문서 · CLAUDE.md만 바뀐 병합). 비교 기준 커밋을 못 찾으면 git이 오류를 내고 빌드는 그대로 진행(안전 쪽).
 - 사용자 확인 필요: Settings › Build and Deployment › Build Machine 종류(Standard 4 vCPU가 가장 저렴), 예산이 크레딧 포함 합계 기준인지.
+- 주의(PR #9 이후): Vercel 환경변수를 바꾸면 직접 Redeploy 필요(문서 병합으로 빌드가 돌지 않음). 앱을 고쳤는데 반영이 안 되면
+  Deployments에서 "Canceled(Ignored)" 여부 확인 후 Redeploy.
+- 업데이트 후 문제 대응: Deployments › 이전 정상 배포 "…" › Instant Rollback(재빌드 없음, Pro는 지난 배포 어느 것으로든). DB 마이그레이션은 되돌아가지 않는다.
+- 시험 주소가 필요하면 `claude/` 가 아닌 브랜치(예: `preview/화면이름`)로 올리면 미리보기가 생긴다. 미리보기는 실제 DB에 연결 — 화면 확인용으로만.
