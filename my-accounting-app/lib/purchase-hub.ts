@@ -643,6 +643,7 @@ export interface PurchaseHubErpMonth {
 }
 
 export interface PurchaseHubErpItem {
+  order_id: string          // 주문 상세 링크 (ERP 주문내역 삭제 2026-11-30 — /orders/{id})
   order_no: string | null
   order_date: string | null
   item_name: string | null
@@ -1074,6 +1075,7 @@ export async function buildPurchaseHubDetail(
       }
     }
     erpItems.push({
+      order_id: it.order_id,
       order_no: o?.order_no ?? null,
       order_date: o?.order_date ?? null,
       item_name: it.item_name,

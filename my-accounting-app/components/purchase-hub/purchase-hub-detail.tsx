@@ -858,7 +858,7 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
                     <tr key={i} className={`border-b border-slate-200 ${it.is_canceled ? 'opacity-40 line-through' : ''}`}>
                       <td className="py-1.5 px-3 text-xs tabular-nums">
                         {it.order_no
-                          ? <Link href={`/erp-orders?q=${encodeURIComponent(it.order_no)}`} className="text-blue-600 hover:underline" title="ERP 주문내역에서 열기">{it.order_no}</Link>
+                          ? <Link href={`/orders/${it.order_id}`} className="text-blue-600 hover:underline" title="주문 상세 열기">{it.order_no}</Link>
                           : <span className="text-slate-600">-</span>}
                       </td>
                       <td className="py-1.5 px-3 tabular-nums text-xs">{it.order_date ?? '-'}</td>

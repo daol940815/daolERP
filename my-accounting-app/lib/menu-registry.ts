@@ -89,7 +89,6 @@ export const MENU: MenuGroup[] = [
     // 계산서 목록(매출·매입 × 과세·면세 칩) / 매입 분류 탭 — 하위 5개 항목은 삭제 (2026-09-30 통합 6)
     { label: '계산서 내역', href: '/tax-invoices' },
     { label: '현금영수증', href: '/cash-receipts' },
-    { label: 'ERP 주문내역', href: '/erp-orders' },
     { label: '미수금 관리', href: '/reports/receivables-aging' },
     { label: '미지급금 관리', href: '/reports/payables-aging' },
     { label: '매출처 관리', href: '/sales-hub' },
@@ -190,6 +189,7 @@ export const EXTRA_PATH_OWNERS: { prefix: string; area: MenuArea; group: MenuGro
   { prefix: '/reports/cash-position', area: 'mgmt', group: 'mgmt' },
   { prefix: '/reports/daily-cash', area: 'mgmt', group: 'mgmt' },
   { prefix: '/customers', area: 'finance', group: 'accounting' },
+  { prefix: '/erp-orders', area: 'finance', group: 'accounting' },   // ERP 주문내역 삭제(2026-11-30) — 주문내역으로 리다이렉트
   { prefix: '/vendors', area: 'finance', group: 'accounting' },
   { prefix: '/hr', area: 'all', group: 'my' },
   { prefix: '/me', area: 'all', group: 'my' },
@@ -272,7 +272,6 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/card-expenses', group: 'accounting' },
   { prefix: '/api/cash-receipts', group: 'accounting' },
   { prefix: '/api/tax-invoices', group: 'accounting' },
-  { prefix: '/api/erp-orders', group: 'accounting' },
   { prefix: '/api/source', group: 'accounting' },
   { prefix: '/api/vendors', group: 'accounting' },
   { prefix: '/api/loans', group: 'accounting' },

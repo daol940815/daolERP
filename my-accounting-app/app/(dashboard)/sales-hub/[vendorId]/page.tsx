@@ -776,7 +776,7 @@ export default function SalesHubDetailPage() {
                       <tr key={o.id} className="border-b border-slate-200">
                         <td className="py-1.5 px-3 text-xs tabular-nums">
                           {o.order_no
-                            ? <Link href={`/erp-orders?q=${encodeURIComponent(o.order_no)}`} className="text-blue-600 hover:underline" title="ERP 주문내역에서 열기">{o.order_no}</Link>
+                            ? <Link href={`/orders/${o.id}`} className="text-blue-600 hover:underline" title="주문 상세 열기">{o.order_no}</Link>
                             : <span className="text-slate-600">-</span>}
                         </td>
                         <td className="py-1.5 px-3 tabular-nums text-xs">{o.order_date}</td>

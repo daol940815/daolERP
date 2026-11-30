@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseFile } from '@/lib/file-parser'
-import { detectUploadKind, UPLOAD_KIND_LABEL, type UploadKind } from '@/lib/upload-kind'
+import { detectUploadKind, RETIRED_UPLOAD_MESSAGE, UPLOAD_KIND_LABEL, type UploadKind } from '@/lib/upload-kind'
 import type { AccountPreview, ParseResult, ParsedRow, UploadResult } from '@/types/upload'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
@@ -10,7 +10,7 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 type ItemStatus = 'parsing' | 'ready' | 'need_input' | 'uploading' | 'success' | 'duplicate' | 'error'
 
 // 원본데이터 업로드 단일 창구 (2026-10-12 사용자 결정):
-//   통장·카드매출·법인카드·홈택스 계산서·현금영수증·ERP 주문은 모두 여기서만 올린다.
+//   통장·카드매출·법인카드·홈택스 계산서·현금영수증은 모두 여기서만 올린다(ERP 주문 업로드는 2026-11-30 종료).
 //   각 화면의 업로드 버튼은 없애고 이 화면으로 링크한다.
 // 종류는 파일 헤더로 자동 판별(lib/upload-kind.ts). 탭은 판별이 안 되는 파일의 폴백.
 // 은행 명세서만 클라이언트 파싱(→/api/upload), 나머지는 파일 그대로 각 import API로.
@@ -23,9 +23,8 @@ const SOURCE_META: Record<UploadSource, { label: string; hint: string; doneHref:
   card_expenses: { label: '법인카드 사용내역',  hint: '카드사 이용내역 — 여러 카드사 시트 합본 지원',               doneHref: '/cards?tab=expenses', doneLabel: '법인카드 보기 →' },
   tax_invoices:  { label: '홈택스 계산서',      hint: '전자(세금)계산서 목록조회 파일 — 매출/매입·과세/면세는 파일에서 자동 판별', doneHref: '/tax-invoices', doneLabel: '계산서 내역 보기 →' },
   cash_receipts: { label: '현금영수증',         hint: '홈택스 현금영수증 사용내역(소비자)/매출내역(사업자) 파일 — 발행/수취는 파일에서 자동 판별', doneHref: '/cash-receipts', doneLabel: '현금영수증 보기 →' },
-  erp_orders:    { label: 'ERP 주문',           hint: 'ERP 주문 다운로드 파일(.xls) — 같은 주문번호는 갱신. 재업로드 시 미수 컷오프 기준선(마지막 업로드일)이 이동합니다', doneHref: '/erp-orders', doneLabel: 'ERP 주문내역 보기 →' },
 }
-const AUTO_HINT = '파일을 올리면 헤더로 종류를 자동 판별합니다. 통장·카드매출·법인카드·홈택스 계산서·현금영수증·ERP 주문을 한 번에 섞어 올려도 됩니다.'
+const AUTO_HINT = '파일을 올리면 헤더로 종류를 자동 판별합니다. 통장·카드매출·법인카드·홈택스 계산서·현금영수증을 한 번에 섞어 올려도 됩니다.'
 
 interface QueueItem {
   id: string
@@ -188,7 +187,12 @@ export default function UploadPage() {
         })
         return
       }
-      const detected = await detectUploadKind(file)
+      const kind = await detectUploadKind(file)
+      if (kind === 'erp_orders_retired') {   // 받지 않는 파일(옛 ERP 주문, 2026-11-30 종료)
+        patchItem(item.id, { status: 'error', error: RETIRED_UPLOAD_MESSAGE[kind] })
+        return
+      }
+      const detected = kind
       patchItem(item.id, { detected })
       const source = detected ?? (tab === 'auto' ? null : tab)
       if (source) prepareItem(item.id, file, source)
@@ -287,17 +291,6 @@ export default function UploadPage() {
     patchItem(item.id, { status: 'success', resultText: parts.join(' · ') })
   }
 
-  const uploadErpOrders = async (item: QueueItem) => {
-    const fd = new FormData()
-    fd.append('file', item.file)
-    const res  = await fetch('/api/erp-orders/import', { method: 'POST', body: fd })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) { patchItem(item.id, { status: 'error', error: data.error ?? '업로드 오류' }); return }
-    const parts = [`주문 ${(data.imported_orders ?? 0).toLocaleString()}건 — 신규 ${(data.created ?? 0).toLocaleString()} · 갱신 ${(data.updated ?? 0).toLocaleString()}`]
-    parts.push(`품목 ${(data.imported_items ?? 0).toLocaleString()}건`)
-    patchItem(item.id, { status: 'success', resultText: parts.join(' · ') })
-  }
-
   const uploadCard = async (item: QueueItem) => {
     const endpoint = item.source === 'card_sales' ? '/api/card-sales/import' : '/api/card-expenses/import'
     const fd = new FormData()
@@ -341,7 +334,6 @@ export default function UploadPage() {
         if (item.source === 'bank') await uploadBank(item)
         else if (item.source === 'tax_invoices')  await uploadTaxInvoice(item)
         else if (item.source === 'cash_receipts') await uploadCashReceipts(item)
-        else if (item.source === 'erp_orders')    await uploadErpOrders(item)
         else await uploadCard(item)
       } catch (e) {
         patchItem(item.id, { status: 'error', error: e instanceof Error ? e.message : '네트워크 오류' })
