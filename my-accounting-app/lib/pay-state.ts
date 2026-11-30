@@ -53,6 +53,15 @@ export function payStageOf(i: { canceled: boolean; net: number; outstanding: num
   return { stage: matched <= 0 ? 'match_wait' : 'partial_match', recorded, matched }
 }
 
+// 상담 한 건에 주문이 여러 개일 때의 결제 단계 (상담일지 목록, 2026-11-30) — 취소 주문은 빼고 넘길 것.
+// 모두 같으면 그 단계, 아직 결제 안 된 주문이 섞이면 '일부 결제', 결제는 다 기록됐고 매칭만 남았으면 '일부 매칭'
+export function combinePayStages(stages: PayStage[]): PayStage | null {
+  const s = stages.filter(x => x !== 'canceled')
+  if (!s.length) return null
+  if (s.every(x => x === s[0])) return s[0]
+  if (s.some(x => x === 'unpaid' || x === 'partial_pay')) return 'partial_pay'
+  return 'partial_match'
+}
 export const methodTagOf = (methods: Iterable<string>): PayMethodTag | null => {
   const set = new Set(methods)
   if (set.size === 0) return null

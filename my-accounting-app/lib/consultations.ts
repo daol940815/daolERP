@@ -55,7 +55,7 @@ export function parseConsultBody(body: Record<string, unknown>) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(consultDate)) return { error: '상담일이 올바르지 않습니다.' } as const
   const consultType = String(body.consult_type ?? '').trim()
   if (!(CONSULT_TYPES as readonly string[]).includes(consultType)) {
-    return { error: '구분을 선택해주세요.' } as const
+    return { error: '상담 종류를 선택해주세요.' } as const
   }
 
   const items: ConsultItemInput[] = (Array.isArray(body.items) ? body.items : [])
