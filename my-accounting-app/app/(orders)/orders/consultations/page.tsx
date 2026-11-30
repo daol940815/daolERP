@@ -8,6 +8,7 @@ import ReasonBadge from '@/components/ui/ReasonBadge'
 
 import { KpiCard, KpiGrid, PageHeader, btnCls, fieldBox } from '@/components/ui/kit'
 import { StaffPickList, useWorkload } from './request-flow'
+import { PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, type PayStage } from '@/lib/pay-state'
 // 상담일지 목록 — 기본 본인 작성분, manager/admin은 전체 보기 전환 가능.
 // 품목 행 단위 표시 (실무자 피드백 7, 2안): 상품 1개 = 1줄, 부자재·배송비 행 제외.
 // 같은 상담의 줄들은 하나의 상담일지로 인식 — 행 클릭 = 상세, 전환도 상담 단위.
@@ -16,7 +17,7 @@ import { StaffPickList, useWorkload } from './request-flow'
 interface Row {
   id: string
   consult_date: string
-  consult_type: string
+  consult_type: string               // 상담 종류 (수동 입력 — 목록에서는 내림, 2026-11-30)
   bank_name: string | null
   branch_name: string | null
   manager_name: string | null
@@ -54,6 +55,7 @@ interface Row {
   delete_reason?: string | null
   deleted_by_name?: string | null
   // 보이는 상태 · 상태 갱신일 · 주문일 (2026-11-26 — lib/consult-status.ts)
+  pay_stage?: PayStage | null         // 연결 주문의 결제 단계 (2026-11-30)
   status_info?: { status: string; kind: string; label: string; date: string | null; order_date: string | null; order_count: number; order_nos: string[] } | null
 }
 type Scope = 'mine' | 'assigned' | 'requested' | 'done'
@@ -69,11 +71,11 @@ const REQ_BADGE: Record<string, string> = {
   unable: 'bg-red-50 text-red-700 border border-red-200',
   returned: 'bg-red-50 text-red-700 border border-red-200',
 }
-const TYPE_BADGE: Record<string, string> = {
-  '주문': 'bg-blue-100 text-blue-700', '문의': 'bg-slate-100 text-slate-700',
-  '요청': 'bg-amber-100 text-amber-800', '결제': 'bg-violet-100 text-violet-700',
-  '기타': 'bg-slate-100 text-slate-600',
-}
+// 주문 진행 칩 (2026-11-30 — 수동 '구분' 칩 대신, 데이터에서 자동 판정). 서버 REQ_GROUP과 같은 묶음
+const REQ_CHIPS: { key: string; label: string }[] = [
+  { key: 'all', label: '진행 전체' }, { key: 'none', label: '요청 없음' }, { key: 'requested', label: '요청됨' },
+  { key: 'unable', label: '처리 불가' }, { key: 'waiting', label: '회신 대기' }, { key: 'done', label: '완료' },
+]
 const STATUS_BADGE: Record<string, string> = {
   '진행중': 'bg-amber-100 text-amber-800',
   '주문전환': 'bg-emerald-100 text-emerald-700',
@@ -98,7 +100,7 @@ export default function ConsultationsPage() {
   const [qInput, setQInput] = useState('')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
-  const [type, setType] = useState('all')
+  const [req, setReq] = useState('all')       // 주문 진행 칩 (2026-11-30)
   const [all, setAll] = useState(false)
   const [showDeleted, setShowDeleted] = useState(false)   // 삭제된 것 보기 (관리자급, 709)
   const [deletedCount, setDeletedCount] = useState(0)
@@ -174,7 +176,7 @@ export default function ConsultationsPage() {
     const p = new URLSearchParams()
     if (q) p.set('q', q)
     if (status !== 'all') p.set('status', status)
-    if (type !== 'all') p.set('type', type)
+    if (req !== 'all') p.set('req', req)
     if (all) p.set('all', '1')
     if (showDeleted) p.set('deleted', '1')
     if (scope !== 'mine') p.set('scope', scope)
@@ -189,9 +191,9 @@ export default function ConsultationsPage() {
       setDeletedCount(json.deleted_count ?? 0)
     }
     setLoading(false)
-  }, [q, status, type, all, page, scope, showDeleted])
+  }, [q, status, req, all, page, scope, showDeleted])
   useEffect(() => { load() }, [load])
-  useEffect(() => { setPage(1) }, [q, status, type, all, scope, showDeleted])
+  useEffect(() => { setPage(1) }, [q, status, req, all, scope, showDeleted])
 
   return (
     <div>
@@ -229,8 +231,8 @@ export default function ConsultationsPage() {
             <button key={s} onClick={() => setStatus(s)} className={chip(status === s)}>{s === 'all' ? '전체' : s}</button>
           ))}
           <span className="w-2" />
-          {(['all', '주문', '문의', '요청', '결제', '기타'] as const).map(t => (
-            <button key={t} onClick={() => setType(t)} className={chip(type === t)}>{t === 'all' ? '구분 전체' : t}</button>
+          {REQ_CHIPS.map(c => (
+            <button key={c.key} onClick={() => setReq(c.key)} className={chip(req === c.key)}>{c.label}</button>
           ))}
           <span className="flex-1" />
           {manager && deletedCount > 0 && (
@@ -262,7 +264,6 @@ export default function ConsultationsPage() {
                 <th className="py-2 pl-3 pr-1 w-8" title="선택 복사 — 같은 상담의 품목만 함께" />
                 <th className="py-2 px-3 text-left font-medium">상담일</th>
                 <th className="py-2 px-3 text-left font-medium" title="이 상담으로 만든 주문서의 주문일 (취소 제외)">주문일</th>
-                <th className="py-2 px-3 text-left font-medium">구분</th>
                 <th className="py-2 px-3 text-left font-medium">업체(은행)</th>
                 <th className="py-2 px-3 text-left font-medium">부서(지점)</th>
                 <th className="py-2 px-3 text-left font-medium">담당자</th>
@@ -273,6 +274,7 @@ export default function ConsultationsPage() {
                 <th className="py-2 px-3 text-left font-medium">보내는분</th>
                 <th className="py-2 px-3 text-left font-medium">주문 진행</th>
                 <th className="py-2 px-3 text-left font-medium">상태</th>
+                <th className="py-2 px-3 text-left font-medium" title="연결 주문의 결제 단계 — 결제 확인 화면과 같은 기준">결제</th>
                 <th className="py-2 px-3" />
               </tr>
             </thead>
@@ -300,11 +302,6 @@ export default function ConsultationsPage() {
                     {r.status_info?.order_date
                       ? <>{r.status_info.order_date}{r.status_info.order_count > 1 && <span className="block text-xs font-normal text-slate-600">외 {r.status_info.order_count - 1}</span>}</>
                       : <span className="text-slate-400">-</span>}
-                  </td>
-                  <td className="py-2 px-3">
-                    <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${TYPE_BADGE[r.consult_type] ?? 'bg-slate-100 text-slate-600'}`}>
-                      {r.consult_type}
-                    </span>
                   </td>
                   <td className="py-2 px-3 font-semibold">{r.bank_name ?? '-'}</td>
                   <td className="py-2 px-3">{r.branch_name ?? <span className="text-slate-400">-</span>}</td>
@@ -370,6 +367,14 @@ export default function ConsultationsPage() {
                         마스터 미연결
                       </span>
                     )}
+                  </td>
+                  <td className="py-2 px-3">
+                    {r.pay_stage ? (
+                      <span title={PAY_STAGE_HINT[r.pay_stage]}
+                        className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${PAY_STAGE_CLS[r.pay_stage]}`}>
+                        {PAY_STAGE_LABEL[r.pay_stage]}
+                      </span>
+                    ) : <span className="text-slate-400">-</span>}
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">
                     {/* 행 "요청" — 작성자 · 관리자급 (요청받은 직원에게는 안 보임) */}

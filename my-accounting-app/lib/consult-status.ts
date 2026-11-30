@@ -20,6 +20,7 @@ export interface ConsultStatusInfo {
   order_date: string | null                     // 주문일 (가장 이른)
   order_count: number                           // 취소 제외 주문 수
   order_nos: string[]
+  order_ids: string[]                           // 취소 제외 주문 id (결제 단계 계산용, 2026-11-30)
 }
 
 const kstDate = (iso: string | null | undefined) =>
@@ -80,7 +81,7 @@ export async function loadConsultStatusMap(
 
   for (const c of consults) {
     const os = (byConsult.get(c.id) ?? []).sort((a, b) => a.order_date.localeCompare(b.order_date) || a.created_at.localeCompare(b.created_at))
-    const base = { order_date: os[0]?.order_date ?? null, order_count: os.length, order_nos: os.map(o => o.order_no) }
+    const base = { order_date: os[0]?.order_date ?? null, order_count: os.length, order_nos: os.map(o => o.order_no), order_ids: os.map(o => o.id) }
     if (c.status === '종결') {
       const r = shortReason(c.close_reason)
       out.set(c.id, { ...base, status: '종결', kind: 'closed', label: r ? `종결 · ${r}` : '종결', date: kstDate(c.closed_at) })

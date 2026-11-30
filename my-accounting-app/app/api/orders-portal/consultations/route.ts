@@ -11,6 +11,9 @@ import { resolveContact } from '@/lib/contact-resolve'
 import { parseOrderRequest, saveOrderRequest } from '@/lib/order-request'
 import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow } from '@/lib/order-reply'
 import { loadConsultStatusMap } from '@/lib/consult-status'
+import { loadReceivableMap } from '@/lib/orders-portal-list'
+import { loadPayStateMap } from '@/lib/pay-state-server'
+import { combinePayStages, type PayStage } from '@/lib/pay-state'
 
 export const dynamic = 'force-dynamic'
 
@@ -145,11 +148,17 @@ export async function GET(req: NextRequest) {
 
   // 상담 × 본 상품 → 행 전개. 품목 없는 상담도 1줄은 남긴다.
   // 상태 칩 필터는 화면에 보이는 상태 기준 (주문전환 중 발주 완료는 종결로)
-  const visible = (data ?? []).filter(r => status === 'all' || statusMap.get(r.id as string)?.status === status)
+  // 주문 진행 칩 (2026-11-30, 구분 칩 대신) — 요청됨 / 처리 불가 / 회신 대기 / 완료 / 요청 없음
+  const REQ_GROUP: Record<string, string> = { requested: 'requested', returned: 'unable', unable: 'unable', waiting: 'waiting', converted: 'waiting', done: 'done', changed: 'done' }
+  const reqGroupOf = (id: string) => { const st = reqMap.get(id)?.state; return st ? REQ_GROUP[st] ?? 'none' : 'none' }
+  const reqFilter = sp.get('req') ?? 'all'
+  const visible = (data ?? []).filter(r => (status === 'all' || statusMap.get(r.id as string)?.status === status)
+    && (reqFilter === 'all' || reqGroupOf(r.id as string) === reqFilter))
   let rows = visible.flatMap(r => {
     const nm = (v: unknown) => (Array.isArray(v) ? v[0]?.name : (v as { name?: string } | null)?.name) ?? null
     const base = {
       ...r,
+      id: r.id as string,
       writer: nm(r.writer),
       assignee_name: nm(r.assignee),          // 주문 진행 담당 (705)
       requester_name: nm(r.requester),
@@ -193,8 +202,23 @@ export async function GET(req: NextRequest) {
   }
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PER_PAGE))
+  // 결제 단계 (2026-11-30) — 이 쪽에 보이는 상담의 주문만 계산(결제 확인 화면과 같은 규칙 lib/pay-state.ts)
+  const pageRows = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+  const pageOrderIds = Array.from(new Set(pageRows.flatMap(r => r.status_info?.order_ids ?? [])))
+  const payByConsult = new Map<string, PayStage | null>()
+  if (pageOrderIds.length) {
+    try {
+      const recv = await loadReceivableMap(admin, pageOrderIds)
+      const payMap = await loadPayStateMap(admin, pageOrderIds.map(id => ({ id, canceled: false })), recv)
+      for (const r of pageRows) {
+        if (payByConsult.has(r.id)) continue
+        const st = (r.status_info?.order_ids ?? []).map(id => payMap.get(id)?.stage).filter((x): x is PayStage => !!x)
+        payByConsult.set(r.id, combinePayStages(st))
+      }
+    } catch { /* 결제 표 미적용 · 오류면 칩 없이 */ }
+  }
   return NextResponse.json({
-    rows: rows.slice((page - 1) * PER_PAGE, page * PER_PAGE),
+    rows: pageRows.map(r => ({ ...r, pay_stage: payByConsult.get(r.id) ?? null })),
     page, total_pages: totalPages, total: rows.length, role: me.role,
     manager: isManagerLike(me),
     is_parttime: me.employmentType === 'parttime',

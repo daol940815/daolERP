@@ -974,7 +974,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       {/* 상담 정보 — 실물 컬럼 순서 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">필수는 상담일·구분뿐 — 아는 만큼만</span>
+          상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">필수는 상담일·상담 종류뿐 — 아는 만큼만</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div>
@@ -998,7 +998,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
             </div>
           )}
           <div>
-            <label className={label}>구분 <em className="not-italic text-red-500">*</em></label>
+            <label className={label} title="이 상담이 무슨 내용인지 — 진행 상태는 목록의 주문 진행 · 상태 · 결제 칸이 자동으로 보여 줍니다">상담 종류 <em className="not-italic text-red-500">*</em></label>
             <select value={consultType} disabled={locked} onChange={e => setConsultType(e.target.value)}
               className={fieldCls('pick')}>
               {TYPES.map(t => <option key={t}>{t}</option>)}
