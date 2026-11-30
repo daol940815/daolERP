@@ -2,6 +2,7 @@
 -- 1501_move_once_rules.sql
 -- 스케줄러 트랙 — 관리 탭 "1회" 규칙을 직접 등록 일정(schedule_events, 1500)으로 옮긴다 (2026-11-30 사용자 결정)
 --
+-- ** 2026-11-30 사용자 결정: 실행하지 않음 — 대상 1건을 화면에서 직접 등록 · 규칙 정리. 이 파일은 기록용. **
 -- 반드시 1500 다음에, 드라이런(docs/scheduler-track.md "1501 드라이런" SQL) 결과를 확인 · 승인한 뒤 실행.
 --
 -- 대상: schedule_rules 중 repeat_kind = 'once' 이고 finance_only = false 인 행 (켜짐 · 꺼짐 모두).
