@@ -1,7 +1,7 @@
 // 영역 판정 서버 헬퍼 — 레이아웃(AreaShell)·업무 선택 화면이 공유한다.
 import type { CurrentUser } from '@/lib/user-role'
 import { AREAS, areaByKey, areasFor, can, canApprove, type AreaKey } from '@/lib/permissions'
-import { MENU, ownersOfPath, type MenuGroup, type MenuGroupKey } from '@/lib/menu-registry'
+import { MENU, ownersOfPath, parttimeBlockedPath, type MenuGroup, type MenuGroupKey } from '@/lib/menu-registry'
 
 export const AREA_COOKIE = 'daol-area'
 
@@ -15,6 +15,8 @@ export function groupAccessible(me: CurrentUser, group: MenuGroupKey): boolean {
 
 // 경로 접근 가능 여부 — 메뉴에 없는 경로는 로그인만으로 허용(드릴다운·상세는 접두로 소속을 찾는다)
 export function pathAccessible(me: CurrentUser, pathname: string): boolean {
+  // 아르바이트에게 막힌 화면(휴가 목록 등, 메뉴 noParttime) — 2026-11-30
+  if (me.employmentType === 'parttime' && parttimeBlockedPath(pathname)) return false
   const owners = ownersOfPath(pathname)
   if (owners.length === 0) return !me.expired
   return owners.some(o => groupAccessible(me, o.group))
@@ -43,7 +45,7 @@ export function pickArea(me: CurrentUser, pathname: string, cookieArea: string |
 export function groupsFor(me: CurrentUser, area: AreaKey): MenuGroup[] {
   return MENU
     .filter(g => (g.area === area || g.area === 'all') && groupAccessible(me, g.key))
-    .map(g => ({ ...g, items: g.items.filter(it => !it.requires || groupAccessible(me, it.requires)) }))
+    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime')) }))
     .filter(g => g.items.length > 0)
 }
 
