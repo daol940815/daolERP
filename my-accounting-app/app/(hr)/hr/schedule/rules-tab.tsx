@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { KIND_LABEL, RULE_CATEGORIES, type RuleCategory, type RuleRow } from '@/lib/schedule'
+import { Card, TableCard, btnCls, fieldBox, labelCls, tbl } from '@/components/ui/kit'
 
-import { btnCls, fieldBox } from '@/components/ui/kit'
 // 스케줄 관리 — ERP 원본에서 끌어올 수 없는 일정만 여기서 등록한다.
 // 반복(매월·매년)은 규칙만 저장하고 캘린더가 그 달의 날짜를 계산한다.
 // 휴일 처리 방향이 항목마다 다르다: 세무는 순연(next), 급여는 앞당김(prev).
@@ -142,21 +142,21 @@ export default function RulesTab() {
       </div>
 
       {open && canEdit && (
-        <div className="bg-white border border-slate-300 rounded-xl p-4 mb-4">
+        <Card className="mb-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs text-slate-600 font-semibold mb-1">제목 *</label>
+              <label className={labelCls}>제목 *</label>
               <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
                 placeholder="예: 법인카드 대금 출금" className={inp} />
             </div>
             <div>
-              <label className="block text-xs text-slate-600 font-semibold mb-1">구분</label>
+              <label className={labelCls}>구분</label>
               <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value as RuleCategory }))} className={inp}>
                 {RULE_CATEGORIES.map(c => <option key={c} value={c}>{KIND_LABEL[c]}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-xs text-slate-600 font-semibold mb-1">반복</label>
+              <label className={labelCls}>반복</label>
               <select value={form.repeat_kind} onChange={e => setForm(f => ({ ...f, repeat_kind: e.target.value }))} className={inp}>
                 <option value="monthly">매월</option>
                 <option value="yearly">매년</option>
@@ -166,15 +166,15 @@ export default function RulesTab() {
 
             {once ? (<>
               <div>
-                <label className="block text-xs text-slate-600 font-semibold mb-1">날짜 *</label>
+                <label className={labelCls}>날짜 *</label>
                 <input type="date" value={form.on_date} onChange={e => setForm(f => ({ ...f, on_date: e.target.value }))} className={inp} />
               </div>
               <div>
-                <label className="block text-xs text-slate-600 font-semibold mb-1">종료일 (여러 날)</label>
+                <label className={labelCls}>종료일 (여러 날)</label>
                 <input type="date" value={form.end_date} onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))} className={inp} />
               </div>
               <div className="col-span-2">
-                <label className="block text-xs text-slate-600 font-semibold mb-1">대상 직원 (선택)</label>
+                <label className={labelCls}>대상 직원 (선택)</label>
                 <select value={form.employee_id} onChange={e => setForm(f => ({ ...f, employee_id: e.target.value }))} className={inp}>
                   <option value="">지정 안 함</option>
                   {emps.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
@@ -183,18 +183,18 @@ export default function RulesTab() {
             </>) : (<>
               {form.repeat_kind === 'yearly' && (
                 <div>
-                  <label className="block text-xs text-slate-600 font-semibold mb-1">월 *</label>
+                  <label className={labelCls}>월 *</label>
                   <input type="number" min={1} max={12} value={form.repeat_month}
                     onChange={e => setForm(f => ({ ...f, repeat_month: e.target.value }))} className={inp} />
                 </div>
               )}
               <div>
-                <label className="block text-xs text-slate-600 font-semibold mb-1">일자 * <span className="text-slate-500 font-normal">31 = 말일</span></label>
+                <label className={labelCls}>일자 * <span className="text-slate-500 font-normal">31 = 말일</span></label>
                 <input type="number" min={1} max={31} value={form.repeat_day}
                   onChange={e => setForm(f => ({ ...f, repeat_day: e.target.value }))} className={inp} />
               </div>
               <div>
-                <label className="block text-xs text-slate-600 font-semibold mb-1">휴일이면</label>
+                <label className={labelCls}>휴일이면</label>
                 <select value={form.holiday_shift} onChange={e => setForm(f => ({ ...f, holiday_shift: e.target.value }))} className={inp}>
                   <option value="next">순연 (다음 영업일) — 세무·자동이체</option>
                   <option value="prev">앞당김 (직전 영업일) — 급여</option>
@@ -204,11 +204,11 @@ export default function RulesTab() {
             </>)}
 
             <div>
-              <label className="block text-xs text-slate-600 font-semibold mb-1">예상 금액 (선택)</label>
+              <label className={labelCls}>예상 금액 (선택)</label>
               <input type="number" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} className={inp} />
             </div>
             <div className="col-span-2">
-              <label className="block text-xs text-slate-600 font-semibold mb-1">메모 (선택)</label>
+              <label className={labelCls}>메모 (선택)</label>
               <input value={form.memo} onChange={e => setForm(f => ({ ...f, memo: e.target.value }))} className={inp} />
             </div>
           </div>
@@ -231,24 +231,24 @@ export default function RulesTab() {
             </button>
             {form.id && (
               <button onClick={() => { setForm({ ...EMPTY }); setOpen(false) }}
-                className="px-3 py-2 border border-slate-400 rounded-lg text-sm">취소</button>
+                className={btnCls('secondary', 'md')}>취소</button>
             )}
           </div>
-        </div>
+        </Card>
       )}
 
-      <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
+      <TableCard>
         {loading ? <div className="text-center py-16 text-slate-500">로딩 중...</div> : (
-          <table className="w-full text-sm min-w-[760px]">
+          <table className={`${tbl.table} min-w-[760px]`}>
             <thead>
-              <tr className="bg-slate-50 text-slate-600 text-xs border-b border-slate-300">
-                <th className="py-2 px-3 text-left font-medium">제목</th>
-                <th className="py-2 px-3 text-left font-medium">구분</th>
-                <th className="py-2 px-3 text-left font-medium">주기</th>
-                <th className="py-2 px-3 text-left font-medium">휴일이면</th>
-                <th className="py-2 px-3 text-right font-medium">금액</th>
-                <th className="py-2 px-3 text-left font-medium">비고</th>
-                <th className="py-2 px-3 text-right font-medium w-44"></th>
+              <tr>
+                <th className={tbl.th}>제목</th>
+                <th className={tbl.th}>구분</th>
+                <th className={tbl.th}>주기</th>
+                <th className={tbl.th}>휴일이면</th>
+                <th className={tbl.thNum}>금액</th>
+                <th className={tbl.th}>비고</th>
+                <th className={`${tbl.thNum} w-44`}></th>
               </tr>
             </thead>
             <tbody>
@@ -269,9 +269,9 @@ export default function RulesTab() {
                   <td className="py-2 px-3 text-xs text-slate-500">{r.memo ?? ''}</td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
                     {canEdit && (<>
-                      <button onClick={() => edit(r)} className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">수정</button>
+                      <button onClick={() => edit(r)} className={btnCls('secondary', 'sm', 'mr-1')}>수정</button>
                       <button onClick={() => toggleActive(r)} disabled={busy}
-                        className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">
+                        className={btnCls('secondary', 'sm', 'mr-1')}>
                         {r.active ? '끄기' : '켜기'}
                       </button>
                       <button onClick={() => remove(r)} disabled={busy}
@@ -281,14 +281,14 @@ export default function RulesTab() {
                 </tr>
               ))}
               {!rows.length && (
-                <tr><td colSpan={7} className="text-center py-12 text-slate-500 text-sm">
+                <tr><td colSpan={7} className={tbl.empty}>
                   등록된 일정이 없습니다. 202 마이그레이션을 실행하면 세무 마감과 급여일이 들어옵니다.
                 </td></tr>
               )}
             </tbody>
           </table>
         )}
-      </div>
+      </TableCard>
     </div>
   )
 }
