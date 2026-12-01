@@ -199,7 +199,7 @@ async function buildReceivableFromOrders(
     )
     if ('error' in itRes) return { error: itRes.error }
     for (const it of itRes.data) {
-      if (it.is_prepayment && !it.is_canceled && !it.is_vip) prepayByOrder.set(it.order_id, (prepayByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))
+      if ((it.is_prepayment || it.is_vip) && !it.is_canceled) prepayByOrder.set(it.order_id, (prepayByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))   // 받을 돈 = 순매출 + 선결제 + VIP(1312)
       if (it.is_canceled || it.is_vip || it.is_prepayment) continue
       netByOrder.set(it.order_id, (netByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))
     }
@@ -519,7 +519,7 @@ export async function buildReceivableAgingRows(
     ])
     if ('error' in exRes) return { error: exRes.error }
     for (const it of exRes.data) {
-      if (it.is_prepayment && !it.is_canceled && !it.is_vip) prepayByOrder.set(it.order_id, (prepayByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))
+      if ((it.is_prepayment || it.is_vip) && !it.is_canceled) prepayByOrder.set(it.order_id, (prepayByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))   // 받을 돈 = 순매출 + 선결제 + VIP(1312)
       if (it.is_canceled || it.is_vip || it.is_prepayment) continue
       netByOrder.set(it.order_id, (netByOrder.get(it.order_id) ?? 0) + (it.line_total || 0))
     }

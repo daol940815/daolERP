@@ -135,7 +135,7 @@ async function loadFlaggedLines(admin: SupabaseClient) {
     let a = byOrder.get(it.order_id)
     if (!a) { a = { net: 0, excluded: 0, vip: 0, vipCanceled: 0, prepay: 0 }; byOrder.set(it.order_id, a) }
     const amt = it.line_total ?? 0
-    if (it.is_prepayment && !it.is_canceled && !it.is_vip) a.prepay = (a.prepay ?? 0) + amt
+    if ((it.is_prepayment || it.is_vip) && !it.is_canceled) a.prepay = (a.prepay ?? 0) + amt   // 순매출 밖의 받을 돈 = 선결제(1308) + VIP(1312)
     if (it.is_canceled || it.is_vip || it.is_prepayment) a.excluded += amt
     else a.net += amt
     if (it.is_vip) {
@@ -647,7 +647,7 @@ export async function buildHubDetail(
     const a: FlagAgg = { net: 0, excluded: 0, vip: 0, vipCanceled: 0, prepay: 0 }
     for (const it of items) {
       const amt = it.line_total ?? 0
-      if (it.is_prepayment && !it.is_canceled && !it.is_vip) a.prepay = (a.prepay ?? 0) + amt
+      if ((it.is_prepayment || it.is_vip) && !it.is_canceled) a.prepay = (a.prepay ?? 0) + amt   // 순매출 밖의 받을 돈 = 선결제(1308) + VIP(1312)
       if (it.is_canceled || it.is_vip || it.is_prepayment) a.excluded += amt
       else a.net += amt
       if (it.is_vip && !it.is_canceled) a.vip += amt

@@ -13,7 +13,7 @@ WITH v AS (
 ),
 calc AS (
   SELECT v.*, v.billable + v.vip_total AS billable_new,
-         CASE WHEN v.collect_status = '수금완료' THEN 0
+         CASE WHEN v.collect_status = 'collected' THEN 0
               ELSE GREATEST(0, LEAST(v.outstanding + v.vip_total, v.billable + v.vip_total - GREATEST(0, v.matched))) END AS outstanding_guess
   FROM v
 )

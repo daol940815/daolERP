@@ -881,3 +881,8 @@
 - **2026-12-01 사용자 정정 — VIP 품목은 매출에는 안 잡히고 미수(받을 돈)에는 잡혀야 한다(선결제와 비슷)**: 지금은 매출 · 미수 모두 제외. 제안: 1308 선결제와 같은 방식 —
   청구 금액 = 순매출 + 선결제 + VIP(취소 아닌 것). 마이그레이션 1312(뷰 billable · 미수 상한) + JS(lib/receivable.ts 등 VIP를 건너뛰는 곳 — 입금대장 후보 · 계산서 연결 · 매출 수금 매칭 · 결제일 계산).
   영향 미리보기 `supabase/checks/vip_billable_dryrun.sql`(읽기 전용). 결정 대기: 계산서 연결 · 결제 기록 상한에도 포함할지(선결제처럼 포함 권장), VIP를 선결제 원장처럼 잔액으로 쌓을지(아니라고 봄).
+- **2026-12-01 사용자 결정 · 구현(빌드 통과, 실데이터 미검증, 1312 실행 대기)**: VIP = 매출 제외 · 받을 돈 포함 · **계산서에도 포함** · **잔액으로 쌓지 않음**.
+  마이그레이션 `1312_receivable_billable_vip.sql`(1308 뷰 두 곳 — 미수 상한 · billable에 vip_total 더함, net_sales 불변). 드라이런 `supabase/checks/vip_billable_dryrun.sql`(collect_status 'collected' 로 수정).
+  JS: lib/receivable.ts `vipOf` · `billableOf` = 순매출 + 선결제 + VIP · `orderOutstanding` 상한 포함. VIP를 건너뛰던 받을 돈 계산 — vendor-hub · vendor-sales-detail · erp-reports(2곳)의 prepay 집계에 VIP 포함,
+  계산서 연결(order-invoice-match · invoice-candidates 재검사) · 입금대장 후보(erp-matching) · 매출 수금 매칭(sales-collection-match) · 품목 결제일(item-pay-dates)에서 VIP 포함. 주문 상세 청구 금액 분해에 "+ VIP".
+  뷰를 읽는 곳(결제 상태 · 결제 안내 · 결제 기록 상한 · 미수금 관리 등)은 1312 실행으로 바뀐다. 1312 실행 전 배포하면 JS 계산 화면과 뷰 계산 화면이 잠시 어긋난다 — 1312를 먼저 실행할 것.
