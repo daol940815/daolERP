@@ -1,6 +1,8 @@
 -- =====================================================
 -- prepay_seorin_rollback.sql  (드라이런 — 읽기 전용, DB를 바꾸지 않음, 2026-12-01)
--- 하나은행 서린지점 선결제 조정 — 사용자 요청: 426 적재분 중 "출처: 사용자 제공 이미지" 줄을 되돌린다(삭제).
+-- 하나은행 서린지점 선결제 조정 — 사용자 요청(2026-12-01): ERP에서 직접 입력한 줄을 빼고 모두 지운다.
+--   남기는 줄 = 주문에서 생긴 줄(주문 선결제 품목 자동 적립 · 마이너스 품목 자동 차감 source_key 'pre:direct:%' · 주문 상세 '선결제 사용' order_id 있음).
+--   지우는 줄 = 그 밖 전부(426 일괄 적재 이월 · 10월 이후 줄 'legacy:%' 등).
 -- 11월 이후 선결제는 사용자가 직접 입력하고, 그 이전 내역은 스냅샷으로 따로 넣는다.
 -- 한 줄 = 지금 서린지점 원장 1줄. "되돌림" 칸 = 이번에 지울 줄. 마지막 줄에 지금 잔액 / 지운 뒤 잔액.
 -- =====================================================
@@ -10,7 +12,7 @@ WITH a AS (
   WHERE al.erp_name ILIKE '%서린%' OR v.name ILIKE '%하나은행%서린%'
 ),
 p AS (
-  SELECT pp.*, (pp.memo LIKE '%사용자 제공 이미지%') AS rb
+  SELECT pp.*, NOT (pp.order_id IS NOT NULL OR COALESCE(pp.source_key, '') LIKE 'pre:direct:%') AS rb
   FROM erp_prepayments pp JOIN a ON a.id = pp.alias_id WHERE pp.direction = 'customer'
 )
 SELECT entry_date::text AS 일자, entry_type AS 구분, amount AS 금액, source_key, memo,
