@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { NumInput, toInt } from '../form-shared'
 import { fmtPurchasePrice, toPurchasePrice } from '@/lib/purchase-price'
@@ -70,6 +70,7 @@ const DEFAULT_SORT: { key: SortKey; dir: SortDir } = { key: 'name', dir: 'asc' }
 //  - 열릴 때 주소에서 읽고, 메뉴 클릭 등으로 주소가 바깥에서 바뀌면 다시 읽는다(메뉴 = 기본값)
 //  - 스크롤(본문 <main>)은 떠날 때 저장, 뒤로가기 · 새로고침으로 돌아왔을 때만 되살린다(메뉴 클릭은 맨 위)
 const SCROLL_KEY = 'daol:products-list-scroll'
+const ROW_PAGE = 200                 // 표를 나눠 그리는 단위 (2026-12-01 지연 개선)
 const LIST_PATH = '/orders/products'
 let lastPopAt = 0                    // 마지막 브라우저 뒤로 · 앞으로 시각 (화면이 붙기 전에 일어나므로 모듈에서 기록)
 let initialDocLoad = true            // 문서를 새로 연 뒤 첫 화면인지 (새로고침 판정용)
@@ -151,6 +152,108 @@ function MarginLine({ label, m, purchase }: { label: string; m: Margin | null; p
     </div>
   )
 }
+
+// 품목 표 (2026-12-01 지연 개선 1번): 입력 칸 · 수정 폼 · 필터 만들기와 분리한 memo 컴포넌트 —
+// 표에 들어가는 값(행 · 정렬 · 연락처 · 권한)이 바뀔 때만 다시 그린다. 전에는 글자 하나마다 2,300여 행을 다시 그렸다.
+type RowAction = (body: Record<string, unknown>, doneMsg?: string) => void
+const ProductTable = memo(function ProductTable({ rows, total, sort, phones, canEdit, onSort, onVendor, onEdit, onAct }: {
+  rows: Product[]; total: number; sort: { key: SortKey; dir: SortDir }; phones: Record<string, string>; canEdit: boolean
+  onSort: (k: SortKey) => void; onVendor: (name: string) => void; onEdit: (p: Product) => void; onAct: RowAction
+}) {
+  return (
+    <table className="w-full text-sm min-w-[760px]">
+      <thead>
+        <tr className="bg-slate-50 text-slate-600 text-xs border-b border-slate-300">
+          {SORT_COLS.map(([key, label]) => {
+            const on = sort.key === key
+            return (
+              <th key={key} className="py-2 px-3 font-medium text-left"
+                aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <button onClick={() => onSort(key)}
+                  title="클릭: 오름차순 → 내림차순 → 기본 순서(품명)"
+                  className={`inline-flex items-center gap-0.5 whitespace-nowrap hover:text-slate-900 ${on ? 'text-slate-900' : ''}`}>
+                  {label}
+                  <span className={on ? '' : 'text-slate-400'}>{on ? (sort.dir === 'asc' ? '▲' : '▼') : '⇅'}</span>
+                </button>
+              </th>
+            )
+          })}
+          {canEdit && <th className="py-2 px-3" />}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(p => (
+          <tr key={p.id} className={`border-b border-slate-200 ${p.is_active ? '' : 'text-slate-500'}`}>
+            <td className="py-2 px-3 text-xs tabular-nums whitespace-nowrap">{p.item_code ?? '-'}</td>
+            <td className="py-2 px-3 font-medium">
+              {p.item_name}
+              {p.is_addon && (
+                <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600">옵션</span>
+              )}
+              {p.is_shipping && (
+                <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700">비용</span>
+              )}
+              {p.is_soldout && (
+                <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600">품절</span>
+              )}
+              {/* 원가표 상태 메모 (512) — 원문 그대로 표시 */}
+              {p.status_note && (
+                <span className="ml-1.5 text-xs text-amber-600 whitespace-pre-line align-middle">{p.status_note}</span>
+              )}
+            </td>
+            <td className="py-2 px-3 text-xs whitespace-nowrap">{p.category ?? '-'}</td>
+            <td className="py-2 px-3 whitespace-nowrap">
+              {p.purchase_vendor_name ? (
+                <button onClick={() => onVendor(p.purchase_vendor_name!)}
+                  title="클릭하면 이 매입처 조건으로 필터"
+                  className="hover:underline hover:text-blue-700">
+                  {p.purchase_vendor_name}
+                </button>
+              ) : '-'}
+              {/* 매입처 연락처 (2026-11-10) — 수정 화면 매입처 정보와 같은 값, 출처 구분 없이 검정 */}
+              {p.purchase_vendor_name && phones[p.purchase_vendor_name] && (
+                <div className="text-xs text-slate-900 tabular-nums">{phones[p.purchase_vendor_name]}</div>
+              )}
+            </td>
+            <td className="py-2 px-3 text-right tabular-nums">{won(p.sale_price)}</td>
+            <td className="py-2 px-3 text-right tabular-nums">{p.individual_sale_price ? won(p.individual_sale_price) : '-'}</td>
+            <td className="py-2 px-3 text-right tabular-nums">{fmtPurchasePrice(p.purchase_price)}</td>
+            <td className="py-2 px-3 text-left tabular-nums whitespace-nowrap">
+              <MarginLine label="지점" m={branchMargin(p)} purchase={p.purchase_price} />
+              <MarginLine label="개별" m={individualMargin(p)} purchase={p.purchase_price} />
+            </td>
+            <td className="py-2 px-3 text-right tabular-nums">{p.carton_unit ?? '-'}</td>
+            <td className="py-2 px-3 text-right tabular-nums">{p.carton_unit ? won(p.carton_shipping_fee) : '-'}</td>
+            <td className="py-2 px-3 text-right tabular-nums">{p.loose_shipping_fee ? won(p.loose_shipping_fee) : '-'}</td>
+            <td className="py-2 px-3 text-xs">{p.memo ?? '-'}</td>
+            <td className="py-2 px-3">
+              <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${p.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                {p.is_active ? '사용' : '중지'}
+              </span>
+            </td>
+            {canEdit && <td className="py-2 px-3 text-right whitespace-nowrap">
+              <button onClick={() => onEdit(p)} className="text-xs text-blue-700 hover:underline mr-2.5">수정</button>
+              <button onClick={() => onAct({ action: p.is_soldout ? 'restock' : 'soldout', id: p.id },
+                  p.is_soldout ? '품절이 해제되었습니다.' : '품절 처리되었습니다. 상담·주문 입력 검색에 품절로 표시됩니다.')}
+                className={`text-xs mr-2.5 hover:underline ${p.is_soldout ? 'text-red-500' : 'text-slate-500'}`}>
+                {p.is_soldout ? '품절해제' : '품절'}
+              </button>
+              <button onClick={() => onAct({ action: p.is_active ? 'deactivate' : 'reactivate', id: p.id })}
+                className="text-xs text-slate-500 hover:underline">
+                {p.is_active ? '중지' : '재사용'}
+              </button>
+            </td>}
+          </tr>
+        ))}
+        {!total && (
+          <tr><td colSpan={canEdit ? 14 : 13} className="text-center py-12 text-slate-500 text-sm">
+            {canEdit ? '품목이 없습니다. 상품 엑셀 업로드 또는 개별 등록으로 시작하세요.' : '품목이 없습니다.'}
+          </td></tr>
+        )}
+      </tbody>
+    </table>
+  )
+})
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([])
@@ -262,7 +365,7 @@ export default function ProductsPage() {
     const onScroll = () => { lastTop.current = main.scrollTop }
     const save = () => {
       try {
-        sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ url: listUrl.current, top: lastTop.current }))
+        sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ url: listUrl.current, top: lastTop.current, limit: limitRef.current }))
       } catch { /* 저장 불가 브라우저 — 위치 복원만 안 됨 */ }
     }
     main.addEventListener('scroll', onScroll, { passive: true })
@@ -280,16 +383,22 @@ export default function ProductsPage() {
       const raw = sessionStorage.getItem(SCROLL_KEY)
       sessionStorage.removeItem(SCROLL_KEY)
       if (!back || !raw) return
-      const { url, top } = JSON.parse(raw) as { url: string; top: number }
+      const { url, top, limit: savedLimit } = JSON.parse(raw) as { url: string; top: number; limit?: number }
       if (url === window.location.pathname + window.location.search && top > 0) {
-        requestAnimationFrame(() => { const main = document.querySelector('main'); if (main) { main.scrollTop = top; lastTop.current = top } })
+        // 보던 위치까지 행이 그려져 있어야 하므로 그때 그린 행 수만큼 먼저 펼친 뒤 스크롤
+        if (savedLimit && savedLimit > ROW_PAGE) setLimit(savedLimit)
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const main = document.querySelector('main'); if (main) { main.scrollTop = top; lastTop.current = top }
+        }))
       }
     } catch { /* 무시 */ }
   }, [ready, loading])
 
   // 금액대 칩을 뺀 결과 — 금액대 칩마다 '켜면 몇 건'을 보여 주는 데 씀
+  // 검색어는 입력이 끝난 뒤 반영(useDeferredValue) — 칸에는 바로 찍히고 표는 뒤따라 갱신 (2026-12-01)
+  const deferredSearch = useDeferredValue(search)
   const preBand = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = deferredSearch.trim().toLowerCase()
     return products.filter(p => {
       if (filter === 'active' && !p.is_active) return false
       if (filter === 'inactive' && p.is_active) return false
@@ -301,7 +410,7 @@ export default function ProductsPage() {
       if (!q) return true
       return condMatch(p, condField, q)   // 입력 중인 검색어는 즉시 필터
     })
-  }, [products, search, condField, conds, filter, itemFilters, vendorPhones])
+  }, [products, deferredSearch, condField, conds, filter, itemFilters, vendorPhones])
   const filtered = useMemo(() => preBand.filter(p => matchBands(p, bands, basis)), [preBand, bands, basis])   // 금액대 — 켠 것 중 하나("또는")
   const bandCounts = useMemo(() => Object.fromEntries(PRICE_BANDS.map(b =>
     [b.key, preBand.filter(p => inBand(priceOf(p, basis), b.key)).length])), [preBand, basis])
@@ -318,6 +427,29 @@ export default function ProductsPage() {
 
   // 정렬은 필터 결과에만 적용 (같은 값끼리는 원래 순서 = API 품명순 유지)
   const sorted = useMemo(() => [...filtered].sort(compareBy(sort.key, sort.dir)), [filtered, sort])
+
+  // 나눠 그리기 (2026-12-01): 조건 · 정렬이 바뀌면 처음 ROW_PAGE행부터. 품목만 다시 받은 경우(수정 · 품절 등)는 보던 만큼 유지
+  const [limit, setLimit] = useState(ROW_PAGE)
+  const limitRef = useRef(ROW_PAGE)
+  limitRef.current = limit
+  const viewKey = JSON.stringify([deferredSearch, condField, conds, itemFilters, bands, basis, filter, sort])
+  const prevViewKey = useRef(viewKey)
+  useEffect(() => {
+    if (prevViewKey.current === viewKey) return
+    prevViewKey.current = viewKey
+    setLimit(ROW_PAGE)
+  }, [viewKey])
+  const visibleRows = useMemo(() => sorted.slice(0, limit), [sorted, limit])
+  // 목록 끝(더 보기 줄)이 보이면 이어서 그림 — 스크롤 영역은 본문 <main>
+  const moreRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = moreRef.current
+    if (!el) return
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setLimit(l => l + ROW_PAGE) },
+      { root: document.querySelector('main'), rootMargin: '800px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [visibleRows.length, sorted.length])
 
   // 조건 칩 추가 (Enter·매입처 클릭) — 같은 조건 중복 방지
   const addCond = (field: CondField, value: string) => {
@@ -385,6 +517,14 @@ export default function ProductsPage() {
       memo: p.memo ?? '',
     })
   }
+
+  // 표에 넘기는 조작 — 매번 새 함수가 되면 memo 표가 다시 그려지므로 ref로 최신 함수를 부르는 고정 함수로 넘김
+  const handlers = useRef({ toggleSort, addCond, startEdit, act })
+  handlers.current = { toggleSort, addCond, startEdit, act }
+  const onSort = useCallback((k: SortKey) => handlers.current.toggleSort(k), [])
+  const onVendor = useCallback((name: string) => handlers.current.addCond('vendor', name), [])
+  const onEdit = useCallback((p: Product) => handlers.current.startEdit(p), [])
+  const onAct = useCallback<RowAction>((body, msg) => { void handlers.current.act(body, msg) }, [])
 
   // 업로드 확인 팝업 (2026-11-04 실무자 요청·B안): 파일 선택 → 서버 검사(반영 없음)
   // → 건수 확인 팝업 → 확인 시 실제 업로드. 잘못된 파일은 숫자로 바로 드러난다.
@@ -787,97 +927,18 @@ export default function ProductsPage() {
       ) : (
       <div className="bg-white border border-slate-300 rounded-xl mt-3 overflow-x-auto">
         {loading || !ready ? <div className="text-center py-16 text-slate-500">로딩 중...</div> : (
-          <table className="w-full text-sm min-w-[760px]">
-            <thead>
-              <tr className="bg-slate-50 text-slate-600 text-xs border-b border-slate-300">
-                {SORT_COLS.map(([key, label]) => {
-                  const on = sort.key === key
-                  return (
-                    <th key={key} className="py-2 px-3 font-medium text-left"
-                      aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                      <button onClick={() => toggleSort(key)}
-                        title="클릭: 오름차순 → 내림차순 → 기본 순서(품명)"
-                        className={`inline-flex items-center gap-0.5 whitespace-nowrap hover:text-slate-900 ${on ? 'text-slate-900' : ''}`}>
-                        {label}
-                        <span className={on ? '' : 'text-slate-400'}>{on ? (sort.dir === 'asc' ? '▲' : '▼') : '⇅'}</span>
-                      </button>
-                    </th>
-                  )
-                })}
-                {canEdit && <th className="py-2 px-3" />}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map(p => (
-                <tr key={p.id} className={`border-b border-slate-200 ${p.is_active ? '' : 'text-slate-500'}`}>
-                  <td className="py-2 px-3 text-xs tabular-nums whitespace-nowrap">{p.item_code ?? '-'}</td>
-                  <td className="py-2 px-3 font-medium">
-                    {p.item_name}
-                    {p.is_addon && (
-                      <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600">옵션</span>
-                    )}
-                    {p.is_shipping && (
-                      <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700">비용</span>
-                    )}
-                    {p.is_soldout && (
-                      <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600">품절</span>
-                    )}
-                    {/* 원가표 상태 메모 (512) — 원문 그대로 표시 */}
-                    {p.status_note && (
-                      <span className="ml-1.5 text-xs text-amber-600 whitespace-pre-line align-middle">{p.status_note}</span>
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-xs whitespace-nowrap">{p.category ?? '-'}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">
-                    {p.purchase_vendor_name ? (
-                      <button onClick={() => addCond('vendor', p.purchase_vendor_name!)}
-                        title="클릭하면 이 매입처 조건으로 필터"
-                        className="hover:underline hover:text-blue-700">
-                        {p.purchase_vendor_name}
-                      </button>
-                    ) : '-'}
-                    {/* 매입처 연락처 (2026-11-10) — 수정 화면 매입처 정보와 같은 값, 출처 구분 없이 검정 */}
-                    {p.purchase_vendor_name && vendorPhones[p.purchase_vendor_name] && (
-                      <div className="text-xs text-slate-900 tabular-nums">{vendorPhones[p.purchase_vendor_name]}</div>
-                    )}
-                  </td>
-                  <td className="py-2 px-3 text-right tabular-nums">{won(p.sale_price)}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{p.individual_sale_price ? won(p.individual_sale_price) : '-'}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{fmtPurchasePrice(p.purchase_price)}</td>
-                  <td className="py-2 px-3 text-left tabular-nums whitespace-nowrap">
-                    <MarginLine label="지점" m={branchMargin(p)} purchase={p.purchase_price} />
-                    <MarginLine label="개별" m={individualMargin(p)} purchase={p.purchase_price} />
-                  </td>
-                  <td className="py-2 px-3 text-right tabular-nums">{p.carton_unit ?? '-'}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{p.carton_unit ? won(p.carton_shipping_fee) : '-'}</td>
-                  <td className="py-2 px-3 text-right tabular-nums">{p.loose_shipping_fee ? won(p.loose_shipping_fee) : '-'}</td>
-                  <td className="py-2 px-3 text-xs">{p.memo ?? '-'}</td>
-                  <td className="py-2 px-3">
-                    <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${p.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {p.is_active ? '사용' : '중지'}
-                    </span>
-                  </td>
-                  {canEdit && <td className="py-2 px-3 text-right whitespace-nowrap">
-                    <button onClick={() => startEdit(p)} className="text-xs text-blue-700 hover:underline mr-2.5">수정</button>
-                    <button onClick={() => act({ action: p.is_soldout ? 'restock' : 'soldout', id: p.id },
-                        p.is_soldout ? '품절이 해제되었습니다.' : '품절 처리되었습니다. 상담·주문 입력 검색에 품절로 표시됩니다.')}
-                      className={`text-xs mr-2.5 hover:underline ${p.is_soldout ? 'text-red-500' : 'text-slate-500'}`}>
-                      {p.is_soldout ? '품절해제' : '품절'}
-                    </button>
-                    <button onClick={() => act({ action: p.is_active ? 'deactivate' : 'reactivate', id: p.id })}
-                      className="text-xs text-slate-500 hover:underline">
-                      {p.is_active ? '중지' : '재사용'}
-                    </button>
-                  </td>}
-                </tr>
-              ))}
-              {!filtered.length && (
-                <tr><td colSpan={canEdit ? 14 : 13} className="text-center py-12 text-slate-500 text-sm">
-                  {canEdit ? '품목이 없습니다. 상품 엑셀 업로드 또는 개별 등록으로 시작하세요.' : '품목이 없습니다.'}
-                </td></tr>
-              )}
-            </tbody>
-          </table>
+          <>
+          <ProductTable rows={visibleRows} total={sorted.length} sort={sort} phones={vendorPhones} canEdit={canEdit}
+            onSort={onSort} onVendor={onVendor} onEdit={onEdit} onAct={onAct} />
+          {/* 나눠 그리기: 처음 ROW_PAGE행, 끝에 닿으면 이어서 — 정렬 · 필터 · 다운로드 결과는 전체 기준 그대로 */}
+          {visibleRows.length < sorted.length && (
+            <div ref={moreRef} className="flex items-center justify-center gap-3 py-3 text-xs text-slate-500 border-t border-slate-200">
+              <span>{visibleRows.length.toLocaleString('ko-KR')} / {sorted.length.toLocaleString('ko-KR')}행 표시 — 아래로 내리면 이어서 나옵니다</span>
+              <button onClick={() => setLimit(l => l + ROW_PAGE)} className="underline">더 보기</button>
+              <button onClick={() => setLimit(sorted.length)} className="underline">전체 보기</button>
+            </div>
+          )}
+          </>
         )}
       </div>
       )}
