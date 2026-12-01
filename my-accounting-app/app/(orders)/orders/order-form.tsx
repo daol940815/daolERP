@@ -12,7 +12,7 @@ import {
 import { useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  Combo, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonDatalist, SeasonInput, autoGrow, branchLabel, branchText, draftExtrasFromRow, draftFromProduct,
+  Combo, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText, draftExtrasFromRow, draftFromProduct,
   emptyItem, lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, toInt, withShipUnit, won,
 } from './form-shared'
 import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
@@ -1174,7 +1174,6 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           <span title="합계 − 매입합계(선매입 입고 제외) − 재고 원가"><SummaryPill group="result" warn={totals.margin < 0 ? 'red' : null} label="예상 마진">{won(totals.margin)}원</SummaryPill></span>
           {totals.stockIn > 0 && <span className="text-violet-700 text-xs">선매입 입고 {won(totals.stockIn)}원은 재고로 보관 (마진 제외)</span>}
         </div>
-        <SeasonDatalist id="order-season-options" options={seasonOptions(orderDate, [...usedSeasons, ...items.map(x => x.order_season)])} />
         {/* '크게'(글자 크기 설정)에서만 칸 너비 · 표 최소 너비를 바꾼다 (2026-11-30 사용자 결정 — 시안 docs/mockups/주문서_품명칸_택배비둘째줄_시안.html).
             rem 칸은 글자 크기를 따라 커지는데 최소 너비 1600px는 고정이라 '크게'에서 품명 칸(남는 폭)이 0이 되던 문제.
             '크게': 짧은 칸 7개를 줄이고 표 최소 너비를 99.25rem(다른 칸 합 + 칸 간격 + 품명 최소 12rem)으로 — 화면이 넓으면 남는 폭은 품명이 가져간다.
@@ -1290,7 +1289,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                   )}
                 </td>
                 <td className="p-0">
-                  <SeasonInput value={it.order_season} listId="order-season-options"
+                  <SeasonInput value={it.order_season} options={seasonOptions(orderDate, [...usedSeasons, ...items.map(x => x.order_season)])}
                     normalize={normalizeSeason} onChange={v => setItem(i, { order_season: v })} className={cellCls('item')} />
                 </td>
                 <td className="p-0">

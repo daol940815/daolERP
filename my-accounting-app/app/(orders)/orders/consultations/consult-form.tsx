@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonDatalist, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem,
+  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem,
   lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, savedBeforeShipColumn, splitByGroupPrefix, toInt, withShipUnit, won,
 } from '../form-shared'
 import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
@@ -1378,7 +1378,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           </SummaryPill>
           <span className="text-xs text-slate-600">매입합계는 배송비 포함{totals.purchaseDiscount > 0 ? ` · 매입할인 -${won(totals.purchaseDiscount)}원 반영` : ''}</span>
         </div>
-        <SeasonDatalist id="consult-season-options" options={seasonOptions(consultDate, [...usedSeasons, ...items.map(x => x.order_season)])} />
         <table className={`${cellTableCls} text-xs w-full min-w-[1774px] table-fixed`}>
           <colgroup>
             {/* 품번 폭을 상품명과 비슷하게 — 드롭다운 가독 (사용자 피드백 6) */}
@@ -1505,7 +1504,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   </select>
                 </td>
                 <td className="p-0">
-                  <SeasonInput value={it.order_season} disabled={locked} listId="consult-season-options"
+                  <SeasonInput value={it.order_season} disabled={locked} options={seasonOptions(consultDate, [...usedSeasons, ...items.map(x => x.order_season)])}
                     normalize={normalizeSeason} onChange={v => setItem(i, { order_season: v })} className={cellCls('item')} />
                 </td>
                 <td className="p-0">
