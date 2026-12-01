@@ -104,3 +104,7 @@
 - 2026-12-01 Usage 화면(사용자 캡처, 아직 Free, 결제 주기 11-11~12-11, accounting 프로젝트만): Log Ingestion **5.949GB**(11-25 4.82GB → 약 6일에 +1.13GB,
   하루 약 0.19GB — 20초 시절 0.34GB/일의 약 55%. 요청 수는 1/3이 됐지만 로그는 그만큼 줄지 않음 → 앞의 "월 약 3.5GB" 추정은 낮았고 **월 약 6GB**가 맞음) ·
   Egress **7.079GB**(무료 5GB 초과, 하루 약 0.2GB) · DB 0.126GB · Storage 0.015GB · Realtime 최대 동시 15 · 메시지 1,107 · MAU 13 · Log Query 0.
+- **2026-12-01 Supabase Pro 전환 완료(사용자 실행)**: 조직 Pro 월 25달러(accounting 서버 비용 포함). 조직이 사용량 초과 유예 상태라 무료 조직으로의 이전이 막혀
+  Pro 전환 → Shperes_ERP 를 새 무료 조직 "Spheres" 로 이전 순으로 진행, 이전 후 예상 금액 25달러 확인. accounting 서버 Nano → Micro 무료 상향(재시작 수 분) 실행.
+  일시 중지 프로젝트 3개는 Pro 조직에 남음(다시 켜면 개당 월 10달러 — 무료로 쓸 것은 무료 조직으로 옮길 것).
+  미확인: Pro 의 Log Ingestion 포함량 · Spend Cap 켜짐 여부 — 다음 청구 주기(12-11~) 초 Usage · Billing 화면으로 확인.
