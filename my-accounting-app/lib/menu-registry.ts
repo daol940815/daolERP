@@ -116,7 +116,7 @@ export const MENU: MenuGroup[] = [
 
   // ── 인사 · 총무 ─────────────────────────────────────
   { key: 'hr', area: 'hr', label: '인사 · 총무', items: [
-    { label: '직원 · 계정 · 권한', href: '/employees' },
+    { label: '계정 관리', href: '/employees' },   // 2026-12-01 '직원 · 계정 · 권한'에서 이름 변경
     { label: '근태 현황', href: '/hr/admin' },
     { label: '연차 내역', href: '/hr/leaves', noParttime: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
     { label: '스케줄', href: '/hr/schedule' },

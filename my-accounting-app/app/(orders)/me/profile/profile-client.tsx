@@ -117,7 +117,7 @@ export default function ProfileClient({ tab }: { tab: ProfileTab }) {
   if (!p.linked || !p.employee) {
     return (
       <div className="bg-white border border-slate-300 rounded-xl p-6 text-sm text-slate-700">
-        이 로그인 계정은 직원 정보와 연결되어 있지 않습니다. 인사 · 총무 담당자에게 직원 · 계정 · 권한 화면에서 연결을 요청하세요.
+        이 로그인 계정은 직원 정보와 연결되어 있지 않습니다. 인사 · 총무 담당자에게 계정 관리 화면에서 연결을 요청하세요.
         {tab === 'account' && <div className="mt-6"><PasswordForm /></div>}
       </div>
     )

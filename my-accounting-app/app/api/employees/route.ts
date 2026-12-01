@@ -5,7 +5,7 @@ import { can, GROUP_KEYS, type PermLevel, type Permissions } from '@/lib/permiss
 
 export const dynamic = 'force-dynamic'
 
-// 직원·계정·권한 관리 (인사·총무 수정 권한. 권한 편집은 마스터만)
+// 계정 관리 (인사·총무 수정 권한. 권한 편집은 마스터만)
 // GET: 직원 목록 (+ 권한 필드, 호출자가 마스터인지)
 // POST body.action:
 //   create       { name, team?, position?, phone?, work_phone?, hire_date?, role, login_id?, password? }
