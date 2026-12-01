@@ -58,7 +58,7 @@ export const SOURCE_HREF: Partial<Record<ScheduleKind, string>> = {
   meeting: '/hr/schedule?tab=rules', other: '/hr/schedule?tab=rules',
 }
 export const SOURCE_LABEL: Record<string, string> = {
-  '/hr/leaves': '휴가 목록', '/hr/attendance?tab=leave': '근태 · 휴가', '/hr/attendance': '근태 · 휴가', '/employees': '직원 · 계정 · 권한', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
+  '/hr/leaves': '연차 내역', '/hr/attendance?tab=leave': '연차 내역', '/hr/attendance': '근태', '/employees': '계정 관리', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
 }
 
 /** 기간형 일정을 실제로 그릴 구간들 — workDaysOnly 면 주말·공휴일에서 끊는다 */

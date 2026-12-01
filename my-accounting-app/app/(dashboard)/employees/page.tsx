@@ -6,7 +6,7 @@ import PermissionPanel, { type PermEmp } from './permission-panel'
 import StorageUsageCard from '@/components/attachments/StorageUsageCard'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
-// 직원·계정·권한 관리 (인사·총무 수정 권한. 권한 편집은 마스터만)
+// 계정 관리 (2026-12-01 '직원 · 계정 · 권한'에서 이름 변경) — 인사·총무 수정 권한. 권한 편집은 마스터만
 // 직원 등록 시 로그인 계정(ID 방식)을 함께 발급한다. 목록에서 수정·삭제·비번 재설정·권한 편집.
 
 interface Emp extends PermEmp {
@@ -17,7 +17,16 @@ interface Emp extends PermEmp {
   role: 'sales' | 'manager' | 'admin'
   is_active: boolean
   auth_user_id: string | null
+  created_at?: string | null
 }
+
+// 목록 순서 (2026-12-01 사용자 요청): 재직 → 비활성, 그 안에서 입사일 오래된 순. 입사일이 없으면 맨 아래에 등록(생성)일 순.
+const byHire = (a: Emp, b: Emp) =>
+  Number(b.is_active) - Number(a.is_active)
+  || Number(!a.hire_date) - Number(!b.hire_date)
+  || (a.hire_date ?? '').localeCompare(b.hire_date ?? '')
+  || (a.created_at ?? '').localeCompare(b.created_at ?? '')
+  || a.name.localeCompare(b.name, 'ko')
 
 const TEAMS = ['영업팀', '영업지원팀', '경영지원팀']
 const EMPTY = { name: '', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', role: 'sales', login_id: '', password: '' }
@@ -57,7 +66,7 @@ export default function EmployeesPage() {
     const json = await res.json()
     if (!res.ok) setError(json.error ?? '조회 실패')
     else {
-      setRows(json.employees)
+      setRows([...(json.employees as Emp[])].sort(byHire))
       if (json.me) setMeInfo(json.me)
       setPermReady(json.permissionsReady !== false); setBirthdayReady(json.birthdayReady !== false)
       setLeaveLevelReady(json.leaveLevelReady === true); setWorkPhoneReady(json.workPhoneReady === true)
@@ -148,7 +157,7 @@ export default function EmployeesPage() {
 
   return (
     <div className="w-full">
-      <h1 className="text-2xl font-bold text-slate-900">직원 · 계정 · 권한</h1>
+      <h1 className="text-2xl font-bold text-slate-900">계정 관리</h1>
       <p className="text-sm mt-1 text-slate-600">
         직원 등록 시 로그인 계정(ID 방식)이 함께 발급됩니다. 권한은 마스터 계정이 직원별로
         영역(그룹)마다 없음 / 조회 / 수정을 지정합니다 — 권한 버튼.

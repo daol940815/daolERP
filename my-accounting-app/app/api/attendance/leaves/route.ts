@@ -465,7 +465,7 @@ export async function POST(req: NextRequest) {
     const acts = leaveActions({ applicantId, status: leave.status, steps, myId: employeeId, myLevel, roster: appr.roster })
     const s = currentStep(steps)
     if (!myLevel || !s) {
-      return NextResponse.json({ error: '휴가 결재 권한이 없습니다. 결재 단계는 직원 · 계정 · 권한 화면에서 마스터 계정이 지정합니다.' }, { status: 403 })
+      return NextResponse.json({ error: '휴가 결재 권한이 없습니다. 결재 단계는 계정 관리 화면에서 마스터 계정이 지정합니다.' }, { status: 403 })
     }
     if (action === 'approve' && !acts.approve) {
       return NextResponse.json({ error: `지금은 ${s}차 단계입니다. ${s}차 이상 결재 권한자만 승인할 수 있습니다${s === 3 && myLevel === 2 ? ' — 3차 권한자가 부재 중이면 "3차 전결"을 쓰세요' : ''}.` }, { status: 403 })

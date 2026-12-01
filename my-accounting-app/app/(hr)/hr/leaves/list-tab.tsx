@@ -242,7 +242,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
         <div className="my-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
           휴가 결재 {missingLevels.join(' · ')}차 권한자가 지정되지 않았습니다.
           {missingLevels.includes(3) ? ' 3차가 없으면 모든 휴가가 2차 전결로만 끝납니다.' : ' 그 단계는 다음 상위 단계 권한자 차례로 넘어갑니다.'}
-          {' '}지정은 직원 · 계정 · 권한 화면에서 마스터 계정이 합니다.
+          {' '}지정은 계정 관리 화면에서 마스터 계정이 합니다.
         </div>
       )}
 
