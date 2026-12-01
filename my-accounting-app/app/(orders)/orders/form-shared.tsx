@@ -702,21 +702,47 @@ export function DiscountInput({ mode, unit, amount, quantity, disabled, onChange
   )
 }
 
-// ── 주문시기 입력 (708) — 글자 입력 + 드롭다운 제안. 칸을 벗어나면 표기 통일(26 추석 → 26추석) ──
-export function SeasonInput({ value, onChange, disabled, listId, normalize, className }: {
-  value: string; onChange: (v: string) => void; disabled?: boolean; listId: string
+// ── 주문시기 입력 (708) — 글자 입력 + 목록 제안. 칸을 벗어나면 표기 통일(26 추석 → 26추석) ──
+// 2026-12-01 수정: 브라우저 기본 목록(datalist)은 칸에 '상시'가 들어 있으면 '상시'만 보여줘 명절이 안 보였다 →
+// 칸을 누르면 항상 전체 목록, 글자를 새로 칠 때만 거른다.
+export function SeasonInput({ value, onChange, disabled, options, normalize, className }: {
+  value: string; onChange: (v: string) => void; disabled?: boolean; options: string[]
   normalize: (v: string) => string
   className?: string
 }) {
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState(false)       // 이번에 글자를 친 경우에만 거른다
+  const boxRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  useOutsideClose(open, [boxRef, listRef], () => setOpen(false))
+  const q = value.replace(/\s+/g, '')
+  const filtered = typed && q ? options.filter(o => o.includes(q)) : options
+  const pos = useFloatingList(open && filtered.length > 0, boxRef, { maxRem: 16, wide: false })
+  const pick = (o: string) => { onChange(o); setOpen(false); setTyped(false) }
+  const keys = useComboKeys(open, filtered, listRef, { pick, openList: () => setOpen(true), close: () => setOpen(false) })
   return (
-    <input value={value} disabled={disabled} list={listId}
-      onChange={e => onChange(e.target.value)}
-      onBlur={e => { const n = normalize(e.target.value); if (n !== e.target.value) onChange(n) }}
-      placeholder="선택·입력"
-      title="주문시기 — 목록에서 고르거나 직접 입력 (예: 상시, 26추석)"
-      className={className ?? 'w-full border border-blue-200 bg-blue-50/40 rounded px-1.5 py-1 text-xs disabled:opacity-60'} />
+    <div ref={boxRef} className="relative">
+      <input value={value} disabled={disabled}
+        onFocus={() => { setTyped(false); setOpen(true) }}
+        onClick={() => setOpen(true)}
+        onChange={e => { onChange(e.target.value); setTyped(true); setOpen(true); keys.resetActive() }}
+        onKeyDown={keys.onKeyDown}
+        onBlur={e => { const n = normalize(e.target.value); if (n !== e.target.value) onChange(n) }}
+        placeholder="선택·입력"
+        title="주문시기 — 목록에서 고르거나 직접 입력 (예: 상시, 27설, 27추석)"
+        className={className ?? 'w-full border border-blue-200 bg-blue-50/40 rounded px-1.5 py-1 text-xs disabled:opacity-60'} />
+      {open && filtered.length > 0 && (
+        <FloatingList pos={pos} listRef={listRef}>
+          {filtered.map((o, idx) => (
+            <button type="button" key={o} data-idx={idx} tabIndex={-1} role="option" aria-selected={o === value}
+              onMouseDown={e => e.preventDefault()} onClick={() => pick(o)}
+              onMouseMove={() => { if (keys.active !== idx) keys.setActive(idx) }}
+              className={`w-full text-left px-3 py-1.5 border-b border-slate-100 whitespace-nowrap ${idx === keys.active ? 'bg-blue-100' : o === value ? 'bg-blue-50 font-bold' : 'hover:bg-blue-50'}`}>
+              {o}
+            </button>
+          ))}
+        </FloatingList>
+      )}
+    </div>
   )
-}
-export function SeasonDatalist({ id, options }: { id: string; options: string[] }) {
-  return <datalist id={id}>{options.map(o => <option key={o} value={o} />)}</datalist>
 }

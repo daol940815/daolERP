@@ -36,10 +36,12 @@ export function suggestSeason(baseDate: string | null | undefined): string {
   return SEASON_ALWAYS
 }
 
-// 드롭다운 목록: 상시 + 기준일 해와 다음 해의 설 · 추석 + 이미 쓴 값 (중복 제거, 상시 먼저 · 나머지 가나다순)
+// 드롭다운 목록: 상시 + 다가오는 설 · 추석 3번(기준일 30일 전에 지난 명절까지 포함) + 이미 쓴 값 (중복 제거, 상시 먼저 · 나머지 가나다순)
+// 2026-12-01 수정: 예전엔 '기준일 해 + 다음 해'라 12월에 지난 26설 · 26추석이 앞에 섰다
 export function seasonOptions(baseDate: string | null | undefined, used: (string | null | undefined)[] = []): string[] {
-  const y = Number(String(baseDate ?? '').slice(0, 4)) || new Date().getFullYear()
-  const gen = HOLIDAYS.filter(h => { const hy = Number(h.date.slice(0, 4)); return hy === y || hy === y + 1 }).map(seasonOf)
+  const d = String(baseDate ?? '').slice(0, 10)
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00Z`) : Date.now()
+  const gen = HOLIDAYS.filter(h => Date.parse(`${h.date}T00:00:00Z`) >= base - 30 * 86400000).slice(0, 3).map(seasonOf)
   const rest = Array.from(new Set([...gen, ...used.map(normalizeSeason)].filter(s => s && s !== SEASON_ALWAYS))).sort()
   return [SEASON_ALWAYS, ...rest]
 }
