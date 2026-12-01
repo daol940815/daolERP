@@ -211,7 +211,8 @@ export default function ErpSpecialPage() {
                     <th className="py-2.5 px-3 font-medium">일자</th>
                     <th className="py-2.5 px-3 font-medium">매출처</th>
                     <th className="py-2.5 px-3 font-medium">구분</th>
-                    <th className="py-2.5 px-3 font-medium text-right">금액</th>
+                    <th className="py-2.5 px-3 font-medium text-right">입금액</th>
+                    <th className="py-2.5 px-3 font-medium text-right">사용액</th>
                     <th className="py-2.5 px-3 font-medium">메모</th>
                   </tr>
                 </thead>
@@ -222,12 +223,11 @@ export default function ErpSpecialPage() {
                       <td className="py-2 px-3"><p className="truncate max-w-[220px]">{r.customer_name}</p></td>
                       <td className="py-2 px-3 whitespace-nowrap">
                         <span className={`px-1.5 py-0.5 rounded text-xs ${r.entry_type === 'deposit' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-700'}`}>
-                          {r.entry_type === 'deposit' ? '입금' : '차감'}
+                          {r.entry_type === 'deposit' ? '입금' : '사용'}
                         </span>
                       </td>
-                      <td className={`py-2 px-3 text-right whitespace-nowrap ${r.entry_type === 'deposit' ? 'text-sky-600' : 'text-amber-700'}`}>
-                        {r.entry_type === 'deposit' ? '+' : '−'}{won(r.amount)}
-                      </td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap tabular-nums text-sky-700">{r.entry_type === 'deposit' ? won(r.amount) : ''}</td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap tabular-nums text-amber-700">{r.entry_type === 'deduction' ? won(r.amount) : ''}</td>
                       <td className="py-2 px-3 text-xs text-slate-600"><p className="truncate max-w-[320px]">{r.memo ?? '-'}</p></td>
                     </tr>
                   ))}

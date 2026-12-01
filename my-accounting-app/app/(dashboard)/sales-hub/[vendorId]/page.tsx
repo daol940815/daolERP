@@ -1031,19 +1031,51 @@ export default function SalesHubDetailPage() {
             {tab === '선결제 내역' && (
               <div className="bg-white border border-slate-300 rounded-xl p-4">
                 <div className="text-sm font-bold text-slate-900 mb-1">선결제 원장 <span className="font-normal text-slate-500 text-xs">입금 {eok(data.kpi.prepay_deposit)} · 사용 {eok(data.kpi.prepay_deduction)} · 잔액 {eok(data.kpi.prepay_balance)}</span></div>
-                <ul>
-                  {data.prepay_ledger.map((e, i) => (
-                    <li key={i} className="flex items-baseline gap-2 py-1 border-b border-slate-200 last:border-0 text-sm">
-                      <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>
-                        {e.entry_type === 'deposit' ? '입금' : '사용'}
-                      </span>
-                      <span className="text-xs text-slate-500 tabular-nums w-20">{e.entry_date}</span>
-                      <span className="flex-1 truncate text-xs text-slate-700">{e.memo ?? ''}</span>
-                      <span className="font-semibold tabular-nums">{won(e.amount)}</span>
-                    </li>
-                  ))}
-                  {!data.prepay_ledger.length && <li className="text-xs text-slate-500 py-3">선결제 입출 원장이 없습니다.</li>}
-                </ul>
+                {/* 입금액 · 사용액 · 잔액 칸 (2026-12-01 사용자 요청) — 오래된 것이 위, 줄마다 그 시점 잔액. 같은 날은 입금을 먼저 */}
+                {data.prepay_ledger.length ? (() => {
+                  const asc = data.prepay_ledger.map((e, i) => ({ e, i }))
+                    .sort((x, y) => x.e.entry_date.localeCompare(y.e.entry_date) || (x.e.entry_type === y.e.entry_type ? y.i - x.i : x.e.entry_type === 'deposit' ? -1 : 1))
+                  let bal = 0
+                  const rows = asc.map(({ e }) => { bal += e.entry_type === 'deposit' ? e.amount : -e.amount; return { e, bal } })
+                  return (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm min-w-[40rem]">
+                        <thead>
+                          <tr className="text-left">
+                            <th className="py-1.5 pr-3 whitespace-nowrap">일자</th>
+                            <th className="py-1.5 pr-3 whitespace-nowrap">구분</th>
+                            <th className="py-1.5 pr-3">내용</th>
+                            <th className="py-1.5 pr-3 text-right whitespace-nowrap">입금액</th>
+                            <th className="py-1.5 pr-3 text-right whitespace-nowrap">사용액</th>
+                            <th className="py-1.5 text-right whitespace-nowrap">잔액</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map(({ e, bal }, i) => (
+                            <tr key={i} className="border-b border-slate-200 align-top">
+                              <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
+                              <td className="py-1.5 pr-3">
+                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : '사용'}</span>
+                              </td>
+                              <td className="py-1.5 pr-3 text-xs text-slate-700">{e.memo ?? ''}</td>
+                              <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-blue-700">{e.entry_type === 'deposit' ? won(e.amount) : ''}</td>
+                              <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-orange-700">{e.entry_type === 'deduction' ? won(e.amount) : ''}</td>
+                              <td className={`py-1.5 text-right tabular-nums whitespace-nowrap font-semibold ${bal < 0 ? 'text-red-700' : 'text-slate-900'}`}>{won(bal)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
+                            <td className="py-1.5 pr-3" colSpan={3}>합계 {rows.length}건</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums text-blue-700">{won(data.kpi.prepay_deposit)}</td>
+                            <td className="py-1.5 pr-3 text-right tabular-nums text-orange-700">{won(data.kpi.prepay_deduction)}</td>
+                            <td className="py-1.5 text-right tabular-nums">{won(data.kpi.prepay_balance)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )
+                })() : <div className="text-xs text-slate-500 py-3">선결제 입출 원장이 없습니다.</div>}
               </div>
             )}
             <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
