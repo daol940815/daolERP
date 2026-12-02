@@ -15,11 +15,14 @@ import { loadConsultStatusMap } from '@/lib/consult-status'
 import { loadReceivableMap } from '@/lib/orders-portal-list'
 import { loadPayStateMap } from '@/lib/pay-state-server'
 import { combinePayStages, type PayStage } from '@/lib/pay-state'
+import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { decodeConsultCond, matchConsultConds, parseConsultFreeText, type ConsultSearchCond } from '@/lib/consult-search-fields'
 
 export const dynamic = 'force-dynamic'
 
 // 상담일지 (사용자 확정 설계)
-// GET  ?q=&status=&type=&all=1&page=1 — 기본 본인 작성분, manager/admin은 all=1로 전체
+// GET  ?q=&c=<항목>:<값>&from=&to=&status=&type=&all=1&page=1 — 기본 본인 작성분, manager/admin은 all=1로 전체
+//      기간(from~to, 상담일) · 항목별 검색 c(lib/consult-search-fields.ts, 2026-12-02 — 주문내역과 같은 방식)
 // POST — 상담 생성. 필수는 상담일·구분뿐 (아는 만큼만 기록).
 //        저장 시 업무일지(erp_work_logs)에 '상담작성' 한 줄 자동 기재.
 
@@ -31,7 +34,15 @@ export async function GET(req: NextRequest) {
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
-  const q = (sp.get('q') ?? '').trim().toLowerCase()
+  const q = (sp.get('q') ?? '').trim()
+  // 검색 조건(모두 만족): 항목별 c + 전체 항목 q(옛 주소 · 지정어 "작성자-김승현")
+  const conds: ConsultSearchCond[] = [
+    ...sp.getAll('c').map(decodeConsultCond).filter((c): c is ConsultSearchCond => !!c),
+    ...(q ? parseConsultFreeText(q) : []),
+  ]
+  const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v)
+  const from = isDate(sp.get('from')) ? sp.get('from')! : null
+  const to = isDate(sp.get('to')) ? sp.get('to')! : null
   const status = sp.get('status') ?? 'all'
   const type = sp.get('type') ?? 'all'
   const all = sp.get('all') === '1' && isManagerLike(me)   // 전체 보기 = 관리자급 (role 직접 판정 금지, 109)
@@ -73,17 +84,24 @@ export async function GET(req: NextRequest) {
     else if (status !== 'all') query = query.eq('status', status)
     if (type !== 'all') query = query.eq('consult_type', type)
     if (with709 && !showDeleted) query = query.is('deleted_at', null)
-    return query.limit(2000)
+    if (from) query = query.gte('consult_date', from)
+    if (to) query = query.lte('consult_date', to)
+    return query
   }
+  // 끝까지 읽기 (2026-12-02) — 전에는 limit(2000)이었지만 PostgREST max-rows 1000에서 잘려, 상담이 1,000건을 넘으면 오래된 상담이 목록 · 검색에서 빠졌다
+  type Res = { data: Record<string, unknown>[] } | { error: string }
+  const run = (with705: boolean, with709 = false): Promise<Res> => fetchAllRows<Record<string, unknown>>((f, t) =>
+    build(with705, with709).range(f, t) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>)
   if (!all && !me.employeeId) return NextResponse.json({ rows: [], page: 1, total_pages: 1, total: 0 })
-  let res = await build(true, true)
-  let has709 = !res.error
-  if (res.error && /closed_|close_reason|deleted_|delete_reason|closer|deleter/i.test(res.error.message)) {
-    res = await build(true); has709 = false
+  let res = await run(true, true)
+  let has709 = !('error' in res)
+  if ('error' in res && /closed_|close_reason|deleted_|delete_reason|closer|deleter/i.test(res.error)) {
+    res = await run(true); has709 = false
   }
-  const has705 = !res.error
-  if (res.error && /order_|relationship|assignee|requester/i.test(res.error.message)) res = await build(false)
-  const { data, error } = res as unknown as { data: Record<string, unknown>[] | null; error: { message: string } | null }
+  const has705 = !('error' in res)
+  if ('error' in res && /order_|relationship|assignee|requester/i.test(res.error)) res = await run(false)
+  const data = 'error' in res ? null : res.data
+  const error = 'error' in res ? { message: res.error } : null
 
   // 요청 카드 숫자(request_kpi)는 2026-12-02 '주문 진행 요청' 화면(/api/orders-portal/order-requests)으로 옮김 — 목록 화면은 더 읽지 않는다.
   // 삭제된 것 보기 칩 숫자 (관리자급)
@@ -108,11 +126,14 @@ export async function GET(req: NextRequest) {
   const byConsult = new Map<string, ItemRow[]>()
   const totals = new Map<string, number>()
   const CHUNK = 150
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data: items } = await admin.from('erp_consultation_items')
-      .select('consultation_id, line_no, parent_line_no, item_name, quantity, line_total, discount_amount, status, is_shipping')
-      .in('consultation_id', ids.slice(i, i + CHUNK)).order('line_no')
-    for (const raw of (items ?? []) as unknown as ItemRow[]) {
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK))
+  // 청크마다 품목이 1,000줄을 넘을 수 있어 끝까지 읽고, 청크는 함께 읽는다 (2026-12-02)
+  const itemChunks = await Promise.all(chunks.map(ch => fetchAllRows<ItemRow>((f, t) => admin.from('erp_consultation_items')
+    .select('consultation_id, line_no, parent_line_no, item_name, quantity, line_total, discount_amount, status, is_shipping')
+    .in('consultation_id', ch).order('consultation_id').order('line_no').range(f, t) as unknown as PromiseLike<{ data: ItemRow[] | null; error: { message: string } | null }>)))
+  for (const ic of itemChunks) {
+    for (const raw of ('error' in ic ? [] : ic.data)) {
       const arr = byConsult.get(raw.consultation_id)
       if (arr) arr.push(raw)
       else byConsult.set(raw.consultation_id, [raw])
@@ -180,12 +201,12 @@ export async function GET(req: NextRequest) {
       line_count: mains.length,
     }))
   })
-  if (q) {
-    // 작성자 · 주문 진행 담당 이름도 검색 (2026-12-02 — 전에는 빠져 있어 '전체 직원'에서 직원 이름으로 찾으면 담당자 칸이 같은 이름인 줄만 걸렸다)
-    const terms = q.split(/[\s,]+/).filter(Boolean)
-    rows = rows.filter(r => terms.every(t =>
-      (['bank_name', 'branch_name', 'manager_name', 'phone', 'tel', 'sender_name', 'item_name', 'memo', 'writer', 'assignee_name'] as const)
-        .some(k => String((r as Record<string, unknown>)[k] ?? '').toLowerCase().includes(t))))
+  if (conds.length) {
+    // 항목별 검색 (2026-12-02) — 작성자 · 주문진행 · 주문번호 포함. 품목은 그 줄의 상품명, 나머지는 상담 단위
+    rows = rows.filter(r => matchConsultConds({
+      ...(r as unknown as Record<string, string | null | undefined>),
+      order_nos: r.status_info?.order_nos ?? [],
+    }, conds))
   }
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PER_PAGE))
