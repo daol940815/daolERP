@@ -6,6 +6,7 @@ import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { ensureAlias } from '@/lib/orders-portal'
 import { toPurchasePrice } from '@/lib/purchase-price'
 import { normalizeItemCode } from '@/lib/product-list-params'
+import { isOrderMethod } from '@/lib/order-method'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,7 +32,9 @@ export async function GET() {
       .order('item_name').range(from, to) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>,
   )
   // is_soldout(509)·is_shipping(703)·status_note(512)는 미적용 환경이면 컬럼 없이 재조회
-  let result = await load(['is_soldout', 'is_shipping', 'status_note'])
+  // order_method(1000 주문 방법) 포함 — 미적용이면 빼고 다시
+  let result = await load(['is_soldout', 'is_shipping', 'status_note', 'order_method'])
+  if ('error' in result && /order_method/i.test(result.error)) result = await load(['is_soldout', 'is_shipping', 'status_note'])
   if ('error' in result && /status_note/i.test(result.error)) result = await load(['is_soldout', 'is_shipping'])
   if ('error' in result && /is_shipping/i.test(result.error)) result = await load(['is_soldout'])
   if ('error' in result && /is_soldout/i.test(result.error)) result = await load([])
@@ -78,6 +81,8 @@ export async function POST(req: NextRequest) {
       is_addon: body.is_addon === true,
       // 배송비 품목 (703) — 미적용 환경 호환: 켤 때만 전송
       ...(body.is_shipping !== undefined ? { is_shipping: body.is_shipping === true } : {}),
+      // 주문 방법 (1000) — 보낸 경우만(미적용 환경 · 원가표 업로드와 무관)
+      ...(isOrderMethod(body.order_method) ? { order_method: body.order_method } : {}),
       category: String(body.category ?? '').trim() || null,
       option_name: String(body.option_name ?? '').trim() || null,
       memo: String(body.memo ?? '').trim() || null,
@@ -86,17 +91,27 @@ export async function POST(req: NextRequest) {
     const saveError = (message: string) => {
       if (/duplicate|unique/i.test(message)) return `이미 등록된 품번입니다: ${fields.item_code}`
       if (/is_shipping/i.test(message)) return '703 마이그레이션(배송비 품목)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
+      if (/order_method/i.test(message)) return '1000 마이그레이션(주문 방법)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
       return message
     }
     if (action === 'create') {
       // 만든 품목을 돌려준다(2026-11-19) — 상담일지 · 주문서의 '품목 등록'이 그 행을 새 품목에 바로 연결
-      const { data: created, error } = await admin.from('erp_products').insert(fields).select('*').single()
+      let { data: created, error } = await admin.from('erp_products').insert(fields).select('*').single()
+      // 1000 미적용 DB: 기본값(발주서)이면 주문 방법 없이 다시 — 다른 값이면 아래에서 1000 안내
+      if (error && /order_method/i.test(error.message) && fields.order_method === 'po') {
+        delete fields.order_method
+        ;({ data: created, error } = await admin.from('erp_products').insert(fields).select('*').single())
+      }
       if (error) return NextResponse.json({ error: saveError(error.message) }, { status: 400 })
       return NextResponse.json({ ok: true, product: created })
     }
     if (!body.id) return NextResponse.json({ error: 'id가 필요합니다.' }, { status: 400 })
     if (!itemName) delete fields.item_name
-    const { error } = await admin.from('erp_products').update(fields).eq('id', body.id)
+    let { error } = await admin.from('erp_products').update(fields).eq('id', body.id)
+    if (error && /order_method/i.test(error.message) && fields.order_method === 'po') {   // 1000 미적용 · 기본값이면 빼고 다시
+      delete fields.order_method
+      ;({ error } = await admin.from('erp_products').update(fields).eq('id', body.id))
+    }
     if (error) return NextResponse.json({ error: saveError(error.message) }, { status: 400 })
     return NextResponse.json({ ok: true })
   }

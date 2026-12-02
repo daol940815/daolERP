@@ -7,11 +7,12 @@ import PoDetail from '../po-detail'
 import PoReviseModal from '../po-revise-modal'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { DONE_LABEL, ORDER_METHOD_LABEL, SOURCE_LABEL, type EffectiveMethod, type MethodSource, type OrderMethod } from '@/lib/order-method'
 // 주문 상세의 발주 섹션 (3단계, 시안 v3) — direct 주문 전용, 전 직원 사용 가능.
 // 매입처별 미발주 품목을 골라 발주서를 만들고, 엑셀 다운로드·메일 발송·수동
 // 발송 기록·취소를 이 자리에서 처리한다. 발주서 1장 = 주문 1건 × 매입처 1곳.
 
-interface GroupItem {
+interface GroupItem extends MethodFields {
   id: string; line_no: number; item_code: string | null; item_name: string | null
   order_kind: string | null; quantity: number | null
   purchase_price: number | null; purchase_total: number | null
@@ -19,6 +20,74 @@ interface GroupItem {
   memo: string | null
   po_id: string | null; po_no: string | null
   is_fee?: boolean   // 비용 품목(퀵비 · 배송비 등) — 발주 판정 제외, 발주서에 넣는 것은 선택 (2026-11-27)
+}
+// 주문 방법 (1000, 2026-12-02 — lib/order-method.ts): 줄마다 어떻게 끝나는지 · '이 줄만' 지정 · 완료 체크
+interface MethodFields {
+  method?: EffectiveMethod; method_source?: MethodSource
+  row_method?: OrderMethod | null; row_reason?: string | null; row_by?: string | null; row_at?: string | null
+  bought_at?: string | null; bought_memo?: string | null; bought_by?: string | null
+}
+interface OtherItem extends MethodFields {
+  id: string; line_no: number; item_code: string | null; item_name: string | null; order_kind: string | null
+  purchase_vendor_name: string | null; quantity: number | null; po_no: string | null; done: boolean
+}
+const METHOD_BADGE: Record<EffectiveMethod, string> = {
+  po: 'bg-blue-50 text-blue-700 border-blue-200', online: 'bg-violet-50 text-violet-700 border-violet-200',
+  direct: 'bg-orange-50 text-orange-700 border-orange-200', none: 'bg-slate-100 text-slate-600 border-slate-300',
+  fee: 'bg-amber-50 text-amber-700 border-amber-200',
+}
+const MethodBadge = ({ m }: { m: EffectiveMethod }) => (
+  <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full border text-xs ${METHOD_BADGE[m]}`}>{ORDER_METHOD_LABEL[m]}</span>
+)
+const fmtAt = (s: string | null | undefined) => s
+  ? new Date(s).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+  : ''
+
+// '이 줄만' 주문 방법 바꾸기 — 바꿀 때는 사유 필수, '품목 설정대로'는 지정 해제
+function RowMethodPicker({ orderId, it, onDone, onError }: {
+  orderId: string; it: MethodFields & { id: string }; onDone: (msg: string) => void; onError: (msg: string) => void
+}) {
+  const [pick, setPick] = useState<OrderMethod | ''>('')
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const send = async (method: OrderMethod | null) => {
+    setSaving(true)
+    const res = await fetch(`/api/orders-portal/orders/${orderId}/purchase/method`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: it.id, action: 'set_method', method, reason }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setSaving(false)
+    if (!res.ok) { onError(json.error ?? '저장하지 못했습니다.'); return }
+    setPick(''); setReason('')
+    onDone(method ? `이 줄을 '${ORDER_METHOD_LABEL[method]}'(으)로 바꿨습니다.` : '이 줄 지정을 풀었습니다 — 품목 설정대로 처리합니다.')
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 flex-wrap">
+      {it.row_method ? (
+        <button type="button" onClick={() => send(null)} disabled={saving} className="text-xs text-slate-600 underline"
+          title={`이 줄만 지정됨${it.row_reason ? ` — 사유: ${it.row_reason}` : ''}${it.row_by ? ` · ${it.row_by}` : ''} ${fmtAt(it.row_at)}`}>
+          지정 풀기
+        </button>
+      ) : (
+        <select value={pick} onChange={e => setPick(e.target.value as OrderMethod | '')} aria-label="이 줄만 주문 방법 바꾸기"
+          className="border border-slate-400 rounded px-1.5 py-0.5 text-xs bg-white">
+          <option value="">이 줄만 바꾸기</option>
+          {(['po', 'online', 'direct', 'none'] as OrderMethod[]).filter(m => m !== it.method).map(m =>
+            <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
+        </select>
+      )}
+      {pick && (
+        <>
+          <input value={reason} onChange={e => setReason(e.target.value)} placeholder="사유 (필수)" autoFocus
+            onKeyDown={e => { if (e.key === 'Enter' && reason.trim()) send(pick) }}
+            className="w-40 border border-slate-400 rounded px-2 py-0.5 text-xs bg-white" />
+          <button type="button" onClick={() => send(pick)} disabled={saving || !reason.trim()} className={btnCls('primary', 'sm')}>저장</button>
+          <button type="button" onClick={() => { setPick(''); setReason('') }} className="text-xs text-slate-600">취소</button>
+        </>
+      )}
+    </span>
+  )
 }
 interface Group {
   key: string; alias_id: string | null; vendor_name: string
@@ -39,6 +108,8 @@ const won = (n: number | null) => (n ?? 0).toLocaleString('ko-KR')
 export default function PurchaseSection({ orderId }: { orderId: string }) {
   const router = useRouter()
   const [groups, setGroups] = useState<Group[]>([])
+  const [others, setOthers] = useState<OtherItem[]>([])   // 직접 구매 · 주문 / 발주 없음 줄 (1000)
+  const [memos, setMemos] = useState<Record<string, string>>({})   // 완료 체크 메모
   const [pos, setPos] = useState<Po[]>([])
   const [smtpReady, setSmtpReady] = useState(false)
   const [deliveryNote, setDeliveryNote] = useState('')
@@ -59,6 +130,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
     const json = await res.json()
     if (!res.ok) { setError(json.error ?? '조회 실패'); setLoading(false); return }
     setGroups(json.groups ?? [])
+    setOthers(json.others ?? [])
     setPos(json.pos ?? [])
     setSmtpReady(!!json.smtp_ready)
     setDeliveryNote(prev => prev || (json.delivery_note ?? ''))
@@ -74,6 +146,21 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
     setLoading(false)
   }, [orderId])
   useEffect(() => { load() }, [load])
+
+  // 온라인 구매 · 발주서 없이 주문 — 완료 체크 / 되돌리기
+  const markBought = async (it: OtherItem, done: boolean) => {
+    setBusy(true); setError(null); setNotice(null)
+    const res = await fetch(`/api/orders-portal/orders/${orderId}/purchase/method`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_id: it.id, action: 'mark_bought', done, memo: memos[it.id] ?? '' }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { setError(json.error ?? '저장하지 못했습니다.'); return }
+    setNotice(done ? `${it.item_name} — ${DONE_LABEL[it.method!] ?? '완료'} 처리했습니다.` : `${it.item_name} — 완료 체크를 되돌렸습니다.`)
+    load(); router.refresh()
+  }
+  const methodDone = (msg: string) => { setError(null); setNotice(msg); load(); router.refresh() }
 
   const createPo = async (g: Group) => {
     const itemIds = g.items.filter(it => !it.po_id && checked[it.id]).map(it => it.id)
@@ -260,6 +347,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         )}
                         <span className="ml-auto tabular-nums">× {it.quantity ?? 0}</span>
                         <span className="tabular-nums w-24 text-right">{won(amountOf(it))}원</span>
+                        {/* '이 줄만' 바꾸기 — 라벨 클릭이 체크로 번지지 않게 막음 */}
+                        <span onClick={e => e.preventDefault()} className="w-auto">
+                          <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
+                        </span>
                       </label>
                     ))}
                   </div>
@@ -287,6 +378,76 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
           </div>
         )
       )}
+      {/* 직접 구매 · 주문할 품목 (온라인 구매 · 발주서 없이 주문) — 사거나 주문하면 체크 (1000, 2026-12-02) */}
+      {others.some(o => o.method === 'online' || o.method === 'direct') && (
+        <div className="mt-3 border border-slate-300 rounded-lg overflow-hidden">
+          <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold">
+            직접 구매 · 주문할 품목 <span className="text-xs font-normal text-slate-600">— 발주서 없이 사거나 주문하는 품목. 끝나면 체크하세요</span>
+          </div>
+          <div className="px-3.5 py-1.5 divide-y divide-slate-100">
+            {others.filter(o => o.method === 'online' || o.method === 'direct').map(it => (
+              <div key={it.id} className="flex items-center gap-2.5 py-1.5 text-xs flex-wrap">
+                <span className="text-slate-500 tabular-nums w-8">{it.item_code ?? '-'}</span>
+                <span className="font-medium">{it.item_name}</span>
+                <span className="text-slate-600">{it.purchase_vendor_name ?? '-'}</span>
+                <span className="tabular-nums">× {it.quantity ?? 0}</span>
+                <MethodBadge m={it.method!} />
+                <span className="text-slate-500" title="주문 방법을 정한 근거">{SOURCE_LABEL[it.method_source!]}</span>
+                <span className="ml-auto inline-flex items-center gap-2 flex-wrap">
+                  {it.bought_at ? (
+                    <>
+                      <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">{DONE_LABEL[it.method!]}</span>
+                      <span className="text-slate-600">{[it.bought_by, fmtAt(it.bought_at), it.bought_memo].filter(Boolean).join(' · ')}</span>
+                      <button type="button" onClick={() => markBought(it, false)} disabled={busy} className="text-xs text-slate-600 underline">되돌리기</button>
+                    </>
+                  ) : it.po_no ? (
+                    <span className="text-slate-600">발주서 {it.po_no}에 담김</span>
+                  ) : (
+                    <>
+                      <input value={memos[it.id] ?? ''} onChange={e => setMemos(prev => ({ ...prev, [it.id]: e.target.value }))}
+                        placeholder={it.method === 'online' ? '구매처 주문번호 (선택)' : '메모 (선택)'}
+                        className="w-44 border border-slate-400 rounded px-2 py-0.5 text-xs bg-white" />
+                      <button type="button" onClick={() => markBought(it, true)} disabled={busy} className={btnCls('primary', 'sm')}>
+                        {DONE_LABEL[it.method!]}
+                      </button>
+                    </>
+                  )}
+                  <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 발주 · 구매가 없는 줄 (VIP 서비스 · 사무실 재고 · 조정 줄 · 경비성) — 자동으로 끝 */}
+      {others.some(o => o.method === 'none') && (
+        <div className="mt-3 border border-slate-300 rounded-lg overflow-hidden">
+          <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold">
+            발주 · 구매가 없는 줄 <span className="text-xs font-normal text-slate-600">— 발주 상태 판정에서 빠집니다</span>
+          </div>
+          <div className="px-3.5 py-1.5 divide-y divide-slate-100">
+            {others.filter(o => o.method === 'none').map(it => (
+              <div key={it.id} className="flex items-center gap-2.5 py-1.5 text-xs flex-wrap">
+                <span className="text-slate-500 tabular-nums w-8">{it.item_code ?? '-'}</span>
+                <span className="font-medium">{it.item_name}</span>
+                <span className="text-slate-600">{it.purchase_vendor_name ?? '-'}</span>
+                <span className="tabular-nums">× {it.quantity ?? 0}</span>
+                <MethodBadge m="none" />
+                <span className="text-slate-600">
+                  {SOURCE_LABEL[it.method_source!]}
+                  {it.method_source === 'row' && [it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).length > 0 &&
+                    ` — ${[it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).join(' · ')}`}
+                </span>
+                {it.method_source !== 'vip' && (
+                  <span className="ml-auto"><RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} /></span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {revisePo && (
         <PoReviseModal poId={revisePo} sendHref={`/orders/purchase/${revisePo}?from=order`}
           onClose={() => setRevisePo(null)}

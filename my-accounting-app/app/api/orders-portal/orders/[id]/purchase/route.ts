@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPurchaseSection, nextPoNo, poLineValues, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
+import { resolveMethod, isDone, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
+import { loadMethodContext } from '@/lib/order-method-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,24 +43,57 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const poNoById = new Map(pos.map(p => [p.id, p.po_no]))
   const revisions = await loadRevisions(admin, pos.map(p => p.id))   // 발주서 수정 반영 이력 (519)
 
-  // 비용 품목(품목 관리 '비용 품목' = is_shipping — 퀵비 · 배송비 · 설치비)은 발주 판정에서 빠진다 (2026-11-27, lib/orders-portal-list.ts)
-  // 발주서에 함께 넣을 수는 있으므로 목록에는 남기고 표시만 붙인다
-  const feeProducts = new Set<string>()
-  const pids = Array.from(new Set((items as { product_id?: string | null }[]).map(it => it.product_id).filter(Boolean))) as string[]
-  if (pids.length) {
-    const { data: fp, error: fpErr } = await admin.from('erp_products').select('id').in('id', pids).eq('is_shipping', true)
-    if (!fpErr) for (const p of fp ?? []) feeProducts.add(p.id as string)
+  // 주문 방법 (1000, 2026-12-02 — lib/order-method.ts): 발주서 · 비용 품목은 아래 매입처 묶음(발주서 만들기),
+  // 온라인 구매 · 발주서 없이 주문 · 발주 없음은 따로 — 완료 체크 · 자동 완료. '이 줄만' 지정도 여기서 읽는다
+  type ItemX = OrderItemRow & {
+    product_id?: string | null; is_vip?: boolean | null; order_method?: string | null; order_method_reason?: string | null
+    order_method_by?: string | null; order_method_at?: string | null; bought_at?: string | null; bought_by?: string | null; bought_memo?: string | null
   }
+  const live = (items as ItemX[]).filter(it => !it.is_canceled)
+  const ctx = await loadMethodContext(admin, live)
+  const methodOf = new Map<string, { method: EffectiveMethod; source: MethodSource }>()
+  for (const it of live) methodOf.set(it.id, resolveMethod(it, ctx))
+  // 체크 · 지정한 사람 이름
+  const empIds = Array.from(new Set(live.flatMap(it => [it.order_method_by, it.bought_by]).filter(Boolean))) as string[]
+  const empName = new Map<string, string>()
+  if (empIds.length) {
+    const { data: emps } = await admin.from('employees').select('id, name').in('id', empIds)
+    for (const e of emps ?? []) empName.set(e.id as string, e.name as string)
+  }
+  const methodInfo = (it: ItemX) => {
+    const m = methodOf.get(it.id)!
+    return {
+      method: m.method, method_source: m.source,
+      row_method: it.order_method ?? null, row_reason: it.order_method_reason ?? null,
+      row_by: it.order_method_by ? empName.get(it.order_method_by) ?? null : null, row_at: it.order_method_at ?? null,
+      bought_at: it.bought_at ?? null, bought_memo: it.bought_memo ?? null,
+      bought_by: it.bought_by ? empName.get(it.bought_by) ?? null : null,
+    }
+  }
+  // 직접 구매 · 주문할 품목과 발주 · 구매가 없는 줄
+  const others = live
+    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'online' || m === 'direct' || m === 'none' })
+    .map(it => {
+      const poId = poItemMap.get(it.id) ?? null
+      const info = methodInfo(it)
+      return {
+        id: it.id, line_no: it.line_no, item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind,
+        purchase_vendor_name: it.purchase_vendor_name, quantity: it.quantity, ...info,
+        po_no: poId ? poNoById.get(poId) ?? null : null,
+        done: isDone(info.method, { inPo: !!poId, boughtAt: info.bought_at }),
+      }
+    })
 
   // 매입처별 품목 묶음 (취소 품목 제외) — 발주서 1장 = 주문 1건 × 매입처 1곳
   const groupMap = new Map<string, {
     key: string; alias_id: string | null; vendor_name: string
     vendor_id: string | null; email: string | null; payment_term: string | null
     uses_custom_po: boolean; po_use_sale_price: boolean
-    items: (OrderItemRow & { po_id: string | null; po_no: string | null; is_fee: boolean })[]
+    items: (OrderItemRow & { po_id: string | null; po_no: string | null; is_fee: boolean } & Record<string, unknown>)[]
   }>()
-  for (const it of items as OrderItemRow[]) {
-    if (it.is_canceled) continue
+  for (const it of live) {
+    const em = methodOf.get(it.id)!.method
+    if (em !== 'po' && em !== 'fee') continue   // 위 others로
     const key = it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`
     let g = groupMap.get(key)
     if (!g) {
@@ -77,13 +112,13 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       groupMap.set(key, g)
     }
     const poId = poItemMap.get(it.id) ?? null
-    const pid = (it as { product_id?: string | null }).product_id
-    g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: !!pid && feeProducts.has(pid) })
+    g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it) })
   }
 
   return NextResponse.json({
     order,
     groups: Array.from(groupMap.values()),
+    others,
     pos: pos.map(p => {
       const info = p.purchase_alias_id ? vendorInfo.get(p.purchase_alias_id as string) : undefined
       return {
