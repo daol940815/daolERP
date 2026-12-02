@@ -181,9 +181,10 @@ export async function GET(req: NextRequest) {
     }))
   })
   if (q) {
+    // 작성자 · 주문 진행 담당 이름도 검색 (2026-12-02 — 전에는 빠져 있어 '전체 직원'에서 직원 이름으로 찾으면 담당자 칸이 같은 이름인 줄만 걸렸다)
     const terms = q.split(/[\s,]+/).filter(Boolean)
     rows = rows.filter(r => terms.every(t =>
-      (['bank_name', 'branch_name', 'manager_name', 'phone', 'tel', 'sender_name', 'item_name', 'memo'] as const)
+      (['bank_name', 'branch_name', 'manager_name', 'phone', 'tel', 'sender_name', 'item_name', 'memo', 'writer', 'assignee_name'] as const)
         .some(k => String((r as Record<string, unknown>)[k] ?? '').toLowerCase().includes(t))))
   }
 
