@@ -73,7 +73,7 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
   if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) return { error: '주문일이 올바르지 않습니다.' }
   if (!b.vendor_id) return { error: '주문처를 선택해주세요. (거래처 마스터에서 선택)' }
   if (!b.contact_id) return { error: '거래처 담당자를 선택해주세요.' }
-  if (!b.counselor_employee_id) return { error: '상담자를 선택해주세요.' }
+  if (!b.counselor_employee_id) return { error: '다올담당을 선택해주세요.' }
 
   const rawItems = Array.isArray(b.items) ? b.items : []
   const items: OrderItemInput[] = []
@@ -162,7 +162,7 @@ export async function resolveDisplayNames(
     admin.from('employees').select('id, name').eq('id', input.counselor_employee_id).maybeSingle(),
   ])
   if (!contactRes.data) return { managerName: null, counselorName: null, error: '거래처 담당자를 찾을 수 없습니다.' }
-  if (!empRes.data) return { managerName: null, counselorName: null, error: '상담자 직원을 찾을 수 없습니다.' }
+  if (!empRes.data) return { managerName: null, counselorName: null, error: '다올담당 직원을 찾을 수 없습니다.' }
   const title = (asgnRes.data?.title as string | null) ?? null
   return {
     // 거래처 담당자는 존칭을 붙여 기록한다 (기존 ERP 표기와 동일 — lib/contact-label.ts)
