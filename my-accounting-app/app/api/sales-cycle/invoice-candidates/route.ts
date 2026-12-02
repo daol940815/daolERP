@@ -164,7 +164,7 @@ async function recheckLinks(
     if (o.error || it.error || ex.error) return (o.error ?? it.error ?? ex.error)!.message
     for (const r of o.data ?? []) orders.set(r.id as string, { order_no: r.order_no as string | null, canceled: !!r.canceled_at })
     for (const r of it.data ?? []) {
-      if (r.is_canceled || r.is_vip) continue   // 계산서 · 수금은 선결제분 포함(청구 금액, 1308)
+      if (r.is_canceled) continue   // 계산서 · 수금은 선결제(1308) · VIP(1312) 포함 — 청구 금액
       netByOrder.set(r.order_id as string, (netByOrder.get(r.order_id as string) ?? 0) + Number(r.line_total ?? 0))
     }
     for (const r of ex.data ?? []) {

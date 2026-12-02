@@ -22,7 +22,7 @@
 //     예외(2026-10-23, 416): ERP가 수금을 하나도 반영하지 않은 주문(원본미수 ≥ 총액)은
 //     업로드 이전 입금도 차감한다 — ERP가 뺀 게 없으니 이중차감이 될 수 없고, 실제로
 //     전액 입금 매칭된 13건이 ERP 수금 미입력 탓에 미수 623만으로 남아 있었다.
-//   · 미수 상한: 매출이 없는 주문(전액 VIP·선결제)에는 미수도 없다. 상한에는
+//   · 미수 상한 = 청구 금액(순매출 + 선결제 1308 + VIP 1312) — VIP · 선결제는 매출이 아니지만 받을 돈이다. 상한에는
 //     0 하한을 걸어 순매출이 음수여도 미수가 음수가 되지 않게 한다.
 //   · 수금완료=0: ERP에서 수금완료로 표시한 주문은 잔액이 남아 있어도 받을 돈이 아니다.
 //
@@ -74,9 +74,17 @@ export function prepayOf(items: ReceivableItemLike[] | undefined): number {
   return sum
 }
 
-/** 청구 금액(받을 돈) = 순매출 + 유효 선결제 (1308). 미수의 상한이다 — DB 뷰 v_erp_order_receivable.billable 과 같은 규칙 */
+/** VIP 품목 합 (취소 아님) — 매출은 아니지만 받을 돈이다 (1312, 2026-12-01 사용자 결정 — 계산서에도 포함, 잔액으로 쌓지 않음) */
+export function vipOf(items: ReceivableItemLike[] | undefined): number {
+  if (!items?.length) return 0
+  let sum = 0
+  for (const it of items) if (it.is_vip && !it.is_canceled) sum += it.line_total ?? 0
+  return sum
+}
+
+/** 청구 금액(받을 돈) = 순매출 + 유효 선결제 (1308) + VIP (1312). 미수의 상한이다 — DB 뷰 v_erp_order_receivable.billable 과 같은 규칙 */
 export function billableOf(items: ReceivableItemLike[] | undefined): number {
-  return netSalesOf(items) + prepayOf(items)
+  return netSalesOf(items) + prepayOf(items) + vipOf(items)
 }
 
 /** 컷오프를 통과해 실제로 차감되는 매칭 입금액 */
@@ -96,7 +104,7 @@ export function cutoffAlloc(o: ReceivableOrderLike, events: PayEvent[] | undefin
 /** 표준 미수 (구성요소를 이미 들고 있을 때) */
 export function outstandingOf(
   o: ReceivableOrderLike,
-  opts: { net: number; alloc: number; prepay?: number },   // prepay: 유효 선결제 품목 합 — 미수 상한 = 순매출 + 선결제(1308)
+  opts: { net: number; alloc: number; prepay?: number },   // prepay: 순매출 밖의 받을 돈 = 유효 선결제(1308) + VIP(1312) — 미수 상한 = 순매출 + prepay
 ): number {
   if (o.collect_status === 'collected') return 0
   return Math.min(
@@ -111,5 +119,5 @@ export function orderOutstanding(
   items: ReceivableItemLike[] | undefined,
   events: PayEvent[] | undefined,
 ): number {
-  return outstandingOf(o, { net: netSalesOf(items), prepay: prepayOf(items), alloc: cutoffAlloc(o, events) })
+  return outstandingOf(o, { net: netSalesOf(items), prepay: prepayOf(items) + vipOf(items), alloc: cutoffAlloc(o, events) })
 }

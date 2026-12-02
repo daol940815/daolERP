@@ -113,7 +113,7 @@ export async function buildVendorSalesDetail(
     for (const it of itemsResult.data) {
       const orderId = it.order_id as string
       itemCountByOrder.set(orderId, (itemCountByOrder.get(orderId) ?? 0) + 1)
-      if (it.is_prepayment && !it.is_canceled && !it.is_vip) prepayByOrder.set(orderId, (prepayByOrder.get(orderId) ?? 0) + ((it.line_total as number) || 0))
+      if ((it.is_prepayment || it.is_vip) && !it.is_canceled) prepayByOrder.set(orderId, (prepayByOrder.get(orderId) ?? 0) + ((it.line_total as number) || 0))   // 받을 돈 = 순매출 + 선결제 + VIP(1312)
       if (it.is_canceled || it.is_vip || it.is_prepayment) continue
       // 순매출 = 비제외 품목 합 (lib/receivable.ts 표준)
       netByOrder.set(orderId, (netByOrder.get(orderId) ?? 0) + ((it.line_total as number) || 0))

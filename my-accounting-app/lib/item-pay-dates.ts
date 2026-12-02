@@ -2,7 +2,7 @@
 // 주문에 매칭된 입금 · 카드 · 선결제 사용을 날짜순으로 위 품목부터 채워, 품목마다 '언제 다 채워졌는지'를 보여 준다.
 // 회계상 충당 표시일 뿐 실제로 품목 단위로 입금된 것은 아니다.
 //  - 수금 매칭 금액은 음수일 수 있다(계좌이체 환불, 1306) — 환불은 그보다 앞선 입금에서 최근 것부터 깎는다
-//  - 채우는 대상: 취소 · VIP 아님, 금액 > 0. 선결제 품목도 청구 금액(1308)이라 채운다
+//  - 채우는 대상: 취소 아님, 금액 > 0. 선결제(1308) · VIP(1312) 품목도 청구 금액이라 채운다
 //  - 결과: 'YYYY-MM-DD'(다 채움) · 'YYYY-MM-DD 부분'(일부만) · null(못 채움 · 대상 아님)
 
 export interface PayDateItem {
@@ -32,7 +32,7 @@ export function itemPayDates(items: PayDateItem[], matches: PayDateMatch[]): (st
   let pi = 0
   return items.map(it => {
     const need0 = Number(it.line_total) || 0
-    if (it.is_canceled || it.is_vip || need0 <= 0) return null
+    if (it.is_canceled || need0 <= 0) return null   // VIP도 받을 돈(1312) — 결제일을 채운다
     let need = need0
     let last: string | null = null
     while (need > 0 && pi < pool.length) {

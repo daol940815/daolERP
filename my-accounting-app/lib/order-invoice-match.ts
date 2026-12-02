@@ -155,7 +155,7 @@ export async function buildInvoiceLinkCandidates(
     if ('error' in r) return { error: r.error }
     for (const it of r.data) {
       // 계산서는 선결제분까지 포함해 발행한다 (1308, 2026-11-19 사용자 결정) — 연결 금액 = 청구 금액
-      if (it.is_canceled || it.is_vip) continue
+      if (it.is_canceled) continue   // 계산서는 선결제(1308) · VIP(1312)까지 포함 — 청구 금액
       netByOrder.set(it.order_id, (netByOrder.get(it.order_id) ?? 0) + (it.line_total ?? 0))
     }
   }

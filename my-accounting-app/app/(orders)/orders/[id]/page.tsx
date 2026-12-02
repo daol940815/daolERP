@@ -212,9 +212,11 @@ export default function OrderDetailPage() {
   const total = order.total_amount as number
   const outstanding = receivable ? receivable.outstanding : Number(order.outstanding_amount ?? 0)
   const collectStatus = receivable ? receivable.collect_status : String(order.collect_status ?? '')
-  // 받을 돈 = 청구 금액(순매출 + 선결제, 1308). 1308 미적용이면 순매출
+  // 받을 돈 = 청구 금액(순매출 + 선결제 1308 + VIP 1312). 1308 미적용이면 순매출
   const salesBase = receivable ? (receivable.billable ?? receivable.net_sales) : total
   const prepayInBill = receivable?.prepay ?? 0   // 청구 금액 중 선결제
+  // 청구 금액 중 VIP (1312 — 매출은 아니지만 받을 돈). 1312 미적용이면 0
+  const vipInBill = receivable && receivable.billable != null ? Math.max(0, receivable.billable - (receivable.net_sales ?? 0) - prepayInBill) : 0
   const collectedAmt = receivable ? receivable.collected : Math.max(0, total - outstanding)
 
   return (
@@ -464,9 +466,9 @@ export default function OrderDetailPage() {
           <div className="text-sm font-bold text-slate-900">결제 내역</div>
           <span className="text-xs text-slate-500">수금 · 계산서 연결이 자동으로 표시됩니다 · 선결제 사용은 여기서 처리</span>
           <span className="ml-auto text-sm text-slate-800">
-            <span title="받을 돈 = 순매출(취소 · VIP · 선결제 제외) + 선결제 품목. 선결제는 매출이 아니지만 고객이 내야 할 돈이라 미수에 포함됩니다">{receivable ? '청구 금액' : '총금액'}</span>{' '}
+            <span title="받을 돈 = 순매출(취소 · VIP · 선결제 제외) + 선결제 품목 + VIP 품목. 선결제 · VIP는 매출이 아니지만 고객이 내야 할 돈이라 미수에 포함됩니다">{receivable ? '청구 금액' : '총금액'}</span>{' '}
             <b className="tabular-nums">{won(salesBase)}원</b>
-            {prepayInBill > 0 && <span className="text-xs text-violet-700"> (순매출 {won(receivable?.net_sales ?? 0)} + 선결제 {won(prepayInBill)})</span>}
+            {(prepayInBill > 0 || vipInBill > 0) && <span className="text-xs text-violet-700"> (순매출 {won(receivable?.net_sales ?? 0)}{prepayInBill > 0 && ` + 선결제 ${won(prepayInBill)}`}{vipInBill > 0 && ` + VIP ${won(vipInBill)}`})</span>}
             <span className="mx-1 text-slate-400">·</span>
             수금 <b className="tabular-nums text-emerald-700">{won(collectedAmt)}원</b>
             <span className="mx-1 text-slate-400">·</span>
