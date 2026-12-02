@@ -1423,3 +1423,6 @@
 - 2026-12-02 사용자 결정: 칸 이름 '진행 / 요청 / 담당'(제안 채택 — 시안 확인 후 확정). 1 담당 = 가안(주문서 상담자 `counselor_employee_id` · 품목 channel — 주문 당시 값).
   2 요청 = 상담일지 '주문 진행 요청'을 보낸 직원(`erp_consultations.order_requested_by`), 요청 없이 전환한 주문은 상담일지 작성자(`employee_id`), 상담일지 없는 주문은 진행한 직원.
   3 같은 사람이어도 세 칸 모두 반복 표기. 시안 먼저(docs/mockups/주문내역_진행요청담당_시안.html).
+- 2026-12-02 구현 · 바로 운영(사용자 '진행해줘. 바로 운영에 반영'): `lib/order-people.ts` `loadOrderRequesters`(요청 = order_requested_by → 상담일지 작성자 → staff_name, 705 미적용 폴백),
+  목록 API `requester_name` · 목록 칸 '진행 / 요청 / 담당'(머리줄 마우스 설명) · 엑셀 '주문진행' · '주문요청' · '매출처담당'(품목 행마다 channel). 도움말 /orders. DB 변경 없음.
+  주문서 입력 · 주문 상세 · 검색 항목 '상담자' · 내 주문 필터 이름은 그대로(사용자 요청 시 함께).
