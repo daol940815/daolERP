@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -416,5 +417,18 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     refType: 'order',
     refId: params.id,
   })
-  return NextResponse.json({ ok: true })
+  // 상담에서 전환한 주문이고 그 상담의 유효 주문이 더 없으면 상담을 진행중으로 되돌린다 (2026-12-02)
+  let consultReopened = false
+  if (snap.order.consultation_id) {
+    consultReopened = await reopenConsultAfterOrderCancel(admin, snap.order.consultation_id as string,
+      (snap.order.order_no as string) ?? '', reason, { employeeId: me.employeeId, employeeName: me.employeeName }).catch(() => false)
+    if (consultReopened) {
+      await recordWorkLog(admin, {
+        employeeId: me.employeeId, action: '상담수정',
+        content: `${[snap.order.bank_name, snap.order.branch_name].filter(Boolean).join(' ')} 주문 취소로 상담 재개 (${snap.order.order_no ?? ''} · ${reason})`,
+        refType: 'consultation', refId: snap.order.consultation_id as string,
+      })
+    }
+  }
+  return NextResponse.json({ ok: true, consult_reopened: consultReopened })
 }
