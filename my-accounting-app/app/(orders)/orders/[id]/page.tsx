@@ -93,6 +93,7 @@ export default function OrderDetailPage() {
   const [payContacts, setPayContacts] = useState<{ id: string; contact_date: string; method: string; memo: string | null; promise_date: string | null; created_by_name: string | null }[]>([])
   const [payRecords, setPayRecords] = useState<PayRecordsData>({ available: false, records: [], can_record: false })   // 결제 기록 (1300)
   const [consultRequest, setConsultRequest] = useState<{ requested_by_name: string | null; assignee_name: string | null } | null>(null)
+  const [people, setPeople] = useState<{ requester_name: string | null; counselor_name: string | null } | null>(null)   // 주문요청 · 매출처담당 (2026-12-02)
   const [reply, setReply] = useState<ReplyData | null>(null)   // 완료 회신 (515)
   const [prepayOpen, setPrepayOpen] = useState(false)
   const [prepayAmt, setPrepayAmt] = useState('')
@@ -127,6 +128,7 @@ export default function OrderDetailPage() {
       setPayContacts(json.pay_contacts ?? [])
       setPayRecords(json.pay_records ?? { available: false, records: [], can_record: false })
       setConsultRequest(json.consult_request ?? null)
+      setPeople(json.people ?? null)
       setReply(json.reply ?? null)
       setRequests(json.change_requests ?? [])
       setEditLogs(json.edit_logs ?? [])
@@ -299,7 +301,10 @@ export default function OrderDetailPage() {
               : ([order.bank_name, order.branch_name].filter(Boolean).join(' ') || '-')],
             // 담당자: 주문 표기는 원본 그대로 + 고객코드 · 정보 카드 (2026-11-13)
             ['담당자(거래처)', <ContactChip key="c" label={String(order.manager_name ?? '')} contactId={(order.contact_id as string | null) ?? null} orderId={String(order.id)} />],
-            ['다올직원', String(order.staff_name ?? '-')],
+            // 주문진행 / 주문요청 / 매출처담당 (2026-12-02 사용자 결정 — 주문내역 '진행 / 요청 / 담당'과 같은 기준, lib/order-people.ts)
+            ['주문진행', String(order.staff_name ?? '-')],
+            ['주문요청', String(people?.requester_name ?? order.staff_name ?? '-')],
+            ['매출처담당', String(people?.counselor_name ?? '-')],
             ['연락처', String(order.contact ?? '-')],
             ['핸드폰', String(order.phone ?? '-')],
             // 소개자·책임자는 direct 입력에서 제거된 항목 — 값이 있는 기존 업로드 주문만 표시
@@ -377,7 +382,7 @@ export default function OrderDetailPage() {
               {showCost && <th className="py-2 px-2.5 text-right font-medium">매입배송비</th>}
               {showCost && <th className="py-2 px-2.5 text-right font-medium" title="매입처에 줄 돈">매입합계</th>}
               {showCost && hasStock && <th className="py-2 px-2.5 text-right font-medium" title="재고에서 나간 물건의 원가 (먼저 들어온 입고분 단가, 저장 시 고정)">재고 원가</th>}
-              <th className="py-2 px-2.5 text-left font-medium">상담자</th>
+              <th className="py-2 px-2.5 text-left font-medium">매출처담당</th>
               <th className="py-2 px-2.5 text-left font-medium">메모</th>
             </tr>
           </thead>

@@ -1,3 +1,4 @@
+import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
 import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -234,9 +235,17 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const { data: ce } = await admin.from('employees').select('name').eq('id', snap.order.canceled_by as string).maybeSingle()
     canceledByName = (ce?.name as string | undefined) ?? null
   }
+  // 주문진행 / 주문요청 / 매출처담당 (2026-12-02 — 주문내역과 같은 기준, lib/order-people.ts). 매출처담당은 주문의 상담자 이름(품목 channel과 같음)
+  const requester = (await loadOrderRequesters(admin, [{ id: params.id, consultation_id: (snap.order.consultation_id as string | null) ?? null, staff_name: (snap.order.staff_name as string | null) ?? null }])).get(params.id) ?? null
+  let counselorName = ((snap.items as Record<string, unknown>[]).find(it => it.channel)?.channel as string | undefined) ?? null
+  if (!counselorName && snap.order.counselor_employee_id) {   // 목록과 같이 저장된 이름(주문 당시) 먼저, 없을 때만 직원 마스터
+    const { data: ce } = await admin.from('employees').select('name').eq('id', snap.order.counselor_employee_id as string).maybeSingle()
+    counselorName = (ce?.name as string | undefined) ?? null
+  }
   return NextResponse.json({
     order: snap.order,
     canceled_by_name: canceledByName,
+    people: { requester_name: requester, counselor_name: counselorName },
     items,
     payments,
     receivable,
