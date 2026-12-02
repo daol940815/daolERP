@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주문 진행 요청 메뉴 시안</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --ink3:#64748b; --line:#94a3b8; --rule:#cbd5e1; --head:#e2e8f0; --soft:#f1f5f9; --page:#f8fafc; --navy:#0f172a;
+    --red:#b91c1c; --redbg:#fee2e2; --amber:#92400e; --amberbg:#fef3c7; --green:#047857; --greenbg:#d1fae5; --blue:#1d4ed8; --bluebg:#dbeafe;
+    --orange:#c2410c; --orangebg:#ffedd5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+  .wrap{max-width:1320px;margin:0 auto;padding:24px 16px 80px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--navy)}
+  .lead{color:var(--ink2);margin:0 0 14px}
+  .note{color:var(--ink2);font-size:13px;margin:6px 0 12px}
+  .app{display:grid;grid-template-columns:200px 1fr;gap:0;background:var(--page);border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+  .side{background:#fff;border-right:1px solid var(--rule);padding:14px 10px;font-size:13px}
+  .side .g{font-size:12px;font-weight:700;color:var(--ink3);margin:12px 8px 4px}
+  .side .i{display:flex;align-items:center;padding:6px 8px;border-radius:8px;color:var(--ink2)}
+  .side .i.on{background:var(--navy);color:#fff;font-weight:700}
+  .side .i.new{outline:2px dashed var(--blue);outline-offset:-2px}
+  .side .b{margin-left:auto;background:var(--red);color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:0 7px}
+  .main{padding:18px;overflow-x:auto}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+  .btn.sm{height:26px;padding:0 9px;font-size:12px}
+  .btn.blue{color:var(--blue);border-color:#93c5fd}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:12px 0 14px}
+  .tab{padding:8px 14px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px}
+  .tab.on{color:var(--ink);border-color:var(--navy)}
+  .tab .n{display:inline-block;margin-left:4px;background:var(--red);color:#fff;border-radius:999px;font-size:11px;padding:0 6px}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .kpi{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+  .kpi.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+  .kpi .l{font-size:12px;color:var(--ink2)}
+  .kpi .v{font-size:20px;font-weight:800}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);border-radius:12px;font-size:13px;min-width:1000px}
+  th{background:var(--head);color:var(--ink);font-weight:700;font-size:12px;text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule)}
+  td{padding:8px 10px;border-bottom:1px solid var(--head);vertical-align:top}
+  .r{text-align:right}
+  .sub{display:block;font-size:12px;color:var(--ink3)}
+  .bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+  .b-req{background:var(--bluebg);color:var(--blue)}
+  .b-wait{background:var(--orangebg);color:var(--orange)}
+  .b-unable{background:var(--redbg);color:var(--red)}
+  .b-done{background:var(--greenbg);color:var(--green)}
+  .late{color:var(--red);font-weight:700}
+  .box{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 14px;font-size:13px}
+  .box li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>주문 진행 요청 — 메뉴 분리 시안</h1>
+  <p class="lead">상담일지 목록 위의 요청 카드 4개를 떼어 '주문 · 발주' 아래 별도 메뉴로 옮긴다. 가상 데이터.</p>
+
+  <h2>1. 사이드바 · 내가 받은 탭</h2>
+  <p class="note">새 항목은 상담일지 바로 아래. 빨간 숫자(지금은 상담일지에 붙는 배지)는 이 항목으로 옮긴다. 알림 '주문 진행 요청 N건'을 누르면 이 화면의 내가 받은 탭으로 온다.</p>
+  <div class="app">
+    <div class="side">
+      <div class="g">주문 · 발주</div>
+      <div class="i">상담일지</div>
+      <div class="i on new">주문 진행 요청 <span class="b">2</span></div>
+      <div class="i">주문내역</div>
+      <div class="i">신규 주문</div>
+      <div class="i">발주서</div>
+      <div class="i">품목 관리</div>
+      <div class="i">재고 관리</div>
+      <div class="g">내 업무</div>
+      <div class="i">업무 요청</div>
+    </div>
+    <div class="main">
+      <div class="row"><b style="font-size:20px">주문 진행 요청</b><span class="sp"></span><span style="font-size:12px;color:var(--ink3)">새 요청은 상담일지에서 보냅니다</span></div>
+      <div class="tabs">
+        <div class="tab on">내가 받은 <span class="n">2</span></div>
+        <div class="tab">내가 보낸</div>
+      </div>
+      <div class="kpis">
+        <div class="kpi on"><div class="l">진행 대기 (주문 입력 전)</div><div class="v" style="color:var(--amber)">2</div></div>
+        <div class="kpi"><div class="l">완료 회신 대기 (주문 입력함)</div><div class="v">1</div></div>
+        <div class="kpi"><div class="l">완료 (이번 달)</div><div class="v" style="color:var(--green)">7</div></div>
+        <div class="kpi"><div class="l">전체</div><div class="v">10</div></div>
+      </div>
+      <table>
+        <thead><tr>
+          <th>요청일</th><th>요청자</th><th>업체(은행) · 지점</th><th>담당자</th><th>상품</th><th class="r">판매합계</th><th>요청 메모</th><th>단계</th><th></th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td>12-01<span class="sub late">1일 지남</span></td>
+            <td>홍길동</td>
+            <td><b>가나은행</b><span class="sub">중앙지점</span></td>
+            <td>김가상 차장님</td>
+            <td>프리미엄 타월 세트<span class="sub">외 2개</span></td>
+            <td class="r">1,450,000</td>
+            <td>12/10 출고 맞춰 발주까지</td>
+            <td><span class="bd b-req">요청됨</span></td>
+            <td><span class="btn sm blue">주문서로 전환</span> <span class="btn sm">처리 불가</span></td>
+          </tr>
+          <tr>
+            <td>12-02<span class="sub">오늘</span></td>
+            <td>이영희</td>
+            <td><b>다라생명</b><span class="sub">서부사업단</span></td>
+            <td>박예시 님</td>
+            <td>보온 텀블러</td>
+            <td class="r">620,000</td>
+            <td></td>
+            <td><span class="bd b-req">요청됨</span></td>
+            <td><span class="btn sm blue">주문서로 전환</span> <span class="btn sm">처리 불가</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">한 요청 = 한 줄(상담 단위). 지금 상담일지 목록은 품목마다 한 줄이라 품목 3개짜리 요청이 3줄로 보인다. 줄을 누르면 상담일지 상세.</p>
+    </div>
+  </div>
+
+  <h2>2. 내가 보낸 탭</h2>
+  <div class="app">
+    <div class="side">
+      <div class="g">주문 · 발주</div>
+      <div class="i">상담일지</div>
+      <div class="i on new">주문 진행 요청 <span class="b">2</span></div>
+      <div class="i">주문내역</div>
+    </div>
+    <div class="main">
+      <div class="tabs" style="margin-top:0">
+        <div class="tab">내가 받은 <span class="n">2</span></div>
+        <div class="tab on">내가 보낸</div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="l">진행 대기</div><div class="v">3</div></div>
+        <div class="kpi on"><div class="l">처리 불가 (다시 요청 필요)</div><div class="v" style="color:var(--red)">1</div></div>
+        <div class="kpi"><div class="l">완료 회신 대기</div><div class="v">2</div></div>
+        <div class="kpi"><div class="l">완료 (이번 달)</div><div class="v" style="color:var(--green)">5</div></div>
+      </div>
+      <table>
+        <thead><tr>
+          <th>요청일</th><th>진행자</th><th>업체(은행) · 지점</th><th>상품</th><th class="r">판매합계</th><th>최근 소식</th><th>단계</th><th></th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td>11-28</td>
+            <td>김철수</td>
+            <td><b>마바은행</b><span class="sub">남부지점</span></td>
+            <td>명절 선물세트 A<span class="sub">외 1개</span></td>
+            <td class="r">2,300,000</td>
+            <td>12-01 김철수: 단가 확인 필요</td>
+            <td><span class="bd b-unable">처리 불가</span></td>
+            <td><span class="btn sm">다시 요청</span> <span class="btn sm">요청 취소</span></td>
+          </tr>
+          <tr>
+            <td>11-25</td>
+            <td>최민수</td>
+            <td><b>사아카드</b><span class="sub">본사</span></td>
+            <td>우산</td>
+            <td class="r">880,000</td>
+            <td>11-26 주문 입력 D261126-004</td>
+            <td><span class="bd b-wait">회신 대기</span></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>3. 상담일지 목록은 이렇게 바뀐다</h2>
+  <div class="box">
+    <ul>
+      <li>위쪽 요청 카드 4개(내 상담 · 나에게 요청됨 · 내가 요청함 · 주문 입력됨)를 뺀다. 목록은 처음부터 '내 상담'.</li>
+      <li>'주문 진행' 칸과 진행 칩(요청 없음 · 요청됨 · 처리 불가 · 회신 대기 · 완료)은 그대로 둔다 — 11-30에 정리한 칩, 내 상담을 진행 상태로 거르는 용도.</li>
+      <li>행의 '요청' 버튼(새 요청 보내기)도 그대로. 요청은 상담에서 시작하므로 보내는 곳은 상담일지, 주고받은 요청을 보는 곳은 새 메뉴.</li>
+      <li>옛 주소(상담일지 ?scope=assigned · requested)는 새 화면의 해당 탭으로 넘긴다. 알림 링크도 새 주소로.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

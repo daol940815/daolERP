@@ -38,7 +38,7 @@ async function remindOrderRequests(admin: SupabaseClient): Promise<{ consults: n
     const r = await sendPush(admin, [empId], {
       kind: 'order_req', title: `처리 안 된 주문 진행 요청 ${cs.length}건`,
       body: `${where}${cs.length > 1 ? ` 외 ${cs.length - 1}건` : ''}`,
-      url: '/orders/consultations?scope=assigned', tag: `order_req_remind:${todayKst}`,
+      url: '/orders/requests', tag: `order_req_remind:${todayKst}`,
     }).catch(() => null)
     sent += r?.sent ?? 0
   }

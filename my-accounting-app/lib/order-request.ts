@@ -126,7 +126,7 @@ export async function saveOrderRequest(
       kind: 'order_req',
       title: input.assignee_id ? `주문 진행 요청이 다른 직원에게 넘어갔습니다 — ${me.employeeName ?? ''}` : `주문 진행 요청 취소 — ${me.employeeName ?? ''}`,
       body: `${where}${input.reason ? ` — "${input.reason.slice(0, 40)}"` : ''}`,
-      url: '/orders/consultations?scope=assigned',
+      url: '/orders/requests',
       tag: `order_req:${consultId}`,
     }).catch(() => null)
   }

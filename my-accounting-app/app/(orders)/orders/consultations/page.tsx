@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { honorify } from '@/lib/contact-label'
 import ReasonBadge from '@/components/ui/ReasonBadge'
 
-import { KpiCard, KpiGrid, PageHeader, btnCls, fieldBox } from '@/components/ui/kit'
+import { PageHeader, btnCls, fieldBox } from '@/components/ui/kit'
 import { StaffPickList, useWorkload } from './request-flow'
 import { PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, type PayStage } from '@/lib/pay-state'
 // 상담일지 목록 — 기본 본인 작성분, manager/admin은 전체 보기 전환 가능.
@@ -58,7 +58,6 @@ interface Row {
   pay_stage?: PayStage | null         // 연결 주문의 결제 단계 (2026-11-30)
   status_info?: { status: string; kind: string; label: string; date: string | null; order_date: string | null; order_count: number; order_nos: string[] } | null
 }
-type Scope = 'mine' | 'assigned' | 'requested' | 'done'
 interface Emp { id: string; name: string; team: string | null; position: string | null; employment_type?: string | null }
 
 const won = (n: number) => (n ?? 0).toLocaleString('ko-KR')
@@ -107,9 +106,8 @@ export default function ConsultationsPage() {
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
-  // 주문 진행 요청 (705, 2026-11-05) — 카드 = 범위
-  const [scope, setScope] = useState<Scope>('mine')
-  const [reqKpi, setReqKpi] = useState<{ mine: number; assigned: number; requested: number; done: number } | null>(null)
+  // 주문 진행 요청 (705) — 받은 · 보낸 요청 카드는 별도 메뉴 '주문 진행 요청'(/orders/requests)으로 옮김 (2026-12-02 실무자 요청).
+  // 이 목록은 '내 상담'(내가 쓴 것 + 나에게 요청된 것). 행 '요청' 버튼(새 요청 보내기)은 그대로.
   const [reqFor, setReqFor] = useState<Row | null>(null)      // 행 "요청" 버튼 대상
   const [emps, setEmps] = useState<Emp[]>([])
   const [reqAssignee, setReqAssignee] = useState('')
@@ -117,12 +115,15 @@ export default function ConsultationsPage() {
   const [reqBusy, setReqBusy] = useState(false)
   const [reqErr, setReqErr] = useState<string | null>(null)
   const workload = useWorkload(!!reqFor)
-  useEffect(() => {   // 알림에서 ?scope=assigned 로 들어오는 경우
+  useEffect(() => {   // 옛 주소(?scope=assigned · requested · done — 알림 · 즐겨찾기)는 주문 진행 요청 화면으로 (2026-12-02)
     try {
       const sc = new URLSearchParams(window.location.search).get('scope')
-      if (sc === 'assigned' || sc === 'requested' || sc === 'done') setScope(sc)
+      const to = sc === 'assigned' ? '/orders/requests'
+        : sc === 'requested' ? '/orders/requests?tab=outbox'
+        : sc === 'done' ? '/orders/requests?card=done_month' : null
+      if (to) router.replace(to)
     } catch { /* noop */ }
-  }, [])
+  }, [router])
   const openRequest = async (r: Row) => {
     setReqFor(r); setReqErr(null)
     setReqAssignee(r.order_assignee_id ?? ''); setReqMemo(r.order_request_memo ?? '')
@@ -179,7 +180,6 @@ export default function ConsultationsPage() {
     if (req !== 'all') p.set('req', req)
     if (all) p.set('all', '1')
     if (showDeleted) p.set('deleted', '1')
-    if (scope !== 'mine') p.set('scope', scope)
     p.set('page', String(page))
     const res = await fetch(`/api/orders-portal/consultations?${p}`)
     const json = await res.json()
@@ -187,13 +187,12 @@ export default function ConsultationsPage() {
     else {
       setRows(json.rows); setManager(json.manager === true); setIsParttime(json.is_parttime === true)
       setTotalPages(json.total_pages ?? 1); setTotal(json.total ?? 0)
-      setReqKpi(json.request_kpi ?? null)
       setDeletedCount(json.deleted_count ?? 0)
     }
     setLoading(false)
-  }, [q, status, req, all, page, scope, showDeleted])
+  }, [q, status, req, all, page, showDeleted])
   useEffect(() => { load() }, [load])
-  useEffect(() => { setPage(1) }, [q, status, req, all, scope, showDeleted])
+  useEffect(() => { setPage(1) }, [q, status, req, all, showDeleted])
 
   return (
     <div>
@@ -207,16 +206,6 @@ export default function ConsultationsPage() {
           )}
           <Link href="/orders/consultations/new" className={btnCls('primary', 'md')}>+ 상담 기록</Link>
         </>} />
-
-      {/* 주문 진행 요청 카드 (705) — 클릭 = 범위 전환 */}
-      {reqKpi && (
-        <KpiGrid cols={4}>
-          <KpiCard label="내 상담 (요청받은 것 포함)" value={reqKpi.mine} active={scope === 'mine'} onClick={() => setScope('mine')} />
-          <KpiCard label="나에게 요청됨 (진행 대기)" value={reqKpi.assigned} tone={reqKpi.assigned ? 'amber' : 'gray'} active={scope === 'assigned'} onClick={() => setScope('assigned')} />
-          <KpiCard label="내가 요청함 (진행 대기 · 처리 불가)" value={reqKpi.requested} active={scope === 'requested'} onClick={() => setScope('requested')} />
-          <KpiCard label="주문 입력됨 (이번 달 요청 · 회신 포함)" value={reqKpi.done} tone="green" active={scope === 'done'} onClick={() => setScope('done')} />
-        </KpiGrid>
-      )}
 
       <div className="bg-white border border-slate-300 rounded-xl p-3">
         <div className="flex items-center gap-2 flex-wrap">
