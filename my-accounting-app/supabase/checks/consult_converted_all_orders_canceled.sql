@@ -44,3 +44,25 @@ SELECT count(*) AS 되돌릴_상담,
 -- SELECT count(*) AS 되돌린_상담 FROM t;
 --
 -- [5] 검증 — 실행 뒤 [3]을 다시 실행: 되돌릴_상담 = 0
+
+-- [6] 되돌린 상담 목록 (2026-12-02 요청) — 실행 뒤에는 '진행중'이면서 연결 주문이 모두 취소된 상담으로 찾는다.
+--     (같은 날 이후 화면에서 주문을 취소해 자동으로 되돌아간 상담도 함께 나온다)
+SELECT c.consult_date                                             AS 상담일,
+       coalesce(c.bank_name, '')                                  AS 업체_은행,
+       coalesce(c.branch_name, '')                                AS 지점,
+       coalesce(c.manager_name, '')                               AS 담당자,
+       w.name                                                     AS 작성자,
+       string_agg(o.order_no, ', ' ORDER BY o.order_no)           AS 취소된_주문,
+       max(o.canceled_at)::date                                   AS 마지막_취소일,
+       CASE WHEN c.order_assignee_id IS NOT NULL THEN '요청중' ELSE '' END AS 요청,
+       coalesce(a.name, '')                                       AS 진행자,
+       coalesce(r.name, '')                                       AS 요청자
+  FROM erp_consultations c
+  JOIN erp_orders o ON o.consultation_id = c.id
+  LEFT JOIN employees w ON w.id = c.employee_id
+  LEFT JOIN employees a ON a.id = c.order_assignee_id
+  LEFT JOIN employees r ON r.id = c.order_requested_by
+ WHERE c.status = '진행중' AND c.deleted_at IS NULL
+ GROUP BY c.id, w.name, a.name, r.name
+HAVING count(*) FILTER (WHERE o.canceled_at IS NULL) = 0
+ ORDER BY (c.order_assignee_id IS NULL), c.consult_date DESC;
