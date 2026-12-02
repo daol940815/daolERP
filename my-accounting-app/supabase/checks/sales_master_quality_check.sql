@@ -8,7 +8,7 @@
 -- SQL 편집기는 마지막 결과만 보여준다 — 맨 아래 [요약]이 한 줄 건수, 자세한 목록은 번호 블록을 하나씩 실행.
 --
 --  [1] 동일인 의심 — 같은 핸드폰 번호의 다른 인물
---  [2] 한 사람이 2곳 이상 현재 소속 (이동 처리 누락 또는 실제 겸직)
+--  [2] 한 사람이 2곳 이상 현재 소속 (이동 처리 누락 또는 실제 겸직) — 본인의 개인 고객 매출처는 세지 않음
 --  [3] 번호 오류 — 핸드폰 칸에 유선 · 유선 칸에 핸드폰 · 자릿수 이상 · 지역번호 표기 오타(022-) · 임시 번호
 --  [4] 사람이 아닌 담당자 — 이름이 한글 2~4자가 아님(회원일동 · 담당자 · 직함 포함 등)
 --  [5] 업체 분리 의심 — 업체 이름이 다른 업체 이름으로 시작(예: '하나은행 영업2부'가 '하나은행'과 따로),
@@ -41,6 +41,7 @@ WITH a AS (
     JOIN contacts c ON c.id = ca.contact_id AND c.merged_into_id IS NULL AND c.name NOT LIKE '%교육테스트%'
     JOIN vendors v ON v.id = ca.vendor_id
    WHERE ca.ended_at IS NULL AND v.is_active = true AND v.status IS DISTINCT FROM 'merged' AND v.type IN ('customer', 'both') AND v.name NOT LIKE '%교육테스트%'
+     AND v.individual_contact_id IS NULL   -- 본인의 개인 고객 매출처(115)는 소속이 아니다 — 회사 담당자이면서 개인 주문도 하는 정상 경우 (2026-12-02)
 )
 SELECT name AS 이름, count(*) AS 소속수,
        string_agg(vendor || coalesce(' (' || title || ')', '') || ' ' || coalesce(started_at::text, ''), ' / ' ORDER BY started_at NULLS FIRST) AS 소속_시작일
@@ -184,7 +185,8 @@ WITH sv AS (
 )
 SELECT
   (SELECT count(*) FROM (SELECT d FROM ph WHERE d ~ '^01[016789]\d{7,8}$' GROUP BY d HAVING count(*) > 1) x)          AS "1_같은번호_묶음",
-  (SELECT count(*) FROM (SELECT contact_id FROM asg GROUP BY contact_id HAVING count(*) > 1) x)                         AS "2_두곳이상_소속",
+  (SELECT count(*) FROM (SELECT asg.contact_id FROM asg JOIN vendors vv ON vv.id = asg.vendor_id AND vv.individual_contact_id IS NULL
+     GROUP BY asg.contact_id HAVING count(*) > 1) x)                                                                    AS "2_두곳이상_소속",
   (SELECT count(*) FROM nums WHERE (pd <> '' AND pd !~ '^01') OR (pd ~ '^01' AND length(pd) NOT IN (10, 11))
        OR td ~ '^01[016789]' OR (td <> '' AND td !~ '^01' AND length(td) NOT BETWEEN 9 AND 11)
        OR rt ~ '^\s*02\d-' OR rp ~ '^\s*02\d-'
