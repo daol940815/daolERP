@@ -187,6 +187,8 @@ export default function OrderDetailPage() {
     const json = await res.json()
     if (!res.ok) { setError(json.error); return }
     setAskingCancel(false); setCancelReason(''); setCancelPick(null)
+    // 상담에서 전환한 주문이 모두 취소되면 상담이 진행중으로 돌아간다 (2026-12-02)
+    if (json.consult_reopened) window.alert('이 주문의 상담일지가 진행중으로 돌아갔습니다. 상담일지에서 종결 · 수정 · 다시 전환할 수 있습니다. 주문 진행 요청이 있던 상담은 진행자의 \'나에게 요청됨\'에 다시 올라갑니다.')
     load()
   }
 

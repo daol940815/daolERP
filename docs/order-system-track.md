@@ -1410,3 +1410,16 @@
   - `/orders` 행 끝 '상품 N' → '상세 N', 펼침 = 품목 표(품명 · 매입처 · 수량 · 판매가 · 배송비 · 매출합계 · 매입가 · 매입합계 · 마진 · 마진율 · 결제일자 · 구분 · 비고 + 합계 줄).
     송장번호 · 배송상태는 업로드에서만 채워지던 값이라 제외. 결제일자 = `lib/item-pay-dates.ts`(매칭을 날짜순으로 위 품목부터 충당, 환불 음수 매칭은 앞선 입금에서 최근 것부터 차감,
     선결제 품목도 청구 금액이라 충당 대상). 데이터는 기존 주문 상세 API(items · payments.matches) 그대로 — 서버 변경 없음.
+
+## 주문내역 '직원 / 상담자' 출처 점검 (2026-12-02, 사용자 요청 — 항목 수정 전 점검, 코드 변경 없음)
+
+- 직원(다올직원) = 주문을 처음 저장한 로그인 직원. 저장 때 `employees.name`을 `erp_orders.staff_name` 텍스트로 복사(+ id `created_by_employee_id`).
+  주문 수정 · 수정 요청 승인으로는 바뀌지 않음(buildOrderRows에 없음). 상담일지 전환이면 전환 버튼을 눌러 저장한 사람. 주문서 화면은 '다올직원'으로 자동 표시(입력 칸 아님).
+- 상담자 = 주문서 '상담자' 칸에서 고른 직원(`employees` 중 is_active, 로그인 계정 없는 직원 포함). 저장: `erp_orders.counselor_employee_id`(id) + 품목마다 `erp_order_items.channel`(이름 텍스트 복사).
+  기본값 = 고른 거래처 담당자의 다올 담당(`contact_assignments.staff_employee_id`, 112) — 사람이 바꿀 수 있음. 다올 담당이 비어 있으면 저장 때 고른 상담자로 채움(`lib/customer-staff.ts`).
+  상담일지에서 전환해도 상담일지 작성자가 아니라 고객의 다올 담당이 기본값(작성자는 `erp_consultations.employee_id` — '내 상담일지' 필터에서만 씀).
+- 목록은 `staff_name` / 첫 품목의 `channel`을 보여 준다(주문의 `counselor_employee_id`가 아님). 엑셀은 상담자를 품목 행마다 `channel`로, 주문 상세는 다올직원 = staff_name · 품목 표에 channel.
+- 둘 다 저장 시점 이름 텍스트라 직원 이름이 나중에 바뀌어도 목록은 옛 이름. 수정 방향은 사용자 결정 대기.
+- 2026-12-02 사용자 결정: 칸 이름 '진행 / 요청 / 담당'(제안 채택 — 시안 확인 후 확정). 1 담당 = 가안(주문서 상담자 `counselor_employee_id` · 품목 channel — 주문 당시 값).
+  2 요청 = 상담일지 '주문 진행 요청'을 보낸 직원(`erp_consultations.order_requested_by`), 요청 없이 전환한 주문은 상담일지 작성자(`employee_id`), 상담일지 없는 주문은 진행한 직원.
+  3 같은 사람이어도 세 칸 모두 반복 표기. 시안 먼저(docs/mockups/주문내역_진행요청담당_시안.html).
