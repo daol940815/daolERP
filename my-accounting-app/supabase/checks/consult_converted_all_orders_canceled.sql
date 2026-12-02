@@ -24,3 +24,23 @@ SELECT c.consult_date, c.bank_name, c.branch_name, c.manager_name,
  GROUP BY c.id
 HAVING count(*) FILTER (WHERE o.canceled_at IS NULL) = 0
  ORDER BY c.consult_date DESC;
+
+-- [3] 드라이런 — 되돌릴 상담 건수 (2026-12-02 사용자 승인: 주문이 모두 취소된 '주문전환' 상담 → '진행중', 주문 진행 요청은 그대로 두어 진행자 목록에 다시)
+SELECT count(*) AS 되돌릴_상담,
+       count(*) FILTER (WHERE order_assignee_id IS NOT NULL) AS 그중_요청중
+  FROM erp_consultations c
+ WHERE c.status = '주문전환' AND c.deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM erp_orders o WHERE o.consultation_id = c.id)
+   AND NOT EXISTS (SELECT 1 FROM erp_orders o WHERE o.consultation_id = c.id AND o.canceled_at IS NULL);
+
+-- [4] 실행 (드라이런 확인 후 주석을 풀고 실행 — 바뀐 건수가 [3]과 같아야 한다)
+-- WITH t AS (
+--   UPDATE erp_consultations c SET status = '진행중', order_reminded_at = NULL
+--    WHERE c.status = '주문전환' AND c.deleted_at IS NULL
+--      AND EXISTS (SELECT 1 FROM erp_orders o WHERE o.consultation_id = c.id)
+--      AND NOT EXISTS (SELECT 1 FROM erp_orders o WHERE o.consultation_id = c.id AND o.canceled_at IS NULL)
+--   RETURNING c.id
+-- )
+-- SELECT count(*) AS 되돌린_상담 FROM t;
+--
+-- [5] 검증 — 실행 뒤 [3]을 다시 실행: 되돌릴_상담 = 0
