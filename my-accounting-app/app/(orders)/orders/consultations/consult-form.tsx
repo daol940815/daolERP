@@ -558,6 +558,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   // 단가변경 자동 판정 — 입력 판매가가 원가표(구분별 규칙) 자동가와 다르면 표기 (실무자 요청)
   const priceChanged = (it: ItemDraft): boolean => {
     if (!it.product_id) return false
+    // 선결제 · VIP는 매번 금액이 다른 품목(원가표 판매가 0) — 단가변경으로 보지 않는다 (2026-12-02 문의 D261201-019)
+    if (['선결제', 'VIP'].includes(it.item_name.trim())) return false
     const auto = priceRule(it, it.quantity || 1)
     return auto.sale_price !== undefined && it.sale_price !== auto.sale_price
   }

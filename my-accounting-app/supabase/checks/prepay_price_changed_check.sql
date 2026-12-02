@@ -24,3 +24,34 @@ SELECT
   (SELECT string_agg(item_name || ' ' || coalesce(sale_price::text, 'NULL'), ', ') FROM erp_products WHERE btrim(item_name) IN ('선결제', 'VIP')) AS 원가표_판매가,
   (SELECT count(*) FROM erp_consultation_items WHERE btrim(item_name) IN ('선결제', 'VIP') AND status LIKE '%단가변경%') AS 단가변경_상담품목,
   (SELECT count(*) FROM erp_order_items WHERE btrim(item_name) IN ('선결제', 'VIP') AND memo LIKE '%단가변경%')        AS 단가변경_주문품목;
+
+-- ── 정리 (2026-12-02 [3] 결과: 원가표 선결제 0 · VIP 0, 단가변경 상담 품목 30 · 주문 품목 30) ──
+-- 코드는 2026-12-02 수정 배포(선결제 · VIP는 단가변경 판정 제외). 이미 붙은 표기에서 '단가변경' 글자만 뺀다 — 다른 상태 · 메모는 그대로.
+
+-- [4] 드라이런 — 바뀔 값 미리보기 (상담 품목 상태 · 주문 품목 메모, 전 → 후)
+SELECT '상담' AS 구분, ci.item_name AS 품목, ci.status AS 전,
+       nullif(btrim(regexp_replace(regexp_replace(regexp_replace(ci.status, '\s*·?\s*단가변경', '', 'g'), '(\s*·\s*){2,}', ' · ', 'g'), '^\s*·\s*|\s*·\s*$', '', 'g')), '') AS 후
+  FROM erp_consultation_items ci
+ WHERE btrim(ci.item_name) IN ('선결제', 'VIP') AND ci.status LIKE '%단가변경%'
+UNION ALL
+SELECT '주문', oi.item_name, oi.memo,
+       nullif(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(oi.memo, '상태 단가변경', '', 'g'), '\s*·\s*단가변경', '', 'g'), '(\s*·\s*){2,}', ' · ', 'g'), '^\s*·\s*|\s*·\s*$', '', 'g')), '')
+  FROM erp_order_items oi
+ WHERE btrim(oi.item_name) IN ('선결제', 'VIP') AND oi.memo LIKE '%단가변경%'
+ ORDER BY 1, 3;
+
+-- [5] 실행 (드라이런 확인 후 주석을 풀고 실행 — 기대: 상담_정리 30 · 주문_정리 30)
+-- WITH a AS (
+--   UPDATE erp_consultation_items ci
+--      SET status = nullif(btrim(regexp_replace(regexp_replace(regexp_replace(ci.status, '\s*·?\s*단가변경', '', 'g'), '(\s*·\s*){2,}', ' · ', 'g'), '^\s*·\s*|\s*·\s*$', '', 'g')), '')
+--    WHERE btrim(ci.item_name) IN ('선결제', 'VIP') AND ci.status LIKE '%단가변경%'
+--   RETURNING ci.id
+-- ), b AS (
+--   UPDATE erp_order_items oi
+--      SET memo = nullif(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(oi.memo, '상태 단가변경', '', 'g'), '\s*·\s*단가변경', '', 'g'), '(\s*·\s*){2,}', ' · ', 'g'), '^\s*·\s*|\s*·\s*$', '', 'g')), '')
+--    WHERE btrim(oi.item_name) IN ('선결제', 'VIP') AND oi.memo LIKE '%단가변경%'
+--   RETURNING oi.id
+-- )
+-- SELECT (SELECT count(*) FROM a) AS 상담_정리, (SELECT count(*) FROM b) AS 주문_정리;
+--
+-- [6] 검증 — [3]을 다시 실행: 단가변경_상담품목 0 · 단가변경_주문품목 0
