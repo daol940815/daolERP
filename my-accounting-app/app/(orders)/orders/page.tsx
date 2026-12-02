@@ -410,7 +410,7 @@ export default function OrdersHomePage() {
                 <th className="py-2 px-3 text-left font-medium">부서(지점)</th>
                 <th className="py-2 px-3 text-left font-medium">담당자 (주문처)</th>
                 <th className="py-2 px-3 text-left font-medium"
-                  title={'진행: 주문을 진행(저장)한 직원\n요청: 주문 진행을 요청한 직원 — 요청 없이 전환한 주문은 상담일지 작성자, 상담일지 없이 입력한 주문은 진행한 직원\n담당: 주문서에서 고른 상담자(고객의 다올 담당, 주문 당시)'}>진행 / 요청 / 담당</th>
+                  title={'진행: 주문을 진행(저장)한 직원\n요청: 주문 진행을 요청한 직원 — 요청 없이 전환한 주문은 상담일지 작성자, 상담일지 없이 입력한 주문은 진행한 직원\n담당: 다올담당 — 주문서에서 고른 고객의 다올 담당 직원(주문 당시)'}>진행 / 요청 / 담당</th>
                 <th className="py-2 px-3 text-left font-medium" title="취소 · 수정됨 · 선결제 · VIP · 계산서 — 항상 이 순서">구분</th>
                 <th className="py-2 px-3 text-right font-medium">총금액</th>
                 <th className="py-2 px-3 text-right font-medium">미수금</th>

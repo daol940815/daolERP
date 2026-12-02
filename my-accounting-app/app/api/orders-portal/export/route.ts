@@ -148,10 +148,10 @@ export async function GET(req: NextRequest) {
       '담당자': honorify(o.manager_name as string | null),
       '담당자 핸드폰': o.phone ?? '',
       '담당자 연락처': o.contact ?? '',
-      // 진행 / 요청 / 담당 (2026-12-02 사용자 결정, 목록과 같음) — 같은 사람이어도 모두 표기. 매출처담당은 품목 행마다 채움(품목의 상담자)
+      // 진행 / 요청 / 담당 (2026-12-02 사용자 결정, 목록과 같음) — 같은 사람이어도 모두 표기. 다올담당은 품목 행마다 채움(품목의 상담자)
       '주문진행': o.staff_name ?? '',
       '주문요청': requester.get(o.id) ?? o.staff_name ?? '',
-      '매출처담당': '',
+      '다올담당': '',
       // 결제 상태 한 칸 표기와 같은 값 (2026-11-13 — 옛 '수금상태' 열을 대신한다)
       '결제 상태': o.pay ? PAY_STAGE_LABEL[o.pay.stage] : (STATUS_LABEL[o.collect_status ?? ''] ?? ''),
       '결제 수단': o.pay?.method ? PAY_METHOD_TAG_LABEL[o.pay.method] : '',
@@ -175,13 +175,13 @@ export async function GET(req: NextRequest) {
       continue
     }
     for (const it of items) {
-      rows.push({ ...orderCols, '매출처담당': it.channel ?? '', ...itemColsOf(it), '주문메모': o.memo ?? '' })
+      rows.push({ ...orderCols, '다올담당': it.channel ?? '', ...itemColsOf(it), '주문메모': o.memo ?? '' })
     }
   }
 
   const period = [sp.get('from'), sp.get('to')].filter(Boolean).join('~')
   return xlsxResponse(rows, period ? `주문내역_${period}` : '주문내역', [
-    11, 13, 14, 14, 12, 9, 9, 9, 9, 9, 8, 11, 11,    // 주문 공통 (주문진행 · 주문요청 · 매출처담당 나란히 · 회신)
+    11, 13, 14, 14, 12, 9, 9, 9, 9, 9, 8, 11, 11,    // 주문 공통 (주문진행 · 주문요청 · 다올담당 나란히 · 회신)
     12, 34, 12, 6, 14, 9, 6, 9, 9, 10,         // 품목
     ...(showCost ? [9, 9, 10, 10] : []),
     7, 7, 6, 14, 14,

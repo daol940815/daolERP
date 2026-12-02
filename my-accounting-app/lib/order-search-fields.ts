@@ -11,7 +11,7 @@ export const SEARCH_FIELDS: { key: SearchField; label: string }[] = [
   { key: 'branch', label: '부서(지점)' },
   { key: 'manager', label: '담당자(이름 · 연락처)' },
   { key: 'staff', label: '주문진행' },
-  { key: 'channel', label: '매출처담당' },
+  { key: 'channel', label: '다올담당' },
   { key: 'item_name', label: '품목' },
   { key: 'item_code', label: '품번' },
   { key: 'purchase', label: '매입처' },
@@ -19,7 +19,7 @@ export const SEARCH_FIELDS: { key: SearchField; label: string }[] = [
 ]
 
 export const FIELD_SHORT: Record<SearchField, string> = {
-  bank: '업체', branch: '지점', customer: '주문처', manager: '담당자', channel: '매출처담당',
+  bank: '업체', branch: '지점', customer: '주문처', manager: '담당자', channel: '다올담당',
   staff: '주문진행', item_name: '품목', item_code: '품번', purchase: '매입처', order_no: '주문번호',
 }
 
@@ -30,7 +30,7 @@ export const FIELD_ALIAS: Record<string, SearchField> = {
   '주문처': 'customer',
   '담당자': 'manager',
   '직원': 'staff', '다올직원': 'staff', '진행': 'staff', '주문진행': 'staff',   // 옛 이름도 그대로 받는다 (2026-12-02 이름 변경)
-  '상담자': 'channel', '매출처담당': 'channel',
+  '상담자': 'channel', '매출처담당': 'channel', '다올담당': 'channel',   // 옛 이름(상담자 · 매출처담당)도 받는다
   '상품': 'item_name', '품목': 'item_name', '품명': 'item_name',
   '품번': 'item_code',
   '매입처': 'purchase',
@@ -77,7 +77,7 @@ export type MineFilter = 'all' | 'journal' | 'counselor' | 'handled'
 export const MINE_FILTERS: { key: Exclude<MineFilter, 'all'>; label: string; hint: string }[] = [
   { key: 'journal', label: '내 상담일지 건', hint: '내가 쓴 상담일지에서 전환된 주문' },
   // 이름 변경 2026-12-02 (주문내역 '진행 / 요청 / 담당'): 기준은 그대로
-  { key: 'counselor', label: '내 담당 건', hint: '매출처담당(주문서에서 고른 고객의 다올 담당)이 나인 주문 — 목록의 담당' },
+  { key: 'counselor', label: '내 담당 건', hint: '다올담당(주문서에서 고른 고객의 다올 담당 직원)이 나인 주문 — 목록의 담당' },
   { key: 'handled', label: '내 진행 건', hint: '내가 진행(입력)한 주문 — 목록의 진행' },
 ]
 // 옛 주소 호환: mine=1 · handled = 주문처리, consult(11-09 합친 기준) = 상담자
