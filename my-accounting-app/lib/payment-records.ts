@@ -64,12 +64,14 @@ export async function loadCardKinds(admin: SupabaseClient, ids: string[]): Promi
   }
   return out
 }
-// 주문에 연결된 홈택스 계산서의 과세 구분 (주문별 집합)
-async function loadInvoiceVatOfOrders(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, Set<RecVat>>> {
-  const out = new Map<string, Set<RecVat>>()
-  const links: { order_id: string; tax_invoice_id: string }[] = []
+// 주문에 연결된 계산서 금액 — 과세 구분별 (2026-12-02, D261201-019 — 한 주문을 면세 · 과세 기록 두 개로 나눠 발행한 경우)
+// 구분을 모르는 계산서(tax_type 없음)는 'unknown' — 어느 기록과도 맞는 것으로 본다
+type InvKindAmt = Map<string, Map<RecVat | 'unknown', number>>
+async function loadInvoiceKindAmounts(admin: SupabaseClient, orderIds: string[]): Promise<InvKindAmt> {
+  const out: InvKindAmt = new Map()
+  const links: { order_id: string; tax_invoice_id: string; amount: number }[] = []
   for (const ch of chunk(Array.from(new Set(orderIds)), 150)) {
-    const { data } = await admin.from('erp_order_invoices').select('order_id, tax_invoice_id').in('order_id', ch)
+    const { data } = await admin.from('erp_order_invoices').select('order_id, tax_invoice_id, amount').in('order_id', ch)
     links.push(...((data ?? []) as typeof links))
   }
   const typeOf = new Map<string, RecVat>()
@@ -78,10 +80,22 @@ async function loadInvoiceVatOfOrders(admin: SupabaseClient, orderIds: string[])
     for (const t of data ?? []) if (t.tax_type === 'taxable' || t.tax_type === 'exempt') typeOf.set(t.id as string, t.tax_type)
   }
   for (const l of links) {
-    const t = typeOf.get(l.tax_invoice_id); if (!t) continue
-    const set = out.get(l.order_id) ?? new Set<RecVat>(); set.add(t); out.set(l.order_id, set)
+    const k = typeOf.get(l.tax_invoice_id) ?? 'unknown'
+    const m = out.get(l.order_id) ?? new Map<RecVat | 'unknown', number>()
+    m.set(k, (m.get(k) ?? 0) + Number(l.amount ?? 0)); out.set(l.order_id, m)
   }
   return out
+}
+// 계산서 발행 기록 1건이 볼 계산서 — 기록한 구분과 같은 계산서만(구분 모름 포함). 다른 구분 계산서는 같은 주문의 다른 기록 몫으로 본다.
+// 구분 다름 = 같은 구분 계산서가 한 장도 없고 다른 구분 계산서만 붙어 있을 때.
+function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: InvKindAmt) {
+  let same = 0, other = 0
+  const kinds = new Set<RecVat>()
+  for (const id of orderIds) for (const [k, v] of Array.from(amt.get(id)?.entries() ?? [])) {
+    if (!vat || k === 'unknown' || k === vat) { same += v; if (k !== 'unknown') kinds.add(k) }
+    else { other += v; if (!vat) kinds.add(k) }
+  }
+  return { linked: same, kinds, kind_diff: !!vat && same === 0 && other !== 0, other_kind: other }
 }
 const vatSetLabel = (s: Set<RecVat>) => Array.from(s).map(v => REC_VAT_LABEL[v]).join(' · ')
 const KIND_FIX = '기록을 잘못 적었으면 입력자가 주문 상세에서 기록을 고치고, 결제(발행)가 잘못됐으면 취소 후 다시 해야 합니다.'
@@ -398,15 +412,16 @@ export async function loadRecordsOfOrder(admin: SupabaseClient, orderId: string)
     }
     const [cardKinds, invVat] = await Promise.all([
       loadCardKinds(admin, ms.map(m => m.source_id)),
-      loadInvoiceVatOfOrders(admin, done.filter(r => r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))),
+      loadInvoiceKindAmounts(admin, done.filter(r => r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))),
     ])
     for (const r of done) {
       if (r.method === 'card') {
         const labels = new Set(ms.filter(m => m.record_id === r.id).map(m => kindLabel(cardKinds.get(m.source_id))).filter(Boolean) as string[])
         r.source_kind = labels.size ? Array.from(labels).join(', ') : null
       } else {
-        const set = new Set<RecVat>(); for (const o of r.orders) for (const v of Array.from(invVat.get(o.order_id) ?? [])) set.add(v)
-        r.source_kind = set.size ? vatSetLabel(set) : null
+        const f = invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invVat)
+        const all = invoiceFitOf(null, r.orders.map(o => o.order_id), invVat).kinds
+        r.source_kind = f.kind_diff ? vatSetLabel(all) : f.kinds.size ? vatSetLabel(f.kinds) : null
       }
     }
   }
@@ -575,12 +590,12 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
     const pendingIds = recs.filter(r => !r.confirmed_at).map(r => r.id)
     const recKinds = pendingIds.length ? await loadRecKinds(admin, pendingIds) : null
     const cardKinds = recKinds ? await loadCardKinds(admin, rows.filter(m => m.source_type === 'card').map(m => m.source_id)) : new Map<string, PayKind>()
-    const invVat = recKinds ? await loadInvoiceVatOfOrders(admin, recs.filter(r => !r.confirmed_at && r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))) : new Map<string, Set<RecVat>>()
+    const invKindAmt = recKinds ? await loadInvoiceKindAmounts(admin, recs.filter(r => !r.confirmed_at && r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))) : new Map() as InvKindAmt
     const kindBlocked = (rec: RecCover, link: string[]) => {
       const k = recKinds?.get(rec.id)
       if (rec.confirmed_at || !k || (!k.card_entry && !k.vat_kind)) return false
       if (rec.method === 'card') return rows.some(m => link.includes(m.id) && kindDiff(k, cardKinds.get(m.source_id)).length > 0)
-      if (rec.method === 'invoice') return rec.orders.some(o => Array.from(invVat.get(o.order_id) ?? []).some(v => v !== k.vat_kind))
+      if (rec.method === 'invoice') return invoiceFitOf(k.vat_kind, rec.orders.map(o => o.order_id), invKindAmt).kind_diff
       return false
     }
     for (const rec of recs) {
@@ -729,26 +744,22 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 
   // 계산서 발행 기록 — 주문에 연결된 홈택스 계산서 금액 (연결 자체는 계산서 연결 화면이 원천)
   const invOrderIds = Array.from(new Set(recs.filter(r => r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))))
-  const invByOrder = new Map<string, number>()
-  for (const ch of chunk(invOrderIds, 150)) {
-    const { data: inv } = await admin.from('erp_order_invoices').select('order_id, amount').in('order_id', ch)
-    for (const i of inv ?? []) invByOrder.set(i.order_id as string, (invByOrder.get(i.order_id as string) ?? 0) + Number(i.amount ?? 0))
-  }
 
-  const invVat = await loadInvoiceVatOfOrders(admin, invOrderIds)
-  const invKindOf = (r: PayRecordView) => {
-    const set = new Set<RecVat>(); for (const o of r.orders) for (const v of Array.from(invVat.get(o.order_id) ?? [])) set.add(v)
-    return set
-  }
+  const invKindAmt = await loadInvoiceKindAmounts(admin, invOrderIds)
 
   const staffOf = await loadVendorStaff(admin, vendorIds)
   const today = kstToday()
   const rows: QueueRow[] = recs.map(r => ({
     ...r, staff_ids: r.vendor_id ? staffOf.get(r.vendor_id)?.ids ?? [] : [], staff_names: r.vendor_id ? staffOf.get(r.vendor_id)?.names ?? [] : [], vendor_name: r.vendor_id ? vendorName.get(r.vendor_id) ?? null : null,
     state: opts.state, candidates: [], flag: null, wait_days: Math.max(0, dayDiff(today, r.pay_date)),
-    invoice_linked: r.method === 'invoice' ? r.orders.reduce((s, o) => s + (invByOrder.get(o.order_id) ?? 0), 0) : null,
+    // 계산서 금액 · 구분은 이 기록의 구분과 같은 계산서만 본다(2026-12-02 — 한 주문을 과세 · 면세 기록으로 나눈 경우)
+    invoice_linked: r.method === 'invoice' ? invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invKindAmt).linked : null,
     matched: [], mine: !!opts.meId && r.created_by === opts.meId,
-    ...(r.method === 'invoice' ? (() => { const s = invKindOf(r); return { invoice_kind: s.size ? vatSetLabel(s) : null, invoice_kind_diff: !!r.vat_kind && Array.from(s).some(v => v !== r.vat_kind) } })() : {}),
+    ...(r.method === 'invoice' ? (() => {
+      const f = invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invKindAmt)
+      const other = invoiceFitOf(null, r.orders.map(o => o.order_id), invKindAmt).kinds
+      return { invoice_kind: f.kind_diff ? vatSetLabel(other) : f.kinds.size ? vatSetLabel(f.kinds) : null, invoice_kind_diff: f.kind_diff }
+    })() : {}),
   }))
 
   if (opts.state === 'confirmed') {
@@ -822,9 +833,17 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
   type Tx = { id: string; tx_date: string; counterparty_name: string | null; description: string | null; vendor_id: string | null; amount_in: number | null }
   const bankRecs = rows.filter(r => r.method !== 'card')
   const txByAmount = new Map<number, Tx[]>()
+  // 나눠 받은 입금 (2026-12-02): 한 주문을 기록 여러 건(예: 면세 1,570,000 + 과세 1,300,000)으로 나눴는데 고객은 한 번(2,870,000)에 입금한 경우.
+  // 같은 수단 · 같은 주문을 가진 대기 기록들의 합계와 금액이 같은 입금을 각 기록의 후보로도 띄운다(확정하면 기록 금액만큼만 쓴다)
+  const groupSum = new Map<string, { sum: number; n: number }>()
+  for (const r of bankRecs) {
+    const mine = new Set(r.orders.map(o => o.order_id))
+    const sibs = bankRecs.filter(x => x.method === r.method && x.orders.some(o => mine.has(o.order_id)))
+    if (sibs.length > 1) groupSum.set(r.id, { sum: sibs.reduce((a, x) => a + x.amount, 0), n: sibs.length })
+  }
   if (bankRecs.length) {
     const minDate = addDays(bankRecs.reduce((m, r) => (r.pay_date < m ? r.pay_date : m), today), -3)
-    for (const ch of chunk(Array.from(new Set(bankRecs.map(r => r.amount))), 100)) {
+    for (const ch of chunk(Array.from(new Set([...bankRecs.map(r => r.amount), ...Array.from(groupSum.values()).map(g => g.sum)])), 100)) {
       const res = await fetchAllRows<Tx>((f, t) => admin.from('transactions')
         .select('id, tx_date, counterparty_name, description, vendor_id, amount_in')
         .in('amount_in', ch).gte('tx_date', minDate).is('transfer_pair_id', null).order('tx_date').range(f, t))
@@ -919,7 +938,12 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     } else {
       const from = r.method === 'invoice' ? r.pay_date : addDays(r.pay_date, -3)
       const to = addDays(r.pay_date, r.method === 'invoice' ? 120 : 14)
-      for (const t of txByAmount.get(r.amount) ?? []) {
+      const g = groupSum.get(r.id)
+      const pool: { t: Tx; split: boolean }[] = [
+        ...(txByAmount.get(r.amount) ?? []).map(t => ({ t, split: false })),
+        ...(g && g.sum !== r.amount ? (txByAmount.get(g.sum) ?? []).map(t => ({ t, split: true })) : []),
+      ]
+      for (const { t, split } of pool) {
         if (t.tx_date < from || t.tx_date > to) continue
         const own = ownOf(r, `bank:${t.id}`)
         const remaining = Number(t.amount_in ?? 0) - (alloc.get(`bank:${t.id}`) ?? 0) + own
@@ -929,7 +953,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         const byVendor = !!r.vendor_id && t.vendor_id === r.vendor_id
         const kws = r.vendor_id ? bankKw.get(r.vendor_id) ?? [] : []
         const byKw = keywordHit(who, kws)
-        const parts = ['금액 일치']
+        const parts = [split ? `나눠 받은 입금 — 같은 주문의 기록 ${g!.n}건 합계 ${won(g!.sum)}원과 같음 · 확정하면 이 기록 몫 ${won(r.amount)}원만 씀` : '금액 일치']
         if (own > 0) parts.push(`이 주문에 이미 ${won(own)}원 매칭됨 — 확정하면 기록에 연결`)
         if (byVendor) parts.push('거래처 일치')
         if (byKw) parts.push(`키워드 일치("${byKw}")`)
@@ -1030,9 +1054,9 @@ async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSo
         if (kindDiff(myKind, sk).length) return { error: kindBlockMsg(myKind, '고른 카드 매출', sk!) }
       }
     } else if (rec.method === 'invoice' && myKind.vat_kind) {
-      const iv = await loadInvoiceVatOfOrders(admin, allocs.map(a => a.order_id))
-      const set = new Set<RecVat>(); for (const a of allocs) for (const v of Array.from(iv.get(a.order_id) ?? [])) set.add(v)
-      if (Array.from(set).some(v => v !== myKind.vat_kind)) return { error: kindBlockMsg(myKind, '주문에 연결된 홈택스 계산서', { vat_kind: Array.from(set).find(v => v !== myKind.vat_kind)! }) }
+      // 같은 구분 계산서가 없고 다른 구분만 있을 때만 막는다(2026-12-02 — 한 주문을 과세 · 면세 기록으로 나눈 경우 허용)
+      const f = invoiceFitOf(myKind.vat_kind, allocs.map(a => a.order_id), await loadInvoiceKindAmounts(admin, allocs.map(a => a.order_id)))
+      if (f.kind_diff) return { error: kindBlockMsg(myKind, '주문에 연결된 홈택스 계산서', { vat_kind: myKind.vat_kind === 'taxable' ? 'exempt' : 'taxable' }) }
     }
   }
 
