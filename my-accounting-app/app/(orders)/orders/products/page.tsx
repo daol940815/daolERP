@@ -6,12 +6,13 @@ import { NumInput, toInt } from '../form-shared'
 import { fmtPurchasePrice, toPurchasePrice } from '@/lib/purchase-price'
 import { listParams, readListParams, type CondField, type ProductCond, type ProductFilter } from '@/lib/product-list-params'
 import {
-  FILTER_FIELDS, PRICE_BANDS, PRICE_BASES, DEFAULT_BASIS, appendFilterParams, readFilterParams, encodeFilter, filterLabel,
+  CHOICES, FILTER_FIELDS, PRICE_BANDS, PRICE_BASES, DEFAULT_BASIS, appendFilterParams, readFilterParams, encodeFilter, filterLabel,
   fieldOf, inBand, isComplete, matchBands, matchFilter, opsOf, priceOf,
   type FilterFieldKey, type FilterOp, type ItemFilter, type PriceBasis,
 } from '@/lib/product-filters'
 import VendorInfoPanel, { useVendorInfo } from './vendor-info-panel'
 import ProductRegisterDialog, { type RegisterSeed } from '../product-register-dialog'
+import { ORDER_METHODS, ORDER_METHOD_LABEL, isOrderMethod, type OrderMethod } from '@/lib/order-method'
 import { branchMargin, individualMargin, formatProfit, formatRate, roundProfit, type Margin } from '@/lib/product-margin'
 
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
@@ -27,6 +28,7 @@ interface Product {
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
   is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
   status_note?: string | null
+  order_method?: string | null   // 주문 방법 (1000)
   memo: string | null; updated_at: string
 }
 
@@ -38,7 +40,7 @@ const emptyDraft = {
   item_code: '', item_name: '', purchase_vendor_name: '', category: '',
   sale_price: 0, individual_sale_price: 0, purchase_price: 0,
   carton_unit: 0, carton_shipping_fee: 0, loose_shipping_fee: 0,
-  is_addon: false, is_shipping: false, memo: '',
+  is_addon: false, is_shipping: false, memo: '', order_method: 'po' as OrderMethod,
 }
 
 // 검색 구분 (기존 ERP 방식 — 2026-11-03 실무자 요청)
@@ -195,6 +197,13 @@ const ProductTable = memo(function ProductTable({ rows, total, sort, phones, can
               )}
               {p.is_soldout && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600">품절</span>
+              )}
+              {/* 주문 방법 (1000) — 발주서(기본)가 아닐 때만 */}
+              {isOrderMethod(p.order_method) && p.order_method !== 'po' && (
+                <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-700"
+                  title="주문 방법 — 주문 상세 발주 칸에서 발주서 대신 완료 체크(온라인 · 발주서 없이) 또는 자동 완료(발주 없음)">
+                  {ORDER_METHOD_LABEL[p.order_method]}
+                </span>
               )}
               {/* 원가표 상태 메모 (512) — 원문 그대로 표시 */}
               {p.status_note && (
@@ -514,6 +523,7 @@ export default function ProductsPage() {
       loose_shipping_fee: p.loose_shipping_fee ?? 0,
       is_addon: p.is_addon ?? false,
       is_shipping: p.is_shipping ?? false,
+      order_method: isOrderMethod(p.order_method) ? p.order_method : 'po',
       memo: p.memo ?? '',
     })
   }
@@ -721,8 +731,15 @@ export default function ProductsPage() {
               <div>
                 <label className="block text-xs text-slate-600 mb-0.5">값{unit ? ` (${unit})` : ''}</label>
                 <span className="inline-flex items-center gap-1.5">
+                  {kind === 'choice' ? (
+                    <select value={bA} onChange={e => setBA(e.target.value)} className={`${valCls.replace("w-28 text-right tabular-nums", "")} w-40`}>
+                      <option value="">고르세요</option>
+                      {(CHOICES[bField] ?? []).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    </select>
+                  ) : (
                   <input value={bA} onChange={e => setBA(e.target.value)} className={valCls}
                     inputMode={kind === 'text' ? 'text' : 'decimal'} placeholder={nVals === 2 ? '부터' : ''} />
+                  )}
                   {nVals === 2 && <>
                     <span className="text-slate-500">~</span>
                     <input value={bB} onChange={e => setBB(e.target.value)} className={valCls} inputMode="decimal" placeholder="까지" />
@@ -851,6 +868,15 @@ export default function ProductsPage() {
               onChange={e => setDraft(d => ({ ...d, is_shipping: e.target.checked }))} />
             비용 품목
           </label>
+          {/* 주문 방법 (1000, 2026-12-02) — 발주서 / 온라인 구매 / 발주서 없이 주문 / 발주 없음 */}
+          <div>
+            <label className="block text-xs text-slate-600 mb-0.5"
+              title="주문 상세 발주 칸에서 이 품목이 어떻게 끝나는지: 발주서 = 발주서에 담기면, 온라인 · 발주서 없이 = 완료 체크, 발주 없음 = 자동">주문 방법</label>
+            <select value={draft.order_method} onChange={e => setDraft(d => ({ ...d, order_method: e.target.value as OrderMethod }))}
+              className={`${inputCls} w-36`}>
+              {ORDER_METHODS.map(m => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
+            </select>
+          </div>
           <VendorInfoPanel info={vinfo.info} draft={vinfo.draft} setDraft={vinfo.setDraft}
             loading={vinfo.loading} inputCls={inputCls} />
           <button onClick={save} className={btnCls('primary', 'md')}>

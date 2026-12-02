@@ -115,7 +115,9 @@ export async function loadPurchaseSection(admin: SupabaseClient, orderId: string
   const loadItems = (cols: string) => admin.from('erp_order_items')
     .select(cols as typeof ITEM_COLS).eq('order_id', orderId).order('line_no')
   // 매입할인(708) · 재고 칸(1400) 열 포함 — 미적용 DB면 없이 다시 조회
-  let { data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit, stock_role`)
+  // 주문 방법(1000 — is_vip · order_method · 완료 체크) 열 포함 — 미적용 DB면 없이 다시
+  let { data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit, stock_role, is_vip, order_method, order_method_reason, order_method_by, order_method_at, bought_at, bought_by, bought_memo`)
+  if (iErr && /order_method|bought_|is_vip/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit, stock_role`))
   if (iErr && /stock_role/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit`))
   if (iErr && /purchase_discount/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(ITEM_COLS))
   if (iErr) return { error: iErr.message }

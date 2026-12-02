@@ -5,6 +5,7 @@
 // 주소 · 다운로드 파라미터: flt=<항목>~<조건>~<값1>~<값2> 반복(값은 encodeURIComponent) / band=<구간> 반복 / basis=<기준>(기본 sale 생략)
 
 import { branchMargin, individualMargin, roundProfit } from '@/lib/product-margin'
+import { ORDER_METHODS, ORDER_METHOD_LABEL } from '@/lib/order-method'
 
 export interface FilterableProduct {
   item_code: string | null; item_name: string; category: string | null; purchase_vendor_name: string | null
@@ -12,14 +13,16 @@ export interface FilterableProduct {
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
   is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
   status_note?: string | null; memo: string | null
+  order_method?: string | null   // 주문 방법 (1000)
 }
 
-export type FieldKind = 'text' | 'num' | 'rate' | 'bool'
+export type FieldKind = 'text' | 'num' | 'rate' | 'bool' | 'choice'
 export type FilterFieldKey =
   | 'code' | 'name' | 'category' | 'vendor' | 'phone' | 'memo' | 'status_note'
   | 'sale' | 'individual' | 'purchase' | 'carton' | 'carton_fee' | 'loose_fee' | 'b_profit' | 'i_profit'
   | 'b_rate' | 'i_rate'
   | 'active' | 'soldout' | 'addon' | 'cost'
+  | 'order_method'
 
 export const FILTER_FIELDS: { key: FilterFieldKey; label: string; kind: FieldKind }[] = [
   { key: 'code', label: '품번', kind: 'text' },
@@ -43,7 +46,12 @@ export const FILTER_FIELDS: { key: FilterFieldKey; label: string; kind: FieldKin
   { key: 'soldout', label: '품절', kind: 'bool' },
   { key: 'addon', label: '부가상품(옵션)', kind: 'bool' },
   { key: 'cost', label: '비용 품목', kind: 'bool' },
+  { key: 'order_method', label: '주문 방법', kind: 'choice' },
 ]
+/** 고르는 항목의 선택지 (값 → 이름) */
+export const CHOICES: Partial<Record<FilterFieldKey, { value: string; label: string }[]>> = {
+  order_method: ORDER_METHODS.map(m => ({ value: m, label: ORDER_METHOD_LABEL[m] })),
+}
 const FIELD = new Map(FILTER_FIELDS.map(f => [f.key, f]))
 export const fieldOf = (k: FilterFieldKey) => FIELD.get(k)!
 
@@ -66,6 +74,7 @@ export const OPS: Record<FieldKind, { op: FilterOp; label: string; values: 0 | 1
     { op: 'negative', label: '마이너스만', values: 0 }, { op: 'none', label: '판매가 없음', values: 0 },
   ],
   bool: [{ op: 'yes', label: '예', values: 0 }, { op: 'no', label: '아니오', values: 0 }],
+  choice: [{ op: 'eq', label: '같음', values: 1 }],
 }
 export const opsOf = (k: FilterFieldKey) => OPS[fieldOf(k).kind]
 
@@ -84,6 +93,7 @@ export function filterLabel(f: ItemFilter): string {
   const opLabel = OPS[fd.kind].find(o => o.op === f.op)?.label ?? ''
   const fmt = (v?: string) => {
     if (fd.kind === 'text') return `"${v ?? ''}"`
+    if (fd.kind === 'choice') return CHOICES[f.field]?.find(c => c.value === v)?.label ?? v ?? ''
     const n = toNum(v)
     const s = n === null ? '' : n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })
     return fd.kind === 'rate' ? `${s}%` : s
@@ -100,7 +110,7 @@ export function isComplete(f: ItemFilter): boolean {
   if (!spec) return false
   const kind = fieldOf(f.field).kind
   if (spec.values === 0) return true
-  if (kind === 'text') return !!(f.a ?? '').trim()
+  if (kind === 'text' || kind === 'choice') return !!(f.a ?? '').trim()
   if (spec.values === 2) return toNum(f.a) !== null || toNum(f.b) !== null
   return toNum(f.a) !== null
 }
@@ -131,6 +141,7 @@ function fieldValue(p: FilterableProduct, k: FilterFieldKey, phones?: Record<str
     case 'soldout': return !!p.is_soldout
     case 'addon': return !!p.is_addon
     case 'cost': return !!p.is_shipping
+    case 'order_method': return p.order_method || 'po'
   }
 }
 
@@ -139,6 +150,7 @@ export function matchFilter(p: FilterableProduct, f: ItemFilter, phones?: Record
   const v = fieldValue(p, f.field, phones)
   const kind = fieldOf(f.field).kind
   if (kind === 'bool') return f.op === 'yes' ? v === true : v === false
+  if (kind === 'choice') return v === (f.a ?? '')
   if (kind === 'text') {
     const s = (v as string | null)?.toLowerCase() ?? ''
     const q = (f.a ?? '').trim().toLowerCase()

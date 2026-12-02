@@ -40,6 +40,7 @@ interface P {
   is_active: boolean
   is_soldout?: boolean
   is_shipping?: boolean
+  order_method?: string | null
   memo: string | null
   status_note?: string | null
   catalog_name?: string | null
@@ -116,7 +117,8 @@ export async function GET(req: NextRequest) {
       .range(from, to) as unknown as PromiseLike<{ data: P[] | null; error: { message: string } | null }>,
   )
   // 703(is_shipping) → 512 → 509 → 기본 순 폴백 (미적용 환경은 해당 칸 빈 값)
-  let result = await load(`${V512}, is_shipping`)
+  let result = await load(`${V512}, is_shipping, order_method`)   // 주문 방법(1000) — '+ 필터' 주문 방법 조건용
+  if ('error' in result) result = await load(`${V512}, is_shipping`)
   if ('error' in result) result = await load(V512)
   if ('error' in result) result = await load(V509)
   if ('error' in result) result = await load(BASE)
