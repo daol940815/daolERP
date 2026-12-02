@@ -1,3 +1,4 @@
+import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
 import { isManagerLike } from '@/lib/permissions'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -93,6 +94,9 @@ export async function GET(req: NextRequest) {
     for (const e of data ?? []) cancelerName.set(e.id as string, e.name as string)
   }
 
+  // 주문내역 '진행 / 요청 / 담당'의 요청 (2026-12-02, lib/order-people.ts)
+  const requester = await loadOrderRequesters(admin, pageRows)
+
   return NextResponse.json({
     rows: pageRows.map(o => ({
       ...o,
@@ -102,6 +106,7 @@ export async function GET(req: NextRequest) {
       source: o.source ?? 'upload',
       item_count: itemInfo.get(o.id)?.count ?? 0,
       channel: itemInfo.get(o.id)?.channel ?? null,
+      requester_name: requester.get(o.id) ?? o.staff_name ?? null,
       is_prepay: prepayIds.has(o.id),
       is_vip: vipIds.has(o.id),   // 품명 'VIP' 품목 (매출 집계 제외)
       has_invoice: invoiceIds.has(o.id),

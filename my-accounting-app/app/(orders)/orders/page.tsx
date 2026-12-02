@@ -36,6 +36,7 @@ interface Row {
   source: string
   item_count: number
   channel: string | null
+  requester_name?: string | null   // 주문내역 '요청' (2026-12-02, lib/order-people.ts)
   is_prepay: boolean
   is_vip?: boolean
   has_invoice: boolean
@@ -408,7 +409,8 @@ export default function OrdersHomePage() {
                 <th className="py-2 px-3 text-left font-medium">업체(은행)</th>
                 <th className="py-2 px-3 text-left font-medium">부서(지점)</th>
                 <th className="py-2 px-3 text-left font-medium">담당자 (주문처)</th>
-                <th className="py-2 px-3 text-left font-medium">직원 / 상담자</th>
+                <th className="py-2 px-3 text-left font-medium"
+                  title={'진행: 주문을 진행(저장)한 직원\n요청: 주문 진행을 요청한 직원 — 요청 없이 전환한 주문은 상담일지 작성자, 상담일지 없이 입력한 주문은 진행한 직원\n담당: 주문서에서 고른 상담자(고객의 다올 담당, 주문 당시)'}>진행 / 요청 / 담당</th>
                 <th className="py-2 px-3 text-left font-medium" title="취소 · 수정됨 · 선결제 · VIP · 계산서 — 항상 이 순서">구분</th>
                 <th className="py-2 px-3 text-right font-medium">총금액</th>
                 <th className="py-2 px-3 text-right font-medium">미수금</th>
@@ -452,9 +454,9 @@ export default function OrdersHomePage() {
                         )}
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
-                        {/* 직원 = 상담자여도 둘 다 표기 (2026-11-05 사용자 요청 — 예: 김승현 / 김승현) */}
+                        {/* 진행 / 요청 / 담당 (2026-12-02 사용자 결정) — 같은 사람이어도 모두 표기 (예: 김승현 / 김승현 / 김승현) */}
                         {r.staff_name ?? '-'}
-                        <span className="text-slate-500"> / {r.channel ?? '-'}</span>
+                        <span className="text-slate-500"> / {r.requester_name ?? r.staff_name ?? '-'} / {r.channel ?? '-'}</span>
                       </td>
                       {/* 구분 칸 (2026-11-25 사용자 결정) — 지점 칸에 붙던 꼬리표를 따로 모음. 순서 고정: 취소 → 수정됨 → 선결제 → VIP → 계산서 */}
                       <td className="py-2 px-3">
