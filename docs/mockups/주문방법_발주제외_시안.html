@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 품목 주문 방법 · 발주 제외</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Pretendard',-apple-system,'Malgun Gothic',sans-serif;background:#f1f5f9;color:#0f172a;padding:24px;font-size:14px;line-height:1.55}
+.wrap{max-width:1300px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:20px}h2{font-size:15px;margin-bottom:8px}
+.note{background:#fefce8;border:1px solid #fde047;border-radius:8px;padding:10px 14px;font-size:12.5px;color:#713f12}.note li{margin-left:18px}
+section{background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:16px}
+.desc{font-size:12.5px;color:#475569;margin-top:8px}
+.tw{overflow-x:auto;border:1px solid #cbd5e1;border-radius:10px}
+table{width:100%;border-collapse:collapse;min-width:900px}
+th{background:#f1f5f9;color:#0f172a;font-size:12px;font-weight:600;padding:7px 9px;text-align:left;border-bottom:1px solid #cbd5e1;white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid #e2e8f0;font-size:13px;vertical-align:top}
+td.r{text-align:right;font-variant-numeric:tabular-nums}
+.m{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+.m-po{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.m-on{background:#f5f3ff;color:#6d28d9;border-color:#ddd6fe}
+.m-dir{background:#fff7ed;color:#c2410c;border-color:#fed7aa}
+.m-no{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
+.m-fee{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.st{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:4px;white-space:nowrap}
+.s-done{background:#dcfce7;color:#15803d}.s-wait{background:#fee2e2;color:#b91c1c}.s-part{background:#fef3c7;color:#b45309}.s-skip{background:#f1f5f9;color:#475569}
+.ck{display:inline-flex;align-items:center;gap:5px;font-size:12.5px}
+.box{width:14px;height:14px;border:1px solid #64748b;border-radius:3px;display:inline-block;vertical-align:-2px}
+.box.on{background:#0f172a;border-color:#0f172a;position:relative}
+.box.on::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.in{border:1px solid #94a3b8;border-radius:6px;padding:3px 8px;background:#fff;font-size:12.5px;display:inline-block}
+.sel{border:1px solid #94a3b8;border-radius:6px;padding:3px 8px;background:#eff6ff;font-size:12.5px;display:inline-block}
+.btn{border:1px solid #94a3b8;border-radius:8px;padding:5px 12px;font-size:13px;background:#fff;color:#0f172a;display:inline-block}
+.btn.dark{background:#0f172a;color:#fff;border-color:#0f172a}
+.muted{color:#64748b;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px}
+.card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:12.5px}.card b{display:block;margin-bottom:4px}
+.q{font-size:13px;padding-left:20px;display:grid;gap:6px}
+.grp{background:#f8fafc;font-weight:600;font-size:12.5px}
+</style></head><body><div class="wrap">
+<h1>시안 — 품목 "주문 방법"으로 발주 · 구매 확인 정리</h1>
+<div class="note"><ul>
+<li>발주서가 필요 없는 품목이 '발주서 작성'으로 남아 주문이 완료되지 않는 문제를 품목의 <b>주문 방법</b>으로 정리하는 안입니다. 코드는 아직 바꾸지 않았습니다.</li>
+<li>1번 표의 품목 · 건수는 보내 주신 조회 결과(발주가 끝나지 않은 주문의 미발주 품목)입니다. 2번 이후 화면의 주문 · 금액은 예시입니다.</li>
+</ul></div>
+
+<section><h2>0. 주문 방법 4가지</h2>
+<div class="grid">
+<div class="card"><b><span class="m m-po">발주서</span> (기본)</b>지금처럼 발주서를 만들어 보냄. 발주서에 들어가면 그 품목은 끝.</div>
+<div class="card"><b><span class="m m-on">온라인 구매</span></b>네이버 스마트스토어 · 쿠팡 등에서 직접 주문. 발주서 대신 <b>"구매 완료" 체크</b>(구매처 주문번호 메모 선택). 체크하면 끝.</div>
+<div class="card"><b><span class="m m-dir">발주서 없이 주문</span></b>전화 · 문자 · 카톡으로 주문(화환 · 화분 · 꽃바구니 등). <b>"주문 완료" 체크</b>(메모 선택). 체크하면 끝.</div>
+<div class="card"><b><span class="m m-no">발주 없음</span></b>사 올 것이 없는 줄 — VIP 서비스, 할인 · 차액 결제 같은 조정 줄. 자동으로 끝.</div>
+</div>
+<p class="desc">비용 품목(<span class="m m-fee">비용</span> 배송비 · 퀵비 · 설치비)은 지금처럼 발주 판정에서 빠지고, 발주서에 함께 넣는 것도 가능합니다. 체크는 누가 · 언제 했는지 남고 되돌릴 수 있습니다.</p>
+</section>
+
+<section><h2>1. 보내 주신 결과에 적용하면 — 막혀 있던 품목이 어디로 가는지</h2>
+<div class="tw"><table><thead><tr><th>지금 걸려 있는 품목 (매입처)</th><th class="r">행</th><th>처리 안</th><th>어떻게</th></tr></thead><tbody>
+<tr><td>VIP (다올커머스)</td><td class="r">10</td><td><span class="m m-no">발주 없음</span></td><td>품명 "VIP"는 자동 — 설정할 것 없음</td></tr>
+<tr><td>할인 (다올커머스 · 없음) · 타이틀리스트 Pro V1 6구 차액 결제</td><td class="r">3</td><td><span class="m m-no">발주 없음</span></td><td>품목 연결 없는 줄 — 주문 상세에서 그 줄만 "발주 없음"(3번 화면)</td></tr>
+<tr><td>근조 · 축하화환 3단 (꽃피는날N), 화분 · 난 (대신원예), 꽃바구니 (싸다구플라워)</td><td class="r">49</td><td><span class="m m-dir">발주서 없이 주문</span></td><td>품목 관리에서 한 번 설정(품목 연결된 것) · 직접 입력 줄은 미등록 품목 등록 때 함께 설정</td></tr>
+<tr><td>매입처 "온라인" — 음식물처리기 · A4 용지 · 아르마니 니트 · 쇼핑백 등</td><td class="r">12</td><td><span class="m m-on">온라인 구매</span></td><td>매입처가 매입처 관리에서 '별도 구매처'면 자동, 아니면 품목 · 줄 단위로</td></tr>
+<tr><td>퀵 배송비 · 퀵 비용 · 탁송료 (세한물류 · 새한물류 · 잇츠프레시), 배송비 · 반품 배송비 · 자수비</td><td class="r">28</td><td><span class="m m-fee">비용</span></td><td>"퀵 배송비" · "배송비" 등을 비용 품목으로 등록해 고르게(미등록 품목 목록) · 이미 저장된 줄은 주문 상세에서 "발주 없음"</td></tr>
+<tr><td>타이틀리스트 PRO V1 6구 · 4구 · 쇼핑백 6구 · 브랜드포장지 · 요아럽 올포유세트 (<b>다올커머스</b>)</td><td class="r">10</td><td>확인 필요</td><td>매입처가 우리 회사 — 사무실 재고에서 내보낸 것이면 '재고 출고', 아니면 아래 질문 2</td></tr>
+<tr><td>포장지 · 쇼핑백 · 바디케어세트 · 핸드크림 케이스 (요아럽)</td><td class="r">18</td><td>확인 필요</td><td>요아럽에 발주서를 보내는 품목인지 — 아래 질문 3</td></tr>
+<tr><td>그 외 품목 (유비코리아 · JW아이엔씨 · 에벤에셀기업 · 쉔코리아 · 와우프레스 · 상패신 · 잇츠프레시 · 현대리바트 등)</td><td class="r">20</td><td><span class="m m-po">발주서</span></td><td>발주서를 보내는 곳이면 그대로 '발주서 작성' 대상. 인쇄 · 상패 · 과일처럼 전화로 주문하는 곳이면 '발주서 없이 주문'</td></tr>
+</tbody></table></div>
+<p class="desc">행 수는 보내 주신 결과 150행을 묶어 센 값입니다. 가장 큰 덩어리는 화환 · 화분 · 꽃(49행, 발주서 없이 주문)과 퀵 · 배송비(28행, 비용)이고, 둘만 정리해도 막힌 행의 절반 이상이 풀립니다.</p>
+</section>
+
+<section><h2>2. 품목 관리 — 주문 방법 칸</h2>
+<div class="tw"><table><thead><tr><th>품번</th><th>품명</th><th>매입처</th><th>지점판매가</th><th>매입가</th><th>주문 방법</th><th>상태</th><th></th></tr></thead><tbody>
+<tr><td>25-50-06</td><td>깨끗한나라 키친타올 70매_(일반)</td><td>깨끗한나라</td><td class="r">600</td><td class="r">453.2</td><td><span class="m m-po">발주서</span></td><td>사용</td><td class="muted">수정</td></tr>
+<tr><td>-</td><td>근조화환 3단</td><td>꽃피는날N</td><td class="r">100,000</td><td class="r">70,000</td><td><span class="m m-dir">발주서 없이 주문</span></td><td>사용</td><td class="muted">수정</td></tr>
+<tr><td>-</td><td>음식물처리기 (예시)</td><td>온라인</td><td class="r">450,000</td><td class="r">389,000</td><td><span class="m m-on">온라인 구매</span></td><td>사용</td><td class="muted">수정</td></tr>
+<tr><td>-</td><td>퀵 배송비</td><td>세한물류</td><td class="r">0</td><td class="r">0</td><td><span class="m m-fee">비용</span></td><td>사용</td><td class="muted">수정</td></tr>
+</tbody></table></div>
+<div style="margin-top:12px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+<div><div class="muted">수정 폼 · 등록 창 — 주문 방법</div><span class="sel">발주서 없이 주문 ▾</span></div>
+<div class="muted">선택지: 발주서 / 온라인 구매 / 발주서 없이 주문 / 발주 없음. 매입처가 '별도 구매처'면 등록 때 '온라인 구매'가 미리 골라짐(바꿀 수 있음).</div>
+</div>
+<p class="desc">"+ 필터"와 KPI에 주문 방법이 추가됩니다(예: 온라인 구매 품목만 보기). 원가표 업로드에는 이 칸이 없어 지금 값을 유지하고, 새 품목은 '발주서'로 들어갑니다.</p>
+</section>
+
+<section><h2>3. 주문 상세 — 발주 칸 (예시 주문)</h2>
+<div class="tw"><table><thead><tr><th style="width:34px"></th><th>품목</th><th>매입처</th><th class="r">수량</th><th>주문 방법</th><th>처리</th><th>상태</th></tr></thead><tbody>
+<tr class="grp"><td colspan="7">발주서로 보낼 품목</td></tr>
+<tr><td><span class="box"></span></td><td>깨끗한나라 키친타올 70매_(일반)</td><td>깨끗한나라</td><td class="r">100</td><td><span class="m m-po">발주서</span></td><td><span class="btn">선택 품목 발주서 만들기</span></td><td><span class="st s-wait">미발주</span></td></tr>
+<tr class="grp"><td colspan="7">직접 구매 · 주문할 품목 — 사거나 주문하면 체크</td></tr>
+<tr><td></td><td>근조화환 3단</td><td>꽃피는날N</td><td class="r">1</td><td><span class="m m-dir">발주서 없이 주문</span></td><td><span class="ck"><span class="box on"></span> 주문 완료</span> <span class="muted">김주연 · 12-02 10:31 · 전화 주문</span></td><td><span class="st s-done">완료</span></td></tr>
+<tr><td></td><td>음식물처리기 (예시)</td><td>온라인</td><td class="r">1</td><td><span class="m m-on">온라인 구매</span></td><td><span class="ck"><span class="box"></span> 구매 완료</span> <span class="in">구매처 주문번호 (선택)</span></td><td><span class="st s-wait">구매 전</span></td></tr>
+<tr class="grp"><td colspan="7">발주 · 구매가 없는 줄</td></tr>
+<tr><td></td><td>VIP</td><td>다올커머스</td><td class="r">1</td><td><span class="m m-no">발주 없음</span></td><td class="muted">VIP 서비스 — 자동</td><td><span class="st s-skip">해당 없음</span></td></tr>
+<tr><td></td><td>퀵 배송비 <span class="muted">(직접 입력)</span></td><td>세한물류</td><td class="r">1</td><td><span class="sel">이 줄만: 발주 없음 ▾</span></td><td class="muted">한정호 · 12-02 · 사유: 퀵 비용</td><td><span class="st s-skip">해당 없음</span></td></tr>
+</tbody></table></div>
+<div class="grid" style="margin-top:10px">
+<div class="card"><b>줄마다 "이 줄만" 바꾸기</b>품목에 정해진 방법과 이번 주문이 다를 때(평소 발주서 품목을 이번엔 쿠팡에서 산 경우), 품목 연결 없이 품명만 쓴 줄 — 그 줄의 주문 방법만 바꿉니다. 누가 · 언제 · 사유가 남습니다.</div>
+<div class="card"><b>주문의 발주 상태</b>발주서 품목은 발주서에, 직접 구매 품목은 체크로, 발주 없음은 자동으로 끝 — 모두 끝나면 주문 목록에서 <span class="st s-done">발주 완료</span>. 하나라도 남으면 <span class="st s-part">부분</span> / <span class="st s-wait">미발주</span>.</div>
+<div class="card"><b>권한</b>체크 · "이 줄만" 변경은 발주서를 만들 수 있는 사람(영업 · 주문 수정 권한)과 같게.</div>
+</div>
+</section>
+
+<section><h2>진행 전 확인할 것</h2>
+<ol class="q">
+<li><b>주문 방법 4가지와 체크 방식</b>(온라인 · 발주서 없이 주문은 "완료" 체크로 끝) — 이대로 괜찮을까요?</li>
+<li><b>매입처가 "다올커머스"인 품목</b>(VIP 외 타이틀리스트 PRO V1 · 브랜드포장지 · 올포유세트): 우리 회사 사무실 재고에서 내보낸 것인가요? 그렇다면 재고 칸(재고 출고)을 쓰는 게 맞고, 아니면 어떤 방법으로 사 오는지 알려 주세요.</li>
+<li><b>요아럽 품목</b>(포장지 · 쇼핑백 · 바디케어세트 등): 요아럽에 발주서를 보내는 품목인가요, 아니면 발주서 없이 주문 · 재고에서 내보내는 품목인가요?</li>
+<li><b>매입처 '별도 구매처' 자동 적용</b>: 매입처 관리에서 '별도 구매처'로 분류된 곳의 품목은 등록 때 '온라인 구매'를 미리 고르는 안 — 괜찮을까요? (지금 "온라인"이라는 이름의 매입처도 있어서 이 분류부터 확인이 필요합니다.)</li>
+<li><b>이미 막혀 있는 주문 정리</b>: 반영 후 주문 상세에서 줄마다 처리하면 됩니다. 한꺼번에 정리(예: 화환 · 퀵 배송비 줄 일괄 '발주 없음')가 필요하면 승인 후 SQL로 하겠습니다.</li>
+<li><b>작업 범위</b>: 마이그레이션 1개(1000번 — 품목 주문 방법 · 주문 품목 줄의 체크 · 이 줄만 방법)와 주문 상세 발주 칸 · 발주 상태 판정(주문시스템 500번대 트랙 화면) 수정 — 이 세션에서 진행해도 될까요?</li>
+</ol></section>
+</div></body></html>
