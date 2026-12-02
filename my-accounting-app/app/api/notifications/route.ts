@@ -280,8 +280,8 @@ export async function GET() {
       const rows = (assigned.data ?? []) as unknown as CR[]
       if (rows.length) {
         const where = (r: CR) => [r.bank_name, r.branch_name].filter(Boolean).join(' ') || '상담일지'
-        items.push({ key: 'oreq:assigned', bucket: 'order', group: 'todo', tone: 'red', title: `주문 진행 요청 ${rows.length}건`, detail: `${one(rows[0].requester)?.name ?? ''}: ${where(rows[0])}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: '/orders/consultations?scope=assigned', count: rows.length, at: latest(rows.map(r => r.order_requested_at)) })
-        badges['/orders/consultations'] = { n: rows.length, tone: 'red' }
+        items.push({ key: 'oreq:assigned', bucket: 'order', group: 'todo', tone: 'red', title: `주문 진행 요청 ${rows.length}건`, detail: `${one(rows[0].requester)?.name ?? ''}: ${where(rows[0])}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: '/orders/requests', count: rows.length, at: latest(rows.map(r => r.order_requested_at)) })
+        badges['/orders/requests'] = { n: rows.length, tone: 'red' }   // 2026-12-02 상담일지 → 주문 진행 요청 메뉴
         breakdown.order += rows.length
       }
     }
@@ -321,7 +321,7 @@ export async function GET() {
         const rows = (returned.data as { id: string; bank_name: string | null; branch_name: string | null; deleted_at?: string | null }[]).filter(c => !c.deleted_at && rq.get(c.id)?.state === 'returned')
         if (rows.length) {
           const first = rq.get(rows[0].id)
-          items.push({ key: 'oreq:returned', bucket: 'order', group: 'todo', tone: 'red', title: `처리 불가 회신 ${rows.length}건 — 다시 요청 필요`, detail: `${first?.last_by ?? ''}: ${where(rows[0])}${first?.last_memo ? ` — ${first.last_memo.slice(0, 30)}` : ''}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: rows.length === 1 ? `/orders/consultations/${rows[0].id}` : '/orders/consultations?scope=requested', count: rows.length, at: latest(rows.map(c => rq.get(c.id)?.last_at)) })
+          items.push({ key: 'oreq:returned', bucket: 'order', group: 'todo', tone: 'red', title: `처리 불가 회신 ${rows.length}건 — 다시 요청 필요`, detail: `${first?.last_by ?? ''}: ${where(rows[0])}${first?.last_memo ? ` — ${first.last_memo.slice(0, 30)}` : ''}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: rows.length === 1 ? `/orders/consultations/${rows[0].id}` : '/orders/requests?tab=outbox&card=unable', count: rows.length, at: latest(rows.map(c => rq.get(c.id)?.last_at)) })
           breakdown.order += rows.length
         }
       }

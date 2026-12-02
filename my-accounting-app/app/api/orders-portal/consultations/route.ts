@@ -9,7 +9,8 @@ import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
 import { resolveContact } from '@/lib/contact-resolve'
 import { parseOrderRequest, saveOrderRequest } from '@/lib/order-request'
-import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow } from '@/lib/order-reply'
+import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow, type ConsultReqState } from '@/lib/order-reply'
+import { REQ_GROUP } from '@/lib/order-request-list'
 import { loadConsultStatusMap } from '@/lib/consult-status'
 import { loadReceivableMap } from '@/lib/orders-portal-list'
 import { loadPayStateMap } from '@/lib/pay-state-server'
@@ -84,22 +85,7 @@ export async function GET(req: NextRequest) {
   if (res.error && /order_|relationship|assignee|requester/i.test(res.error.message)) res = await build(false)
   const { data, error } = res as unknown as { data: Record<string, unknown>[] | null; error: { message: string } | null }
 
-  // 요청 카드 숫자 (705 적용 시)
-  let requestKpi: { mine: number; assigned: number; requested: number; done: number } | null = null
-  if (has705 && me705) {
-    const cnt = (q: PromiseLike<{ count: number | null }>) => q.then(r => r.count ?? 0)
-    const head = () => {
-      const h = admin.from('erp_consultations').select('id', { count: 'exact', head: true })
-      return has709 ? h.is('deleted_at', null) : h
-    }
-    const [mine, assigned, requested, done] = await Promise.all([
-      cnt(head().or(`employee_id.eq.${me705},order_assignee_id.eq.${me705}`)),
-      cnt(head().eq('order_assignee_id', me705).eq('status', '진행중')),
-      cnt(head().eq('order_requested_by', me705).eq('status', '진행중')),
-      cnt(head().or(`order_requested_by.eq.${me705},order_assignee_id.eq.${me705}`).not('order_assignee_id', 'is', null).eq('status', '주문전환').gte('order_requested_at', monthStart)),
-    ])
-    requestKpi = { mine, assigned, requested, done }
-  }
+  // 요청 카드 숫자(request_kpi)는 2026-12-02 '주문 진행 요청' 화면(/api/orders-portal/order-requests)으로 옮김 — 목록 화면은 더 읽지 않는다.
   // 삭제된 것 보기 칩 숫자 (관리자급)
   let deletedCount = 0
   if (has709 && isManagerLike(me)) {
@@ -149,8 +135,8 @@ export async function GET(req: NextRequest) {
   // 상담 × 본 상품 → 행 전개. 품목 없는 상담도 1줄은 남긴다.
   // 상태 칩 필터는 화면에 보이는 상태 기준 (주문전환 중 발주 완료는 종결로)
   // 주문 진행 칩 (2026-11-30, 구분 칩 대신) — 요청됨 / 처리 불가 / 회신 대기 / 완료 / 요청 없음
-  const REQ_GROUP: Record<string, string> = { requested: 'requested', returned: 'unable', unable: 'unable', waiting: 'waiting', converted: 'waiting', done: 'done', changed: 'done' }
-  const reqGroupOf = (id: string) => { const st = reqMap.get(id)?.state; return st ? REQ_GROUP[st] ?? 'none' : 'none' }
+  //   묶음은 주문 진행 요청 화면과 같은 lib/order-request-list.ts REQ_GROUP (2026-12-02 — 주문 입력됨(회신 받을 사람 없음)은 완료로)
+  const reqGroupOf = (id: string): string => { const st = reqMap.get(id)?.state as ConsultReqState | undefined; return st ? REQ_GROUP[st] ?? 'none' : 'none' }
   const reqFilter = sp.get('req') ?? 'all'
   const visible = (data ?? []).filter(r => (status === 'all' || statusMap.get(r.id as string)?.status === status)
     && (reqFilter === 'all' || reqGroupOf(r.id as string) === reqFilter))
@@ -222,7 +208,6 @@ export async function GET(req: NextRequest) {
     page, total_pages: totalPages, total: rows.length, role: me.role,
     manager: isManagerLike(me),
     is_parttime: me.employmentType === 'parttime',
-    request_kpi: requestKpi,
     deleted_count: deletedCount,
     has_709: has709,
   })

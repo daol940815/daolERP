@@ -149,7 +149,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     setUnableBusy(false)
     if (!res.ok) { setError(json.error ?? '처리 불가 회신 실패'); return }
     window.alert('처리 불가 회신을 보냈습니다. 요청이 요청자에게 되돌아갔습니다.')
-    router.push('/orders/consultations?scope=assigned')
+    router.push('/orders/requests')
   }
 
   // 종결 · 삭제 기록 (709, 2026-11-10 사용자 결정 — 사유 필수, 종결 상담 수정 잠금, 숨김 삭제)
@@ -178,7 +178,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error ?? '처리 실패')
-      if (reqDialog === 'transfer' && isAssignee) { router.push('/orders/consultations?scope=assigned'); return }
+      if (reqDialog === 'transfer' && isAssignee) { router.push('/orders/requests'); return }
       window.location.reload()
     } catch (e) {
       setError(e instanceof Error ? e.message : '처리 실패')

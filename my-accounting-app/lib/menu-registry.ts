@@ -60,6 +60,8 @@ export const MENU: MenuGroup[] = [
   ]},
   { key: 'orders', area: 'sales', label: '주문 · 발주', items: [
     { label: '상담일지', href: '/orders/consultations' },
+    // 주문 진행 요청 — 상담일지에서 주고받은 요청만 (내가 받은 | 내가 보낸 탭, 2026-12-02 실무자 요청 · 상담일지 요청 카드에서 분리)
+    { label: '주문 진행 요청', href: '/orders/requests' },
     { label: '주문내역', href: '/orders', exact: true },   // 2026-11-12 '주문 현황'에서 이름 변경(사용자 결정)
     { label: '신규 주문', href: '/orders/new' },
     { label: '발주서', href: '/orders/purchase' },
