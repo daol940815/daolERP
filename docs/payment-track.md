@@ -886,3 +886,5 @@
   JS: lib/receivable.ts `vipOf` · `billableOf` = 순매출 + 선결제 + VIP · `orderOutstanding` 상한 포함. VIP를 건너뛰던 받을 돈 계산 — vendor-hub · vendor-sales-detail · erp-reports(2곳)의 prepay 집계에 VIP 포함,
   계산서 연결(order-invoice-match · invoice-candidates 재검사) · 입금대장 후보(erp-matching) · 매출 수금 매칭(sales-collection-match) · 품목 결제일(item-pay-dates)에서 VIP 포함. 주문 상세 청구 금액 분해에 "+ VIP".
   뷰를 읽는 곳(결제 상태 · 결제 안내 · 결제 기록 상한 · 미수금 관리 등)은 1312 실행으로 바뀐다. 1312 실행 전 배포하면 JS 계산 화면과 뷰 계산 화면이 잠시 어긋난다 — 1312를 먼저 실행할 것.
+- **2026-12-02 1312 적용 · 검증(사용자 실행)**: 순매출 합계 277,133,580(불변) · VIP 합계 9,903,700 = billable의 VIP 몫 9,903,700(일치) · 전체 미수 251,122,780 · VIP 있는 미수 주문 11건. main 병합.
+  할 일(사용자): VIP 미수로 새로 잡힌 11건 중 이미 받은 주문은 수금 매칭(입금대장 · 결제 확인).
