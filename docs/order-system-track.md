@@ -1420,3 +1420,6 @@
   상담일지에서 전환해도 상담일지 작성자가 아니라 고객의 다올 담당이 기본값(작성자는 `erp_consultations.employee_id` — '내 상담일지' 필터에서만 씀).
 - 목록은 `staff_name` / 첫 품목의 `channel`을 보여 준다(주문의 `counselor_employee_id`가 아님). 엑셀은 상담자를 품목 행마다 `channel`로, 주문 상세는 다올직원 = staff_name · 품목 표에 channel.
 - 둘 다 저장 시점 이름 텍스트라 직원 이름이 나중에 바뀌어도 목록은 옛 이름. 수정 방향은 사용자 결정 대기.
+- 2026-12-02 사용자 결정: 칸 이름 '진행 / 요청 / 담당'(제안 채택 — 시안 확인 후 확정). 1 담당 = 가안(주문서 상담자 `counselor_employee_id` · 품목 channel — 주문 당시 값).
+  2 요청 = 상담일지 '주문 진행 요청'을 보낸 직원(`erp_consultations.order_requested_by`), 요청 없이 전환한 주문은 상담일지 작성자(`employee_id`), 상담일지 없는 주문은 진행한 직원.
+  3 같은 사람이어도 세 칸 모두 반복 표기. 시안 먼저(docs/mockups/주문내역_진행요청담당_시안.html).
