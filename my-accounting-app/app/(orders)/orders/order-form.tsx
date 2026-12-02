@@ -526,7 +526,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     setAddingContact(false); setAddingIndividual(null); setGlobalOpen(false)
     const movedFrom = prev.vendorId && prev.vendorId !== a.vendor_id ? placeOfVendor(prev.vendorId) : null
     const staff = staffName(a.staff_employee_id)
-    setFill({ text: `${asgPlace(a)} · ${contactLabel(h.name, a.title)}${staff ? ` · 매출처담당 ${staff}` : ''}`, prev, movedFrom })
+    setFill({ text: `${asgPlace(a)} · ${contactLabel(h.name, a.title)}${staff ? ` · 다올담당 ${staff}` : ''}`, prev, movedFrom })
   }
   const undoFill = () => {
     if (!fill) return
@@ -673,7 +673,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     }
     if (!payload.vendor_id) { setError('주문처를 선택해주세요.'); return }
     if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (없으면 "+ 신규 담당자"로 등록)'); return }
-    if (!payload.counselor_employee_id) { setError('매출처담당을 선택해주세요.'); return }
+    if (!payload.counselor_employee_id) { setError('다올담당을 선택해주세요.'); return }
     if (!payload.items.length) { setError('품목을 1개 이상 입력해주세요.'); return }
     // 재고 출고가 남은 재고보다 많으면 저장 전에 알린다 (서버도 같은 검사로 막는다)
     const shortRow = items.find(it => it.stock_role === 'out' && (stockPreview.get(it.uid)?.short ?? 0) > 0)
@@ -914,7 +914,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                       excludeVendorId={vendorId}
                       heading={vendorId
                         ? (localNameMatch ? '다른 지점에서 찾은 담당자' : `이 지점에 "${nameKey}" 없음 — 다른 지점에서 찾은 결과`)
-                        : `"${nameKey}" 담당자 — 고르면 업체 · 지점 · 핸드폰 · 매출처담당이 함께 채워집니다`}
+                        : `"${nameKey}" 담당자 — 고르면 업체 · 지점 · 핸드폰 · 다올담당이 함께 채워집니다`}
                       emptyText="마스터에 없는 담당자입니다 — 지점을 고른 뒤 신규 담당자로 등록하세요"
                       onPick={(h, a) => { applyCustomer(h, a); close() }} />
                   ))}
@@ -931,12 +931,12 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           </div>
 
           <div>
-            {/* 주문진행 / 매출처담당 (2026-12-02 사용자 결정 — 주문내역 '진행 / 요청 / 담당'과 같은 이름. 옛 '다올직원' / '상담자') */}
+            {/* 주문진행 / 다올담당 (2026-12-02 사용자 결정 — 주문내역 '진행 / 요청 / 담당'과 같은 이름. 옛 '다올직원' / '상담자') */}
             <label className={label}>주문진행</label>
             <div className={auto}>{meName || '(로그인 계정)'}</div>
           </div>
           <div>
-            <label className={label}>매출처담당 <em className="not-italic text-red-500">*</em></label>
+            <label className={label}>다올담당 <em className="not-italic text-red-500">*</em></label>
             <Combo
               value={counselorId}
               display={employees.find(e => e.id === counselorId)?.name ?? ''}
@@ -953,7 +953,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               const c = contacts.find(x => x.contact_id === contactId)
               if (!c) return null
               const staff = c.staff_employee_id ? employees.find(e => e.id === c.staff_employee_id)?.name ?? '등록됨' : null
-              if (!staff) return <div className="text-xs text-amber-700 mt-0.5">이 고객의 다올 담당 미기입 — 고른 매출처담당이 다올 담당으로 저장됩니다</div>
+              if (!staff) return <div className="text-xs text-amber-700 mt-0.5">이 고객의 다올 담당 미기입 — 고른 직원이 이 고객의 다올 담당으로 저장됩니다</div>
               if (counselorId && counselorId !== c.staff_employee_id) return <div className="text-xs text-amber-700 mt-0.5">고객 다올 담당은 {staff} — 이번 주문만 다르게 기록</div>
               return <div className="text-xs text-slate-500 mt-0.5">고객 다올 담당</div>
             })()}
