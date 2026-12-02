@@ -211,7 +211,7 @@ export default function ConsultationsPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <input value={qInput} onChange={e => setQInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') setQ(qInput.trim()) }}
-            placeholder="검색 — 업체 · 지점 · 담당자 · 보내는분 · 상품명 · 메모 (띄어쓰기로 다중 조건, Enter)"
+            placeholder="검색 — 업체 · 지점 · 담당자 · 작성자 · 진행 담당 · 보내는분 · 상품명 · 메모 (띄어쓰기로 다중 조건, Enter)"
             className={fieldBox({ noWidth: true, extra: 'flex-1 min-w-[260px]' })} />
           {q && <button onClick={() => { setQ(''); setQInput('') }} className="text-xs text-slate-500">해제 ✕</button>}
         </div>
