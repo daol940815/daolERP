@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
 
   const result = await loadFilteredOrders(admin, me, filterFromSearchParams(sp))
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
-  const { filtered, prepayIds, vipIds, invoiceIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount } = result
+  const { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount } = result
 
   // 취소 주문(511)은 금액·수금 KPI에서 제외 — 목록에는 취소 배지로 표시 (상계 효과)
   const active = filtered.filter(o => !o.canceled_at)
@@ -110,6 +110,7 @@ export async function GET(req: NextRequest) {
       is_prepay: prepayIds.has(o.id),
       is_vip: vipIds.has(o.id),   // 품명 'VIP' 품목 (매출 집계 제외)
       has_invoice: invoiceIds.has(o.id),
+      is_new_branch: newBranchIds.has(o.id),   // 신규 지점의 첫 주문 (2026-12-03, lib/new-branch.ts)
       po_status: poStatus.get(o.id) ?? null,   // direct 외에는 null
       reply_state: replyMap.get(o.id)?.state ?? null,   // 회신 대상 아니면 null
       canceled_by_name: o.canceled_by ? cancelerName.get(o.canceled_by) ?? null : null,

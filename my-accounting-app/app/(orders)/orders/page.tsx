@@ -40,6 +40,7 @@ interface Row {
   is_prepay: boolean
   is_vip?: boolean
   has_invoice: boolean
+  is_new_branch?: boolean   // 신규 지점의 첫 주문 (2026-12-03)
   po_status: 'none' | 'partial' | 'unsent' | 'full' | null
   reply_state: 'waiting' | 'done' | 'changed' | 'unable' | null   // 완료 회신 (515) — 대상 아니면 null
   canceled_at?: string | null
@@ -98,6 +99,15 @@ const REPLY_FILTERS = ['my_wait', 'my_req_wait', 'wait', 'to_me', 'unable'] as c
 // 필터 유지 (2026-11-11): 마지막 목록 주소 · 상세로 갈 때의 스크롤 위치 (이 탭에서만)
 const SCROLL_KEY = 'daol:orders-list-scroll'
 
+// 신규 지점 배지 (2026-12-03) — 그 지점의 첫 주문 + 고객관리문서 과거 매출 없음 (lib/new-branch.ts)
+const NEW_BRANCH_HINT = '신규 지점 — 이 지점의 첫 주문(고객관리문서 과거 매출 없음)'
+function NewBranchBadge() {
+  return (
+    <span className="mr-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 align-middle"
+      title={NEW_BRANCH_HINT}>신규</span>
+  )
+}
+
 const chip = (on: boolean) =>
   `px-3 py-1 rounded-full text-xs border whitespace-nowrap ${
     on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-400 text-slate-600 hover:border-slate-400'
@@ -123,6 +133,7 @@ export default function OrdersHomePage() {
   const [prepay, setPrepay] = useState(false)
   const [vip, setVip] = useState(false)   // 품명 'VIP' 품목 주문만 (2026-11-09)
   const [invoice, setInvoice] = useState(false)
+  const [newBranch, setNewBranch] = useState(false)   // 신규 지점만 (2026-12-03)
   const [mine, setMine] = useState<MineFilter>('all')   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   const [reply, setReply] = useState('all')   // 완료 회신 필터 (515): all|my_wait|my_req_wait|wait|to_me|unable
   const [page, setPage] = useState(1)
@@ -151,7 +162,7 @@ export default function OrdersHomePage() {
     setTo(sp.has('to') ? sp.get('to') ?? '' : def.to)
     const pick = (k: string) => { const v = sp.get(k); return v && v !== 'all' ? v : 'all' }
     setCollect(pick('collect')); setPo(pick('po'))
-    setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1')
+    setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1'); setNewBranch(sp.get('new_branch') === '1')
     const pg = Number(sp.get('page'))
     const pageNo = Number.isInteger(pg) && pg > 1 ? pg : 1
     restoredPage.current = pageNo
@@ -179,10 +190,11 @@ export default function OrdersHomePage() {
     if (prepay) p.set('prepay', '1')
     if (vip) p.set('vip', '1')
     if (invoice) p.set('invoice', '1')
+    if (newBranch) p.set('new_branch', '1')
     if (mine !== 'all') p.set('mine', mine)
     if (reply !== 'all') p.set('reply', reply)
     return p
-  }, [conds, from, to, collect, po, prepay, vip, invoice, mine, reply])
+  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, mine, reply])
 
   // 입력값을 조건 칩으로 — 전체 항목은 띄어쓰기로 나눠 단어마다(지정어 "업체-하나은행"도 인식), 항목을 고르면 입력 그대로 한 조건
   const addCond = () => {
@@ -386,6 +398,7 @@ export default function OrdersHomePage() {
           <button onClick={() => setPrepay(v => !v)} className={chip(prepay)}>선결제만</button>
           <button onClick={() => setVip(v => !v)} className={chip(vip)} title="품명 'VIP' 품목이 있는 주문 — VIP 금액은 매출 · 미수에서 빠짐">VIP만</button>
           <button onClick={() => setInvoice(v => !v)} className={chip(invoice)}>계산서 발행건만</button>
+          <button onClick={() => setNewBranch(v => !v)} className={chip(newBranch)} title={NEW_BRANCH_HINT}>신규 지점만</button>
           <span className="flex-1" />
           {/* 내 주문 (2026-11-10): 상담일지 작성자 / 주문 상담자(고객 다올 담당) / 입력자 — 기준은 마우스 올리면 보임 */}
           <span className="text-xs text-slate-500 mr-0.5">내 주문</span>
@@ -440,8 +453,10 @@ export default function OrdersHomePage() {
                         <div className="tabular-nums text-xs font-semibold whitespace-nowrap">{r.order_date}</div>
                         <div className="tabular-nums text-xs text-slate-500 whitespace-nowrap">{r.order_no ?? '-'}</div>
                       </td>
-                      <td className="py-2 px-3 font-semibold">{r.bank_name ?? '(주문처 미상)'}</td>
+                      {/* 신규 지점 배지 (2026-12-03 사용자 결정): 지점명이 있으면 지점명 앞, 비어 있으면 업체명 앞 */}
+                      <td className="py-2 px-3 font-semibold">{r.is_new_branch && !r.branch_name?.trim() && <NewBranchBadge />}{r.bank_name ?? '(주문처 미상)'}</td>
                       <td className="py-2 px-3">
+                        {r.is_new_branch && !!r.branch_name?.trim() && <NewBranchBadge />}
                         {r.branch_name ?? <span className="text-slate-400">-</span>}
                       </td>
                       <td className="py-2 px-3">
