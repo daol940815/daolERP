@@ -72,7 +72,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
   // 직접 구매 · 주문할 품목과 발주 · 구매가 없는 줄
   const others = live
-    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'online' || m === 'direct' || m === 'none' })
+    // 온라인 구매는 발주서(구매 요청 — 사내 보고)로 끝나므로 위 묶음으로, 이미 '구매 완료' 체크된 줄만 여기 (2026-12-03 사용자 결정 (가))
+    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'direct' || m === 'none' || (m === 'online' && !!it.bought_at) })
     .map(it => {
       const poId = poItemMap.get(it.id) ?? null
       const info = methodInfo(it)
@@ -89,11 +90,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     key: string; alias_id: string | null; vendor_name: string
     vendor_id: string | null; email: string | null; payment_term: string | null
     uses_custom_po: boolean; po_use_sale_price: boolean
+    online?: boolean   // 온라인 구매 품목만 — 발주서 = 구매 요청(사내 보고용)
     items: (OrderItemRow & { po_id: string | null; po_no: string | null; is_fee: boolean } & Record<string, unknown>)[]
   }>()
   for (const it of live) {
     const em = methodOf.get(it.id)!.method
-    if (em !== 'po' && em !== 'fee') continue   // 위 others로
+    if (em !== 'po' && em !== 'fee' && !(em === 'online' && !it.bought_at)) continue   // 위 others로
     const key = it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`
     let g = groupMap.get(key)
     if (!g) {
@@ -115,6 +117,14 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it) })
   }
 
+  // 온라인 구매 묶음 · 구매 요청 발주서 표시 (2026-12-03) — 담긴 품목이 모두 온라인 구매면 업체 발송 대신 사내 보고
+  for (const g of Array.from(groupMap.values())) g.online = g.items.length > 0 && g.items.every(it => methodOf.get(it.id)?.method === 'online')
+  const poOnline = new Map<string, boolean>()
+  for (const p of pos) {
+    const its = live.filter(it => poItemMap.get(it.id) === p.id)
+    poOnline.set(p.id, its.length > 0 && its.every(it => methodOf.get(it.id)?.method === 'online'))
+  }
+
   return NextResponse.json({
     order,
     groups: Array.from(groupMap.values()),
@@ -130,6 +140,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         revisions: revisions.get(p.id) ?? [],
         uses_custom_po: info?.uses_custom_po ?? false,
         po_use_sale_price: info?.po_use_sale_price ?? false,
+        is_request: poOnline.get(p.id) ?? false,   // 구매 요청(온라인 구매) — '발송' 대신 '보고 올림'
       }
     }),
     delivery_note: deliveryNote,
