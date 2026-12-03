@@ -386,6 +386,42 @@ export async function GET() {
     }
   }
 
+  // 프로젝트 새 소식 (1600, docs/project-track.md) — 내가 참여한 열린 프로젝트에 다른 사람이 남긴 기록(글 · 연결 등)이 내가 마지막으로 본 뒤에 있으면.
+  //  상세를 열면 읽음(project_reads)이 갱신돼 사라진다. 1600 미적용이면 건너뛴다.
+  {
+    const [mem, own] = await Promise.all([
+      admin.from('project_members').select('project_id').eq('employee_id', empId),
+      admin.from('projects').select('id').is('deleted_at', null).is('closed_at', null).or(`owner_id.eq.${empId},created_by.eq.${empId}`),
+    ])
+    if (!mem.error && !own.error) {
+      const pids = Array.from(new Set([...(mem.data ?? []).map(m => m.project_id as string), ...(own.data ?? []).map(p => p.id as string)])).slice(0, 200)
+      if (pids.length) {
+        const since = new Date(now.getTime() - 14 * DAY).toISOString()
+        const [{ data: projs }, { data: posts }, { data: reads }] = await Promise.all([
+          admin.from('projects').select('id, name').in('id', pids).is('deleted_at', null).is('closed_at', null),
+          admin.from('project_posts').select('project_id, body, author_id, created_at').in('project_id', pids).is('deleted_at', null)
+            .neq('author_id', empId).gte('created_at', since).order('created_at', { ascending: false }).limit(500),
+          admin.from('project_reads').select('project_id, seen_at').eq('employee_id', empId).in('project_id', pids),
+        ])
+        const seen = new Map((reads ?? []).map(r => [r.project_id as string, r.seen_at as string]))
+        const nameOf = new Map((projs ?? []).map(p => [p.id as string, p.name as string]))
+        const fresh = new Map<string, { n: number; body: string; at: string }>()
+        for (const x of posts ?? []) {
+          const pid = x.project_id as string
+          if (!nameOf.has(pid)) continue
+          const s = seen.get(pid)
+          if (s && (x.created_at as string) <= s) continue
+          const f = fresh.get(pid)
+          if (f) f.n++
+          else fresh.set(pid, { n: 1, body: x.body as string, at: x.created_at as string })
+        }
+        for (const [pid, f] of Array.from(fresh.entries())) {
+          items.push({ key: `proj:new:${pid}:${f.at}`, group: 'info', tone: 'blue', title: `프로젝트 새 소식 ${f.n}건 — ${nameOf.get(pid)}`, detail: f.body.slice(0, 60), href: `/me/projects/${pid}`, count: 1, at: f.at })
+        }
+      }
+    }
+  }
+
   // 905: 확인한 결과 통지 숨김 (해야 할 것 · 기다리는 것은 그대로)
   for (let i = items.length - 1; i >= 0; i--) if (items[i].group === 'info' && isRead(items[i].key, items[i].at)) items.splice(i, 1)
   const order: Record<string, number> = { todo: 0, waiting: 1, info: 2 }
