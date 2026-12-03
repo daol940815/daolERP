@@ -6,7 +6,13 @@ import { useRouter } from 'next/navigation'
 import { honorify } from '@/lib/contact-label'
 import ReasonBadge from '@/components/ui/ReasonBadge'
 
-import { PageHeader, btnCls, fieldBox } from '@/components/ui/kit'
+import { PageHeader, FilterRow, btnCls, fieldBox } from '@/components/ui/kit'
+import PeriodPresets from '@/components/ui/PeriodPresets'
+import { getPeriodRange } from '@/lib/period-presets'
+import {
+  CONSULT_FIELD_SHORT, CONSULT_SEARCH_FIELDS, encodeConsultCond, parseConsultFreeText,
+  type ConsultSearchCond, type ConsultSearchField,
+} from '@/lib/consult-search-fields'
 import { StaffPickList, useWorkload } from './request-flow'
 import { PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, type PayStage } from '@/lib/pay-state'
 // 상담일지 목록 — 기본 본인 작성분, manager/admin은 전체 보기 전환 가능.
@@ -96,8 +102,23 @@ export default function ConsultationsPage() {
   const [isParttime, setIsParttime] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 검색 (2026-12-02 — 주문내역과 같은 방식): 항목 선택 + Enter → 조건 칩(모두 만족). 기간 = 상담일, 기본 당년
   const [qInput, setQInput] = useState('')
-  const [q, setQ] = useState('')
+  const [field, setField] = useState<ConsultSearchField | 'all'>('all')
+  const [conds, setConds] = useState<ConsultSearchCond[]>([])
+  const [from, setFrom] = useState(() => getPeriodRange('당년').from)
+  const [to, setTo] = useState(() => getPeriodRange('당년').to)
+  const addCond = () => {
+    const v = qInput.trim()
+    if (!v) return
+    const add: ConsultSearchCond[] = field === 'all' ? parseConsultFreeText(v) : [{ field, value: v }]
+    setConds(prev => {
+      const next = [...prev]
+      for (const c of add) if (!next.some(x => x.field === c.field && x.value === c.value)) next.push(c)
+      return next
+    })
+    setQInput('')
+  }
   const [status, setStatus] = useState('all')
   const [req, setReq] = useState('all')       // 주문 진행 칩 (2026-11-30)
   const [all, setAll] = useState(false)
@@ -175,7 +196,9 @@ export default function ConsultationsPage() {
   const load = useCallback(async () => {
     setLoading(true); setError(null)
     const p = new URLSearchParams()
-    if (q) p.set('q', q)
+    for (const c of conds) p.append('c', encodeConsultCond(c))
+    if (from) p.set('from', from)
+    if (to) p.set('to', to)
     if (status !== 'all') p.set('status', status)
     if (req !== 'all') p.set('req', req)
     if (all) p.set('all', '1')
@@ -190,9 +213,9 @@ export default function ConsultationsPage() {
       setDeletedCount(json.deleted_count ?? 0)
     }
     setLoading(false)
-  }, [q, status, req, all, page, showDeleted])
+  }, [conds, from, to, status, req, all, page, showDeleted])
   useEffect(() => { load() }, [load])
-  useEffect(() => { setPage(1) }, [q, status, req, all, showDeleted])
+  useEffect(() => { setPage(1) }, [conds, from, to, status, req, all, showDeleted])
 
   return (
     <div>
@@ -207,14 +230,44 @@ export default function ConsultationsPage() {
           <Link href="/orders/consultations/new" className={btnCls('primary', 'md')}>+ 상담 기록</Link>
         </>} />
 
+      {/* 기간 (상담일, 기본 당년 — 오래 진행 중인 상담도 첫 화면에 남도록, 2026-12-02 사용자 결정) */}
+      <FilterRow>
+        <span className="text-xs font-bold text-slate-700">상담일</span>
+        <input type="date" value={from} onChange={e => setFrom(e.target.value)} className={fieldBox({ size: 'sm', noWidth: true, extra: 'tabular-nums' })} />
+        <span className="text-xs text-slate-600">~</span>
+        <input type="date" value={to} onChange={e => setTo(e.target.value)} className={fieldBox({ size: 'sm', noWidth: true, extra: 'tabular-nums' })} />
+        <span className="w-1.5" />
+        <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} />
+      </FilterRow>
+
       <div className="bg-white border border-slate-300 rounded-xl p-3">
         <div className="flex items-center gap-2 flex-wrap">
+          <select value={field} onChange={e => setField(e.target.value as ConsultSearchField | 'all')}
+            className={fieldBox({ noWidth: true })} title="찾을 항목">
+            <option value="all">전체 항목</option>
+            {CONSULT_SEARCH_FIELDS.map(sf => <option key={sf.key} value={sf.key}>{sf.label}</option>)}
+          </select>
           <input value={qInput} onChange={e => setQInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') setQ(qInput.trim()) }}
-            placeholder="검색 — 업체 · 지점 · 담당자 · 작성자 · 진행 담당 · 보내는분 · 상품명 · 메모 (띄어쓰기로 다중 조건, Enter)"
+            onKeyDown={e => { if (e.key === 'Enter') addCond() }}
+            placeholder={field === 'all'
+              ? '전체 항목에서 검색 — 여러 단어는 띄어쓰기 (예: 김승현 하나은행) Enter'
+              : `${CONSULT_SEARCH_FIELDS.find(sf => sf.key === field)?.label ?? ''}에서 검색 — 띄어쓰기 포함 그대로 Enter`}
             className={fieldBox({ noWidth: true, extra: 'flex-1 min-w-[260px]' })} />
-          {q && <button onClick={() => { setQ(''); setQInput('') }} className="text-xs text-slate-500">해제 ✕</button>}
+          <button onClick={addCond} disabled={!qInput.trim()} className={btnCls('secondary', 'md')}>조건 추가</button>
         </div>
+        {conds.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap mt-2 text-xs text-slate-500">
+            <span>검색 조건 (모두 만족):</span>
+            {conds.map((c, i) => (
+              <span key={`${c.field}:${c.value}`} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-slate-100 text-slate-800">
+                {c.field ? `${CONSULT_FIELD_SHORT[c.field]}: ${c.value}` : `전체: ${c.value}`}
+                <button onClick={() => setConds(prev => prev.filter((_, j) => j !== i))}
+                  className="px-1 text-slate-500 hover:text-slate-800" title="이 조건 지우기">✕</button>
+              </span>
+            ))}
+            <button onClick={() => setConds([])} className="ml-1 text-slate-500 hover:text-slate-700">모두 지우기</button>
+          </div>
+        )}
         <div className="flex items-center gap-1.5 flex-wrap mt-2">
           {(['all', '진행중', '주문전환', '종결'] as const).map(s => (
             <button key={s} onClick={() => setStatus(s)} className={chip(status === s)}>{s === 'all' ? '전체' : s}</button>
