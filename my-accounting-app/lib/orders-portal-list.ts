@@ -4,7 +4,7 @@ import { fetchAllRows } from './fetch-all-rows'
 import type { PayState } from './pay-state'
 import { loadPayStateMap } from './pay-state-server'
 import { loadReplyMap, REPLY_START, type ReplyInfo } from './order-reply'
-import { isDone, needsAction, resolveMethod, type MethodItem } from './order-method'
+import { lineStage, needsAction, resolveMethod, type MethodItem } from './order-method'
 import { loadMethodContext, METHOD_ITEM_COLS } from './order-method-server'
 import { decodeCond, parseFreeText, parseMine, type MineFilter, type SearchCond, type SearchField } from './order-search-fields'
 
@@ -87,7 +87,7 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
 // ── 발주 상태 (3단계) ──────────────────────────────────
 // direct 주문만 대상 — 업로드 주문은 기존 ERP에서 이미 발주 처리된 건.
 // 유효(active) 발주서에 연결된 품목 수 vs 취소 제외 품목 수로 판정한다.
-export type PoStatus = 'none' | 'partial' | 'full'
+export type PoStatus = 'none' | 'partial' | 'unsent' | 'full'   // unsent = 발주서는 다 만들었지만 아직 안 보냄 (2026-12-03)
 
 const chunk = <T,>(arr: T[], n: number): T[][] => {
   const out: T[][] = []
@@ -105,26 +105,27 @@ export async function loadPoStatusMap(
 
   // 유효 발주서 (507 마이그레이션 미적용이면 전부 미발주로 표시)
   const poOrder = new Map<string, string>()   // po_id → order_id
+  const poSent = new Set<string>()             // 보낸 발주서 (메일 발송 · 수동 발송 기록) — '발송까지 해야 완료' (2026-12-03)
   const poResults = await Promise.all(chunks.map(ch =>
-    admin.from('erp_purchase_orders').select('id, order_id').eq('status', 'active').in('order_id', ch),
+    admin.from('erp_purchase_orders').select('id, order_id, sent_at').eq('status', 'active').in('order_id', ch),
   ))
   for (const r of poResults) {
     if (r.error) { for (const id of orderIds) map.set(id, 'none'); return map }
-    for (const p of r.data ?? []) poOrder.set(p.id as string, p.order_id as string)
+    for (const p of r.data ?? []) { poOrder.set(p.id as string, p.order_id as string); if (p.sent_at) poSent.add(p.id as string) }
   }
 
   // 발주서에 연결된 주문 품목 id (주문 수정으로 연결이 끊긴 행은 제외 → 미발주로 복귀)
-  const linked = new Set<string>()
+  const linked = new Map<string, boolean>()   // 주문 품목 id → 담긴 발주서가 발송됐는지
   await Promise.all(chunk(Array.from(poOrder.keys()), 150).map(async ch => {
-    const r = await fetchAllRows<{ order_item_id: string }>((pf, pt) =>
-      admin.from('erp_purchase_order_items').select('order_item_id')
+    const r = await fetchAllRows<{ po_id: string; order_item_id: string }>((pf, pt) =>
+      admin.from('erp_purchase_order_items').select('po_id, order_item_id')
         .in('po_id', ch).not('order_item_id', 'is', null).range(pf, pt),
     )
-    if (!('error' in r)) for (const row of r.data) linked.add(row.order_item_id)
+    if (!('error' in r)) for (const row of r.data) linked.set(row.order_item_id, (linked.get(row.order_item_id) ?? false) || poSent.has(row.po_id))
   }))
 
   // 주문별 '할 일이 있는 품목' 수 대비 끝난 품목 수 (1000 주문 방법, 2026-12-02 — lib/order-method.ts)
-  //  - 발주서 품목: 유효 발주서에 담기면 끝 / 온라인 구매 · 발주서 없이 주문: '완료' 체크로 끝
+  //  - 발주서 · 온라인 구매 · 발주서 없이 주문: 발주서에 담고 **발송**까지 해야 끝(2026-12-03) — 이전 '완료' 체크(bought_at) 줄은 끝
   //  - 발주 없음(VIP · 선결제 · 재고 출고 · 사무실 재고 · 조정 줄 · 경비성) · 비용 품목: 판정에서 빠짐
   type Row = MethodItem & { id: string; order_id: string; is_canceled: boolean; bought_at?: string | null }
   const rows: Row[] = []
@@ -140,22 +141,28 @@ export async function loadPoStatusMap(
   }))
   const ctx = await loadMethodContext(admin, rows.filter(it => !it.is_canceled))
 
-  const counts = new Map<string, { total: number; done: number }>()
+  const counts = new Map<string, { total: number; done: number; unsent: number }>()
   const nothingToOrder = new Set<string>()   // 할 일이 없는 줄만 있는 주문 — 발주할 품목이 하나도 없으면 발주 완료로 본다
   for (const it of rows) {
     if (it.is_canceled) continue
     const { method } = resolveMethod(it, ctx)
     if (!needsAction(method)) { nothingToOrder.add(it.order_id); continue }
     let c = counts.get(it.order_id)
-    if (!c) { c = { total: 0, done: 0 }; counts.set(it.order_id, c) }
+    if (!c) { c = { total: 0, done: 0, unsent: 0 }; counts.set(it.order_id, c) }
     c.total += 1
-    if (isDone(method, { inPo: linked.has(it.id), boughtAt: it.bought_at })) c.done += 1
+    const stage = lineStage(method, { inPo: linked.has(it.id), poSent: linked.get(it.id) === true, boughtAt: it.bought_at })
+    if (stage === 'done') c.done += 1
+    else if (stage === 'unsent') c.unsent += 1
   }
 
   for (const id of orderIds) {
     const c = counts.get(id)
     if (!c && nothingToOrder.has(id)) { map.set(id, 'full'); continue }
-    map.set(id, !c || c.done === 0 ? 'none' : c.done >= c.total ? 'full' : 'partial')
+    // 발주완료 = 모두 발송까지 끝 / 발송 전 = 모두 발주서에 담겼지만 안 보낸 것이 있음 / 부분발주 = 발주서 없는 품목이 남음 (2026-12-03)
+    if (!c) { map.set(id, 'none'); continue }
+    if (c.done >= c.total) map.set(id, 'full')
+    else if (c.done + c.unsent >= c.total) map.set(id, 'unsent')
+    else map.set(id, c.done + c.unsent === 0 ? 'none' : 'partial')
   }
   return map
 }

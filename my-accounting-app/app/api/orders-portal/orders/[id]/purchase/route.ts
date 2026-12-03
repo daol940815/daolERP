@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPurchaseSection, nextPoNo, poLineValues, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
-import { resolveMethod, isDone, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
+import { resolveMethod, isDone, isRequestMethod, REQUEST_PO_EMAIL, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
 import { loadMethodContext } from '@/lib/order-method-server'
 
 export const dynamic = 'force-dynamic'
@@ -72,8 +72,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
   // 직접 구매 · 주문할 품목과 발주 · 구매가 없는 줄
   const others = live
-    // 온라인 구매는 발주서(구매 요청 — 사내 보고)로 끝나므로 위 묶음으로, 이미 '구매 완료' 체크된 줄만 여기 (2026-12-03 사용자 결정 (가))
-    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'direct' || m === 'none' || (m === 'online' && !!it.bought_at) })
+    // 온라인 구매 · 발주서 없이 주문도 발주서(구매 요청 — 자사 메일 발송)로 끝나므로 아래 묶음으로 (2026-12-03 실무자 회의 결정).
+    // 여기는 발주 없음 줄과, 이전에 '완료' 체크로 끝낸 구매 요청 줄(1001 · 1002 정리분)만
+    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'none' || (isRequestMethod(m) && !!it.bought_at) })
     .map(it => {
       const poId = poItemMap.get(it.id) ?? null
       const info = methodInfo(it)
@@ -81,7 +82,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         id: it.id, line_no: it.line_no, item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind,
         purchase_vendor_name: it.purchase_vendor_name, quantity: it.quantity, ...info,
         po_no: poId ? poNoById.get(poId) ?? null : null,
-        done: isDone(info.method, { inPo: !!poId, boughtAt: info.bought_at }),
+        done: isDone(info.method, { inPo: !!poId, poSent: !!poId && !!pos.find(p => p.id === poId)?.sent_at, boughtAt: info.bought_at }),
       }
     })
 
@@ -90,12 +91,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     key: string; alias_id: string | null; vendor_name: string
     vendor_id: string | null; email: string | null; payment_term: string | null
     uses_custom_po: boolean; po_use_sale_price: boolean
-    online?: boolean   // 온라인 구매 품목만 — 발주서 = 구매 요청(사내 보고용)
+    request?: boolean   // 온라인 구매 · 발주서 없이 주문 품목만 — 발주서 = 구매 요청(자사 메일 발송, 2026-12-03)
     items: (OrderItemRow & { po_id: string | null; po_no: string | null; is_fee: boolean } & Record<string, unknown>)[]
   }>()
   for (const it of live) {
     const em = methodOf.get(it.id)!.method
-    if (em !== 'po' && em !== 'fee' && !(em === 'online' && !it.bought_at)) continue   // 위 others로
+    if (em !== 'po' && em !== 'fee' && !(isRequestMethod(em) && !it.bought_at)) continue   // 위 others로
     const key = it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`
     let g = groupMap.get(key)
     if (!g) {
@@ -117,12 +118,16 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it) })
   }
 
-  // 온라인 구매 묶음 · 구매 요청 발주서 표시 (2026-12-03) — 담긴 품목이 모두 온라인 구매면 업체 발송 대신 사내 보고
-  for (const g of Array.from(groupMap.values())) g.online = g.items.length > 0 && g.items.every(it => methodOf.get(it.id)?.method === 'online')
+  // 구매 요청 묶음 · 발주서 (2026-12-03 실무자 회의) — 담긴 품목이 모두 온라인 구매 · 발주서 없이 주문이면 매입처 대신 자사 메일로 발송
+  const isReq = (id: string) => { const m = methodOf.get(id)?.method; return !!m && isRequestMethod(m) }
+  for (const g of Array.from(groupMap.values())) {
+    g.request = g.items.length > 0 && g.items.every(it => isReq(it.id))
+    if (g.request) g.email = REQUEST_PO_EMAIL   // 받는 메일 = 자사 메일
+  }
   const poOnline = new Map<string, boolean>()
   for (const p of pos) {
     const its = live.filter(it => poItemMap.get(it.id) === p.id)
-    poOnline.set(p.id, its.length > 0 && its.every(it => methodOf.get(it.id)?.method === 'online'))
+    poOnline.set(p.id, its.length > 0 && its.every(it => isReq(it.id)))
   }
 
   return NextResponse.json({
@@ -140,7 +145,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         revisions: revisions.get(p.id) ?? [],
         uses_custom_po: info?.uses_custom_po ?? false,
         po_use_sale_price: info?.po_use_sale_price ?? false,
-        is_request: poOnline.get(p.id) ?? false,   // 구매 요청(온라인 구매) — '발송' 대신 '보고 올림'
+        is_request: poOnline.get(p.id) ?? false,   // 구매 요청 — 자사 메일로 발송
       }
     }),
     delivery_note: deliveryNote,

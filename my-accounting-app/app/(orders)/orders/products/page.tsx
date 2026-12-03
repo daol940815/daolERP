@@ -201,7 +201,7 @@ const ProductTable = memo(function ProductTable({ rows, total, sort, phones, can
               {/* 주문 방법 (1000) — 발주서(기본)가 아닐 때만 */}
               {isOrderMethod(p.order_method) && p.order_method !== 'po' && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-700"
-                  title="주문 방법 — 주문 상세 발주 칸에서 발주서 대신 완료 체크(온라인 · 발주서 없이) 또는 자동 완료(발주 없음)">
+                  title="주문 방법 — 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 발주 판정에서 빠짐">
                   {ORDER_METHOD_LABEL[p.order_method]}
                 </span>
               )}
@@ -871,7 +871,7 @@ export default function ProductsPage() {
           {/* 주문 방법 (1000, 2026-12-02) — 발주서 / 온라인 구매 / 발주서 없이 주문 / 발주 없음 */}
           <div>
             <label className="block text-xs text-slate-600 mb-0.5"
-              title="주문 상세 발주 칸에서 이 품목이 어떻게 끝나는지: 발주서 = 발주서에 담기면, 온라인 · 발주서 없이 = 완료 체크, 발주 없음 = 자동">주문 방법</label>
+              title="주문 상세 발주 칸에서 이 품목이 어떻게 끝나는지: 발주서 = 매입처에 발주서 발송, 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 자동">주문 방법</label>
             <select value={draft.order_method} onChange={e => setDraft(d => ({ ...d, order_method: e.target.value as OrderMethod }))}
               className={`${inputCls} w-36`}>
               {ORDER_METHODS.map(m => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
