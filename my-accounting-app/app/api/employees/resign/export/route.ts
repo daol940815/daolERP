@@ -6,12 +6,13 @@ import { can } from '@/lib/permissions'
 import { kstToday } from '@/lib/attendance'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { addDays } from '@/lib/resign'
+import { END_ONLY_LABEL, KEY_HEADER, TO_HEADER, VENDOR_HEADER } from '@/lib/resign-upload'
 
 export const dynamic = 'force-dynamic'
 
 // 퇴사 처리 ③ 업무 정리 — 담당 지점 엑셀 (2026-12-04 사용자 요청: 실무자끼리 배정을 정할 때 엑셀로 보기)
 // GET ?employee_id= → 퇴사자의 현재 담당 지점 목록 + 같은 지점 다른 담당자 + 최근 1년 주문 수 · 마지막 주문일
-// + 빈 "넘겨받을 직원"(재직 직원 드롭다운) · "메모" 칸. 실제 이관은 퇴사 처리 창에서 한다(이 파일은 보기 · 협의용).
+// + 빈 "넘겨받을 직원"(재직 직원 드롭다운) · "메모" 칸 + 숨은 "관리 키"(배정 id). 채워서 퇴사 처리 ③ [엑셀 올리기]로 올리면 한 번에 이관(lib/resign-upload.ts).
 // API_OWNERS: /api/employees → 인사 · 총무 (GET = 조회 권한)
 
 type PgRes<T> = { data: T[] | null; error: { message: string } | null }
@@ -96,6 +97,7 @@ export async function GET(req: NextRequest) {
     const st = orderStat.get(v.vendor_id)
     return {
       parent: v.vendor?.parent_vendor_id ? parentName.get(v.vendor.parent_vendor_id) ?? '' : '',
+      key: v.id,
       name: v.vendor?.name ?? '(이름 없음)',
       kind: v.is_primary ? '주담당' : '부담당',
       started: v.started_at ?? '',
@@ -110,13 +112,16 @@ export async function GET(req: NextRequest) {
   const ws = wb.addWorksheet('담당 지점')
   const font = { name: '맑은 고딕', size: 10 }
   const resignDate = (emp.resign_date as string | null) ?? '미정'
-  ws.mergeCells('A1:J1')
+  ws.mergeCells('A1:K1')
   ws.getCell('A1').value = `퇴사자 담당 지점 — ${emp.name}${emp.position ? ` ${emp.position}` : ''} (퇴사일 ${resignDate})`
   ws.getCell('A1').font = { ...font, size: 13, bold: true }
-  ws.mergeCells('A2:J2')
-  ws.getCell('A2').value = `작성 ${today} · 현재 담당 ${rows.length}곳 · 주문은 최근 1년(${since} ~, 취소 제외) · "넘겨받을 직원" 칸은 목록에서 고르거나 직접 적고, 실제 이관은 ERP 퇴사 처리 ③에서 합니다.`
+  ws.mergeCells('A2:K2')
+  ws.getCell('A2').value = `작성 ${today} · 현재 담당 ${rows.length}곳 · 주문은 최근 1년(${since} ~, 취소 제외) · "${TO_HEADER}" 칸은 목록에서 고르세요(넘기지 않고 끝낼 곳은 "${END_ONLY_LABEL}", 비우면 그대로 둠). `
+    + `채운 파일을 ERP 퇴사 처리 ③ [엑셀 올리기]로 올리면 미리 보기 후 한 번에 이관됩니다. 숨은 "${KEY_HEADER}" 칸과 행 순서 · 지점 이름은 지우거나 바꾸지 마세요.`
+  ws.getCell('A2').alignment = { wrapText: true, vertical: 'top' }
+  ws.getRow(2).height = 42
   ws.getCell('A2').font = { ...font, color: { argb: 'FF475569' } }
-  const head = ['번호', '상위 조직', '매출처(지점)', '구분', '담당 시작일', '같은 지점 다른 담당자', '최근 1년 주문', '마지막 주문일', '넘겨받을 직원', '메모']
+  const head = ['번호', '상위 조직', VENDOR_HEADER, '구분', '담당 시작일', '같은 지점 다른 담당자', '최근 1년 주문', '마지막 주문일', TO_HEADER, '메모', KEY_HEADER]
   const hr = ws.getRow(4)
   head.forEach((h, i) => {
     const c = hr.getCell(i + 1)
@@ -128,30 +133,31 @@ export async function GET(req: NextRequest) {
   const border = { style: 'thin' as const, color: { argb: 'FF94A3B8' } }
   rows.forEach((r, i) => {
     const row = ws.getRow(5 + i)
-    const vals = [i + 1, r.parent, r.name, r.kind, r.started, r.others, r.orders, r.last, '', '']
+    const vals = [i + 1, r.parent, r.name, r.kind, r.started, r.others, r.orders, r.last, '', '', r.key]
     vals.forEach((v, j) => {
       const c = row.getCell(j + 1)
       c.value = v; c.font = font
       c.alignment = { vertical: 'middle', horizontal: [0, 3, 4, 6, 7].includes(j) ? 'center' : 'left', wrapText: j === 5 || j === 9 }
-      if (j >= 8) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } }   // 실무자 기입 칸
+      if (j === 8 || j === 9) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF9C3' } }   // 실무자 기입 칸
     })
-    if (targetNames.length) {
+    {
       row.getCell(9).dataValidation = {
         type: 'list', allowBlank: true, showErrorMessage: false,
-        formulae: [`'직원 목록'!$A$2:$A$${targetNames.length + 1}`],
+        formulae: [`'직원 목록'!$A$2:$A$${targetNames.length + 2}`],
       }
     }
   })
   for (let r = 4; r <= 4 + rows.length; r++) for (let c = 1; c <= head.length; c++) ws.getRow(r).getCell(c).border = { top: border, left: border, bottom: border, right: border }
   if (!rows.length) { ws.getCell('A5').value = '현재 담당 지점이 없습니다.'; ws.getCell('A5').font = font }
-  ;[6, 18, 26, 8, 12, 28, 11, 12, 18, 30].forEach((w, i) => { ws.getColumn(i + 1).width = w })
+  ;[6, 18, 26, 8, 12, 28, 11, 12, 18, 30, 38].forEach((w, i) => { ws.getColumn(i + 1).width = w })
+  ws.getColumn(11).hidden = true   // 관리 키 — 올릴 때 행 찾기용
   ws.views = [{ state: 'frozen', ySplit: 4 }]
   ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + Math.max(rows.length, 1), column: head.length } }
 
   const ls = wb.addWorksheet('직원 목록')
   ls.getCell('A1').value = '넘겨받을 수 있는 직원 (재직 · 로그인 계정 있음)'
   ls.getCell('A1').font = { ...font, bold: true }
-  targetNames.forEach((n, i) => { ls.getCell(`A${i + 2}`).value = n; ls.getCell(`A${i + 2}`).font = font })
+  ;[END_ONLY_LABEL, ...targetNames].forEach((n, i) => { ls.getCell(`A${i + 2}`).value = n; ls.getCell(`A${i + 2}`).font = font })
   ls.getColumn(1).width = 30
 
   const buf = await wb.xlsx.writeBuffer()
