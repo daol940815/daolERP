@@ -18,6 +18,7 @@ interface Po {
   total_amount: number; delivery_note: string | null; email_to: string | null
   send_method: string | null; sent_at: string | null; status: string; created_at: string
   uses_custom_po?: boolean; po_use_sale_price?: boolean
+  is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -183,8 +184,10 @@ export default function PoSendPage() {
 
   const manualSent = async () => {
     const ok = await patch({ action: 'manual_sent' },
-      po?.sent_at ? '발송 기록을 지금 시각으로 다시 남길까요?' : '수동 발송(메일 외 방법)으로 기록할까요?')
-    if (ok) { setNotice('수동 발송으로 기록되었습니다.'); await load() }
+      po?.is_request
+        ? (po?.sent_at ? '보고 기록을 지금 시각으로 다시 남길까요?' : '사내 서버에 구매 요청을 올린 것으로 기록할까요?')
+        : (po?.sent_at ? '발송 기록을 지금 시각으로 다시 남길까요?' : '수동 발송(메일 외 방법)으로 기록할까요?'))
+    if (ok) { setNotice(po?.is_request ? '보고 올림으로 기록되었습니다.' : '수동 발송으로 기록되었습니다.'); await load() }
   }
 
   const cancelPo = async () => {
@@ -248,8 +251,8 @@ export default function PoSendPage() {
         {po.status === 'canceled'
           ? badge('bg-slate-100 text-slate-500', '취소됨')
           : po.sent_at
-            ? badge('bg-emerald-100 text-emerald-700', po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
-            : badge('bg-amber-100 text-amber-800', '미발송')}
+            ? badge('bg-emerald-100 text-emerald-700', po.is_request ? '보고 올림' : po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
+            : badge('bg-amber-100 text-amber-800', po.is_request ? '보고 전' : '미발송')}
         {active && (
           <button onClick={cancelPo} disabled={busy}
             className={btnCls('danger', 'md', 'ml-auto')}>발주 취소</button>
@@ -377,6 +380,14 @@ export default function PoSendPage() {
         )}
       </div>
 
+      {/* 구매 요청(온라인 구매 품목) 안내 — 업체에 보내지 않고 엑셀을 사내 서버에 올린 뒤 '보고 올림 기록' (2026-12-03 사용자 결정) */}
+      {po.is_request && (
+        <div className="mt-3 px-4 py-3 bg-violet-50 border border-violet-200 rounded-xl text-sm text-violet-800">
+          <b>구매 요청 발주서</b>입니다 — 온라인 구매 품목이라 업체에 메일로 보내지 않습니다. 엑셀을 내려받아 사내 서버에 올린 뒤 아래 <b>&lsquo;보고 올림 기록&rsquo;</b>을 누르세요.
+          주문의 발주 상태는 발주서를 만든 시점에 이미 완료로 봅니다.
+        </div>
+      )}
+
       {/* 3. 메일 작성 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className={secTitle}>
@@ -439,7 +450,7 @@ export default function PoSendPage() {
               {busy ? '처리 중...' : po.sent_at && po.send_method === 'email' ? '메일 재발송' : '메일 발송'}
             </button>
             <button onClick={manualSent} disabled={busy}
-              className={btnCls('secondary', 'md')}>수동 발송 기록</button>
+              className={btnCls(po.is_request ? 'primary' : 'secondary', 'md')}>{po.is_request ? '보고 올림 기록' : '수동 발송 기록'}</button>
             <span className="text-xs text-slate-500">발송하면 실제 발송된 제목·본문·첨부 파일명이 이력으로 남습니다</span>
           </div>
         )}

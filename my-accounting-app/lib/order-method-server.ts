@@ -42,3 +42,32 @@ export const METHOD_ITEM_COLS = [
   'id, order_id, is_canceled, is_prepayment, is_vip, stock_role, product_id, purchase_alias_id, purchase_vendor_name, item_name',
   'id, order_id, is_canceled, is_prepayment, is_vip, product_id, purchase_alias_id, purchase_vendor_name, item_name',
 ]
+
+/** 주문 품목 id 중 '온라인 구매'로 판정되는 것 — 발주서가 구매 요청(사내 보고)용인지 가릴 때 (2026-12-03 사용자 결정 (가)) */
+export async function onlineItemIds(admin: SupabaseClient, itemIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  const ids = Array.from(new Set(itemIds.filter(Boolean)))
+  if (!ids.length) return out
+  const { resolveMethod } = await import('@/lib/order-method')
+  type Row = { id: string; item_name: string | null; purchase_vendor_name: string | null; purchase_alias_id?: string | null; product_id?: string | null; is_prepayment?: boolean | null; is_vip?: boolean | null; stock_role?: string | null; order_method?: string | null }
+  const rows: Row[] = []
+  for (const ch of chunk(ids, 150)) {
+    for (const cols of METHOD_ITEM_COLS) {
+      const { data, error } = await admin.from('erp_order_items').select(cols).in('id', ch)
+      if (error) continue
+      rows.push(...((data ?? []) as unknown as Row[]))
+      break
+    }
+  }
+  const ctx = await loadMethodContext(admin, rows)
+  for (const r of rows) if (resolveMethod(r, ctx).method === 'online') out.add(r.id)
+  return out
+}
+
+/** 발주서가 '구매 요청'(온라인 구매 품목만 담김)인지 — 업체 발송 대신 사내 보고. 담긴 품목이 없으면 false */
+export async function isRequestPo(admin: SupabaseClient, orderItemIds: (string | null)[]): Promise<boolean> {
+  const ids = orderItemIds.filter(Boolean) as string[]
+  if (!ids.length) return false
+  const online = await onlineItemIds(admin, ids)
+  return ids.every(id => online.has(id))
+}

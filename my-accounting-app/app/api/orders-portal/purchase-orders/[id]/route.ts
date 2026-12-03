@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isRequestPo } from '@/lib/order-method-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -93,6 +94,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       creator: undefined, vendor: undefined,
       uses_custom_po: vendorFlags?.uses_custom_po ?? false,
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
+      // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
+      is_request: await isRequestPo(admin, linkedIds),
     },
     send_logs: (logs ?? []).map(l => ({
       ...l,
