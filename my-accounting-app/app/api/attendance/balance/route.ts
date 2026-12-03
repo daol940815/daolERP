@@ -42,7 +42,18 @@ export async function GET(req: NextRequest) {
     .select('id, name, team, position, hire_date, auth_user_id').eq('is_active', true).order('name')
   if (eErr) return NextResponse.json({ error: eErr.message }, { status: 500 })
   const emps = (empData ?? []) as Emp[]
-  const byId = new Map(emps.map(e => [e.id, e]))
+  // 퇴사(210) — 그해 퇴사한 직원은 비활성이어도 현황에 "퇴사"로 남긴다(정산 숫자 확인용). 재직 중 퇴사 예정자는 날짜만 붙인다.
+  const resignOf = new Map<string, string>()
+  const gone: Emp[] = []
+  {
+    const { data: rd, error: rdErr } = await admin.from('employees').select('id, name, team, position, hire_date, auth_user_id, is_active, resign_date')
+      .gte('resign_date', `${year}-01-01`).lte('resign_date', `${year}-12-31`)
+    if (!rdErr) for (const r of (rd ?? []) as (Emp & { is_active: boolean; resign_date: string })[]) {
+      resignOf.set(r.id, r.resign_date)
+      if (!r.is_active) gone.push(r)
+    }
+  }
+  const byId = new Map([...emps, ...gone].map(e => [e.id, e]))
 
   const d = await loadBalanceData(admin, year)
   if (!d.ready) return NextResponse.json({ error: MIGRATION_HINT, ready: false }, { status: 200 })
@@ -55,7 +66,7 @@ export async function GET(req: NextRequest) {
   const bal = balancesByEmployee(d, year, targetIds)
   const rows = targetIds.map(id => {
     const e = byId.get(id)!
-    return { employee_id: id, name: e.name, team: e.team, position: e.position, hire_date: e.hire_date, has_login: !!e.auth_user_id, ...bal.get(id)! }
+    return { employee_id: id, name: e.name, team: e.team, position: e.position, hire_date: e.hire_date, has_login: !!e.auth_user_id, resign_date: resignOf.get(id) ?? null, ...bal.get(id)! }
   }).sort((a, b) => (a.hire_date ?? '9999').localeCompare(b.hire_date ?? '9999') || a.name.localeCompare(b.name, 'ko'))
 
   // 부여 원장에 이름 붙이기 (퇴사 · 삭제된 직원은 별도 조회)

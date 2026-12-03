@@ -16,7 +16,7 @@ async function loadSubject(userId: string): Promise<(PermSubject & { employmentT
   if (!url || !key) return null
   try {
     const res = await fetch(
-      `${url}/rest/v1/employees?auth_user_id=eq.${userId}&select=role,is_active,is_master,permissions,can_approve,work_end,employment_type&limit=1`,
+      `${url}/rest/v1/employees?auth_user_id=eq.${userId}&select=*&limit=1`,
       { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
     )
     if (!res.ok) return null   // 109 미적용 등 — 검사 생략(레거시 동작)
@@ -24,7 +24,9 @@ async function loadSubject(userId: string): Promise<(PermSubject & { employmentT
     if (!rows.length) return { role: 'admin', isMaster: false, permissions: {}, canApprove: false, employmentType: 'regular' }
     const e = rows[0]
     const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
+    // 퇴사일(210 resign_date) 경과도 차단 — select=* 라 210 미적용이어도 조회가 깨지지 않는다
     const expired = e.is_active === false || (typeof e.work_end === 'string' && e.work_end < today)
+      || (typeof e.resign_date === 'string' && e.resign_date < today)
     const role = (e.role === 'admin' || e.role === 'manager') ? e.role : 'sales'
     return {
       role: role as PermSubject['role'],

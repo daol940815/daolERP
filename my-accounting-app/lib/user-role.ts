@@ -32,7 +32,6 @@ export interface CurrentUser extends PermSubject {
   canViewPaymentInfo: boolean
 }
 
-const PERM_COLS = 'id, name, role, is_active, team, employment_type, work_end, is_master, permissions, can_approve, can_view_salary, can_view_payment_info'
 const LEGACY_COLS = 'id, name, role, is_active'
 
 const adminFallback = (userId: string, email: string | null): CurrentUser => ({
@@ -49,7 +48,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
     const admin = createAdminClient()
     // 109 적용 컬럼으로 먼저 조회, 컬럼이 없으면(미적용) 레거시 컬럼으로 재조회
-    let r = await admin.from('employees').select(PERM_COLS).eq('auth_user_id', user.id).maybeSingle()
+    // '*' — 210(퇴사일 resign_date) 등 나중에 생긴 칸이 없어도 조회가 깨지지 않게 (2026-12-03)
+    let r = await admin.from('employees').select('*').eq('auth_user_id', user.id).maybeSingle()
     if (r.error) {
       r = await admin.from('employees').select(LEGACY_COLS).eq('auth_user_id', user.id).maybeSingle() as typeof r
     }
@@ -64,8 +64,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       : 'sales'
     const workEnd = (emp.work_end as string | null) ?? null
     const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
-    // 비활성 또는 아르바이트 근무 종료일 경과 → 전 영역 차단 (레이아웃에서 로그인 화면으로)
-    const expired = !isActive || (workEnd !== null && workEnd < todayKst)
+    // 비활성 · 아르바이트 근무 종료일 경과 · 퇴사일 경과(210, 퇴사일 당일까지 로그인) → 전 영역 차단 (레이아웃에서 로그인 화면으로)
+    const resignDate = typeof emp.resign_date === 'string' ? emp.resign_date : null
+    const expired = !isActive || (workEnd !== null && workEnd < todayKst) || (resignDate !== null && resignDate < todayKst)
 
     return {
       userId: user.id,
