@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { onlineItemIds } from '@/lib/order-method-server'
 import { PO_MIGRATION_HINT } from '@/lib/purchase-orders'
 
 export const dynamic = 'force-dynamic'
@@ -106,9 +107,27 @@ export async function GET(req: NextRequest) {
       return true
     })
 
+  // 구매 요청 발주서(온라인 구매 품목만 담김) — 목록에서도 '보고 전 / 보고 올림'으로 (2026-12-03 사용자 요청)
+  const requestPos = new Set<string>()
+  const activeIds = rows.filter(r => r.status === 'active').map(r => r.id)
+  if (activeIds.length) {
+    const itemsByPo = new Map<string, string[]>()
+    for (let i = 0; i < activeIds.length; i += 150) {
+      const { data } = await admin.from('erp_purchase_order_items').select('po_id, order_item_id')
+        .in('po_id', activeIds.slice(i, i + 150)).not('order_item_id', 'is', null)
+      for (const pi of data ?? []) {
+        const arr = itemsByPo.get(pi.po_id as string) ?? []
+        arr.push(pi.order_item_id as string)
+        itemsByPo.set(pi.po_id as string, arr)
+      }
+    }
+    const online = await onlineItemIds(admin, Array.from(itemsByPo.values()).flat())
+    itemsByPo.forEach((ids, poId) => { if (ids.length && ids.every(id => online.has(id))) requestPos.add(poId) })
+  }
+
   const active = rows.filter(r => r.status === 'active')
   return NextResponse.json({
-    rows,
+    rows: rows.map(r => ({ ...r, is_request: requestPos.has(r.id) })),
     kpi: {
       count: rows.length,
       total: active.reduce((s, r) => s + r.total_amount, 0),
