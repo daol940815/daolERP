@@ -10,6 +10,9 @@ export const PERIOD_PRESETS = ['당월', '전월', '1분기', '2분기', '3분�
 // "전체 기간" = 데이터가 있는 가장 이른 날짜(DATA_START)부터 오늘까지 — 화면마다 하드코딩하지 않는다.
 export const STANDARD_PRESETS = ['최근 7일', '최근 30일', ...PERIOD_PRESETS, '전체 기간'] as const
 export type StandardPreset = typeof STANDARD_PRESETS[number]
+// 하루 단위 버튼(2026-12-03, 주문내역 요청) — 표준 세트 앞에 붙이는 선택 옵션. 화면에서 <PeriodPresets withDays /> 로 켠다.
+// 어제 = 달력 기준 전날(월요일에 누르면 일요일)
+export const DAY_PRESETS = ['오늘', '어제'] as const
 // 실측(2026-09-30): ERP 주문 2025-01-01 · 통장 2025-01-07 · 세금계산서 2025-01-02 가 가장 이르다
 export const DATA_START = '2025-01-01'
 
@@ -71,6 +74,12 @@ export function getPeriodRange(period: string): { from: string; to: string } {
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
   switch (period) {
+    case '오늘':
+      return { from: fmt(now), to: fmt(now) }
+    case '어제': {
+      const d = fmt(new Date(y, m, now.getDate() - 1))
+      return { from: d, to: d }
+    }
     case '최근 7일':
       return { from: fmt(new Date(y, m, now.getDate() - 6)), to: fmt(now) }
     case '최근 30일':
