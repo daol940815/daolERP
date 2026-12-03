@@ -575,6 +575,7 @@ export default function MatchTab() {
       {linkFor && linkFor.vendor_id && (
         <InvoiceLinkModal vendorId={linkFor.vendor_id} vendorName={linkFor.vendor_name ?? ''}
           focusOrderIds={linkFor.orders.map(o => o.order_id)}
+          recordAmount={Math.max(0, linkFor.amount - (linkFor.invoice_linked ?? 0))} recordVat={linkFor.vat_kind ?? null}
           onClose={() => setLinkFor(null)} onApplied={() => { requestNotifRefresh(); load() }} />
       )}
 

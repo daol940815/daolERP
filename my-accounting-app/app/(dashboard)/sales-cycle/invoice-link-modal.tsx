@@ -33,13 +33,55 @@ interface OpenOrder { id: string; order_no: string; order_date: string; net_amou
 // foreign: '다른 거래처 계산서에서 찾기'로 추가한 계산서 (이 매출처 · 청구처가 아닌 거래처 명의, 2026-11-17)
 interface OpenInvoice { id: string; issue_date: string; total_amount: number; item_name: string | null; remaining: number; vendor_name?: string; foreign?: boolean; vendor_id?: string | null; counterparty_name?: string | null; tax_type?: string | null }
 
-export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrderId: focusOne, focusOrderIds, focusInvoiceId, onClose, onApplied }: {
+// 결제 기록 1건 기준 추천 조합 (2026-12-03) — 남은 금액 합계가 기록 금액과 같은 계산서 1~6장(구분이 같거나 구분 모름), 장 수 적은 것부터 최대 5개.
+// 연결 금액은 기록의 주문들(주문일순)에 주문 잔액만큼 채운다.
+function recordGroups(orders: OpenOrder[], invoices: OpenInvoice[], focusIds: string[], amount: number, vat: Vat | null): Group[] {
+  const os = orders.filter(o => focusIds.includes(o.id) && o.remaining > 0).sort((a, b) => a.order_date.localeCompare(b.order_date))
+  if (!os.length) return []
+  const pool = invoices.filter(v => v.remaining > 0 && v.remaining <= amount && (!vat || !v.tax_type || v.tax_type === vat))
+    .sort((a, b) => a.issue_date.localeCompare(b.issue_date)).slice(0, 24)
+  const sols: OpenInvoice[][] = []
+  const pick: OpenInvoice[] = []
+  let nodes = 0
+  const dfs = (i: number, sum: number) => {
+    if (sols.length >= 20 || ++nodes > 50000) return
+    if (sum === amount) { sols.push([...pick]); return }
+    if (i >= pool.length || sum > amount || pick.length >= 6) return
+    pick.push(pool[i]); dfs(i + 1, sum + pool[i].remaining); pick.pop()
+    dfs(i + 1, sum)
+  }
+  dfs(0, 0)
+  return sols.sort((a, b) => a.length - b.length).slice(0, 5).map(vs => {
+    const links: Group['links'] = []
+    const oq = os.map(o => ({ o, left: o.remaining }))
+    for (const v of vs) {
+      let rest = v.remaining
+      for (const x of oq) {
+        if (rest <= 0) break
+        const a = Math.min(rest, x.left); if (a <= 0) continue
+        links.push({ orderId: x.o.id, taxInvoiceId: v.id, amount: a, issueDate: v.issue_date })
+        x.left -= a; rest -= a
+      }
+    }
+    return {
+      type: vs.length > 1 ? 'split_invoices' as const : 'exact' as const,
+      label: vs.length > 1 ? `결제 기록 금액 = 계산서 ${vs.length}장 합산` : '결제 기록 금액과 같은 계산서',
+      orders: os, invoices: vs, amount, links,
+    }
+  }).filter(g => g.links.reduce((x, l) => x + l.amount, 0) === amount)
+}
+
+export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrderId: focusOne, focusOrderIds, focusInvoiceId, recordAmount, recordVat, onClose, onApplied }: {
   vendorId: string
   vendorName: string
   // 주문 상세에서 열 때 — 그 주문 기준으로 연다(직접 연결에 미리 체크 · 추천 조합은 그 주문이 든 것만, 2026-11-17)
   focusOrderId?: string
   // 결제 확인 › 매칭 대기에서 열 때 — 결제 기록에 묶인 주문 전부(2026-11-25)
   focusOrderIds?: string[]
+  // 매칭 대기의 결제 기록 1건 기준으로 열 때(2026-12-03 사용자 결정) — 추천 = 합계가 기록 금액과 같고 구분이 같은 계산서 조합,
+  // 직접 연결 = 기록 금액만큼만 연결. 계산서 확인 · 주문 상세 등 다른 곳은 지금처럼 주문 잔액 기준
+  recordAmount?: number
+  recordVat?: Vat | null
   // 계산서 내역에서 열 때 — 그 계산서 기준으로 연다(직접 연결에 미리 체크 · 추천 조합은 그 계산서가 든 것만, 2026-11-17)
   focusInvoiceId?: string
   from?: string   // 주문일 하한 — 화면의 조회 기간과 연동
@@ -84,7 +126,9 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       .then(({ ok, j }) => {
         if (!ok) { setError(j.error ?? '후보 조회 실패'); setGroups([]); return }
         const allGroups = (j.groups ?? []) as Group[]
-        const gs = focusOrderId ? allGroups.filter(g => g.orders.some(o => focusList.includes(o.id)))
+        const gs = recordAmount && recordAmount > 0
+          ? recordGroups((j.orders ?? []) as OpenOrder[], (j.invoices ?? []) as OpenInvoice[], focusList, recordAmount, recordVat ?? null)
+          : focusOrderId ? allGroups.filter(g => g.orders.some(o => focusList.includes(o.id)))
           : focusInvoiceId ? allGroups.filter(g => g.invoices.some(v => v.id === focusInvoiceId)) : allGroups
         const present = ((j.orders ?? []) as OpenOrder[]).filter(o => focusList.includes(o.id)).map(o => o.id)
         const hasFocus = present.length > 0
@@ -156,6 +200,12 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       links.push({ orderId: o.id, taxInvoiceId: v.id, amount: amt, issueDate: v.issue_date, label: `계산서 ${v.issue_date.slice(0, 10)} → 주문 ${o.order_no}` })
       oq[i].left -= amt; vq[j].left -= amt
     }
+    // 결제 기록 기준으로 열었으면 기록 금액만큼만 연결한다(남는 계산서 · 주문 금액은 그대로 둔다)
+    if (recordAmount && recordAmount > 0) {
+      let room = recordAmount
+      for (const l of links) { const a = Math.min(l.amount, room); l.amount = a; room -= a }
+      for (let i = links.length - 1; i >= 0; i--) if (links[i].amount <= 0) links.splice(i, 1)
+    }
     const linked = links.reduce((s, l) => s + l.amount, 0)
     return {
       valid: links.length > 0, message: links.length === 0 ? (os.every(o => o.remaining <= 0) ? '선택한 주문에 잔액이 없습니다.' : '선택한 계산서에 남은 금액이 없습니다.') : null,
@@ -163,7 +213,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       leftOrder: os.reduce((s, o) => s + o.remaining, 0) - linked,
       leftInvoice: vs.reduce((s, v) => s + v.remaining, 0) - linked,
     }
-  }, [orders, invoices, selOrders, selInvoices])
+  }, [orders, invoices, selOrders, selInvoices, recordAmount])
 
   const postLinks = async (links: InvoiceLink[], confirmMsg: string | null, setBillingTo?: string) => {
     if (confirmMsg && !confirm(confirmMsg)) return
@@ -266,6 +316,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
         <div className="flex items-center gap-3">
           <h3 className="text-lg font-bold text-slate-900">{vendorName} — 주문·계산서 연결</h3>
           {focusVat && focusVat !== 'mixed' && <span className="px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 text-xs whitespace-nowrap">결제 기록: {VAT_LABEL[focusVat]} — {VAT_LABEL[focusVat]} 계산서만 표시</span>}
+          {recordAmount != null && recordAmount > 0 && <span className="px-2 py-0.5 rounded-full border border-violet-200 bg-violet-50 text-violet-800 text-xs font-semibold whitespace-nowrap">결제 기록 기준: {recordVat ? `${VAT_LABEL[recordVat]} ` : ''}{won(recordAmount)}</span>}
           {focusVat === 'mixed' && <span className="px-2 py-0.5 rounded-full border border-slate-300 bg-slate-50 text-slate-700 text-xs whitespace-nowrap">과세 · 면세 기록 모두 있음</span>}
           <div className="flex gap-1 ml-auto">
             {([['auto', '추천 조합'], ['manual', '직접 연결']] as const).map(([k, label]) => (
