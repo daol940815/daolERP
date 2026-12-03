@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
 import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
+import { planFromSheet, type PlanRow } from '@/lib/resign-upload'
 import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
 // 퇴사 처리 창 (210, 2026-12-03 — 시안 docs/mockups/퇴사처리_시안.html)
@@ -34,6 +35,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
   const [f, setF] = useState({ resign_date: '', last_work_date: '', reason: 'voluntary' as ResignReason, letter_date: '', memo: '', past_grant_total: '' })
   const [moveTo, setMoveTo] = useState<Record<string, string>>({})   // assignment_id → 넘겨받을 직원('' = 배정만 종료)
   const [bulkTo, setBulkTo] = useState('')
+  const [upPlan, setUpPlan] = useState<{ file: string; rows: PlanRow[] } | null>(null)   // 엑셀 올리기 미리 보기
 
   const load = useCallback(async (keepStep = false) => {
     const res = await fetch(`/api/employees/resign?employee_id=${employeeId}`)
@@ -88,6 +90,31 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
   const transfer = async (items: { assignment_id: string; to_employee_id: string | null }[]) => {
     const r = await post({ action: 'transfer_vendors', employee_id: employeeId, items })
     if (r.ok) { await load(true); onChanged(`담당 거래처 ${r.json.ended}곳 정리 (넘김 ${r.json.moved}곳)`) }
+  }
+  // 엑셀 올리기 — 브라우저에서 읽어 미리 보기 → 확인 후 기존 이관(transfer_vendors) 한 번 (2026-12-04 사용자 요청)
+  const readUpload = async (file: File) => {
+    setError(null)
+    try {
+      const XLSX = await import('xlsx')
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+      const ws = wb.Sheets['담당 지점'] ?? wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' })
+      const r = planFromSheet(rows, ctx?.vendors ?? [], ctx?.targets ?? [])
+      if (r.error) { setError(r.error); setUpPlan(null); return }
+      setUpPlan({ file: file.name, rows: r.plan })
+    } catch {
+      setError('엑셀을 읽지 못했습니다. 이 창에서 내려받은 .xlsx 파일인지 확인하세요.')
+    }
+  }
+  const applyUpload = async () => {
+    if (!upPlan) return
+    const items = upPlan.rows.filter(r => r.kind === 'move' || r.kind === 'end')
+      .map(r => ({ assignment_id: r.assignment_id!, to_employee_id: r.kind === 'move' ? r.to_employee_id : null }))
+    if (!items.length) return
+    const errs = upPlan.rows.filter(r => r.kind === 'error').length
+    if (!window.confirm(`${items.length}곳을 엑셀대로 처리할까요?${errs ? `\n확인 필요 ${errs}곳은 건너뜁니다.` : ''}`)) return
+    await transfer(items)
+    setUpPlan(null)
   }
   const confirm = async () => {
     if (!window.confirm(`${e.name} 님의 퇴사를 확정할까요?\n퇴사일 ${f.resign_date} 다음 날부터 로그인이 막히고, 퇴사일 뒤 휴가는 취소됩니다. 정산 숫자는 지금 값으로 고정됩니다.`)) return
@@ -231,7 +258,47 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
                 // 실무자 협의용 엑셀 — 같은 지점 다른 담당자 · 최근 1년 주문 · 빈 "넘겨받을 직원" 칸 (2026-12-04 사용자 요청). API 주소라 Link 대신 a
                 <a href={`/api/employees/resign/export?employee_id=${employeeId}`} className={btnCls('secondary', 'sm', 'ml-auto')}>엑셀로 내려받기</a>
               )}
+              {ctx.vendors.length > 0 && !ro && (
+                <label className={btnCls('secondary', 'sm', 'cursor-pointer')}>
+                  엑셀 올리기
+                  <input type="file" accept=".xlsx,.xls" className="hidden"
+                    onChange={ev => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) readUpload(file) }} />
+                </label>
+              )}
             </div>
+            {upPlan && (() => {
+              const cnt = (k: PlanRow['kind']) => upPlan.rows.filter(r => r.kind === k).length
+              const TONE: Record<PlanRow['kind'], string> = { move: 'text-green-700', end: 'text-slate-700', skip: 'text-slate-500', error: 'text-red-600' }
+              const LABEL: Record<PlanRow['kind'], string> = { move: '넘김', end: '배정만 종료', skip: '건너뜀', error: '확인 필요' }
+              return (
+                <div className="mb-3 rounded-lg border border-blue-200 bg-blue-50 p-3">
+                  <div className="flex items-center gap-2 flex-wrap text-sm">
+                    <b className="text-slate-900">엑셀 미리 보기</b><span className="text-xs text-slate-600">{upPlan.file}</span>
+                    <span className="text-xs text-slate-700">넘김 {cnt('move')} · 배정만 종료 {cnt('end')} · 건너뜀 {cnt('skip')} · <span className={cnt('error') ? 'text-red-600 font-semibold' : ''}>확인 필요 {cnt('error')}</span></span>
+                    <span className="ml-auto flex gap-1">
+                      <button onClick={() => setUpPlan(null)} disabled={busy} className={btnCls('secondary', 'sm')}>취소</button>
+                      <button onClick={applyUpload} disabled={busy || !(cnt('move') + cnt('end'))} className={btnCls('primary', 'sm')}>{cnt('move') + cnt('end')}곳 적용</button>
+                    </span>
+                  </div>
+                  <div className="mt-2 max-h-60 overflow-y-auto bg-white rounded border border-slate-200">
+                    <table className="w-full text-sm">
+                      <thead><tr><th className="text-left py-1 px-2">행</th><th className="text-left py-1 px-2">매출처</th><th className="text-left py-1 px-2">엑셀의 넘겨받을 직원</th><th className="text-left py-1 px-2">처리</th></tr></thead>
+                      <tbody>
+                        {upPlan.rows.map((r, i) => (
+                          <tr key={i} className="border-b border-slate-200">
+                            <td className="py-1 px-2 text-xs text-slate-500 tabular-nums">{r.line}</td>
+                            <td className="py-1 px-2">{r.vendor_name}{r.is_primary != null && <span className="ml-1 text-xs text-slate-500">{r.is_primary ? '주' : '부'}</span>}</td>
+                            <td className="py-1 px-2 text-xs">{r.to_text || '-'}</td>
+                            <td className={`py-1 px-2 text-xs font-semibold ${TONE[r.kind]}`}>{r.kind === 'move' ? `넘김 → ${r.to_name}` : LABEL[r.kind]}{r.note && <span className="ml-1 font-normal text-slate-600">{r.note}</span>}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">적용하면 기존 배정은 퇴사일로 끝나고 새 배정이 시작됩니다. 확인 필요 · 건너뜀 줄은 바뀌지 않습니다.</p>
+                </div>
+              )
+            })()}
             {ctx.vendors.length === 0 ? <p className="text-sm text-slate-500">현재 담당 거래처가 없습니다.</p> : (
               <>
                 {!ro && (
