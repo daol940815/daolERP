@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로젝트 내역 시안</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --ink3:#64748b; --line:#94a3b8; --rule:#cbd5e1; --head:#e2e8f0; --soft:#f1f5f9; --page:#f8fafc; --navy:#0f172a;
+    --red:#b91c1c; --redbg:#fee2e2; --amber:#92400e; --amberbg:#fef3c7; --green:#047857; --greenbg:#d1fae5; --blue:#1d4ed8; --bluebg:#dbeafe;
+    --orange:#c2410c; --orangebg:#ffedd5; --violet:#6d28d9; --violetbg:#ede9fe;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+  .wrap{max-width:1320px;margin:0 auto;padding:24px 16px 80px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--navy)}
+  h3{font-size:15px;margin:18px 0 8px}
+  .lead{color:var(--ink2);margin:0 0 14px}
+  .note{color:var(--ink2);font-size:13px;margin:6px 0 12px}
+  .app{display:grid;grid-template-columns:200px 1fr;background:var(--page);border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+  .app.full{grid-template-columns:1fr}
+  .side{background:#fff;border-right:1px solid var(--rule);padding:14px 10px;font-size:13px}
+  .side .g{font-size:12px;font-weight:700;color:var(--ink3);margin:12px 8px 4px}
+  .side .i{display:flex;align-items:center;padding:6px 8px;border-radius:8px;color:var(--ink2)}
+  .side .i.on{background:var(--navy);color:#fff;font-weight:700}
+  .side .i.new{outline:2px dashed var(--blue);outline-offset:-2px}
+  .main{padding:18px;overflow-x:auto}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+  .btn.sm{height:26px;padding:0 9px;font-size:12px}
+  .btn.blue{color:var(--blue);border-color:#93c5fd}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:12px 0 14px}
+  .tab{padding:8px 14px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px}
+  .tab.on{color:var(--ink);border-color:var(--navy)}
+  .tab .c{font-weight:400;font-size:12px;margin-left:3px}
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kpi{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+  .kpi.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+  .kpi .l{font-size:12px;color:var(--ink2)}
+  .kpi .v{font-size:20px;font-weight:800}
+  .kpi .s{font-size:12px;color:var(--ink3)}
+  .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .input{height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 10px;display:inline-flex;align-items:center;color:var(--ink3);font-size:13px}
+  .chip{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;color:var(--ink2)}
+  .chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);font-size:13px;min-width:1000px}
+  th{background:var(--head);color:var(--ink);font-weight:700;font-size:12px;text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+  td{padding:8px 10px;border-bottom:1px solid var(--head);vertical-align:top}
+  tr.grp td{background:var(--soft);font-weight:700;font-size:12px;color:var(--ink2)}
+  .r{text-align:right;white-space:nowrap}
+  .sub{display:block;font-size:12px;color:var(--ink3)}
+  .bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+  .t-cust{background:var(--bluebg);color:var(--blue)}
+  .t-inner{background:var(--greenbg);color:var(--green)}
+  .t-promo{background:var(--violetbg);color:var(--violet)}
+  .s-prep{background:var(--soft);color:var(--ink2);border:1px solid var(--rule)}
+  .s-run{background:var(--amberbg);color:var(--amber)}
+  .s-settle{background:var(--orangebg);color:var(--orange)}
+  .s-done{background:var(--greenbg);color:var(--green)}
+  .src{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;border:1px solid var(--rule);background:var(--soft);color:var(--ink2);white-space:nowrap}
+  .rep{display:inline-block;font-size:12px;color:var(--violet);font-weight:700}
+  .plus{color:var(--blue);font-weight:700}
+  .minus{color:var(--red);font-weight:700}
+  .warn{color:var(--red);font-weight:700}
+  .box{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 14px;font-size:13px}
+  .box ul{margin:6px 0;padding-left:18px}
+  .box li{margin:3px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid3{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+  .card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+  .card .t{font-weight:700;margin-bottom:8px}
+  .feed .it{display:grid;grid-template-columns:72px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--head)}
+  .feed .it:last-child{border-bottom:0}
+  .feed .who{font-weight:700;font-size:13px}
+  .feed .when{font-size:12px;color:var(--ink3)}
+  .feed .sys{color:var(--ink3);font-size:12px}
+  .att{display:inline-block;margin-top:4px;font-size:12px;border:1px solid var(--rule);border-radius:6px;padding:1px 7px;background:var(--soft)}
+  .new-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin-right:5px}
+  .todo div{padding:4px 0;font-size:13px}
+  .modal{max-width:640px;background:#fff;border:1px solid var(--rule);border-radius:14px;padding:16px 18px;box-shadow:0 8px 24px rgba(15,23,42,.12)}
+  .f{display:grid;grid-template-columns:120px 1fr;gap:8px;align-items:center;margin:8px 0;font-size:13px}
+  .f .lab{color:var(--ink2);font-weight:600}
+  .fld{height:32px;border:1px solid var(--line);border-radius:8px;padding:0 10px;display:flex;align-items:center;background:#fff}
+  .fld.pick{background:#eff6ff}
+  .fld.auto{background:var(--soft);color:var(--ink2)}
+  .radio{display:flex;flex-direction:column;gap:6px}
+  .radio div{border:1px solid var(--rule);border-radius:8px;padding:6px 10px}
+  .radio div.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+  .radio small{display:block;color:var(--ink3);font-size:12px}
+  .cmp td,.cmp th{text-align:right}
+  .cmp td:first-child,.cmp th:first-child{text-align:left}
+  .q{background:#fff7ed;border:1px solid #fdba74;border-radius:12px;padding:12px 14px;font-size:13px}
+  .q ol{margin:6px 0;padding-left:20px}
+  .q li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>프로젝트 내역 — 화면 시안</h1>
+  <p class="lead">행사처럼 상품 주문이 아닌 일을 주문내역과 분리해 프로젝트 단위로 관리한다. 돈은 새로 입력하지 않고 이미 있는 원본(주문 · 계산서 · 통장 · 카드)에 "이 프로젝트 것" 표시만 붙여 모은다. 모든 이름 · 금액은 가상 데이터.</p>
+
+  <!-- ───────────────── 1. 목록 ───────────────── -->
+  <h2>1. 프로젝트 내역 목록</h2>
+  <p class="note">'내 업무' 아래 새 메뉴. 전 직원이 보고, 누구나 프로젝트를 만들 수 있다. 상태는 손으로 바꾸지 않고 기간 · 정산 데이터로 자동 판정(준비 중 → 진행 중 → 정산 남음 → 완료).</p>
+  <div class="app">
+    <div class="side">
+      <div class="g">내 업무</div>
+      <div class="i">내 대시보드</div>
+      <div class="i">업무 요청</div>
+      <div class="i">내 일정</div>
+      <div class="i on new">프로젝트 내역</div>
+      <div class="i">영업일지</div>
+      <div class="i">업무일지</div>
+      <div class="g">주문 · 발주</div>
+      <div class="i">상담일지</div>
+      <div class="i">주문내역</div>
+    </div>
+    <div class="main">
+      <div class="row"><b style="font-size:20px">프로젝트 내역</b><span class="sp"></span><span class="btn">이전 회차에서 이어 만들기</span><span class="btn pri">+ 새 프로젝트</span></div>
+      <div class="row" style="margin:12px 0 10px;gap:6px">
+        <span class="chip">최근 30일</span><span class="chip">당월</span><span class="chip on">당년</span><span class="chip">전년</span><span class="chip">전체 기간</span>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="l">준비 중</div><div class="v">2</div></div>
+        <div class="kpi on"><div class="l">진행 중</div><div class="v" style="color:var(--amber)">3</div></div>
+        <div class="kpi"><div class="l">정산 남음</div><div class="v" style="color:var(--orange)">2</div><div class="s">미지급 4,180,000</div></div>
+        <div class="kpi"><div class="l">완료</div><div class="v" style="color:var(--green)">11</div></div>
+        <div class="kpi"><div class="l">올해 프로젝트 비용</div><div class="v">38,420,000</div><div class="s">매출 21,600,000</div></div>
+      </div>
+      <div class="filters">
+        <span class="input" style="width:300px">프로젝트명 · 업체 · 참여자 검색</span>
+        <span class="chip on">성격 전체</span><span class="chip">고객 의뢰</span><span class="chip">내부 행사</span><span class="chip">홍보 · 판촉</span>
+        <span style="width:10px"></span>
+        <span class="chip">반복 프로젝트만</span><span class="chip">내가 참여</span>
+      </div>
+      <table>
+        <thead><tr>
+          <th>프로젝트</th><th>성격</th><th>기간</th><th>담당 · 참여</th><th class="r">매출</th><th class="r">매입 · 비용</th><th class="r">손익</th><th class="r">아직 줄 돈</th><th>상태</th><th>최근 업데이트</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><b>가나은행 VIP 고객 초청 행사</b><span class="sub">가나은행 중앙지점</span></td>
+            <td><span class="bd t-cust">고객 의뢰</span></td>
+            <td>12-10 ~ 12-12</td>
+            <td>홍길동<span class="sub">외 3명</span></td>
+            <td class="r">12,800,000</td><td class="r">9,140,000</td><td class="r plus">+3,660,000</td><td class="r">2,350,000</td>
+            <td><span class="bd s-run">진행 중</span></td>
+            <td><span class="new-dot"></span>10분 전 · 이영희<span class="sub">기념품 2차 입고 확인</span></td>
+          </tr>
+          <tr>
+            <td><b>2026 송년회</b> <span class="rep">3회차</span><span class="sub">반복 · 매년 12월</span></td>
+            <td><span class="bd t-inner">내부 행사</span></td>
+            <td>12-19</td>
+            <td>김가상<span class="sub">외 2명</span></td>
+            <td class="r">-</td><td class="r">3,280,000</td><td class="r minus">-3,280,000</td><td class="r">1,830,000</td>
+            <td><span class="bd s-prep">준비 중</span></td>
+            <td>어제 · 김가상<span class="sub">장소 계약금 송금</span></td>
+          </tr>
+          <tr>
+            <td><b>설 명절 거래처 선물</b> <span class="rep">4회차</span><span class="sub">반복 · 매년 1월</span></td>
+            <td><span class="bd t-inner">내부 행사</span><span class="sub">접대비</span></td>
+            <td>01-05 ~ 01-23</td>
+            <td>박예시<span class="sub">외 4명</span></td>
+            <td class="r">-</td><td class="r">0</td><td class="r">0</td><td class="r">-</td>
+            <td><span class="bd s-prep">준비 중</span></td>
+            <td>3일 전 · 박예시<span class="sub">지난해 업체 목록 불러옴</span></td>
+          </tr>
+          <tr>
+            <td><b>다라생명 창립기념 판촉 부스</b><span class="sub">다라생명 서부사업단</span></td>
+            <td><span class="bd t-promo">홍보 · 판촉</span></td>
+            <td>11-20 ~ 11-21</td>
+            <td>이영희<span class="sub">외 1명</span></td>
+            <td class="r">-</td><td class="r">1,960,000</td><td class="r minus">-1,960,000</td><td class="r">0</td>
+            <td><span class="bd s-done">완료</span></td>
+            <td>11-28 · 이영희<span class="sub">결과 보고 첨부</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">줄을 누르면 상세. 손익 = 매출 − 매입 · 비용. '아직 줄 돈'은 연결된 매입 계산서 중 지급이 안 된 몫(매입처 관리와 같은 규칙).</p>
+    </div>
+  </div>
+
+  <!-- ───────────────── 2. 새 프로젝트 ───────────────── -->
+  <h2>2. 새 프로젝트 만들기</h2>
+  <p class="note">성격을 프로젝트마다 고른다(행사마다 성격이 다름). 성격에 따라 매출 · 비용이 회사 숫자에 어떻게 들어갈지가 정해진다 — 아래 6번 참고.</p>
+  <div class="grid2">
+    <div class="modal">
+      <b style="font-size:16px">새 프로젝트</b>
+      <div class="f"><span class="lab">프로젝트명</span><span class="fld">가나은행 VIP 고객 초청 행사</span></div>
+      <div class="f" style="align-items:start"><span class="lab">성격</span>
+        <div class="radio">
+          <div class="on"><b>고객 의뢰</b><small>고객사가 돈을 낸다. 매출 · 미수 · 계산서가 평소처럼 생긴다.</small></div>
+          <div><b>내부 행사</b><small>우리 돈만 나간다(송년회 · 워크숍 · 거래처 선물). 매출 없음.</small></div>
+          <div><b>홍보 · 판촉</b><small>불특정 다수 대상 홍보(박람회 · 부스). 매출 없음.</small></div>
+        </div>
+      </div>
+      <div class="f"><span class="lab">고객사</span><span class="fld pick">가나은행 · 중앙지점</span></div>
+      <div class="f"><span class="lab">비용 기본 계정</span><span class="fld pick">광고선전비 (성격에 따라 추천 — 바꿀 수 있음)</span></div>
+      <div class="f"><span class="lab">기간</span><span class="fld">2026-12-10 ~ 2026-12-12</span></div>
+      <div class="f"><span class="lab">담당자</span><span class="fld pick">홍길동</span></div>
+      <div class="f"><span class="lab">참여 인원</span><span class="fld pick">이영희 · 김가상 · 박예시</span></div>
+      <div class="f"><span class="lab">반복</span><span class="fld">반복 프로젝트 아님 ▾ (매년 · 매 분기 · 비정기)</span></div>
+      <div class="f"><span class="lab">메모</span><span class="fld" style="height:52px;align-items:start;padding-top:6px">VIP 고객 120명 초청 · 기념품 + 다과</span></div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><span class="btn">취소</span><span class="btn pri">만들기</span></div>
+    </div>
+    <div class="modal">
+      <b style="font-size:16px">이전 회차에서 이어 만들기</b>
+      <div class="f"><span class="lab">이전 프로젝트</span><span class="fld pick">2025 송년회 (2회차)</span></div>
+      <div class="f"><span class="lab">새 이름</span><span class="fld">2026 송년회</span></div>
+      <div class="f"><span class="lab">기간</span><span class="fld">2026-12-19</span></div>
+      <div class="card" style="margin-top:10px">
+        <div class="t">가져올 것</div>
+        <div class="todo">
+          <div>☑ 성격 · 비용 기본 계정 (내부 행사 · 복리후생비)</div>
+          <div>☑ 담당 · 참여 인원 (김가상 외 2명)</div>
+          <div>☑ 할 일 목록 8개 (완료 표시는 지우고)</div>
+          <div>☑ 관련 업체 목록 3곳 — 참고용으로만, 돈 연결은 안 가져옴</div>
+          <div>☐ 진행 기록 · 첨부 파일 (이전 회차 화면에서 계속 볼 수 있음)</div>
+        </div>
+      </div>
+      <p class="note">회차 번호는 자동(이전 회차 + 1). 새 프로젝트 상세에서 "이전 회차" 탭으로 바로 이동할 수 있다.</p>
+      <div class="row" style="justify-content:flex-end"><span class="btn">취소</span><span class="btn pri">만들기</span></div>
+    </div>
+  </div>
+
+  <!-- ───────────────── 3. 상세 — 진행 기록 ───────────────── -->
+  <h2>3. 프로젝트 상세 — 진행 기록 탭</h2>
+  <p class="note">참여자가 진행 내용을 글로 남기고 파일을 붙인다. 다른 사람이 글을 쓰거나 돈이 연결되면 화면이 자동으로 갱신되고, 참여자에게 알림이 간다(기존 알림 센터 방식 — 새로 폴링하지 않음).</p>
+  <div class="app full">
+    <div class="main">
+      <div class="row">
+        <span class="btn sm">‹ 목록</span>
+        <b style="font-size:20px">가나은행 VIP 고객 초청 행사</b>
+        <span class="bd t-cust">고객 의뢰</span><span class="bd s-run">진행 중</span>
+        <span class="sp"></span>
+        <span class="btn">수정</span><span class="btn">프로젝트 마감</span>
+      </div>
+      <div class="note" style="margin:4px 0 12px">가나은행 중앙지점 · 2026-12-10 ~ 12-12 · 담당 홍길동 · 참여 이영희 · 김가상 · 박예시 · 비용 기본 계정 광고선전비</div>
+      <div class="kpis">
+        <div class="kpi"><div class="l">매출</div><div class="v">12,800,000</div><div class="s">주문 1건</div></div>
+        <div class="kpi"><div class="l">매입 · 비용</div><div class="v">9,140,000</div><div class="s">계산서 3 · 통장 1 · 카드 4</div></div>
+        <div class="kpi"><div class="l">손익</div><div class="v" style="color:var(--green)">+3,660,000</div><div class="s">이익률 28.6%</div></div>
+        <div class="kpi"><div class="l">받을 돈</div><div class="v" style="color:var(--amber)">12,800,000</div><div class="s">행사 후 청구</div></div>
+        <div class="kpi"><div class="l">아직 줄 돈</div><div class="v" style="color:var(--orange)">2,350,000</div><div class="s">매입처 1곳</div></div>
+      </div>
+      <div class="tabs">
+        <div class="tab on">진행 기록 <span class="c">14</span></div>
+        <div class="tab">돈 <span class="c">9</span></div>
+        <div class="tab">관련 업체 <span class="c">4</span></div>
+        <div class="tab">할 일 <span class="c">6/9</span></div>
+        <div class="tab">파일 <span class="c">5</span></div>
+        <div class="tab">이전 회차</div>
+      </div>
+      <div class="grid3">
+        <div class="card feed">
+          <div class="fld" style="height:56px;align-items:start;padding-top:6px;color:var(--ink3)">진행 내용을 적어 주세요. 파일을 끌어다 놓으면 함께 올라갑니다.</div>
+          <div class="row" style="justify-content:flex-end;margin:6px 0 4px"><span class="btn sm">파일 첨부</span><span class="btn sm pri">올리기</span></div>
+          <div class="it"><div><div class="who">이영희</div><div class="when">10분 전</div></div><div><span class="new-dot"></span>기념품(보온 텀블러) 2차 60개 입고 확인. 각인 불량 2개 교환 요청함.<br><span class="att">입고사진_1203.jpg</span></div></div>
+          <div class="it"><div><div class="who">시스템</div><div class="when">오늘 11:02</div></div><div class="sys">김가상 님이 법인카드 2건(다과 · 현수막)을 이 프로젝트에 연결했습니다. 비용 +480,000</div></div>
+          <div class="it"><div><div class="who">홍길동</div><div class="when">어제 17:40</div></div><div>지점장님과 최종 인원 120명 확정. 좌석 배치도 첨부. 당일 진행은 박예시 님이 맡기로.<br><span class="att">좌석배치_최종.pdf</span></div></div>
+          <div class="it"><div><div class="who">시스템</div><div class="when">12-01 09:15</div></div><div class="sys">가라상사 매입 계산서 2,350,000원이 이 프로젝트에 연결됐습니다(광고선전비). 지급 전.</div></div>
+          <div class="it"><div><div class="who">박예시</div><div class="when">11-28 14:20</div></div><div>작년 비슷한 행사(다라생명 VIP)에서 쓴 케이터링 업체 견적 받아봄 — 1인 18,000원.</div></div>
+        </div>
+        <div>
+          <div class="card">
+            <div class="t">할 일</div>
+            <div class="todo">
+              <div>☑ 고객 인원 · 일정 확정 <span class="sub">홍길동 · 11-27</span></div>
+              <div>☑ 기념품 발주 <span class="sub">이영희 · 11-25</span></div>
+              <div>☑ 장소 · 좌석 배치 <span class="sub">홍길동 · 12-02</span></div>
+              <div>☐ 케이터링 계약 <span class="sub">박예시 · 마감 12-05</span></div>
+              <div>☐ 현장 진행 인원 배치 <span class="sub">박예시 · 마감 12-09</span></div>
+              <div>☐ 행사 후 고객사 계산서 발행 <span class="sub">홍길동 · 마감 12-15</span></div>
+            </div>
+          </div>
+          <div class="card" style="margin-top:12px">
+            <div class="t">일정</div>
+            <div style="font-size:13px">기간이 회사 스케줄(캘린더)에 '회사 행사'로 자동 표시된다. 할 일 마감은 담당자의 내 일정에 뜬다.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ───────────────── 4. 상세 — 돈 탭 ───────────────── -->
+  <h2>4. 프로젝트 상세 — 돈 탭 (원본 연결)</h2>
+  <p class="note">원본을 고치지 않는다. 주문 · 계산서 · 통장 · 카드 원본에 "이 프로젝트 것" 표시만 붙인다. 시스템은 후보만 추천(기간 안 · 관련 업체 · 메모에 프로젝트명)하고 연결은 사람이 누른다. 각 줄은 원본 화면으로 이동.</p>
+  <div class="app full">
+    <div class="main">
+      <div class="row" style="margin-bottom:10px">
+        <span class="chip on">전체 9</span><span class="chip">매출 1</span><span class="chip">매입 · 비용 8</span><span class="chip">미확정 1</span>
+        <span class="sp"></span>
+        <span class="btn blue">+ 원본 연결 <span style="margin-left:6px;background:var(--bluebg);border-radius:999px;padding:0 6px">추천 3</span></span>
+      </div>
+      <table>
+        <thead><tr><th>날짜</th><th>원본</th><th>거래처 · 가맹점</th><th>내용</th><th>구분</th><th>계정</th><th class="r">금액</th><th>상태</th><th>연결한 사람</th><th></th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="10">매출</td></tr>
+          <tr><td>11-24</td><td><span class="src">주문 D261124-003</span></td><td>가나은행 중앙지점</td><td>VIP 초청 행사 대행 (기념품 포함)</td><td>매출</td><td>상품매출</td><td class="r">12,800,000</td><td>미수 · 행사 후 청구</td><td>홍길동</td><td><span class="btn sm">연결 해제</span></td></tr>
+          <tr class="grp"><td colspan="10">매입 · 비용</td></tr>
+          <tr><td>11-24</td><td><span class="src">주문 D261124-003</span></td><td>가라상사</td><td>보온 텀블러 120개 (발주서 발송)</td><td>매입</td><td>매출원가</td><td class="r">4,200,000</td><td>발주완료</td><td>홍길동</td><td></td></tr>
+          <tr><td>12-01</td><td><span class="src">매입 계산서</span></td><td>나다인쇄</td><td>초청장 · 현수막</td><td>비용</td><td>광고선전비</td><td class="r">2,350,000</td><td class="warn">지급 전</td><td>이영희</td><td><span class="btn sm">연결 해제</span></td></tr>
+          <tr><td>11-30</td><td><span class="src">통장 출금</span></td><td>마바홀</td><td>장소 대관 계약금</td><td>비용</td><td>광고선전비</td><td class="r">1,500,000</td><td>확정</td><td>홍길동</td><td><span class="btn sm">연결 해제</span></td></tr>
+          <tr><td>12-03</td><td><span class="src">법인카드</span></td><td>사아베이커리</td><td>다과</td><td>비용</td><td>광고선전비</td><td class="r">320,000</td><td class="warn">미확정</td><td>김가상</td><td><span class="btn sm">연결 해제</span></td></tr>
+          <tr><td colspan="10" style="color:var(--ink3);font-size:12px">… 법인카드 3건 더</td></tr>
+        </tbody>
+      </table>
+      <div class="grid2" style="margin-top:14px">
+        <div class="box">
+          <b>"원본 연결" 창 — 추천 후보</b>
+          <ul>
+            <li><span class="src">법인카드</span> 12-02 차카꽃집 180,000 — 기간 안 · 메모 "VIP행사" <span class="btn sm blue">연결</span></li>
+            <li><span class="src">통장 출금</span> 12-03 마바홀 1,500,000 — 관련 업체 · 기간 안 <span class="btn sm blue">연결</span></li>
+            <li><span class="src">매입 계산서</span> 12-03 가라상사 4,200,000 — 이 프로젝트 주문의 매입처 <span class="btn sm blue">연결</span></li>
+          </ul>
+          <span class="note">검색해서 직접 찾아 연결할 수도 있다(원본 종류 · 기간 · 거래처 · 금액).</span>
+        </div>
+        <div class="box">
+          <b>겹침 방지</b>
+          <ul>
+            <li>원본 한 건은 프로젝트 하나에만 붙는다. 다른 프로젝트에 이미 붙어 있으면 연결 버튼 대신 그 프로젝트 이름이 보인다.</li>
+            <li>같은 돈이 두 번 잡히지 않게: 주문 매입(가라상사 4,200,000)과 그 매입 계산서가 둘 다 연결돼도 합계에는 한 번만 들어간다 — 계산서는 "주문 매입의 증빙"으로 표시.</li>
+            <li>통장 출금이 연결된 계산서의 대금이면 비용이 아니라 지급으로만 보인다(아직 줄 돈이 줄어듦).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ───────────────── 5. 상세 — 관련 업체 · 이전 회차 ───────────────── -->
+  <h2>5. 관련 업체 · 이전 회차 탭</h2>
+  <p class="note">관련 업체는 연결된 원본에서 자동으로 모인다(따로 입력하지 않음). 참여자가 한 줄 평을 남겨 두면 다음 회차에 참고가 된다.</p>
+  <div class="app full">
+    <div class="main">
+      <h3 style="margin-top:0">관련 업체 — 2026 송년회 (3회차)</h3>
+      <table>
+        <thead><tr><th>업체</th><th>무엇을</th><th>연락처</th><th class="r">이번 회차</th><th>지난 회차에도</th><th>한 줄 평</th></tr></thead>
+        <tbody>
+          <tr><td><b>마바홀</b><span class="sub">매입처 관리로 이동</span></td><td>장소 대관</td><td>02-000-0000 · 최가상 실장님</td><td class="r">2,400,000</td><td>1 · 2회차</td><td>주차 협소 — 셔틀 필요 (김가상, 2025)</td></tr>
+          <tr><td><b>자차케이터링</b></td><td>식사 · 음료</td><td>010-0000-0000</td><td class="r">880,000</td><td>2회차</td><td>양 넉넉, 1인 22,000원 (박예시, 2025)</td></tr>
+          <tr><td><b>카타음향</b></td><td>음향 · 조명</td><td>031-000-0000</td><td class="r">-</td><td>1회차</td><td>2회차부터 안 씀 — 장비 고장 잦음</td></tr>
+        </tbody>
+      </table>
+      <h3>이전 회차 비교</h3>
+      <table class="cmp" style="min-width:700px">
+        <thead><tr><th>항목</th><th>1회차 · 2024</th><th>2회차 · 2025</th><th>3회차 · 2026 (진행 중)</th></tr></thead>
+        <tbody>
+          <tr><td>날짜 · 인원</td><td>12-20 · 18명</td><td>12-19 · 21명</td><td>12-19 · 23명 예정</td></tr>
+          <tr><td>총비용</td><td>3,420,000</td><td>3,960,000</td><td>3,280,000 (진행 중)</td></tr>
+          <tr><td>1인당</td><td>190,000</td><td>188,571</td><td>-</td></tr>
+          <tr><td>장소</td><td>마바홀</td><td>마바홀</td><td>마바홀</td></tr>
+          <tr><td>식사</td><td>마바홀 자체</td><td>자차케이터링</td><td>자차케이터링</td></tr>
+          <tr><td></td><td><span class="btn sm">1회차 열기</span></td><td><span class="btn sm">2회차 열기</span></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ───────────────── 6. 원본 쪽 ───────────────── -->
+  <h2>6. 원본 화면 쪽 변화 · 회사 숫자에 들어가는 방식</h2>
+  <div class="grid2">
+    <div class="box">
+      <b>원본 화면에 붙는 것</b>
+      <ul>
+        <li><b>신규 주문 · 주문 상세</b>: "프로젝트" 선택 칸. 고르면 프로젝트 주문이 된다. 발주서 · 발주 상태 · 매입처 정산은 지금과 똑같이 쓴다.</li>
+        <li><b>주문내역</b>: 기본 목록에서 프로젝트 주문은 빠지고, 칩 "프로젝트 주문"으로 따로 본다. 주문번호 옆에 프로젝트 이름 꼬리표.</li>
+        <li><b>통장 · 카드 · 계산서 화면</b>: 줄마다 "프로젝트" 칸(선택 · 해제). 프로젝트 상세의 "원본 연결"과 같은 기록이다.</li>
+        <li>매출처를 '다올커머스' 나 프로젝트명으로 등록하는 방식은 그만 쓴다. 내부 행사 주문의 매출처는 프로젝트가 대신한다.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <b>성격별로 회사 숫자에 들어가는 방식</b>
+      <table style="min-width:0;margin-top:6px">
+        <thead><tr><th></th><th>고객 의뢰</th><th>내부 행사 · 홍보</th></tr></thead>
+        <tbody>
+          <tr><td>회사 매출 · 미수</td><td>평소대로 포함</td><td>없음 (판매가 0, 미수 · 결제 안내 · 계산서 확인에서 제외)</td></tr>
+          <tr><td>주문 매입가</td><td>매출원가</td><td>판관비(프로젝트 비용 기본 계정)</td></tr>
+          <tr><td>계산서 · 통장 · 카드</td><td colspan="2">지금처럼 각 원본에서 고른 계정 그대로 — 프로젝트 연결은 계정을 바꾸지 않음</td></tr>
+          <tr><td>매출처 · 담당 실적</td><td>포함</td><td>제외</td></tr>
+          <tr><td>매입처 미지급</td><td colspan="2">매입 계산서 기준 그대로(매입처 관리에서도 똑같이 보임)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>7. 확인 부탁드릴 것</h2>
+  <div class="q">
+    <ol>
+      <li><b>메뉴 위치</b>: '내 업무' 아래 (전 직원). 경영 현황에도 같은 화면을 둘까요?</li>
+      <li><b>성격 3가지</b>(고객 의뢰 · 내부 행사 · 홍보 · 판촉)면 충분한가요? 한 프로젝트 안에 고객 매출과 내부 비용이 섞이는 경우도 위 규칙으로 처리됩니다(줄마다 원본 계정을 따름).</li>
+      <li><b>수정 권한</b>: 보기는 전 직원. 글 · 할 일은 참여자만 쓰게 할까요, 전 직원이 쓰게 할까요? 원본 연결(돈)은 참여자 + 회계 담당만 제안합니다.</li>
+      <li><b>할 일 · 일정</b> 탭이 필요할까요, 진행 기록만으로 충분할까요?</li>
+      <li><b>예산</b>: 프로젝트마다 예산을 적고 실제 비용과 비교하는 칸이 있으면 좋을까요? (시안에는 아직 없음)</li>
+      <li><b>기존 데이터</b>: 매출처를 '다올커머스' · 프로젝트명으로 등록한 기존 주문들을 프로젝트로 옮길지는 목록을 뽑아 본 뒤 정하겠습니다.</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>
