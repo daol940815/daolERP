@@ -322,7 +322,7 @@ export default function OrdersHomePage() {
         <span className="text-xs text-slate-600">~</span>
         <input type="date" value={to} onChange={e => setTo(e.target.value)} className={fieldBox({ size: 'sm', noWidth: true, extra: 'tabular-nums' })} />
         <span className="w-1.5" />
-        <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} />
+        <PeriodPresets withDays from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} />
       </FilterRow>
 
       {/* KPI — 클릭=필터 */}
