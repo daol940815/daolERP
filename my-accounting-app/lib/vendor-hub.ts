@@ -46,6 +46,7 @@ export interface HubListRow {
   card_count: number
   staff_primary: string | null
   staff_extra: number
+  staff_names: string[]   // 현재 담당 전원(주 담당 먼저) — 담당직원 필터는 주 · 보조 담당 모두 본다 (2026-12-03)
   contact_rep: string | null
   contact_extra: number
   order_count: number
@@ -227,13 +228,17 @@ export async function buildHubList(
     }
   }
   const vInfo = new Map(vendorsResult.data.map(v => [v.id, v]))
-  const staffByVendor = new Map<string, { primary: string | null; extra: number }>()
+  const staffByVendor = new Map<string, { primary: string | null; extra: number; names: string[] }>()
   for (const s of staffResult.data) {
     const name = (s.employees as { name?: string } | null)?.name ?? null
     let e = staffByVendor.get(s.vendor_id)
-    if (!e) { e = { primary: null, extra: 0 }; staffByVendor.set(s.vendor_id, e) }
+    if (!e) { e = { primary: null, extra: 0, names: [] }; staffByVendor.set(s.vendor_id, e) }
     if (s.is_primary && name) { if (e.primary) e.extra++; e.primary = name }
     else if (name) { if (e.primary) e.extra++; else { e.primary = name } }
+    if (name && !e.names.includes(name)) e.names.push(name)
+  }
+  for (const e of Array.from(staffByVendor.values())) {
+    if (e.primary) e.names = [e.primary, ...e.names.filter(n => n !== e.primary)]
   }
 
   // 거래처 담당자(현재 배정) — 대표 우선
@@ -338,6 +343,7 @@ export async function buildHubList(
       card_count: v?.card_numbers?.length ?? 0,
       staff_primary: st?.primary ?? null,
       staff_extra: st?.extra ?? 0,
+      staff_names: st?.names ?? [],
       contact_rep: ct?.rep ?? null,
       contact_extra: ct?.extra ?? 0,
       order_count: a.order_count,

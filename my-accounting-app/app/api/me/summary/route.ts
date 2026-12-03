@@ -24,7 +24,7 @@ export async function GET() {
   const month = kstMonthNow()
   const today = kstToday()
 
-  const [summaryRes, orderStats, balData, recentJournalRes, attRes, leaveRes, pendingRes] = await Promise.all([
+  const [summaryRes, orderStats, balData, recentJournalRes, attRes, leaveRes, pendingRes, myCustomers] = await Promise.all([
     // KPI 집계 (300 RPC)
     admin.rpc('my_dashboard_summary', {
       p_employee_id: me.employeeId,
@@ -73,6 +73,8 @@ export async function GET() {
           .order('start_date')
           .limit(50)
       : Promise.resolve({ data: [], error: null }),
+    // 담당 지점 · 담당 고객 수 (2026-12-03 카드 분리) — 매출처 관리 (지점) · (고객) 화면을 담당직원 = 나로 건 결과와 같은 기준
+    loadMyCustomerCounts(admin, me.employeeId),
   ])
 
   type JournalRow = {
@@ -98,6 +100,7 @@ export async function GET() {
     month,
     today,
     summary: summaryRes.error ? null : summaryRes.data,
+    myCustomers,
     summaryError: summaryRes.error ? MIGRATION_300_HINT : null,
     orders: 'error' in orderStats ? null : orderStats,
     ordersError: 'error' in orderStats ? orderStats.error : null,
@@ -125,4 +128,25 @@ export async function GET() {
       ? { year: Number(today.slice(0, 4)), ...computeBalance({ year: Number(today.slice(0, 4)), grants: balData.grants, leaves: balData.leaves, holidays: balData.holidays }) }
       : null,
   })
+}
+
+// 담당 지점 = 현재 담당(vendor_staff)인 매출처 중 병합 · 비활성 제외 (매출처 관리 (지점) 기본 목록과 같음)
+// 담당 고객 = 내 담당 지점(병합 제외)에 현재 배정된 거래처 담당자(인물) 수 — 매출처 관리 (고객) 상담 직원 필터와 같음
+async function loadMyCustomerCounts(admin: ReturnType<typeof createAdminClient>, employeeId: string | null): Promise<{ branches: number; customers: number } | null> {
+  if (!employeeId) return null
+  const { data: vs, error } = await admin.from('vendor_staff')
+    .select('vendor_id, vendors(status, is_active)').eq('employee_id', employeeId).is('ended_at', null)
+  if (error) return null
+  type V = { status: string | null; is_active: boolean | null }
+  const rows = (vs ?? []) as { vendor_id: string; vendors: V | V[] | null }[]
+  const info = (r: (typeof rows)[number]) => (Array.isArray(r.vendors) ? r.vendors[0] : r.vendors) ?? null
+  const live = Array.from(new Set(rows.filter(r => info(r)?.status !== 'merged').map(r => r.vendor_id)))
+  const branches = new Set(rows.filter(r => info(r)?.status !== 'merged' && info(r)?.is_active !== false).map(r => r.vendor_id)).size
+  const contactIds = new Set<string>()
+  for (let i = 0; i < live.length; i += 150) {
+    const { data } = await admin.from('contact_assignments').select('contact_id')
+      .in('vendor_id', live.slice(i, i + 150)).is('ended_at', null)
+    for (const c of (data ?? []) as { contact_id: string }[]) contactIds.add(c.contact_id)
+  }
+  return { branches, customers: contactIds.size }
 }

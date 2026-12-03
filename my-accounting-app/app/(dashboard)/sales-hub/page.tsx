@@ -27,6 +27,7 @@ interface Row {
   card_count: number
   staff_primary: string | null
   staff_extra: number
+  staff_names?: string[]   // 현재 담당 전원(주 담당 먼저)
   contact_rep: string | null
   contact_extra: number
   order_count: number
@@ -61,15 +62,21 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 }
 
 export default function SalesHubPage() {
-  const [from, setFrom] = useState(() => getPeriodRange('당년').from)   // 관리·분석 화면 기본 = 당년
-  const [to, setTo] = useState(() => getPeriodRange('당년').to)
+  // 주소로 필터를 받는다 (2026-12-03): ?from=&to= 또는 period=all(전체 기간) · staff=<이름|me>. staff=me = 로그인 직원(API me_name으로 바꿔 끼움).
+  // 내 대시보드 '담당 지점' 카드 = lib/my-customers.ts. 옛 '내 고객'(?mine=1)도 같은 필터로 연다 — 메뉴는 폐지.
+  const sp = useSearchParams()
+  const legacyMine = sp.get('mine') === '1'
+  const allPeriod = legacyMine || sp.get('period') === 'all'
+  const [from, setFrom] = useState(() => sp.get('from') ?? getPeriodRange(allPeriod ? '전체 기간' : '당년').from)   // 관리·분석 화면 기본 = 당년
+  const [to, setTo] = useState(() => sp.get('to') ?? getPeriodRange(allPeriod ? '전체 기간' : '당년').to)
   const [rows, setRows] = useState<Row[]>([])
   const [summary, setSummary] = useState<Summary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
-  const [staffFilter, setStaffFilter] = useState('')
+  const [staffFilter, setStaffFilter] = useState(() => sp.get('staff') ?? (legacyMine ? 'me' : ''))
+  const [meName, setMeName] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState('')
   const [vipOnly, setVipOnly] = useState(false)
   const [outstandingOnly, setOutstandingOnly] = useState(false)
@@ -91,9 +98,6 @@ export default function SalesHubPage() {
     kpiFlags?.vendors.forEach(f => m.set(f.vendor_id, f))
     return m
   }, [kpiFlags])
-
-  // ?mine=1 = 내 고객 (로그인 직원이 현재 담당인 거래처만). 영업·주문 영역의 진입점.
-  const mine = useSearchParams().get('mine') === '1'
 
   // 신규 매출처 등록 (고객·영업 수정 권한자만 — 노출은 can_edit, 차단은 미들웨어)
   const [canEdit, setCanEdit] = useState(false)
@@ -124,25 +128,50 @@ export default function SalesHubPage() {
   const load = useCallback(async (f: string, t: string) => {
     setLoading(true); setError(null)
     try {
-      const res = await fetch(`/api/vendor-hub?from=${f}&to=${t}${mine ? '&mine=1' : ''}`)
+      const res = await fetch(`/api/vendor-hub?from=${f}&to=${t}`)
       const json = await res.json()
       if (!res.ok) throw new Error(json.error ?? '조회 실패')
-      setRows(json.rows); setSummary(json.summary); setCanEdit(!!json.can_edit)
+      setRows(json.rows); setSummary(json.summary); setCanEdit(!!json.can_edit); setMeName(json.me_name ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : '조회 실패')
     } finally {
       setLoading(false)
     }
-  }, [mine])
+  }, [])
 
   useEffect(() => { load(from, to) }, [load, from, to])
 
+  // staff=me → 로그인 직원 이름 (직원 연결이 없는 계정이면 전체)
+  useEffect(() => {
+    if (staffFilter === 'me' && !loading) setStaffFilter(meName ?? '')
+  }, [staffFilter, meName, loading])
 
+  // 이 화면에 있는 채로 사이드바 '매출처 관리'(쿼리 없는 주소)를 누르면 기본 필터로 되돌린다 — 아래 동기화가 주소에 항상 쿼리를 남기므로 빈 쿼리 = 새 진입
+  const spKey = sp.toString()
+  useEffect(() => {
+    if (spKey) return
+    const d = getPeriodRange('당년')
+    setFrom(d.from); setTo(d.to); setStaffFilter('')
+  }, [spKey])
+
+  // 필터를 주소에 남긴다 — 상세에 갔다가 뒤로 와도 기간 · 담당직원이 그대로 (화면 재조회 없이 주소만 바꿈)
+  useEffect(() => {
+    if (staffFilter === 'me') return
+    const p = new URLSearchParams({ from, to })
+    if (staffFilter) p.set('staff', staffFilter)
+    const url = `/sales-hub?${p}`
+    if (window.location.pathname + window.location.search !== url) window.history.replaceState(window.history.state, '', url)
+  }, [from, to, staffFilter])
+
+
+  // 담당직원 목록 = 주 · 보조 담당 전원 (2026-12-03 — 보조로 맡은 지점도 걸리게)
+  const staffOf = (r: Row) => r.staff_names ?? (r.staff_primary ? [r.staff_primary] : [])
   const staffNames = useMemo(() => {
     const s = new Set<string>()
-    rows.forEach(r => { if (r.staff_primary) s.add(r.staff_primary) })
+    rows.forEach(r => staffOf(r).forEach(n => s.add(n)))
+    if (staffFilter && staffFilter !== 'me') s.add(staffFilter)   // 맡은 지점이 없어도 고른 이름은 보이게
     return Array.from(s).sort((a, b) => a.localeCompare(b, 'ko'))
-  }, [rows])
+  }, [rows, staffFilter])
 
   // 검색: 거래처명 + ERP 별칭 표기 + 사업자번호(숫자 3자리 이상), 공백·대소문자 무시
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '')
@@ -156,7 +185,7 @@ export default function SalesHubPage() {
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staffFilter && r.staff_primary !== staffFilter) return false
+    if (staffFilter && staffFilter !== 'me' && !staffOf(r).includes(staffFilter)) return false
     if (statusFilter && r.status !== statusFilter) return false
     if (vipOnly && r.vip_total <= 0) return false
     if (outstandingOnly && r.outstanding <= 0) return false
@@ -202,7 +231,7 @@ export default function SalesHubPage() {
     return out
   }, [view, hasOrg, visible, rowById])
 
-  const filterActive = !!(search || staffFilter || statusFilter || vipOnly || outstandingOnly || catFilter || indFilter)
+  const filterActive = !!(search || (staffFilter && staffFilter !== 'me') || statusFilter || vipOnly || outstandingOnly || catFilter || indFilter)
   const individualCount = useMemo(() => rows.filter(r => r.individual && (showInactive || r.is_active !== false)).length, [rows, showInactive])
 
   // KPI는 화면에 보이는(필터 적용된) 매출처 기준으로 집계
@@ -224,19 +253,16 @@ export default function SalesHubPage() {
     <div>
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">{mine ? '내 고객' : '매출처 관리 (지점)'}</h1>
+          <h1 className="text-2xl font-bold text-slate-900">매출처 관리 (지점)</h1>
           <p className="text-sm mt-0.5 text-slate-700">
-            {mine
-              ? '내가 현재 담당인 매출처만 봅니다. 행 클릭 시 거래처 360° 상세로 이동합니다.'
-              : 'ERP 주문 기준 매출·수금·미수와 담당을 매출처 단위로 봅니다. 행 클릭 시 거래처 360° 상세로 이동합니다.'}
+            ERP 주문 기준 매출·수금·미수와 담당을 매출처 단위로 봅니다. 행 클릭 시 거래처 360° 상세로 이동합니다.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => {
             const p = new URLSearchParams({ from, to })
-            if (mine) p.set('mine', '1')
             if (search.trim()) p.set('q', search.trim())
-            if (staffFilter) p.set('staff', staffFilter)
+            if (staffFilter && staffFilter !== 'me') p.set('staff', staffFilter)
             if (statusFilter) p.set('status', statusFilter)
             if (vipOnly) p.set('vip', '1')
             if (outstandingOnly) p.set('outstanding', '1')
@@ -248,19 +274,17 @@ export default function SalesHubPage() {
             className={btnCls('secondary', 'md', 'whitespace-nowrap')}>
             ↓ 엑셀
           </button>
-          {!mine && (
-            <Link href="/sales-hub/bank-branches" title="은행연합회 점포 전체 — 거래 없는 점포를 찾아 매출처로 등록"
-              className={btnCls('secondary', 'md', 'whitespace-nowrap')}>
-              은행 점포
-            </Link>
-          )}
-          {canEdit && !mine && (
+          <Link href="/sales-hub/bank-branches" title="은행연합회 점포 전체 — 거래 없는 점포를 찾아 매출처로 등록"
+            className={btnCls('secondary', 'md', 'whitespace-nowrap')}>
+            은행 점포
+          </Link>
+          {canEdit && (
             <Link href="/sales-hub/billing"
               className={btnCls('secondary', 'md', 'whitespace-nowrap')}>
               청구처 지정
             </Link>
           )}
-          {canEdit && !mine && (
+          {canEdit && (
             <button onClick={() => setAddForm(f => ({ ...f, open: true, msg: null }))}
               className={btnCls('primary', 'md', 'whitespace-nowrap')}>
               매출처 등록
@@ -398,14 +422,10 @@ export default function SalesHubPage() {
         </div>
       )}
 
-      {mine && !loading && !error && rows.length === 0 && (
-        <div className="mt-6 bg-white border border-slate-300 rounded-xl px-6 py-10 text-center">
-          <p className="text-base font-semibold text-slate-900">담당 고객 없음</p>
-          <p className="text-sm text-slate-600 mt-1">내 이름으로 지정된 담당 거래처가 없습니다. 담당 지정은 매출처 관리의 거래처 상세에서 합니다.</p>
-          <div className="flex justify-center gap-2 mt-5">
-            <Link href="/sales-hub" className={btnCls('primary', 'md')}>매출처 관리 (지점)</Link>
-            <Link href="/sales-hub/contacts" className="px-4 py-2 border border-slate-400 rounded-lg text-sm font-medium hover:bg-slate-50">매출처 관리 (고객)</Link>
-          </div>
+      {staffFilter && staffFilter !== 'me' && staffFilter === meName && !loading && !error && !rows.some(r => staffOf(r).includes(staffFilter)) && (
+        <div className="mt-4 bg-white border border-slate-300 rounded-xl px-6 py-6 text-center">
+          <p className="text-base font-semibold text-slate-900">담당 지점 없음</p>
+          <p className="text-sm text-slate-600 mt-1">내 이름으로 지정된 담당 지점이 없습니다. 담당 지정은 거래처 상세에서 합니다. 담당직원 필터를 풀면 전체 매출처가 보입니다.</p>
         </div>
       )}
 
@@ -424,7 +444,7 @@ export default function SalesHubPage() {
         <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)}
           className="border border-slate-400 rounded px-2 py-1 text-xs">
           <option value="">담당직원: 전체</option>
-          {staffNames.map(n => <option key={n} value={n}>{n}</option>)}
+          {staffNames.map(n => <option key={n} value={n}>담당직원: {n}{n === meName ? ' (나)' : ''}</option>)}
         </select>
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
           className="border border-slate-400 rounded px-2 py-1 text-xs">
@@ -520,7 +540,7 @@ export default function SalesHubPage() {
                 return (
                   <tr key={r.vendor_id} className={`border-b border-slate-200 hover:bg-blue-50/40 ${context ? 'opacity-60' : ''}`}>
                     <td className="py-2 px-3">
-                      <Link href={`/sales-hub/${r.vendor_id}?from=${from}&to=${to}`} className="block" style={depth ? { paddingLeft: `${depth * 1.1}rem` } : undefined}>
+                      <Link href={`/sales-hub/${r.vendor_id}?from=${from}&to=${to}${staffFilter && staffFilter !== 'me' ? `&staff=${encodeURIComponent(staffFilter)}` : ''}`} className="block" style={depth ? { paddingLeft: `${depth * 1.1}rem` } : undefined}>
                         <div className="font-semibold text-slate-900">
                           {depth > 0 && <span className="text-slate-400 font-normal mr-1">└</span>}
                           {r.vendor_name}

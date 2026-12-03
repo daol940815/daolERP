@@ -13,6 +13,7 @@ import NotifyTab from './notify-tab'
 import DisplayTab from './display-tab'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { MY_BRANCHES_HREF, MY_CUSTOMERS_HREF } from '@/lib/my-customers'
 export type ProfileTab = 'basic' | 'account' | 'work' | 'notify' | 'display'
 
 export interface EmployeeRow {
@@ -265,7 +266,7 @@ function WorkTab({ p }: { p: Profile }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {kpi('오늘 근태', p.attendanceReady ? (inT ? `출근 ${inT}` : '미출근') : '-', p.attendanceReady ? (outT ? `퇴근 ${outT}` : inT ? '퇴근 전' : '사이드바 상단에서 출근 체크') : '근태 기능 준비 전')}
         {kpi('휴가 신청', `${p.leaves.length}건`, pending ? `승인 대기 ${pending}건` : '최근 5건 기준')}
-        {kpi('담당 거래처', `${p.vendors.length}곳`, `담당 고객 ${p.contacts.length}명`)}
+        {kpi('담당 지점', `${p.vendors.length}곳`, `담당 고객 ${new Set(p.contacts.map(c => c.contact_id)).size}명`)}
         {kpi(`${p.month.slice(5)}월 업무일지`, p.worklogCount === null ? '-' : `${p.worklogCount}건`, p.worklogs[0] ? `마지막 ${p.worklogs[0].work_date}` : undefined)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -279,7 +280,7 @@ function WorkTab({ p }: { p: Profile }) {
               ))}</tbody></table>
           )}
         </Card>
-        <Card title="담당 거래처" right={<Link href="/sales-hub?mine=1" className="text-blue-600 hover:underline">내 고객 →</Link>}>
+        <Card title="담당 지점" right={<Link href={MY_BRANCHES_HREF} className="text-blue-600 hover:underline">매출처 관리 (지점) →</Link>}>
           {p.vendors.length === 0 ? <Empty t="현재 담당으로 배정된 거래처가 없습니다." /> : (
             <ul className="text-sm divide-y divide-slate-200">
               {p.vendors.slice(0, 8).map(v => (
@@ -292,8 +293,8 @@ function WorkTab({ p }: { p: Profile }) {
             </ul>
           )}
         </Card>
-        <Card title="담당 고객" right={<Link href="/sales-hub/contacts" className="text-blue-600 hover:underline">고객 관리 →</Link>}>
-          {p.contacts.length === 0 ? <Empty t="담당 거래처에 등록된 거래처 담당자가 없습니다." /> : (
+        <Card title="담당 고객" right={<Link href={MY_CUSTOMERS_HREF} className="text-blue-600 hover:underline">매출처 관리 (고객) →</Link>}>
+          {p.contacts.length === 0 ? <Empty t="담당 지점에 등록된 거래처 담당자가 없습니다." /> : (
             <ul className="text-sm divide-y divide-slate-200">
               {p.contacts.slice(0, 8).map(c => (
                 <li key={`${c.contact_id}-${c.vendor_id}`} className="py-1.5 flex items-center gap-2">
@@ -326,7 +327,7 @@ function WorkTab({ p }: { p: Profile }) {
           </Card>
         )}
       </div>
-      <p className="text-xs text-slate-500">각 카드의 숫자는 해당 화면과 같은 원본(근태 기록 · 담당 배정 · 업무일지)을 쓰므로 어긋나지 않습니다. 담당 고객은 내 담당 거래처에 현재 배정된 거래처 담당자입니다.</p>
+      <p className="text-xs text-slate-500">각 카드의 숫자는 해당 화면과 같은 원본(근태 기록 · 담당 배정 · 업무일지)을 쓰므로 어긋나지 않습니다. 담당 고객은 내 담당 지점에 현재 배정된 거래처 담당자입니다.</p>
     </div>
   )
 }
