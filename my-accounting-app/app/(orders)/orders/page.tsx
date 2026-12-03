@@ -40,7 +40,7 @@ interface Row {
   is_prepay: boolean
   is_vip?: boolean
   has_invoice: boolean
-  po_status: 'none' | 'partial' | 'full' | null
+  po_status: 'none' | 'partial' | 'unsent' | 'full' | null
   reply_state: 'waiting' | 'done' | 'changed' | 'unable' | null   // 완료 회신 (515) — 대상 아니면 null
   canceled_at?: string | null
   cancel_reason?: string | null
@@ -84,6 +84,7 @@ const COLLECT_BADGE: Record<string, { label: string; cls: string }> = {
 const PO_BADGE: Record<string, { label: string; cls: string }> = {
   none:    { label: '미발주',   cls: 'bg-orange-100 text-orange-700' },
   partial: { label: '부분발주', cls: 'bg-amber-100 text-amber-800' },
+  unsent:  { label: '발송 전',  cls: 'bg-yellow-100 text-yellow-800' },   // 발주서는 다 만들었지만 아직 안 보냄 — 발송까지 해야 발주완료 (2026-12-03)
   full:    { label: '발주완료', cls: 'bg-emerald-100 text-emerald-700' },
 }
 // 완료 회신 (515) — 요청 건 · 상담자 ≠ 입력자 주문만
@@ -369,7 +370,7 @@ export default function OrdersHomePage() {
           </button>
           <span className="w-2" />
           <span className="text-xs text-slate-500 mr-0.5">발주</span>
-          {([['all', '전체'], ['none', '미발주'], ['partial', '부분발주'], ['full', '발주완료']] as const).map(([k, l]) => (
+          {([['all', '전체'], ['none', '미발주'], ['partial', '부분발주'], ['unsent', '발송 전'], ['full', '발주완료']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setPo(k)} className={chip(po === k)}>
               {l}{k !== 'all' && kpi ? ` ${kpi[`po_${k}_cnt` as keyof Kpi] ?? 0}` : ''}
             </button>

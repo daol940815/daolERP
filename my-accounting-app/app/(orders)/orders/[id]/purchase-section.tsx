@@ -93,7 +93,7 @@ interface Group {
   key: string; alias_id: string | null; vendor_name: string
   vendor_id: string | null; email: string | null; payment_term: string | null
   uses_custom_po: boolean; po_use_sale_price: boolean; items: GroupItem[]
-  online?: boolean   // 온라인 구매 품목만 — 발주서 = 구매 요청(사내 보고용, 2026-12-03)
+  request?: boolean   // 온라인 구매 · 발주서 없이 주문 품목만 — 발주서 = 구매 요청(자사 메일 발송, 2026-12-03)
 }
 interface Po {
   id: string; po_no: string; vendor_name: string; total_amount: number
@@ -102,7 +102,7 @@ interface Po {
   sender_name: string | null; item_count: number; broken_count: number
   revisions?: { revised_at: string; reviser_name: string | null; summary: string; total_before: number; total_after: number }[]
   uses_custom_po?: boolean; po_use_sale_price?: boolean
-  is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고
+  is_request?: boolean   // 구매 요청 — 매입처 대신 자사 메일로 발송 (2026-12-03)
 }
 
 const won = (n: number | null) => (n ?? 0).toLocaleString('ko-KR')
@@ -192,10 +192,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
   const sendBadge = (p: Po) => {
     if (p.status === 'canceled')
       return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-500">취소됨</span>
-    if (p.is_request)   // 구매 요청 — '발송' 대신 사내 서버 '보고' (2026-12-03)
+    if (p.is_request && p.status === 'active')   // 구매 요청 — 자사 메일로 발송 (2026-12-03 실무자 회의)
       return p.sent_at
-        ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">보고 올림</span>
-        : <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">보고 전</span>
+        ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">자사 메일 발송됨</span>
+        : <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">미발송</span>
     if (p.sent_at && p.send_method === 'email')
       return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">메일 발송됨</span>
     if (p.sent_at)
@@ -254,6 +254,9 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600"
                     title="발주서 금액이 매입가 대신 판매가로 기재되는 매입처 (요아럽)">판매가 발주</span>
                 )}
+                {p.is_request && p.status === 'active' && (
+                  <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full border text-xs bg-violet-50 text-violet-700 border-violet-200">구매 요청</span>
+                )}
                 {sendBadge(p)}
                 {p.sent_at && (
                   <span className="text-xs text-slate-500 tabular-nums">
@@ -274,7 +277,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   {/* 발송·첨부·수동 기록은 발송 페이지에서 (시안 v3 — 화면 분리) */}
                   <Link href={`/orders/purchase/${p.id}?from=order`}
                     className={btnCls('primary', 'sm')}>
-                    {p.is_request ? (p.status === 'active' && !p.sent_at ? '보고 페이지' : '보고 상세') : (p.status === 'active' && !p.sent_at ? '발송 페이지' : '발송 상세')}
+                    {p.status === 'active' && !p.sent_at ? '발송 페이지' : '발송 상세'}
                   </Link>
                 </span>
               </div>
@@ -321,10 +324,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                 <div key={g.key} className="border border-slate-300 rounded-lg overflow-hidden">
                   <div className="flex items-center gap-2 px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex-wrap">
                     <span className="text-sm font-semibold">{g.vendor_name}</span>
-                    {g.online && (
+                    {g.request && (
                       <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full border text-xs bg-violet-50 text-violet-700 border-violet-200"
-                        title="온라인 구매 품목 — 발주서를 만들어 엑셀을 사내 서버에 올리는 구매 요청 보고용입니다(업체에 보내지 않음). 발주서를 만들면 이 품목은 끝납니다.">
-                        온라인 구매 — 구매 요청용
+                        title="온라인 구매 · 발주서 없이 주문 품목 — 매입처에 보내지 않고 발주서를 자사 메일로 보내 구매 요청합니다(받는 메일이 자사 메일로 채워짐). 발송까지 해야 끝납니다.">
+                        구매 요청 — 자사 메일 발송
                       </span>
                     )}
                     {g.payment_term && <span className="text-xs text-slate-500">{g.payment_term}</span>}
@@ -394,7 +397,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
       {others.some(o => o.method === 'online' || o.method === 'direct') && (
         <div className="mt-3 border border-slate-300 rounded-lg overflow-hidden">
           <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold">
-            직접 구매 · 주문할 품목 <span className="text-xs font-normal text-slate-600">— 발주서 없이 사거나 주문하는 품목. 끝나면 체크하세요</span>
+            완료 처리된 구매 요청 품목 <span className="text-xs font-normal text-slate-600">— 이전에 &lsquo;완료&rsquo; 체크로 끝낸 줄입니다. 되돌리면 발주서 묶음으로 돌아갑니다</span>
           </div>
           <div className="px-3.5 py-1.5 divide-y divide-slate-100">
             {others.filter(o => o.method === 'online' || o.method === 'direct').map(it => (

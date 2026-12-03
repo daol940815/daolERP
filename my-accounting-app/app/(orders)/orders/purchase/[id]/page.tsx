@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { REQUEST_MAIL_BODY, REQUEST_MAIL_SUBJECT, REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import PoDetail from '../../po-detail'
@@ -117,10 +118,16 @@ export default function PoSendPage() {
     setBrokenCount(json.po?.status === 'active'
       ? ((json.items ?? []) as { order_item_id: string | null; order_item_canceled?: boolean }[]).filter(it => !it.order_item_id || it.order_item_canceled).length
       : 0)
-    setTo(prev => prev || (json.po?.email_to ?? ''))
+    // 구매 요청 발주서는 받는 메일 = 자사 메일 (2026-12-03 실무자 회의)
+    setTo(prev => prev || (json.po?.is_request ? REQUEST_PO_EMAIL : (json.po?.email_to ?? '')))
     const ps = await loadPresets()
     // 기본 프리셋 자동 적용 (아직 작성 전일 때만)
-    if (json.form) {
+    if (json.form && json.po?.is_request) {
+      // 구매 요청 — 제목 '[구매요청] 주문번호 · 고객 · 품목' (2026-12-03 사용자 확정)
+      const v = poMailVars(json.form, json.order?.order_no ?? null)
+      setSubject(s => s || fillMailTemplate(REQUEST_MAIL_SUBJECT, v))
+      setMailBody(b => b || fillMailTemplate(REQUEST_MAIL_BODY, v))
+    } else if (json.form) {
       const def = ps.find(p => p.is_default) ?? ps[0]
       if (def) {
         const v = poMailVars(json.form, json.order?.order_no ?? null)
@@ -184,10 +191,8 @@ export default function PoSendPage() {
 
   const manualSent = async () => {
     const ok = await patch({ action: 'manual_sent' },
-      po?.is_request
-        ? (po?.sent_at ? '보고 기록을 지금 시각으로 다시 남길까요?' : '사내 서버에 구매 요청을 올린 것으로 기록할까요?')
-        : (po?.sent_at ? '발송 기록을 지금 시각으로 다시 남길까요?' : '수동 발송(메일 외 방법)으로 기록할까요?'))
-    if (ok) { setNotice(po?.is_request ? '보고 올림으로 기록되었습니다.' : '수동 발송으로 기록되었습니다.'); await load() }
+      po?.sent_at ? '발송 기록을 지금 시각으로 다시 남길까요?' : '수동 발송(메일 외 방법)으로 기록할까요?')
+    if (ok) { setNotice('수동 발송으로 기록되었습니다.'); await load() }
   }
 
   const cancelPo = async () => {
@@ -251,8 +256,8 @@ export default function PoSendPage() {
         {po.status === 'canceled'
           ? badge('bg-slate-100 text-slate-500', '취소됨')
           : po.sent_at
-            ? badge('bg-emerald-100 text-emerald-700', po.is_request ? '보고 올림' : po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
-            : badge('bg-amber-100 text-amber-800', po.is_request ? '보고 전' : '미발송')}
+            ? badge('bg-emerald-100 text-emerald-700', po.is_request ? '자사 메일 발송됨' : po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
+            : badge('bg-amber-100 text-amber-800', '미발송')}
         {active && (
           <button onClick={cancelPo} disabled={busy}
             className={btnCls('danger', 'md', 'ml-auto')}>발주 취소</button>
@@ -383,8 +388,8 @@ export default function PoSendPage() {
       {/* 구매 요청(온라인 구매 품목) 안내 — 업체에 보내지 않고 엑셀을 사내 서버에 올린 뒤 '보고 올림 기록' (2026-12-03 사용자 결정) */}
       {po.is_request && (
         <div className="mt-3 px-4 py-3 bg-violet-50 border border-violet-200 rounded-xl text-sm text-violet-800">
-          <b>구매 요청 발주서</b>입니다 — 온라인 구매 품목이라 업체에 메일로 보내지 않습니다. 엑셀을 내려받아 사내 서버에 올린 뒤 아래 <b>&lsquo;보고 올림 기록&rsquo;</b>을 누르세요.
-          주문의 발주 상태는 발주서를 만든 시점에 이미 완료로 봅니다.
+          <b>구매 요청 발주서</b>입니다 — 매입처에 보내지 않고 <b>자사 메일({REQUEST_PO_EMAIL})</b>로 발송합니다(받는 메일 · 제목이 채워져 있음).
+          자사 메일로 온 발주서를 공용 네트워크 폴더에 올려 구매 요청하세요. 발송해야 주문이 발주완료가 됩니다.
         </div>
       )}
 
@@ -449,8 +454,11 @@ export default function PoSendPage() {
               className="px-4 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-40">
               {busy ? '처리 중...' : po.sent_at && po.send_method === 'email' ? '메일 재발송' : '메일 발송'}
             </button>
-            <button onClick={manualSent} disabled={busy}
-              className={btnCls(po.is_request ? 'primary' : 'secondary', 'md')}>{po.is_request ? '보고 올림 기록' : '수동 발송 기록'}</button>
+            {/* 구매 요청은 자사 메일 발송으로만 끝 — 수동 기록은 기록 누락의 통로라 두지 않음 (2026-12-03 실무자 회의) */}
+            {!po.is_request && (
+              <button onClick={manualSent} disabled={busy}
+                className={btnCls('secondary', 'md')}>수동 발송 기록</button>
+            )}
             <span className="text-xs text-slate-500">발송하면 실제 발송된 제목·본문·첨부 파일명이 이력으로 남습니다</span>
           </div>
         )}

@@ -13,7 +13,7 @@ import { getPeriodRange } from '@/lib/period-presets'
 
 interface Row {
   id: string
-  is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
+  is_request?: boolean   // 구매 요청 — 매입처 대신 자사 메일로 발송 (2026-12-03)
   po_no: string
   order_id: string
   vendor_name: string
@@ -67,10 +67,15 @@ export default function PurchaseHistoryPage() {
   const sendBadge = (r: Row) => {
     if (r.status === 'canceled')
       return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-500">취소됨</span>
-    if (r.is_request)   // 구매 요청 — '발송' 대신 '보고'
-      return r.sent_at
-        ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">보고 올림</span>
-        : <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">보고 전</span>
+    if (r.is_request)   // 구매 요청 — 자사 메일로 발송 (2026-12-03 실무자 회의)
+      return (
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full border text-xs bg-violet-50 text-violet-700 border-violet-200">구매 요청</span>
+          {r.sent_at
+            ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">자사 메일 발송</span>
+            : <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">미발송</span>}
+        </span>
+      )
     if (r.sent_at)
       return (
         <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">

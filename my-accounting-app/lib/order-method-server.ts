@@ -43,7 +43,7 @@ export const METHOD_ITEM_COLS = [
   'id, order_id, is_canceled, is_prepayment, is_vip, product_id, purchase_alias_id, purchase_vendor_name, item_name',
 ]
 
-/** 주문 품목 id 중 '온라인 구매'로 판정되는 것 — 발주서가 구매 요청(사내 보고)용인지 가릴 때 (2026-12-03 사용자 결정 (가)) */
+/** 주문 품목 id 중 구매 요청 방법(온라인 구매 · 발주서 없이 주문)으로 판정되는 것 — 발주서가 구매 요청(자사 메일 발송)용인지 가릴 때 (2026-12-03) */
 export async function onlineItemIds(admin: SupabaseClient, itemIds: string[]): Promise<Set<string>> {
   const out = new Set<string>()
   const ids = Array.from(new Set(itemIds.filter(Boolean)))
@@ -60,11 +60,11 @@ export async function onlineItemIds(admin: SupabaseClient, itemIds: string[]): P
     }
   }
   const ctx = await loadMethodContext(admin, rows)
-  for (const r of rows) if (resolveMethod(r, ctx).method === 'online') out.add(r.id)
+  for (const r of rows) { const m = resolveMethod(r, ctx).method; if (m === 'online' || m === 'direct') out.add(r.id) }   // 구매 요청 방법(2026-12-03 — 발주서 없이 주문 포함)
   return out
 }
 
-/** 발주서가 '구매 요청'(온라인 구매 품목만 담김)인지 — 업체 발송 대신 사내 보고. 담긴 품목이 없으면 false */
+/** 발주서가 '구매 요청'(온라인 구매 · 발주서 없이 주문 품목만 담김)인지 — 매입처 대신 자사 메일로 발송. 담긴 품목이 없으면 false */
 export async function isRequestPo(admin: SupabaseClient, orderItemIds: (string | null)[]): Promise<boolean> {
   const ids = orderItemIds.filter(Boolean) as string[]
   if (!ids.length) return false
