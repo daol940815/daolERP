@@ -113,6 +113,7 @@ export default function StatusTab({ reloadKey = 0 }: { reloadKey?: number }) {
                       <td className="py-1.5 px-2 text-left whitespace-nowrap">
                         <span className="font-semibold">{r.name}</span>
                         {!r.has_login && <span className="ml-1 text-xs px-1.5 rounded-full bg-slate-100 text-slate-600">계정 없음</span>}
+                        {r.resign_date && <span className="ml-1 text-xs px-1.5 rounded-full bg-amber-100 text-amber-800" title="퇴사일 — 정산은 계정 관리 › 퇴사 처리">퇴사 {r.resign_date.slice(5).replace('-', '/')}</span>}
                       </td>
                       <td className="py-1.5 px-2 text-slate-600">{r.position ?? ''}</td>
                       <td className="py-1.5 px-2 text-slate-600">{r.hire_date ?? '-'}</td>

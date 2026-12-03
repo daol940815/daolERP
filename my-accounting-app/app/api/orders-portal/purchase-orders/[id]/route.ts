@@ -190,6 +190,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   if (body.action === 'manual_sent') {
     if (po.status !== 'active') return NextResponse.json({ error: '취소된 발주서입니다.' }, { status: 400 })
+    // 구매 요청 발주서는 자사 메일 발송으로만 — 수동 기록은 받지 않는다 (2026-12-03 실무자 회의: 발송 기록 누락 차단)
+    {
+      const { data: pis } = await admin.from('erp_purchase_order_items').select('order_item_id').eq('po_id', po.id)
+      if (await isRequestPo(admin, (pis ?? []).map(x => x.order_item_id as string | null))) {
+        return NextResponse.json({ error: '구매 요청 발주서는 자사 메일로 발송해야 합니다(수동 발송 기록 불가).' }, { status: 400 })
+      }
+    }
     const { error } = await admin.from('erp_purchase_orders').update({
       send_method: 'manual', sent_at: new Date().toISOString(),
       sent_by: me.employeeId ?? null, send_error: null,

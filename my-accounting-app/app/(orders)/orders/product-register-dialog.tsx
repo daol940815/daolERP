@@ -151,7 +151,7 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
             <NumInput value={f.loose_shipping_fee ? f.loose_shipping_fee.toLocaleString('ko-KR') : ''} onChange={e => set({ loose_shipping_fee: toInt(e.target.value) })} placeholder="0" className={`${cls} ${num} ${pre(false)}`} /></div>
           <div><label className={label}>메모</label>
             <input value={f.memo} onChange={e => set({ memo: e.target.value })} className={`${cls} ${pre(false)}`} /></div>
-          <div><label className={label} title="발주서 = 발주서로 주문 · 온라인 구매(스마트스토어 · 쿠팡) · 발주서 없이 주문(전화 · 문자) = 주문 상세에서 완료 체크 · 발주 없음 = 서비스 · 조정">주문 방법</label>
+          <div><label className={label} title="발주서 = 매입처에 발주서 발송 · 온라인 구매(스마트스토어 · 쿠팡) · 발주서 없이 주문(전화 · 문자) = 구매 요청 발주서를 자사 메일로 발송 · 발주 없음 = 서비스 · 조정">주문 방법</label>
             <select value={f.order_method} onChange={e => set({ order_method: e.target.value as OrderMethod })} className={`${cls} ${pre(false)}`}>
               {ORDER_METHODS.map(m => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
             </select></div>

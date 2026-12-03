@@ -3,8 +3,8 @@
 //
 // 주문 품목 한 줄이 '무엇으로 끝나는지'를 한 곳에서 정한다 — 발주 상태(주문 목록 · 상담 완료) · 주문 상세 발주 칸이 같이 쓴다.
 //   po     발주서 — 유효 발주서에 담기면 끝
-//   online 온라인 구매(스마트스토어 · 쿠팡) — '구매 완료' 체크로 끝
-//   direct 발주서 없이 주문(전화 · 문자 · 카톡) — '주문 완료' 체크로 끝
+//   online 온라인 구매(스마트스토어 · 쿠팡) — 발주서(구매 요청)를 자사 메일로 발송하면 끝 (2026-12-03, 아래 완료 기준)
+//   direct 발주서 없이 주문(전화 · 문자 · 카톡) — 매입처에 발주서는 안 보내지만 구매 요청 발주서를 자사 메일로 발송하면 끝 (2026-12-03)
 //   none   발주 없음 — 자동으로 끝 (VIP 서비스 · 조정 줄 · 사무실 재고 출고 · 경비성)
 //   fee    비용 품목(품목 관리 '비용 품목' 체크) — 판정에서 빠짐, 발주서에 함께 넣는 것은 선택 (2026-11-27 규칙 유지)
 //
@@ -70,11 +70,27 @@ export function resolveMethod(it: MethodItem, ctx: MethodContext): { method: Eff
   return { method: 'po', source: prod ? 'product' : 'default' }
 }
 
-/** 이 줄이 끝났는지 — po는 유효 발주서에 담김, online · direct는 완료 체크, none · fee는 처음부터 끝 */
-export function isDone(method: EffectiveMethod, opts: { inPo: boolean; boughtAt?: string | null }): boolean {
-  if (method === 'po') return opts.inPo
-  if (method === 'online' || method === 'direct') return !!opts.boughtAt || opts.inPo
-  return true
+// 완료 기준 (2026-12-03 실무자 회의 · 사용자 결정 "발송까지 해야 완료"):
+//  발주서 · 온라인 구매 · 발주서 없이 주문 모두 발주서를 만들고 **발송**까지 해야 끝.
+//  매입처에 보내는 발주서 = 메일 발송 또는 수동 발송 기록, 매입처에 보내지 않는 발주서(구매 요청) = 자사 메일(REQUEST_PO_EMAIL) 발송.
+//  예외: 이전에 '완료' 체크(bought_at)로 끝낸 줄은 그대로 끝(1001 · 1002 정리분).
+export const REQUEST_PO_EMAIL = 'daol825@naver.com'   // 구매 요청 발주서 받는 자사 메일 (2026-12-03 사용자 지정)
+/** 구매 요청 메일 제목 · 본문 틀 ({변수}는 lib/po-form.ts poMailVars) — 자사 메일함에서 구매 요청을 바로 가리게 (2026-12-03 사용자 확정) */
+export const REQUEST_MAIL_SUBJECT = '[구매요청] {주문번호} · {주문처} · {상품명}'
+export const REQUEST_MAIL_BODY = '구매 요청 발주서입니다(매입처에 보내지 않음 — 공용 네트워크 폴더에 올려 구매 요청).\n\n주문번호: {주문번호}\n주문처: {주문처}\n구매처: {매입처명}\n품목:\n{품목목록}\n합계: {합계금액}원\n담당: {발주담당자}'
+/** 매입처에 보내지 않는(구매 요청) 방법 — 발주서는 자사 메일로 발송 */
+export const isRequestMethod = (m: EffectiveMethod) => m === 'online' || m === 'direct'
+
+export type LineStage = 'todo' | 'unsent' | 'done'
+/** 줄 단계 — todo 발주서 없음 / unsent 발주서에 담겼지만 아직 안 보냄 / done 끝 */
+export function lineStage(method: EffectiveMethod, opts: { inPo: boolean; poSent?: boolean; boughtAt?: string | null }): LineStage {
+  if (!needsAction(method)) return 'done'
+  if (isRequestMethod(method) && opts.boughtAt) return 'done'
+  if (!opts.inPo) return 'todo'
+  return opts.poSent ? 'done' : 'unsent'
 }
+/** 이 줄이 끝났는지 (lineStage === 'done') */
+export const isDone = (method: EffectiveMethod, opts: { inPo: boolean; poSent?: boolean; boughtAt?: string | null }) =>
+  lineStage(method, opts) === 'done'
 /** 할 일이 있는 줄인지(발주 상태 분모) — none · fee는 아님 */
 export const needsAction = (m: EffectiveMethod) => m === 'po' || m === 'online' || m === 'direct'
