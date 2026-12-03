@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 퇴사 처리</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 200px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; letter-spacing: .05em; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side .cnt { float: right; font-size: 10px; background: #f59e0b; color: #fff; border-radius: 999px; padding: 0 6px; font-weight: 700; }
+  .main { padding: 16px 18px; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi .l { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi .h { font-size: 11px; color: #64748b; margin-top: 1px; }
+  .kpi.new { outline: 1px dashed #f59e0b; outline-offset: 2px; }
+  .kpi.amber .v { color: #d97706; } .kpi.gray .v { color: #64748b; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.lg { padding: 6px 14px; font-size: 12.5px; border-radius: 8px; }
+  .btn.r { color: #dc2626; border-color: #fecaca; }
+  .btn.off { color: #cbd5e1; border-color: #e2e8f0; }
+  .btn.new { outline: 1px dashed #f59e0b; outline-offset: 1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 11px; color: #334155; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; }
+  td { padding: 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  tr.leaving td { background: #fffbeb; }
+  tr.gone td { color: #94a3b8; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .muted { color: #94a3b8; font-size: 11px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .b-ok { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-gray { background: #f1f5f9; color: #64748b; } .b-red { background: #fee2e2; color: #dc2626; }
+  .modal-bg { background: rgba(15,23,42,.35); border-radius: 12px; padding: 28px; display: flex; justify-content: center; }
+  .modal { background: #fff; border-radius: 12px; width: 880px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
+  .modal h3 { font-size: 16px; font-weight: 700; }
+  .modal .desc { font-size: 12.5px; color: #475569; margin: 2px 0 12px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 14px; }
+  .steps span { flex: 1; text-align: center; font-size: 12px; padding: 6px; border-radius: 8px; background: #f1f5f9; color: #64748b; font-weight: 600; }
+  .steps span.on { background: #0f172a; color: #fff; }
+  .steps span.done { background: #dcfce7; color: #166534; }
+  .sec { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .sec h4 { font-size: 13px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .f { display: grid; grid-template-columns: 110px 1fr 110px 1fr; gap: 8px 12px; align-items: center; font-size: 12.5px; }
+  .f label { color: #334155; font-weight: 600; }
+  .inp { border: 1px solid #94a3b8; border-radius: 7px; padding: 5px 9px; font-size: 12px; color: #0f172a; background: #fff; display: inline-block; min-width: 140px; }
+  .inp.sel { background: #eff6ff; }
+  .inp.auto { background: #f1f5f9; color: #475569; }
+  .chk { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; font-size: 12.5px; }
+  .chk:last-child { border-bottom: 0; }
+  .chk .box { width: 14px; height: 14px; border: 1px solid #94a3b8; border-radius: 3px; margin-top: 2px; flex: none; }
+  .chk .box.on { background: #0f172a; border-color: #0f172a; }
+  .chk .what { flex: 1; }
+  .chk .due { font-variant-numeric: tabular-nums; white-space: nowrap; color: #b45309; font-weight: 600; font-size: 12px; }
+  .warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-top: 8px; line-height: 1.7; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .box { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.8; }
+  .box h4 { font-size: 13px; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>요청 (2026-12-03)</b> — 퇴사자가 생겼을 때 처리하는 기능. 지금은 계정 관리의 "비활성화"뿐이라 퇴사일을 남길 곳이 없고, 연차 정산 · 담당 거래처 · 업무 요청 정리를 사람이 기억해야 하며,
+  "삭제"를 누르면 근태 · 휴가 · 연차 원장 · 업무일지 · 담당 이력이 함께 지워진다(법정 보존 3년 서류 포함).<br>
+  예시 직원 "홍길동 대리"와 숫자는 가상입니다. 마이그레이션 번호는 <b>210</b>(209는 연차 입사일 기준 전환용으로 비워 둠).
+</div>
+
+<div class="note ask">
+  <b>확인할 것</b> — 답이 없으면 각 항목의 "시안 기준"으로 구현합니다.<br>
+  <b>A. 퇴사 예정 등록과 로그인</b> — 시안 기준: 퇴사일을 미리 등록해 두면 <b>퇴사일 당일까지 로그인 가능, 다음 날부터 자동 차단</b>(아르바이트 근무 종료일과 같은 방식). 목록에 "퇴사 예정 D-n".
+  인사 · 총무가 정리를 마치고 "퇴사 확정"을 누르면 재직 목록에서 빠진다(비활성).<br>
+  <b>B. 담당 거래처 넘기기</b> — 시안 기준: 퇴사 처리 창에서 넘겨받을 직원을 골라 <b>한 번에 이관</b>(기존 배정은 퇴사일로 종료하고 새 배정 시작 — 담당 이력 보존). 거래처마다 다르게 넘길 수도 있다.<br>
+  <b>C. 연차 정산</b> — 시안 기준: <b>일수만</b> 계산하고 금액(통상임금 × 일수)은 계산하지 않는다. 급여는 아직 ERP 밖(세무사 · 급여 담당).
+  회계연도 기준 차액(입사일 기준 누적과 비교)은 2025년 이전 부여 기록이 없어서 <b>과거 부여 합계를 손으로 넣는 칸</b>을 둔다.<br>
+  <b>D. 삭제 제한</b> — 시안 기준: 근태 · 휴가 · 연차 · 업무일지 · 담당 배정 중 하나라도 기록이 있으면 <b>삭제 버튼을 막고 퇴사 처리만</b>. 기록 없는 계정(잘못 만든 계정)만 삭제. 묶음 삭제도 같은 규칙.<br>
+  <b>E. 노무 체크리스트</b> — 시안 기준: 금품 청산(퇴사 후 14일) · 4대보험 상실 신고(다음 달 15일) 등 <b>기한을 자동으로 계산해 보여 주고 체크만</b> 남긴다(ERP가 신고하지 않음). 기한 3일 전부터 인사 · 총무 알림.
+</div>
+
+<h2>1. 계정 관리 목록 <small>재직 → 퇴사 예정 → 퇴사(비활성) 순</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">daolERP</div>
+    <div class="g">인사 · 총무</div>
+    <a class="on">계정 관리 <span class="cnt">1</span></a><a>근태 현황</a><a>연차 내역</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head"><h1>계정 관리</h1><span style="margin-left:auto"></span><span class="btn lg">+ 직원 등록</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">재직</div><div class="v">17</div><div class="h">로그인 계정 14 · 계정 없음 3</div></div>
+      <div class="kpi amber new"><div class="l">퇴사 예정</div><div class="v">1</div><div class="h">홍길동 12/31 · 정리 2건 남음</div></div>
+      <div class="kpi amber new"><div class="l">정산 기한 임박</div><div class="v">0</div><div class="h">금품 청산 · 4대보험 신고 3일 안</div></div>
+      <div class="kpi gray new"><div class="l">퇴사</div><div class="v">2</div><div class="h">기록 보존 중 (3년)</div></div>
+    </div>
+    <table>
+      <tr><th>이름</th><th>팀 · 직함</th><th>입사일</th><th>로그인</th><th>상태</th><th style="text-align:right">조작</th></tr>
+      <tr><td><b>옥광일</b></td><td>영업팀 · 대표</td><td class="num" style="text-align:left">2018-01-01</td><td>okki</td><td><span class="badge b-ok">재직</span></td>
+        <td style="text-align:right"><span class="btn">수정</span> <span class="btn">권한</span> <span class="btn new">퇴사 처리</span> <span class="btn off" title="근태 · 휴가 기록이 있어 삭제할 수 없습니다">삭제</span></td></tr>
+      <tr class="leaving"><td><b>홍길동</b> <span class="muted">(가상)</span></td><td>영업지원팀 · 대리</td><td class="num" style="text-align:left">2022-09-01</td><td>hong</td>
+        <td><span class="badge b-amber">퇴사 예정 12/31 · D-28</span> <span class="muted">정리 2건 남음</span></td>
+        <td style="text-align:right"><span class="btn p">퇴사 처리 계속</span> <span class="btn">예정 취소</span></td></tr>
+      <tr><td><b>새직원</b></td><td>영업지원팀 · 사원</td><td class="num" style="text-align:left">-</td><td>new01</td><td><span class="badge b-ok">재직</span></td>
+        <td style="text-align:right"><span class="btn">수정</span> <span class="btn">권한</span> <span class="btn">퇴사 처리</span> <span class="btn r">삭제</span> <span class="muted">기록 없음</span></td></tr>
+      <tr class="gone"><td><b>이지원</b></td><td>-</td><td class="num" style="text-align:left">…</td><td>-</td><td><span class="badge b-gray">퇴사 2026-10-31</span></td>
+        <td style="text-align:right"><span class="btn">퇴사 기록 보기</span></td></tr>
+    </table>
+    <p class="muted" style="margin-top:8px">퇴사 처리 버튼은 인사 · 총무 수정 권한자에게만. 삭제는 기록 없는 계정만 열린다(D). 퇴사자는 목록 맨 아래, 기록은 그대로 남는다.</p>
+  </div>
+</div>
+
+<h2>2. 퇴사 처리 창 — ① 퇴사 정보 <small>[퇴사 처리]를 누르면</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <h3>퇴사 처리 — 홍길동 대리 (가상)</h3>
+    <div class="desc">영업지원팀 · 입사 2022-09-01 · 근속 4년 3개월. 단계마다 저장되고, 중간에 닫아도 이어서 할 수 있습니다.</div>
+    <div class="steps"><span class="on">① 퇴사 정보</span><span>② 연차 정산</span><span>③ 업무 정리</span><span>④ 노무 체크</span></div>
+    <div class="sec">
+      <div class="f">
+        <label>퇴사일</label><span class="inp">2026-12-31</span>
+        <label>마지막 근무일</label><span class="inp">2026-12-31</span>
+        <label>퇴사 사유</label><span class="inp sel">자발적 퇴사 (개인 사정) ▾</span>
+        <label>사직서 접수일</label><span class="inp">2026-12-01</span>
+        <label>메모</label><span class="inp" style="grid-column: span 3; min-width: 0">이직</span>
+      </div>
+      <div class="warn">퇴사일 다음 날(2027-01-01)부터 로그인이 자동으로 막힙니다(A). 그 전까지는 평소처럼 쓰고, 목록에는 "퇴사 예정"으로 보입니다.
+        사유는 이직확인서(실업급여) 작성에 쓰입니다 — 자발적 · 권고사직 · 계약 만료 · 정년 · 기타.</div>
+    </div>
+    <div style="text-align:right"><span class="btn lg">닫기</span> <span class="btn p lg">저장하고 다음</span></div>
+  </div>
+</div>
+
+<h2>3. ② 연차 정산 <small>퇴사일 기준 · 일수만 (C)</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <h3>퇴사 처리 — 홍길동 대리 (가상)</h3>
+    <div class="steps"><span class="done">① 퇴사 정보</span><span class="on">② 연차 정산</span><span>③ 업무 정리</span><span>④ 노무 체크</span></div>
+    <div class="sec">
+      <h4>2026년 연차 (회계연도) — 퇴사일 2026-12-31 기준</h4>
+      <table>
+        <tr><th>구분</th><th class="num">부여</th><th class="num">사용 (승인)</th><th class="num">남음</th><th>처리</th></tr>
+        <tr><td>기본 연차</td><td class="num">16</td><td class="num">14</td><td class="num"><b>2</b></td><td>미사용 연차 수당</td></tr>
+        <tr><td>보상 연차 (주말근무 등)</td><td class="num">1.5</td><td class="num">0</td><td class="num"><b>1.5</b></td><td>미사용 수당 (보상휴가 — 사용 촉진으로 없앨 수 없음)</td></tr>
+        <tr><td>초과 사용</td><td class="num">-</td><td class="num">-</td><td class="num">0</td><td class="muted">있으면 공제 근거(취업규칙 · 본인 동의) 확인</td></tr>
+      </table>
+      <div class="warn">퇴사일 뒤로 잡힌 휴가 1건(2027-01-05 연차 · 승인)이 있습니다 — ③ 업무 정리에서 취소됩니다. 결재 중인 신청 0건.</div>
+    </div>
+    <div class="sec">
+      <h4>입사일 기준 누적과 대조 <span class="badge b-amber">회계연도 기준 회사 — 퇴사 시 차액 정산</span></h4>
+      <table>
+        <tr><th>기준</th><th class="num">입사 ~ 퇴사 발생 합계</th><th>근거</th></tr>
+        <tr><td>입사일 기준 (법정)</td><td class="num"><b>73</b></td><td>1년 미만 월 11 + 2023-09 15 + 2024-09 15 + 2025-09 16 + 2026-09 16 — 입사일 · 퇴사일로 자동 계산</td></tr>
+        <tr><td>회계연도 기준 (실제 부여)</td><td class="num"><b>62</b></td><td>2026년 16(ERP) + <span class="inp" style="min-width:60px">46</span> 2025년 이전 부여 합계 (손 입력 — 옛 연차 엑셀에서)</td></tr>
+        <tr><td><b>차액</b></td><td class="num" style="color:#dc2626"><b>11</b></td><td>회계연도 기준으로 덜 받은 일수 → 미사용 수당에 더해 정산</td></tr>
+      </table>
+      <div class="warn">2025년 이전 부여 기록은 ERP에 없습니다(2026년부터 이관). 옛 엑셀이 없으면 이 칸을 비워 두고 "확인 필요"로 남깁니다. 금액은 계산하지 않습니다 — 일수만 급여 담당에게 넘깁니다.</div>
+    </div>
+    <div class="sec" style="background:#f8fafc">
+      <h4>정산 요약 (급여 담당에게 넘길 숫자)</h4>
+      <div style="font-size:13px">미사용 기본 <b>2</b> + 보상 <b>1.5</b> + 회계연도 차액 <b>11</b> = <b style="font-size:15px">14.5일</b> 수당 대상 · 공제 0일
+        <span class="btn" style="margin-left:8px">정산표 엑셀 내려받기</span></div>
+      <p class="muted" style="margin-top:4px">확정하면 이 숫자가 퇴사 기록에 그대로 남습니다(나중에 연차 원장이 바뀌어도 그대로 — 원본 보존).</p>
+    </div>
+    <div style="text-align:right"><span class="btn lg">이전</span> <span class="btn p lg">저장하고 다음</span></div>
+  </div>
+</div>
+
+<h2>4. ③ 업무 정리 <small>ERP 안에 남은 것 — 퇴사 확정 전에 모두 처리 (B)</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <h3>퇴사 처리 — 홍길동 대리 (가상)</h3>
+    <div class="steps"><span class="done">① 퇴사 정보</span><span class="done">② 연차 정산</span><span class="on">③ 업무 정리</span><span>④ 노무 체크</span></div>
+    <div class="sec">
+      <h4>담당 거래처 12곳 <span class="badge b-amber">넘길 사람 필요</span></h4>
+      <div class="f" style="grid-template-columns: 110px 1fr; margin-bottom:8px">
+        <label>한 번에 넘기기</label><span><span class="inp sel">김보현 주임 ▾</span> <span class="btn p">12곳 모두 넘기기</span> <span class="muted">— 또는 아래에서 거래처마다 고르기</span></span>
+      </div>
+      <table>
+        <tr><th>매출처</th><th>지점</th><th>구분</th><th>넘겨받을 직원</th></tr>
+        <tr><td>예시은행</td><td>강남지점</td><td>주담당</td><td><span class="inp sel">김보현 주임 ▾</span></td></tr>
+        <tr><td>예시은행</td><td>역삼지점</td><td>부담당</td><td><span class="inp sel">(넘기지 않고 배정만 종료) ▾</span></td></tr>
+        <tr><td colspan="4" class="muted">… 10곳 더</td></tr>
+      </table>
+      <p class="muted" style="margin-top:6px">기존 배정은 퇴사일로 끝내고 새 배정을 시작합니다 — 누가 언제까지 담당이었는지 이력이 남습니다. 결제 확인 "내 담당"도 새 담당 기준으로 바뀝니다.</p>
+    </div>
+    <div class="sec">
+      <h4>그 밖에 남은 것</h4>
+      <div class="chk"><span class="box on"></span><span class="what">열린 업무 요청 <b>3건</b>(담당) · 보낸 요청 1건 — <u>업무 요청에서 보기</u></span><span class="due">넘기거나 닫기</span></div>
+      <div class="chk"><span class="box"></span><span class="what">퇴사일 뒤 휴가 <b>1건</b> (2027-01-05 연차) — 확정할 때 자동으로 승인 취소(사유 "퇴사")</span><span class="due">자동</span></div>
+      <div class="chk"><span class="box on"></span><span class="what">휴가 결재 단계 — 없음</span><span class="due">-</span></div>
+      <div class="chk"><span class="box"></span><span class="what">진행 중 상담 · 주문 담당 <b>2건</b> — <u>상담일지에서 보기</u></span><span class="due">담당 변경</span></div>
+      <div class="chk"><span class="box on"></span><span class="what">퇴사일 뒤 일정(관련 인원) 0건</span><span class="due">-</span></div>
+      <div class="chk"><span class="box on"></span><span class="what">마스터 · 권한 — 일반 권한(확정 시 로그인 차단으로 충분)</span><span class="due">-</span></div>
+      <div class="warn">남은 것 2건 — 담당 거래처 넘기기 · 상담 · 주문 담당 변경. 모두 끝나야 ④ 다음의 "퇴사 확정"이 열립니다(남긴 채 확정하려면 사유 입력).</div>
+    </div>
+    <div style="text-align:right"><span class="btn lg">이전</span> <span class="btn p lg">저장하고 다음</span></div>
+  </div>
+</div>
+
+<h2>5. ④ 노무 체크 · 퇴사 확정 <small>기한 자동 계산 · 체크만 기록 (E)</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <h3>퇴사 처리 — 홍길동 대리 (가상)</h3>
+    <div class="steps"><span class="done">① 퇴사 정보</span><span class="done">② 연차 정산</span><span class="done">③ 업무 정리</span><span class="on">④ 노무 체크</span></div>
+    <div class="sec">
+      <h4>법정 처리 — 퇴사일 2026-12-31 기준</h4>
+      <div class="chk"><span class="box on"></span><span class="what">사직서 접수 (2026-12-01)</span><span class="due" style="color:#15803d">완료</span></div>
+      <div class="chk"><span class="box"></span><span class="what">장비 · 법인카드 · 출입증 회수, 퇴직 비밀유지 확인서 받기 (첨부)</span><span class="due">마지막 근무일 12/31</span></div>
+      <div class="chk"><span class="box"></span><span class="what"><b>금품 청산</b> — 마지막 급여 · 퇴직금 · 연차 수당 14.5일분 지급 (근로기준법 36조, 연장은 본인 합의)</span><span class="due">2027-01-14까지</span></div>
+      <div class="chk"><span class="box"></span><span class="what">중도 퇴사 연말정산 · 퇴직소득세 원천징수 · 원천징수영수증 발급 (세무사)</span><span class="due">퇴사 달 급여 때</span></div>
+      <div class="chk"><span class="box"></span><span class="what"><b>4대보험 자격 상실 신고</b> (상실일 2027-01-01)</span><span class="due">2027-02-15까지</span></div>
+      <div class="chk"><span class="box"></span><span class="what">이직확인서 (실업급여 신청 시 요청받으면)</span><span class="due">요청 후 10일 안</span></div>
+      <div class="chk"><span class="box"></span><span class="what">경력 · 사용증명서 (요청 시)</span><span class="due">요청 시</span></div>
+      <div class="chk"><span class="box on"></span><span class="what">기록 보존 — 근로자명부 · 근로계약서 · 임금대장 · 휴가 서류. ERP 기록은 퇴사 후에도 지우지 않음</span><span class="due">2029-12-31까지</span></div>
+      <p class="muted" style="margin-top:6px">ERP가 신고하지는 않습니다. 기한 3일 전부터 인사 · 총무 알림 센터에 "퇴사 정산 기한 임박"으로 뜹니다. 첨부는 공통 첨부 파일 모듈.</p>
+    </div>
+    <div class="sec" style="background:#f8fafc">
+      <h4>퇴사 확정</h4>
+      <div style="font-size:12.5px; line-height:1.8">
+        확정하면: 재직 목록에서 빠짐(비활성) · 퇴사일 다음 날부터 로그인 차단 · 퇴사일 뒤 휴가 승인 취소 · 담당 배정 종료 · 연차 정산 숫자 고정.<br>
+        근태 · 휴가 · 연차 · 업무일지 · 담당 이력은 그대로 남고, 연차 관리 현황에는 그해 "퇴사" 표시로 남습니다.
+        노무 체크는 확정 후에도 계속 체크할 수 있습니다.
+      </div>
+    </div>
+    <div style="text-align:right"><span class="btn lg">이전</span> <span class="btn lg">저장만</span> <span class="btn p lg">퇴사 확정</span></div>
+  </div>
+</div>
+
+<h2>6. 함께 바뀌는 곳</h2>
+<div class="two">
+  <div class="box">
+    <h4>연차 내역 › 연차 관리 › 현황</h4>
+    그해 퇴사자는 표 아래 "퇴사" 묶음으로 남는다(퇴사일 · 정산 일수). 지금은 비활성화하면 현황에서 사라져 정산 숫자를 볼 수 없다.<br>
+    <h4 style="margin-top:8px">알림 센터 (인사 · 총무)</h4>
+    퇴사 예정 정리 남은 것 · 금품 청산 / 4대보험 신고 기한 3일 전 · 퇴사일 지난 미확정 건.
+  </div>
+  <div class="box">
+    <h4>데이터 (210 — 파일만, 실행은 사용자)</h4>
+    employees.<b>resign_date</b>(퇴사일 — 로그인 차단 판정) +
+    <b>employee_resignations</b>(1건 = 퇴사 처리 1회: 퇴사일 · 마지막 근무일 · 사유 · 연차 정산 스냅숏 · 업무 정리 · 노무 체크 · 처리자 · 확정 시각 · 취소).
+    재입사하면 새 행 — 이전 퇴사 기록은 남는다.<br>
+    삭제 제한(D)은 API에서 기록 존재 여부로 판정.
+  </div>
+</div>
+
+</div>
+</body>
+</html>
