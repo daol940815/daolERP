@@ -225,7 +225,13 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
       {step === 3 && (
         <div className="space-y-3">
           <div className="border border-slate-200 rounded-lg p-3">
-            <div className="text-sm font-bold text-slate-900 mb-2">담당 거래처 {ctx.vendors.length}곳 {ctx.vendors.length > 0 && <span className="ml-1 text-xs text-amber-700">넘길 사람 필요</span>}</div>
+            <div className="text-sm font-bold text-slate-900 mb-2 flex items-center gap-1">
+              담당 거래처 {ctx.vendors.length}곳 {ctx.vendors.length > 0 && <span className="ml-1 text-xs text-amber-700">넘길 사람 필요</span>}
+              {ctx.vendors.length > 0 && (
+                // 실무자 협의용 엑셀 — 같은 지점 다른 담당자 · 최근 1년 주문 · 빈 "넘겨받을 직원" 칸 (2026-12-04 사용자 요청). API 주소라 Link 대신 a
+                <a href={`/api/employees/resign/export?employee_id=${employeeId}`} className={btnCls('secondary', 'sm', 'ml-auto')}>엑셀로 내려받기</a>
+              )}
+            </div>
             {ctx.vendors.length === 0 ? <p className="text-sm text-slate-500">현재 담당 거래처가 없습니다.</p> : (
               <>
                 {!ro && (
