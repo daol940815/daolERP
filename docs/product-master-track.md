@@ -246,3 +246,4 @@
   - 구매 요청 발주서(담긴 품목이 모두 온라인 구매, `lib/order-method-server.ts` `isRequestPo` · `onlineItemIds`): 발송 상태를 '보고 전 / 보고 올림'으로, 발주서 화면 안내 +
     '수동 발송 기록' 버튼을 '보고 올림 기록'으로(같은 manual 기록 — DB 변경 없음). 사내 서버 업로드는 엑셀 내려받기 후 직접.
   - 발주서 목록 화면(/orders/purchase)의 상태 문구는 그대로('수동 발송됨'). `npm run build` 통과.
+- 2026-12-03 발주서 목록(/orders/purchase)도 구매 요청 발주서를 '보고 전 / 보고 올림'으로(사용자 요청) — 목록 API가 유효 발주서의 담긴 품목으로 `onlineItemIds` 판정, KPI · 칩 집계는 그대로(미발송 · 발송완료에 포함).
