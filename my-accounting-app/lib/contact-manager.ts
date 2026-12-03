@@ -30,7 +30,7 @@ export interface ContactListRow {
   is_representative: boolean
   vendor_count: number
   ended_note: string | null          // 소속 없음일 때 마지막 소속 표기
-  staff_names: string[]              // 주 상담 직원 (vendor_staff 기준, 주담당 우선)
+  staff_names: string[]              // 주 상담 직원 (vendor_staff 기준, 첫 소속 지점 · 주담당 우선 — 현재 소속 지점 전부)
   daol_staff: string | null          // 고객별 다올 담당 (112 — 첫 활성 배정 기준)
   staff_missing: boolean             // 매출처 활성 배정 중 다올 담당이 빈 곳이 있음 (112 적용 시)
   total_sales: number
@@ -304,7 +304,8 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       vendor_count: active.length,
       ended_note: !active.length && lastEnded
         ? `${vendorName.get(lastEnded.vendor_id) ?? ''} (~${lastEnded.ended_at})` : null,
-      staff_names: first ? (vendorStaff.get(first.vendor_id) ?? []) : [],
+      // 현재 소속 지점 전부의 담당 직원(첫 소속 먼저) — 여러 지점에 걸친 고객도 각 지점 담당의 '담당 고객'으로 걸린다 (2026-12-03)
+      staff_names: Array.from(new Set(active.flatMap(a => vendorStaff.get(a.vendor_id) ?? []))),
       daol_staff: first?.staff_employee_id ? empName.get(first.staff_employee_id) ?? null : null,
       staff_missing: has112 && active.some(a => vendorName.has(a.vendor_id) && !a.staff_employee_id),
       total_sales: stat?.sales ?? 0,

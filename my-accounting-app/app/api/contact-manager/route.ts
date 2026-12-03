@@ -35,7 +35,8 @@ export async function GET(req: NextRequest) {
   }
   // can_edit = 거래처 관리 수정 권한 (등록·배정·연결 버튼 노출용 — 차단은 미들웨어)
   const me = await getCurrentUser()
-  return NextResponse.json({ ...bundle, reviews, can_edit: !!me && can(me, 'customers', 'edit') })
+  // me_name = 로그인 직원 이름 — 화면의 '담당직원: 나'(staff=me) 기본값용 (2026-12-03)
+  return NextResponse.json({ ...bundle, reviews, can_edit: !!me && can(me, 'customers', 'edit'), me_name: me?.employeeId ? me.employeeName ?? null : null })
 }
 
 // POST /api/contact-manager — 담당자 관리 액션 모음

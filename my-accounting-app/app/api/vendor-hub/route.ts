@@ -10,7 +10,7 @@ import { findGroupByName, findVendorByFullName } from '@/lib/vendor-name-check'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-// GET /api/vendor-hub?from=YYYY-MM-DD&to=YYYY-MM-DD[&mine=1]
+// GET /api/vendor-hub?from=YYYY-MM-DD&to=YYYY-MM-DD[&mine=1 — 옛 '내 고객' 호환]
 // 매출처 허브 목록 — 기간 매출·수금·미수·담당·상태. mine=1이면 로그인 직원이 현재
 // 담당(vendor_staff, ended_at IS NULL)인 거래처만 — "내 고객".
 // can_edit = 고객·영업 그룹 수정 권한 (등록·수정·삭제 버튼 노출용 — 실제 차단은 미들웨어).
@@ -28,14 +28,16 @@ export async function GET(req: NextRequest) {
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
   const me = await getCurrentUser()
   const canEdit = !!me && can(me, 'customers', 'edit')
+  // me_name = 로그인 직원 이름 — 화면의 '담당직원: 나'(staff=me) 기본값용 (2026-12-03 '내 고객' 메뉴 폐지)
+  const meName = me?.employeeId ? me.employeeName ?? null : null
   if (sp.get('mine') === '1') {
-    if (!me?.employeeId) return NextResponse.json({ ...result, rows: [], mine: true, mineLinked: false, can_edit: canEdit })
+    if (!me?.employeeId) return NextResponse.json({ ...result, rows: [], mine: true, mineLinked: false, can_edit: canEdit, me_name: meName })
     const { data: vs } = await admin.from('vendor_staff').select('vendor_id')
       .eq('employee_id', me.employeeId).is('ended_at', null)
     const mineIds = new Set((vs ?? []).map(v => v.vendor_id as string))
-    return NextResponse.json({ ...result, rows: result.rows.filter(r => mineIds.has(r.vendor_id)), mine: true, mineLinked: true, can_edit: canEdit })
+    return NextResponse.json({ ...result, rows: result.rows.filter(r => mineIds.has(r.vendor_id)), mine: true, mineLinked: true, can_edit: canEdit, me_name: meName })
   }
-  return NextResponse.json({ ...result, can_edit: canEdit })
+  return NextResponse.json({ ...result, can_edit: canEdit, me_name: meName })
 }
 
 // POST /api/vendor-hub — 신규 매출처 등록 (미들웨어: customers 수정 권한 + 아르바이트 등록 차단)
