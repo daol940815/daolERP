@@ -51,7 +51,7 @@ const stamp = (iso: string) => {
 export function clueOf(r: Pick<PayRecord, 'method' | 'approval_number' | 'card_last4' | 'depositor_name' | 'due_date'>) {
   if (r.method === 'card') return [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}`].filter(Boolean).join(' · ')
   if (r.method === 'transfer') return r.depositor_name ? `입금자 ${r.depositor_name}` : '입금자 미기재'
-  return r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재'
+  return [r.approval_number && `계산서 승인 ${r.approval_number}`, r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재'].filter(Boolean).join(' · ')
 }
 
 export default function PayRecords({ orderId, data, outstanding, onChanged }: {
@@ -118,7 +118,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
   const editing = editId ? data.records.find(r => r.id === editId) ?? null : null
   const majorChanged = !!editing && !!data.cancelable && (
     editing.method !== method || editing.amount !== total
-    || (editing.approval_number ?? '') !== (method === 'card' ? approval : '')
+    || (editing.approval_number ?? '').replace(/\D/g, '') !== (method === 'transfer' ? '' : approval.replace(/\D/g, ''))
     || (editing.card_entry ?? null) !== (method === 'card' ? entry : null)
     || (editing.vat_kind ?? null) !== (method === 'transfer' ? null : vat)
     || editing.orders.length !== Object.values(alloc).filter(v => num(v) > 0).length
@@ -218,7 +218,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
         <div className="mb-3 p-3 rounded-xl border border-slate-400 bg-slate-50">
           <div className="flex gap-1 flex-wrap mb-3">
             {METHODS.map(m => (
-              <button key={m.key} type="button" onClick={() => setMethod(m.key)}
+              <button key={m.key} type="button" onClick={() => { if (m.key !== method) setApproval(''); setMethod(m.key) }}
                 className={`px-3 py-1.5 rounded-lg text-xs border ${method === m.key ? 'bg-slate-900 text-white border-slate-900 font-semibold' : 'bg-white border-slate-400 text-slate-700 hover:bg-slate-50'}`}>
                 {m.label}
               </button>
@@ -265,6 +265,12 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
               <div className="col-span-2">
                 <label className={labelCls}>입금자명</label>
                 <input value={depositor} onChange={e => setDepositor(e.target.value)} placeholder="통장에 찍히는 이름 (모르면 비워 두기)" className={inputCls} />
+              </div>
+            )}
+            {method === 'invoice' && (
+              <div>
+                <label className={labelCls}>계산서 승인번호 (선택)</label>
+                <input value={approval} onChange={e => setApproval(e.target.value.trim())} placeholder="20261201-41000000-12345678" className={inputCls} />
               </div>
             )}
             {method === 'invoice' && (
