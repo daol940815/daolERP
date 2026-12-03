@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
   let rows = result.rows
 
-  // 내 고객 (화면과 동일 — 현재 담당 지정 기준)
+  // mine=1 — 옛 '내 고객' 주소 호환(2026-12-03 메뉴 폐지, 화면은 이제 staff=이름으로 보낸다)
   if (sp.get('mine') === '1') {
     const me = await getCurrentUser()
     if (!me?.employeeId) rows = []
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staff && r.staff_primary !== staff) return false
+    if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
     if (status && r.status !== status) return false
     if (sp.get('vip') === '1' && r.vip_total <= 0) return false
     if (sp.get('outstanding') === '1' && r.outstanding <= 0) return false

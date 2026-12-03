@@ -208,7 +208,7 @@ export default function SalesHubDetailPage() {
       {msg && <div className="fixed top-4 right-4 z-50 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg shadow">{msg}</div>}
 
       <div className="text-xs text-slate-500">
-        <Link href={`/sales-hub?from=${sp.get('from') ?? from}&to=${sp.get('to') ?? to}`} className="hover:underline">매출처 관리</Link>
+        <Link href={`/sales-hub?from=${sp.get('from') ?? from}&to=${sp.get('to') ?? to}${sp.get('staff') ? `&staff=${encodeURIComponent(sp.get('staff')!)}` : ''}`} className="hover:underline">매출처 관리</Link>
         {' > '}<b className="text-slate-800">{data.vendor.name}</b>
       </div>
 

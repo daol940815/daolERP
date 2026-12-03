@@ -4,7 +4,7 @@
 // 탭: 담당자 목록 / 담당 공백 거래처 / 미확인 담당자명 정리
 // 상태·상담직원 칩 필터 + KPI 연동. 상태는 전부 자동 판정(수동 상태 없음).
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { contactLabel } from '@/lib/contact-label'
 import CustomerKpiTiles, { matchCategory, OTYPE_META } from '../_components/CustomerKpiTiles'
@@ -54,6 +54,7 @@ interface Bundle {
   reviews?: ReviewRow[]
   staff_options: string[]; migration105: boolean
   can_edit?: boolean   // 거래처 관리 수정 권한 — 등록·배정·연결 버튼 노출 (2026-10-01)
+  me_name?: string | null   // 로그인 직원 이름 — ?staff=me 기본값용 (2026-12-03)
 }
 
 const REVIEW_META: Record<ReviewRow['event_type'], { label: string; cls: string; desc: string }> = {
@@ -104,14 +105,32 @@ export default function ContactManagerPage() {
   const showMsg = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 6000) }
   const canEdit = !!bundle?.can_edit
 
+  const urlStaffApplied = useRef(false)
   const load = useCallback(async () => {
     setLoading(true)
     const res = await fetch('/api/contact-manager')
     const json = await res.json()
-    if (res.ok) setBundle(json)
+    if (res.ok) {
+      setBundle(json)
+      // 주소의 ?staff=<이름|me> 를 처음 한 번만 적용 (2026-12-03 — 내 대시보드 '담당 고객' 카드 = 담당직원 나, lib/my-customers.ts)
+      if (!urlStaffApplied.current) {
+        urlStaffApplied.current = true
+        const want = new URLSearchParams(window.location.search).get('staff')
+        if (want === 'me') setStaffFilter(json.me_name ?? 'all')
+        else if (want) setStaffFilter(want)
+      }
+    }
     else showMsg(`조회 실패: ${json.error ?? '알 수 없는 오류'}`)
     setLoading(false)
   }, [])
+  // 상담 직원 필터를 주소에 남긴다 — 고객 상세에 갔다가 뒤로 와도 그대로
+  useEffect(() => {
+    if (!urlStaffApplied.current) return
+    const p = new URLSearchParams(window.location.search)
+    if (staffFilter !== 'all') p.set('staff', staffFilter); else p.delete('staff')
+    const url = `${window.location.pathname}${p.toString() ? `?${p}` : ''}`
+    if (window.location.pathname + window.location.search !== url) window.history.replaceState(window.history.state, '', url)
+  }, [staffFilter])
   useEffect(() => { load() }, [load])
   useEffect(() => { setPage(1) }, [search, statusFilter, staffFilter, tab])
 
@@ -177,7 +196,12 @@ export default function ContactManagerPage() {
 
   const totalPages = Math.max(Math.ceil(filtered.length / PAGE_SIZE), 1)
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-  const staffChips = bundle ? bundle.staff_options.slice(0, staffMore ? undefined : 6) : []
+  const staffChips = useMemo(() => {
+    if (!bundle) return []
+    const shown = bundle.staff_options.slice(0, staffMore ? undefined : 6)
+    // 주소로 고른 직원이 접힌 쪽에 있어도 칩이 보이게
+    return staffFilter !== 'all' && !shown.includes(staffFilter) ? [...shown, staffFilter] : shown
+  }, [bundle, staffMore, staffFilter])
 
   // 후임 지정: 이름으로 기존 담당자 검색 (클라이언트에서 bundle.contacts 활용)
   const gapCandidates = useMemo(() => {
@@ -328,7 +352,7 @@ export default function ContactManagerPage() {
             {staffChips.map(n => (
               <button key={n} onClick={() => setStaffFilter(staffFilter === n ? 'all' : n)}
                 className={chipCls(staffFilter === n)}>
-                {n}
+                {n}{n === bundle.me_name ? ' (나)' : ''}
               </button>
             ))}
             {bundle.staff_options.length > 6 && (

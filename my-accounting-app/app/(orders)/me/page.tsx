@@ -6,6 +6,7 @@ import { kstTime, LEAVE_TYPE_LABEL, LEAVE_STATUS_LABEL, type LeaveType, type Lea
 import { TodoPanel } from '@/components/layout/NotificationCenter'
 import type { NotifData } from '@/lib/notifications'
 import { useNotifRefresh } from '@/lib/use-notif-refresh'
+import { MY_BRANCHES_HREF, MY_CUSTOMERS_HREF } from '@/lib/my-customers'
 
 // 내 대시보드 (직원 개인화면 홈)
 // 본인 관련 정보만 모아 보여준다 — 이번 달 내 주문 · 미수 · 담당 거래처 ·
@@ -32,6 +33,7 @@ interface Data {
   today: string
   summary: Summary | null
   summaryError: string | null
+  myCustomers?: { branches: number; customers: number } | null   // 담당 지점 · 담당 고객 수 (2026-12-03)
   recentOrders: {
     id: string; order_no: string | null; order_date: string
     customer: string; total_amount: number; outstanding_amount: number
@@ -122,12 +124,18 @@ export default function MyDashboardPage() {
       value: `${o.branch_month.cnt}건`,
       sub: `${won(o.branch_month.total)}원${o.branch_month.outstanding > 0 ? ` · 미수 ${won(o.branch_month.outstanding)}원` : ''}`,
     }] : []),
+    // 담당 지점 · 담당 고객 (2026-12-03 사용자 결정 — '내 고객' 메뉴 폐지, 카드 2개로 나눠 매출처 관리 (지점) · (고객)을 담당직원 = 나로 연다)
+    // 거래처 관리 권한이 없으면 내 정보 › 내 업무 요약(담당 지점 · 담당 고객 표)으로 (2026-10-05)
     {
-      // 거래처 관리 권한자는 내 고객 목록으로, 없으면 내 정보 › 내 업무 요약(담당 거래처 표)으로 (2026-10-05)
-      label: '담당 거래처', href: data.me.canCustomers ? '/sales-hub?mine=1' : '/me/profile?tab=work',
-      value: s ? `${s.vendor_cnt}곳` : '-',
+      label: '담당 지점', href: data.me.canCustomers ? MY_BRANCHES_HREF : '/me/profile?tab=work',
+      value: data.myCustomers ? `${data.myCustomers.branches}곳` : s ? `${s.vendor_cnt}곳` : '-',
       sub: s && s.consult_month.order_cnt > 0 ? `이번 달 상담 주문 ${s.consult_month.order_cnt}건` : null,
     },
+    ...(data.myCustomers ? [{
+      label: '담당 고객', href: data.me.canCustomers ? MY_CUSTOMERS_HREF : '/me/profile?tab=work',
+      value: `${data.myCustomers.customers}명`,
+      sub: null,
+    }] : []),
     // 올해 연차 (207 연차 관리와 같은 계산 — 부여 원장이 있는 직원만, 2026-11-19)
     ...(data.leaveBalance ? [{
       label: `${data.leaveBalance.year}년 남은 연차`, href: '/hr/leaves?kpi=mine',
