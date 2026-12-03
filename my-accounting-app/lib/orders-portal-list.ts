@@ -1,3 +1,4 @@
+import { loadNewBranchOrderIds } from '@/lib/new-branch'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from './user-role'
 import { fetchAllRows } from './fetch-all-rows'
@@ -63,6 +64,7 @@ export interface OrderListFilter {
   prepayOnly?: boolean
   vipOnly?: boolean          // 품명 'VIP' 품목이 있는 주문 (2026-11-09)
   invoiceOnly?: boolean
+  newBranchOnly?: boolean    // 신규 지점의 첫 주문만 (2026-12-03, lib/new-branch.ts)
   mine?: MineFilter          // all|journal(내 상담일지 건)|counselor(내 상담자 건)|handled(내 주문처리 건)
   reply?: string | null      // all|wait|my_wait|my_req_wait|to_me|unable — 완료 회신 (515)
 }
@@ -79,6 +81,7 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
     prepayOnly: sp.get('prepay') === '1',
     vipOnly: sp.get('vip') === '1',
     invoiceOnly: sp.get('invoice') === '1',
+    newBranchOnly: sp.get('new_branch') === '1',
     mine: parseMine(sp.get('mine')),
     reply: sp.get('reply') ?? 'all',
   }
@@ -207,7 +210,7 @@ export async function loadFilteredOrders(
   admin: SupabaseClient,
   me: CurrentUser,
   f: OrderListFilter,
-): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
+): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
   // 1) 기간 필터로 주문 로드 (나머지 필터는 메모리) — 511 미적용이면 기존 컬럼으로 폴백
   const baseCols = 'id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, outstanding_amount, collect_status, source, memo, created_at, counselor_employee_id, created_by_employee_id, consultation_id, contact_id'
   const loadBase = (cols: string) => fetchAllRows<OrderListRow>((pf, pt) => {
@@ -243,7 +246,7 @@ export async function loadFilteredOrders(
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
-  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult] = await Promise.all([
+  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, newBranchIds] = await Promise.all([
     fetchAllRows<{ order_id: string }>((pf, pt) =>
       admin.from('erp_order_items').select('order_id').eq('is_prepayment', true).range(pf, pt),
     ),
@@ -263,6 +266,7 @@ export async function loadFilteredOrders(
           admin.from('erp_order_items').select('order_id').eq('channel', me.employeeName as string).range(pf, pt),
         )
       : Promise.resolve({ data: [] as { order_id: string }[] }),
+    loadNewBranchOrderIds(admin),   // 신규 지점 첫 주문 (2026-12-03)
   ])
   const prepayIds = new Set('error' in prepayResult ? [] : prepayResult.data.map(r => r.order_id))
   const vipIds = new Set('error' in vipResult ? [] : vipResult.data.map(r => r.order_id))
@@ -308,6 +312,7 @@ export async function loadFilteredOrders(
     if (f.prepayOnly && !prepayIds.has(o.id)) return false
     if (f.vipOnly && !vipIds.has(o.id)) return false
     if (f.invoiceOnly && !invoiceIds.has(o.id)) return false
+    if (f.newBranchOnly && !newBranchIds.has(o.id)) return false
     return true
   })
 
@@ -385,7 +390,7 @@ export async function loadFilteredOrders(
       ? (a.order_date < b.order_date ? 1 : -1)
       : (a.created_at < b.created_at ? 1 : -1))
 
-  return { filtered, prepayIds, vipIds, invoiceIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
+  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
 }
 
 export interface MineCounts { journal: number; counselor: number; handled: number }
