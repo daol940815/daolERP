@@ -97,6 +97,55 @@ function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: I
   }
   return { linked: same, kinds, kind_diff: !!vat && same === 0 && other !== 0, other_kind: other }
 }
+// 계산서 발행 기록마다 연결된 계산서 몫 (2026-12-03, D261202-019 — 선결제 2,100,000을 같은 구분 기록 3건(610,000 · 640,000 · 750,000)으로 나눠 발행)
+// 주문 · 구분별 연결 계산서 금액을 그 주문의 계산서 발행 기록들(취소 줄 뺀 주문별 금액)에 결제일 · 입력순으로 채워 나눈다.
+//   기록 구분과 같은 계산서 → 구분 모름 계산서 순으로 쓴다(구분 미기재 기록은 아무 구분이나). 다 나누고 남는 계산서는 그 구분 마지막 기록에 붙여 "기록과 다름"으로 드러낸다.
+async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[], amt: InvKindAmt): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const ids = Array.from(new Set(orderIds))
+  if (!ids.length) return out
+  const links: { record_id: string; order_id: string; amount: number }[] = []
+  for (const ch of chunk(ids, 150)) {
+    const { data } = await admin.from('order_payment_record_orders').select('record_id, order_id, amount').in('order_id', ch)
+    links.push(...((data ?? []) as typeof links).map(l => ({ ...l, amount: Number(l.amount) })))
+  }
+  const recInfo = new Map<string, { vat: RecVat | null; pay_date: string; created_at: string }>()
+  for (const ch of chunk(Array.from(new Set(links.map(l => l.record_id))), 150)) {
+    let r = await admin.from('order_payment_records').select('id, vat_kind, pay_date, created_at').eq('method', 'invoice').in('id', ch)
+    if (r.error) r = await admin.from('order_payment_records').select('id, pay_date, created_at').eq('method', 'invoice').in('id', ch) as unknown as typeof r
+    for (const x of r.data ?? []) recInfo.set(x.id as string, { vat: ((x as { vat_kind?: RecVat | null }).vat_kind ?? null), pay_date: String(x.pay_date), created_at: String(x.created_at) })
+  }
+  const net = await netRecordLinks(admin, links.filter(l => recInfo.has(l.record_id)))
+  const byOrder = new Map<string, typeof net>()
+  for (const l of net) { const a = byOrder.get(l.order_id) ?? []; a.push(l); byOrder.set(l.order_id, a) }
+  for (const [orderId, ls] of Array.from(byOrder)) {
+    const pool = new Map(amt.get(orderId) ?? [])
+    const order = ls.slice().sort((a, b) => {
+      const x = recInfo.get(a.record_id)!, y = recInfo.get(b.record_id)!
+      return x.pay_date.localeCompare(y.pay_date) || x.created_at.localeCompare(y.created_at)
+    })
+    const lastOfKind = new Map<string, string>()
+    for (const l of order) {
+      const vat = recInfo.get(l.record_id)!.vat
+      const keys: (RecVat | 'unknown')[] = vat ? [vat, 'unknown'] : ['taxable', 'exempt', 'unknown']
+      let need = l.amount, got = 0
+      for (const k of keys) {
+        const have = pool.get(k) ?? 0
+        const take = Math.min(have, need); if (take <= 0) continue
+        pool.set(k, have - take); need -= take; got += take
+      }
+      out.set(l.record_id, (out.get(l.record_id) ?? 0) + got)
+      lastOfKind.set(vat ?? 'any', l.record_id)
+    }
+    // 남는 계산서 → 그 구분 마지막 기록에 붙인다(계산서가 기록보다 많음)
+    for (const [k, left] of Array.from(pool)) {
+      if (left === 0) continue
+      const rid = (k !== 'unknown' ? lastOfKind.get(k) : undefined) ?? lastOfKind.get('any') ?? Array.from(lastOfKind.values()).pop()
+      if (rid) out.set(rid, (out.get(rid) ?? 0) + left)
+    }
+  }
+  return out
+}
 const vatSetLabel = (s: Set<RecVat>) => Array.from(s).map(v => REC_VAT_LABEL[v]).join(' · ')
 const KIND_FIX = '기록을 잘못 적었으면 입력자가 주문 상세에서 기록을 고치고, 결제(발행)가 잘못됐으면 취소 후 다시 해야 합니다.'
 const kindBlockMsg = (rec: Partial<PayKind>, srcLabel: string, src: Partial<PayKind>) =>
@@ -746,6 +795,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
   const invOrderIds = Array.from(new Set(recs.filter(r => r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))))
 
   const invKindAmt = await loadInvoiceKindAmounts(admin, invOrderIds)
+  const invShare = await loadRecordInvoiceShare(admin, invOrderIds, invKindAmt)
 
   const staffOf = await loadVendorStaff(admin, vendorIds)
   const today = kstToday()
@@ -753,7 +803,8 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     ...r, staff_ids: r.vendor_id ? staffOf.get(r.vendor_id)?.ids ?? [] : [], staff_names: r.vendor_id ? staffOf.get(r.vendor_id)?.names ?? [] : [], vendor_name: r.vendor_id ? vendorName.get(r.vendor_id) ?? null : null,
     state: opts.state, candidates: [], flag: null, wait_days: Math.max(0, dayDiff(today, r.pay_date)),
     // 계산서 금액 · 구분은 이 기록의 구분과 같은 계산서만 본다(2026-12-02 — 한 주문을 과세 · 면세 기록으로 나눈 경우)
-    invoice_linked: r.method === 'invoice' ? invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invKindAmt).linked : null,
+    // 같은 주문 · 같은 구분 기록이 여럿이면 연결 계산서를 기록별로 나눈 몫(2026-12-03)
+    invoice_linked: r.method === 'invoice' ? (invShare.get(r.id) ?? 0) : null,
     matched: [], mine: !!opts.meId && r.created_by === opts.meId,
     ...(r.method === 'invoice' ? (() => {
       const f = invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invKindAmt)
