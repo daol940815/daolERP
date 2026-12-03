@@ -44,8 +44,28 @@ const workRequestRule: OwnerRule = {
   canDelete: async (me, att) => !!me.isMaster || (!!me.employeeId && att.uploaded_by === me.employeeId),
 }
 
+// ── 프로젝트 (1600, docs/project-track.md) — 보기 전 직원 · 붙이기 참여자(담당 · 참여 인원 · 만든 사람) · 지우기 올린 사람 · 담당 · 마스터 ──
+async function loadProjectRole(admin: SupabaseClient, me: CurrentUser, id: string): Promise<{ exists: boolean; participant: boolean; manager: boolean }> {
+  const { data: p } = await admin.from('projects').select('id, owner_id, created_by').eq('id', id).is('deleted_at', null).maybeSingle()
+  if (!p) return { exists: false, participant: false, manager: false }
+  const manager = !!me.employeeId && (p.owner_id === me.employeeId || p.created_by === me.employeeId)
+  if (manager) return { exists: true, participant: true, manager }
+  if (!me.employeeId) return { exists: true, participant: false, manager: false }
+  const { data: m } = await admin.from('project_members').select('employee_id').eq('project_id', id).eq('employee_id', me.employeeId).maybeSingle()
+  return { exists: true, participant: !!m, manager: false }
+}
+const projectRule: OwnerRule = {
+  canView: async (_me, id, admin) => (await admin.from('projects').select('id').eq('id', id).is('deleted_at', null).maybeSingle()).data !== null,
+  canAdd: async (me, id, admin) => { const r = await loadProjectRole(admin, me, id); return r.exists && (r.participant || !!me.isMaster) },
+  canDelete: async (me, att, admin) => {
+    if (me.isMaster || (!!me.employeeId && att.uploaded_by === me.employeeId)) return true
+    return !!att.owner_id && (await loadProjectRole(admin, me, att.owner_id)).manager
+  },
+}
+
 export const ATTACHMENT_OWNERS: Record<string, OwnerRule> = {
   work_request: workRequestRule,
+  project: projectRule,
 }
 
 // 저장 API 가 원본(업무 요청 등)을 만든 직후 호출 — 작성 중 올린 임시 파일을 그 건에 연결한다. 본인이 올린 것만.

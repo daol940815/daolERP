@@ -43,6 +43,7 @@ export const MENU: MenuGroup[] = [
     { label: '내 대시보드', href: '/me', exact: true },
     { label: '업무 요청', href: '/me/requests' },
     { label: '내 일정', href: '/me/schedule' },   // 직접 등록 일정 + 회사 일정 + 내 휴가 (스케줄러 1500, 2026-11-30)   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
+    { label: '프로젝트 내역', href: '/me/projects' },   // 행사 등 주문이 아닌 일 — 원본 연결로 돈 합산 · 진행 기록 · 이전 회차 (1600, 2026-12-03)
     { label: '내 정보', href: '/me/profile' },   // 기본 정보 / 계정(비밀번호) / 내 업무 요약 / 알림 설정 (2026-10-01 · 2026-11-03)
     { label: '도움말', href: '/me/help' },   // 전체 도움말 목록 + 질문하기 (도움말 트랙, 2026-11-03). 화면별 패널은 AreaShell 의 HelpLauncher
     // '내 고객'(/sales-hub?mine=1) 메뉴는 2026-12-03 폐지 — 매출처 관리와 같은 화면인데 이름이 달라 헷갈림(사용자 결정).
