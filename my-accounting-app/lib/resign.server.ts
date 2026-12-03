@@ -1,0 +1,113 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { kstToday } from '@/lib/attendance'
+import { computeBalance } from '@/lib/leave-balance'
+import { loadBalanceData } from '@/lib/leave-balance.server'
+import { settle, type ResignRecord, type ResignSettlement } from '@/lib/resign'
+
+// 퇴사 처리 서버 조회 (210). 규칙은 lib/resign.ts. 210 미적용이면 ready=false.
+
+export const RESIGN_HINT = '퇴사 처리는 210_employee_resignations.sql 실행 후 사용할 수 있습니다. 인사 · 총무 담당(ERP 총괄)에게 실행을 요청하세요.'
+
+export interface ResignEmp {
+  id: string; name: string; team: string | null; position: string | null
+  hire_date: string | null; resign_date: string | null; is_active: boolean
+  leave_approve_level: number | null; auth_user_id: string | null
+}
+
+export interface ResignContext {
+  ready: boolean
+  employee: ResignEmp
+  record: ResignRecord | null          // 진행 중(draft) 또는 가장 최근 기록
+  settlement: ResignSettlement | null  // 지금 계산한 정산 (확정본은 record.settlement)
+  vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean; started_at: string | null }[]
+  requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
+  futureLeaves: { id: string; leave_type: string; start_date: string; end_date: string; status: string }[]
+  consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
+}
+
+const OPEN_REQ = ['requested', 'accepted', 'in_progress', 'done_reported']
+const OPEN_ASSIGNEE = ['invited', 'accepted', 'in_progress']
+
+export async function loadResignContext(admin: SupabaseClient, employeeId: string, resignDateOverride?: string | null): Promise<ResignContext | { error: string; status: number }> {
+  const e = await admin.from('employees')
+    .select('id, name, team, position, hire_date, resign_date, is_active, leave_approve_level, auth_user_id').eq('id', employeeId).maybeSingle()
+  if (e.error) return { error: e.error.message.includes('resign_date') ? RESIGN_HINT : e.error.message, status: e.error.message.includes('resign_date') ? 409 : 500 }
+  if (!e.data) return { error: '직원을 찾을 수 없습니다.', status: 404 }
+  const emp = e.data as ResignEmp
+
+  const rec = await admin.from('employee_resignations')
+    .select('*, confirmer:employees!employee_resignations_confirmed_by_fkey(name)')
+    .eq('employee_id', employeeId).neq('status', 'canceled').order('created_at', { ascending: false }).limit(1)
+  if (rec.error) return { error: RESIGN_HINT, status: 409 }
+  const raw = (rec.data ?? [])[0] as (ResignRecord & { confirmer?: { name: string } | null }) | undefined
+  const record = raw ? { ...raw, past_grant_total: raw.past_grant_total == null ? null : Number(raw.past_grant_total), confirmed_by_name: raw.confirmer?.name ?? null } : null
+
+  const resignDate = resignDateOverride || record?.resign_date || emp.resign_date || null
+  const year = Number((resignDate ?? kstToday()).slice(0, 4))
+
+  const [vs, asg, sent, fl, cs, grants, bd] = await Promise.all([
+    admin.from('vendor_staff').select('id, vendor_id, is_primary, started_at, vendor:vendors(name)').eq('employee_id', employeeId).is('ended_at', null),
+    admin.from('work_request_assignees').select('status, request:work_requests(id, title, status)').eq('employee_id', employeeId).in('status', OPEN_ASSIGNEE),
+    admin.from('work_requests').select('id, title, status').eq('requester_id', employeeId).in('status', OPEN_REQ).limit(200),
+    resignDate
+      ? admin.from('attendance_leaves').select('id, leave_type, start_date, end_date, status').eq('employee_id', employeeId)
+        .in('status', ['requested', 'approved']).gt('start_date', resignDate).order('start_date')
+      : Promise.resolve({ data: [], error: null }),
+    admin.from('erp_consultations').select('id, bank_name, branch_name, consult_date').eq('employee_id', employeeId)
+      .eq('status', '진행중').is('deleted_at', null).order('consult_date', { ascending: false }).limit(200),
+    admin.from('attendance_leave_grants').select('days, kind, status').eq('employee_id', employeeId).eq('status', 'active').in('kind', ['base', 'adjust']),
+    loadBalanceData(admin, year, [employeeId]),
+  ])
+
+  type VS = { id: string; vendor_id: string; is_primary: boolean; started_at: string | null; vendor: { name: string } | { name: string }[] | null }
+  const one = <T,>(v: T | T[] | null | undefined) => (Array.isArray(v) ? v[0] : v) ?? null
+  const vendors = ((vs.data ?? []) as VS[]).map(v => ({
+    assignment_id: v.id, vendor_id: v.vendor_id, vendor_name: one(v.vendor)?.name ?? '(이름 없음)', is_primary: v.is_primary, started_at: v.started_at,
+  })).sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.vendor_name.localeCompare(b.vendor_name, 'ko'))
+
+  type AR = { status: string; request: { id: string; title: string; status: string } | { id: string; title: string; status: string }[] | null }
+  const requests: ResignContext['requests'] = []
+  for (const a of (asg.data ?? []) as AR[]) {
+    const r = one(a.request)
+    if (r && OPEN_REQ.includes(r.status)) requests.push({ id: r.id, title: r.title, status: r.status, role: 'assignee' })
+  }
+  for (const r of (sent.data ?? []) as { id: string; title: string; status: string }[]) {
+    if (!requests.some(x => x.id === r.id)) requests.push({ ...r, role: 'requester' })
+  }
+
+  // 연차 정산 — 퇴사일 이후 시작 휴가는 빼고 계산 (확정 시 승인 취소됨)
+  let settlement: ResignSettlement | null = null
+  if (bd.ready && resignDate) {
+    const leaves = bd.leaves.filter(l => l.employee_id === employeeId && l.start_date <= resignDate)
+    const b = computeBalance({ year, grants: bd.grants.filter(g => g.employee_id === employeeId), leaves, holidays: bd.holidays })
+    const erpGrantTotal = ((grants.data ?? []) as { days: number }[]).reduce((s, g) => s + Number(g.days), 0)
+    settlement = settle({ year, balance: b, hireDate: emp.hire_date, resignDate, erpGrantTotal, pastGrantTotal: record?.past_grant_total ?? null })
+  }
+
+  return {
+    ready: true, employee: emp, record, settlement, vendors, requests,
+    futureLeaves: (fl.data ?? []) as ResignContext['futureLeaves'],
+    consultations: (cs.data ?? []) as ResignContext['consultations'],
+  }
+}
+
+/** 퇴사 확정 후 퇴사일이 지난 직원을 비활성 + 로그인 차단으로 넘긴다 (크론 없이 계정 관리 · 알림 조회 때 실행).
+ *  확정 전(draft)이면 비활성으로 넘기지 않는다 — 로그인은 resign_date 로 이미 막히고, 알림에 "퇴사일 지남 · 미확정"으로 뜬다. */
+export async function sweepResigned(admin: SupabaseClient): Promise<number> {
+  const today = kstToday()
+  const { data, error } = await admin.from('employees').select('id, auth_user_id, resign_date')
+    .eq('is_active', true).not('resign_date', 'is', null).lt('resign_date', today)
+  if (error || !data?.length) return 0
+  const ids = (data as { id: string }[]).map(e => e.id)
+  const { data: done } = await admin.from('employee_resignations').select('employee_id').in('employee_id', ids).eq('status', 'done')
+  const doneIds = new Set(((done ?? []) as { employee_id: string }[]).map(d => d.employee_id))
+  let n = 0
+  for (const e of data as { id: string; auth_user_id: string | null }[]) {
+    if (!doneIds.has(e.id)) continue
+    const { error: uErr } = await admin.from('employees').update({ is_active: false }).eq('id', e.id)
+    if (uErr) continue
+    if (e.auth_user_id) await admin.auth.admin.updateUserById(e.auth_user_id, { ban_duration: '87600h' })
+    n++
+  }
+  return n
+}

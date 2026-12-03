@@ -45,6 +45,9 @@
 
 - 100에서 생성, 103·104에서 확장: `position, phone, email, hire_date, role, auth_user_id, login_id`
   (+ 203 `birth_date` · 204 `leave_approve_level` · 205 `work_phone` 업무용 핸드폰 — 발주서 발주자 연락처 = `work_phone` → 비면 `phone` → 회사 대표번호, 2026-11-05)
+  (+ 210 `resign_date` 퇴사일 — 퇴사일 다음 날부터 로그인 차단, 퇴사 처리 기록 `employee_resignations`, 2026-12-03 구현 · **210 실행 대기**.
+  **업무 기록이 있는 직원은 삭제하지 말 것** — employees 삭제는 근태 · 휴가 · 연차 원장 · 업무일지 · 담당 이력을 CASCADE 로 지운다(법정 보존 3년).
+  퇴사는 계정 관리 › 퇴사 처리(`lib/resign.ts` · `/api/employees/resign`), 삭제 API는 `v_employee_has_records` 로 막는다. 직원 조회에 새 칸을 읽을 때 `select *` 패턴 — 미적용 환경에서 깨지지 않게)
 - **권한(2026-09-29, 109)**: `permissions` JSONB {그룹 8: none|view|edit} + `is_master` +
   `can_approve`·`can_view_salary`·`can_view_payment_info` + `team`·`employment_type`(regular/parttime)·
   `work_start`/`work_end`(아르바이트, 종료일 경과 시 로그인 차단). 판정은 `lib/permissions.ts`

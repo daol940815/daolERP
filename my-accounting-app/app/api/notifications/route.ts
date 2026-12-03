@@ -8,6 +8,8 @@ import { leaveActions, type LeaveStep } from '@/lib/leave-approval'
 import { loadApprovalCtx, loadSteps } from '@/lib/leave-approval.server'
 import { firstTagLabels } from '@/lib/work-requests-server'
 import { loadReplyMap, loadConsultReqMap, REPLY_START, REPLY_LABEL_LONG, type ReplyResult, type ConsultReqRow } from '@/lib/order-reply'
+import { addDays, dueSoon } from '@/lib/resign'
+import { sweepResigned } from '@/lib/resign.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -227,6 +229,29 @@ export async function GET() {
     const rej = rejRes.error ? [] : ((rejRes.data ?? []) as unknown as CR[])
     for (const l of rej.slice(0, 3)) {
       items.push({ key: `leave:cancel_rej:${l.id}`, group: 'info', tone: 'gray', title: '휴가 취소 요청 반려됨', detail: `${per(l)} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}${l.cancel_request_reply ? ` — ${l.cancel_request_reply}` : ''}`, href: '/hr/leaves?kpi=mine', count: 1, at: l.cancel_replied_at })
+    }
+  }
+
+  // 퇴사 처리(210) — 인사 · 총무 수정 권한자: 퇴사일 지남 · 미확정 / 노무 체크 기한 3일 안 · 지남. 210 미적용이면 조용히 건너뜀.
+  // 확정 + 퇴사일 지난 직원은 여기서 비활성으로 넘긴다(크론 없이 — 알림 조회가 1분마다 돈다)
+  if (isHrAdmin(me)) {
+    await sweepResigned(admin).catch(() => 0)
+    const { data: rs, error: rsErr } = await admin.from('employee_resignations')
+      .select('id, employee_id, status, resign_date, last_work_date, letter_date, checklist, updated_at, employees!employee_resignations_employee_id_fkey(name)')
+      .in('status', ['draft', 'done']).gte('resign_date', addDays(today, -120))
+    if (!rsErr) {
+      type RS = { id: string; status: string; resign_date: string; last_work_date: string | null; letter_date: string | null; checklist: Record<string, string>; updated_at: string; employees: { name: string } | { name: string }[] | null }
+      const list = (rs ?? []) as unknown as RS[]
+      const passed = list.filter(r => r.status === 'draft' && r.resign_date < today)
+      if (passed.length) {
+        items.push({ key: 'resign:unconfirmed', group: 'todo', tone: 'red', title: `퇴사일 지남 · 퇴사 처리 미확정 ${passed.length}명`, detail: passed.slice(0, 3).map(r => `${one(r.employees)?.name ?? ''} ${r.resign_date.slice(5)}`).join(' · '), href: '/employees', count: passed.length, at: latest(passed.map(r => r.updated_at)) })
+      }
+      const due = list.map(r => ({ r, d: dueSoon(r, today) })).filter(x => x.d.length)
+      if (due.length) {
+        items.push({ key: 'resign:due', group: 'todo', tone: 'red', title: `퇴사 정산 기한 임박 ${due.length}명`, detail: due.slice(0, 3).map(x => `${one(x.r.employees)?.name ?? ''} ${x.d.map(c => (c.key === 'settle' ? '금품 청산' : '4대보험 신고') + ' ' + (c.due ?? '').slice(5)).join(' · ')}`).join(' / '), href: '/employees', count: due.length, at: latest(due.map(x => x.r.updated_at)) })
+      }
+      const n = passed.length + due.length
+      if (n) { badges['/employees'] = { n, tone: 'amber' }; breakdown.other += n }
     }
   }
 

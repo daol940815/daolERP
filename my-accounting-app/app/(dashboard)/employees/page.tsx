@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { GROUP_KEYS, type Permissions } from '@/lib/permissions'
 import PermissionPanel, { type PermEmp } from './permission-panel'
 import StorageUsageCard from '@/components/attachments/StorageUsageCard'
+import ResignDialog from './resign-dialog'
+import { dDay, resignState } from '@/lib/resign'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 // 계정 관리 (2026-12-01 '직원 · 계정 · 권한'에서 이름 변경) — 인사·총무 수정 권한. 권한 편집은 마스터만
@@ -18,11 +20,18 @@ interface Emp extends PermEmp {
   is_active: boolean
   auth_user_id: string | null
   created_at?: string | null
+  // 퇴사 처리 (210)
+  resign_date?: string | null
+  resign_status?: 'draft' | 'done' | null
+  resign_step?: number | null
+  resign_due?: number            // 노무 체크 기한 3일 안 · 지남 건수
+  has_records?: boolean          // 업무 기록 있음 → 삭제 대신 퇴사 처리
 }
 
-// 목록 순서 (2026-12-01 사용자 요청): 재직 → 비활성, 그 안에서 입사일 오래된 순. 입사일이 없으면 맨 아래에 등록(생성)일 순.
+// 목록 순서 (2026-12-01 사용자 요청): 재직 → 퇴사 예정(210) → 비활성, 그 안에서 입사일 오래된 순. 입사일이 없으면 맨 아래에 등록(생성)일 순.
+const rank = (e: Emp) => (!e.is_active ? 2 : e.resign_date ? 1 : 0)
 const byHire = (a: Emp, b: Emp) =>
-  Number(b.is_active) - Number(a.is_active)
+  rank(a) - rank(b)
   || Number(!a.hire_date) - Number(!b.hire_date)
   || (a.hire_date ?? '').localeCompare(b.hire_date ?? '')
   || (a.created_at ?? '').localeCompare(b.created_at ?? '')
@@ -57,6 +66,9 @@ export default function EmployeesPage() {
   const [meInfo, setMeInfo] = useState<{ employeeId: string | null; isMaster: boolean; canEdit: boolean }>({ employeeId: null, isMaster: false, canEdit: false })
   const [permReady, setPermReady] = useState(true)
   const [permTarget, setPermTarget] = useState<Emp | null>(null)
+  const [resignReady, setResignReady] = useState(false)          // 퇴사 처리(210)
+  const [resignId, setResignId] = useState<string | null>(null)
+  const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 4000) }
 
@@ -67,6 +79,7 @@ export default function EmployeesPage() {
     if (!res.ok) setError(json.error ?? '조회 실패')
     else {
       setRows([...(json.employees as Emp[])].sort(byHire))
+      setResignReady(json.resignReady === true)
       if (json.me) setMeInfo(json.me)
       setPermReady(json.permissionsReady !== false); setBirthdayReady(json.birthdayReady !== false)
       setLeaveLevelReady(json.leaveLevelReady === true); setWorkPhoneReady(json.workPhoneReady === true)
@@ -134,8 +147,10 @@ export default function EmployeesPage() {
     if (n.has(id)) { n.delete(id) } else { n.add(id) }
     return n
   })
-  const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id))
-  const toggleSelectAll = () => setSelected(allSelected ? new Set() : new Set(rows.map(r => r.id)))
+  // 업무 기록이 있는 직원은 삭제 대상에서 뺀다 (210 — 퇴사 처리로)
+  const deletable = rows.filter(r => !(resignReady && r.has_records))
+  const allSelected = deletable.length > 0 && deletable.every(r => selected.has(r.id))
+  const toggleSelectAll = () => setSelected(allSelected ? new Set() : new Set(deletable.map(r => r.id)))
 
   const bulkRemove = async () => {
     if (!selected.size) return
@@ -173,6 +188,30 @@ export default function EmployeesPage() {
 
       {leaveLevelReady && !loading && <LeaveApprovalLine rows={rows} />}
       {meInfo.isMaster && <StorageUsageCard />}
+
+      {resignReady && !loading && (() => {
+        const active = rows.filter(r => r.is_active && !r.resign_date)
+        const leaving = rows.filter(r => r.is_active && r.resign_date)
+        const gone = rows.filter(r => !r.is_active)
+        const due = rows.filter(r => (r.resign_due ?? 0) > 0)
+        const Card = ({ label, value, hint, tone }: { label: string; value: string; hint: string; tone: string }) => (
+          <div className="bg-white border border-slate-300 rounded-xl px-3.5 py-2.5">
+            <div className="text-xs font-bold text-slate-700">{label}</div>
+            <div className={`text-xl font-extrabold tabular-nums ${tone}`}>{value}</div>
+            <div className="text-xs text-slate-500 truncate" title={hint}>{hint}</div>
+          </div>
+        )
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mt-4">
+            <Card label="재직" value={`${active.length}명`} hint={`로그인 계정 ${active.filter(r => r.auth_user_id).length} · 계정 없음 ${active.filter(r => !r.auth_user_id).length}`} tone="text-slate-900" />
+            <Card label="퇴사 예정" value={`${leaving.length}명`} tone="text-amber-600"
+              hint={leaving.map(r => `${r.name} ${r.resign_date?.slice(5).replace('-', '/')}${r.resign_status === 'done' ? ' 확정' : ''}`).join(' · ') || '없음'} />
+            <Card label="정산 기한 임박" value={`${due.length}명`} tone={due.length ? 'text-red-600' : 'text-slate-900'}
+              hint={due.length ? due.map(r => r.name).join(' · ') : '금품 청산 · 4대보험 신고 3일 안'} />
+            <Card label="퇴사 · 비활성" value={`${gone.length}명`} hint="기록 보존 (3년)" tone="text-slate-600" />
+          </div>
+        )
+      })()}
 
       <div className="flex justify-end items-center gap-2 my-4">
         {selected.size > 0 && (
@@ -268,7 +307,8 @@ export default function EmployeesPage() {
               ) : (
                 <tr key={r.id} className={`border-b border-slate-200 ${r.is_active ? '' : 'opacity-45'} ${selected.has(r.id) ? 'bg-red-50/40' : ''}`}>
                   <td className="py-2 px-3">
-                    <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)} />
+                    <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)}
+                      disabled={resignReady && r.has_records} title={resignReady && r.has_records ? '업무 기록이 있어 삭제 대상이 아닙니다' : ''} />
                   </td>
                   <td className="py-2 px-3 font-semibold">{r.name}</td>
                   <td className="py-2 px-3 text-slate-700">{[r.team, r.position].filter(Boolean).join(' · ') || '-'}</td>
@@ -298,9 +338,25 @@ export default function EmployeesPage() {
                   <td className="py-2 px-3 tabular-nums text-slate-600 text-xs">{r.hire_date ?? '-'}</td>
                   <td className="py-2 px-3 tabular-nums text-slate-600 text-xs">{r.birth_date ?? '-'}</td>
                   <td className="py-2 px-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-semibold ${r.is_active ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {r.is_active ? '재직' : '비활성'}
-                    </span>
+                    {(() => {
+                      const st = resignState(r, today)
+                      if (st === 'leaving') return (
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 whitespace-nowrap">
+                          퇴사 예정 {r.resign_date!.slice(5).replace('-', '/')} · D-{dDay(r.resign_date!, today)}{r.resign_status === 'done' ? ' · 확정' : ''}
+                        </span>
+                      )
+                      if (st === 'passed') return (
+                        <span className="px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700 whitespace-nowrap"
+                          title="퇴사일이 지나 로그인은 막혔습니다. 퇴사 처리를 확정하면 비활성으로 넘어갑니다.">
+                          퇴사일 지남 · {r.resign_status === 'done' ? '정리 중' : '미확정'}
+                        </span>
+                      )
+                      return (
+                        <span className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${r.is_active ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'}`}>
+                          {r.is_active ? '재직' : r.resign_date ? `퇴사 ${r.resign_date}` : '비활성'}
+                        </span>
+                      )
+                    })()}
                   </td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
                     <button onClick={() => startEdit(r)} className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">수정</button>
@@ -312,6 +368,28 @@ export default function EmployeesPage() {
                         title="ID는 있으나 로그인 계정이 아직 발급되지 않았습니다"
                         className="text-xs px-2 py-1 border border-amber-300 text-amber-700 rounded mr-1 hover:bg-amber-50">계정 발급</button>
                     ) : null}
+                    {resignReady && meInfo.canEdit && r.is_active && !r.resign_status && (
+                      <button onClick={() => setResignId(r.id)} className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">퇴사 처리</button>
+                    )}
+                    {resignReady && r.resign_status && (
+                      <button onClick={() => setResignId(r.id)}
+                        className={r.is_active && r.resign_status === 'draft' ? btnCls('primary', 'sm', 'mr-1') : 'text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50'}>
+                        {!r.is_active ? '퇴사 기록' : r.resign_status === 'draft' ? `퇴사 처리 계속 (${r.resign_step ?? 1}/4)` : '퇴사 기록 · 체크'}
+                      </button>
+                    )}
+                    {resignReady && meInfo.canEdit && r.is_active && r.resign_status && (
+                      <button disabled={busy} className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50"
+                        onClick={async () => {
+                          const note = window.prompt(`${r.name} 님의 퇴사 예정을 취소합니다(퇴사일 삭제 · 로그인 유지). 사유를 입력하세요:`)
+                          if (!note?.trim()) return
+                          setBusy(true)
+                          const res = await fetch('/api/employees/resign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel_plan', employee_id: r.id, note: note.trim() }) })
+                          const j = await res.json().catch(() => ({}))
+                          setBusy(false)
+                          if (!res.ok) { flash(j.error ?? '실패'); return }
+                          flash('퇴사 예정을 취소했습니다.'); load()
+                        }}>예정 취소</button>
+                    )}
                     <button disabled={busy}
                       onClick={async () => {
                         const act = r.is_active ? 'deactivate' : 'reactivate'
@@ -321,7 +399,8 @@ export default function EmployeesPage() {
                       className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">
                       {r.is_active ? '비활성화' : '재활성화'}
                     </button>
-                    <button onClick={() => remove(r)} disabled={busy}
+                    <button onClick={() => remove(r)} disabled={busy || (resignReady && r.has_records)}
+                      title={resignReady && r.has_records ? '업무 기록(근태 · 휴가 · 연차 · 업무일지 · 담당)이 있어 삭제할 수 없습니다 — 퇴사 처리를 쓰세요' : ''}
                       className={btnCls('danger', 'sm')}>삭제</button>
                   </td>
                 </tr>
@@ -331,6 +410,11 @@ export default function EmployeesPage() {
           </table>
         )}
       </div>
+
+      {resignId && (
+        <ResignDialog employeeId={resignId} onClose={() => { setResignId(null); load() }}
+          onChanged={m => { if (m) flash(m) }} />
+      )}
 
       {permTarget && (
         <PermissionPanel

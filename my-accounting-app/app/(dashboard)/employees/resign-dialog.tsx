@@ -1,0 +1,338 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { Modal } from '@/components/ui/modal'
+import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
+import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
+import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
+
+// 퇴사 처리 창 (210, 2026-12-03 — 시안 docs/mockups/퇴사처리_시안.html)
+// ① 퇴사 정보 → ② 연차 정산(일수만) → ③ 업무 정리(담당 거래처 이관 등) → ④ 노무 체크 · 퇴사 확정. 단계마다 저장, 닫아도 이어서.
+// 확정한 기록은 읽기 전용(노무 체크만 계속). 실제 차단 · 판정은 /api/employees/resign.
+
+interface Ctx {
+  employee: { id: string; name: string; team: string | null; position: string | null; hire_date: string | null; resign_date: string | null; is_active: boolean; leave_approve_level: number | null }
+  record: ResignRecord | null
+  settlement: ResignSettlement | null
+  vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean }[]
+  requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
+  futureLeaves: { id: string; leave_type: LeaveType; start_date: string; end_date: string; status: string }[]
+  consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
+  checklist: CheckItem[]
+  targets: { id: string; name: string; team: string | null; position: string | null }[]
+  today: string
+  can_edit: boolean
+}
+const STEPS = ['퇴사 정보', '연차 정산', '업무 정리', '노무 체크']
+const n1 = (v: number | null | undefined) => (v == null ? '-' : String(Math.round(v * 10) / 10))
+
+export default function ResignDialog({ employeeId, onClose, onChanged }: { employeeId: string; onClose: () => void; onChanged: (msg?: string) => void }) {
+  const [ctx, setCtx] = useState<Ctx | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState(1)
+  const [f, setF] = useState({ resign_date: '', last_work_date: '', reason: 'voluntary' as ResignReason, letter_date: '', memo: '', past_grant_total: '' })
+  const [moveTo, setMoveTo] = useState<Record<string, string>>({})   // assignment_id → 넘겨받을 직원('' = 배정만 종료)
+  const [bulkTo, setBulkTo] = useState('')
+
+  const load = useCallback(async (keepStep = false) => {
+    const res = await fetch(`/api/employees/resign?employee_id=${employeeId}`)
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { setError(json.error ?? '조회 실패'); return }
+    const c = json as Ctx
+    setCtx(c); setError(null)
+    const r = c.record
+    if (r) {
+      setF({
+        resign_date: r.resign_date, last_work_date: r.last_work_date ?? '', reason: r.reason ?? 'voluntary',
+        letter_date: r.letter_date ?? '', memo: r.memo ?? '', past_grant_total: r.past_grant_total == null ? '' : String(r.past_grant_total),
+      })
+      if (!keepStep) setStep(r.status === 'done' ? 4 : Math.min(4, r.step))
+    }
+  }, [employeeId])
+  useEffect(() => { load() }, [load])
+
+  const post = async (body: Record<string, unknown>) => {
+    setBusy(true)
+    const res = await fetch('/api/employees/resign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { setError(json.error ?? '실패'); return { ok: false as const, json } }
+    setError(null); return { ok: true as const, json }
+  }
+
+  const save = async (nextStep: number) => {
+    if (!f.resign_date) { setError('퇴사일을 입력하세요.'); return }
+    const r = await post({ action: 'save', employee_id: employeeId, step: nextStep, ...f, last_work_date: f.last_work_date || f.resign_date })
+    if (!r.ok) return
+    await load(true); setStep(nextStep); onChanged()
+  }
+
+  if (!ctx) {
+    return (
+      <Modal title="퇴사 처리" size="xl" onClose={onClose} footer={<button onClick={onClose} className={btnCls('secondary', 'md')}>닫기</button>}>
+        {error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-slate-500">불러오는 중...</p>}
+      </Modal>
+    )
+  }
+
+  const e = ctx.employee
+  const rec = ctx.record
+  const done = rec?.status === 'done'
+  const ro = done || !ctx.can_edit || !e.is_active
+  const s = done && rec?.settlement ? rec.settlement : ctx.settlement
+  const maxStep = rec ? (done ? 4 : Math.min(4, rec.step)) : 1
+  const leftCount = ctx.vendors.length + ctx.requests.length + ctx.consultations.length + (e.leave_approve_level ? 1 : 0)
+  const nameOf = (id: string) => ctx.targets.find(t => t.id === id)?.name ?? ''
+
+  const transfer = async (items: { assignment_id: string; to_employee_id: string | null }[]) => {
+    const r = await post({ action: 'transfer_vendors', employee_id: employeeId, items })
+    if (r.ok) { await load(true); onChanged(`담당 거래처 ${r.json.ended}곳 정리 (넘김 ${r.json.moved}곳)`) }
+  }
+  const confirm = async () => {
+    if (!window.confirm(`${e.name} 님의 퇴사를 확정할까요?\n퇴사일 ${f.resign_date} 다음 날부터 로그인이 막히고, 퇴사일 뒤 휴가는 취소됩니다. 정산 숫자는 지금 값으로 고정됩니다.`)) return
+    let r = await post({ action: 'confirm', employee_id: employeeId })
+    if (!r.ok && Array.isArray(r.json.left)) {
+      const note = window.prompt(`정리가 남았습니다: ${(r.json.left as string[]).join(' · ')}\n남긴 채 확정하려면 사유를 입력하세요:`)
+      if (!note?.trim()) return
+      r = await post({ action: 'confirm', employee_id: employeeId, override_note: note.trim() })
+    }
+    if (r.ok) { await load(true); onChanged(r.json.deactivated ? '퇴사 확정 — 비활성 처리했습니다.' : `퇴사 확정 — ${f.resign_date} 다음 날부터 로그인이 막힙니다.`) }
+  }
+  const toggleCheck = async (key: string, on: boolean) => {
+    if (!rec) return
+    const r = await post({ action: 'check', record_id: rec.id, key, on })
+    if (r.ok) { await load(true); onChanged() }
+  }
+  const downloadCsv = () => {
+    if (!s) return
+    const lines = [
+      ['항목', '일수'], ['기본 부여', s.base], ['보상 부여', s.comp], ['사용(승인)', s.used],
+      ['남은 기본', s.remainBase], ['남은 보상', s.remainComp], ['초과 사용', s.over],
+      ['입사일 기준 누적(법정)', s.legalTotal], ['회계연도 기준 실제 부여', s.fiscalTotal ?? '확인 필요'], ['차액', s.diff ?? '확인 필요'], ['수당 대상 일수', s.payDays],
+    ]
+    const blob = new Blob(['﻿' + [`${e.name} 퇴사 연차 정산 (퇴사일 ${f.resign_date})`, ...lines.map(l => l.join(','))].join('\n')], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `퇴사정산_${e.name}_${f.resign_date}.csv`; a.click()
+  }
+
+  const footer = (
+    <>
+      <button onClick={onClose} disabled={busy} className={btnCls('secondary', 'md')}>닫기</button>
+      {step > 1 && <button onClick={() => setStep(step - 1)} disabled={busy} className={btnCls('secondary', 'md')}>이전</button>}
+      {!ro && step < 4 && (
+        <button onClick={() => (step === 3 ? save(4) : save(step + 1))} disabled={busy} className={btnCls('primary', 'md')}>저장하고 다음</button>
+      )}
+      {ro && step < 4 && <button onClick={() => setStep(step + 1)} className={btnCls('primary', 'md')}>다음</button>}
+      {!ro && step === 4 && <button onClick={confirm} disabled={busy} className={btnCls('primary', 'md')}>퇴사 확정</button>}
+    </>
+  )
+
+  return (
+    <Modal size="xl" onClose={busy ? undefined : onClose} footer={footer}
+      title={`퇴사 처리 — ${e.name}${e.position ? ` ${e.position}` : ''}`}
+      desc={<>
+        {[e.team, e.hire_date ? `입사 ${e.hire_date}` : '입사일 없음'].filter(Boolean).join(' · ')}
+        {done && <> · <b className="text-green-700">확정됨</b>{rec?.confirmed_by_name ? ` (${rec.confirmed_by_name} · ${rec.confirmed_at?.slice(0, 10)})` : ''}</>}
+        {!done && ' · 단계마다 저장되고, 닫아도 이어서 할 수 있습니다.'}
+      </>}>
+      <div className="flex gap-1.5 mb-3">
+        {STEPS.map((label, i) => {
+          const n = i + 1
+          const can = n <= maxStep || ro
+          return (
+            <button key={n} onClick={() => can && setStep(n)} disabled={!can}
+              className={`flex-1 rounded-lg py-1.5 text-xs font-semibold ${step === n ? 'bg-slate-900 text-white' : n < maxStep || (done && n <= 4) ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-500'}`}>
+              {n} {label}
+            </button>
+          )
+        })}
+      </div>
+      {error && <div className="mb-3 px-3 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
+
+      {step === 1 && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className={labelCls}>퇴사일 *</label>
+              <input type="date" value={f.resign_date} disabled={ro} onChange={ev => setF(x => ({ ...x, resign_date: ev.target.value }))} className={fieldBox()} /></div>
+            <div><label className={labelCls}>마지막 근무일 (비우면 퇴사일)</label>
+              <input type="date" value={f.last_work_date} disabled={ro} onChange={ev => setF(x => ({ ...x, last_work_date: ev.target.value }))} className={fieldBox()} /></div>
+            <div><label className={labelCls}>퇴사 사유</label>
+              <select value={f.reason} disabled={ro} onChange={ev => setF(x => ({ ...x, reason: ev.target.value as ResignReason }))} className={fieldBox({ kind: 'pick' })}>
+                {(Object.keys(RESIGN_REASON_LABEL) as ResignReason[]).map(k => <option key={k} value={k}>{RESIGN_REASON_LABEL[k]}</option>)}
+              </select></div>
+            <div><label className={labelCls}>사직서 접수일</label>
+              <input type="date" value={f.letter_date} disabled={ro} onChange={ev => setF(x => ({ ...x, letter_date: ev.target.value }))} className={fieldBox()} /></div>
+          </div>
+          <div><label className={labelCls}>메모</label>
+            <input value={f.memo} disabled={ro} onChange={ev => setF(x => ({ ...x, memo: ev.target.value }))} className={fieldBox()} /></div>
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            퇴사일 다음 날부터 로그인이 자동으로 막힙니다. 그 전까지는 평소처럼 쓰고, 계정 관리 목록에 &ldquo;퇴사 예정&rdquo;으로 보입니다.
+            사유는 이직확인서(실업급여) 작성에 쓰입니다.
+          </p>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-3">
+          {!s ? <p className="text-sm text-slate-600">연차 부여 원장(207)이 없거나 퇴사일이 없어 정산을 계산하지 못했습니다.</p> : (
+            <>
+              <div className="border border-slate-200 rounded-lg p-3">
+                <div className="text-sm font-bold text-slate-900 mb-2">{s.year}년 연차 — 퇴사일 {f.resign_date} 기준{done ? ' (확정 시점 값)' : ''}</div>
+                <table className="w-full text-sm">
+                  <thead><tr><th className="text-left py-1.5 px-2">구분</th><th className="text-right py-1.5 px-2">부여</th><th className="text-right py-1.5 px-2">남음</th><th className="text-left py-1.5 px-2">처리</th></tr></thead>
+                  <tbody>
+                    <tr className="border-b border-slate-200"><td className="py-1.5 px-2">기본 연차</td><td className="py-1.5 px-2 text-right tabular-nums">{n1(s.base)}</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{n1(s.remainBase)}</td><td className="py-1.5 px-2 text-xs text-slate-600">미사용 연차 수당</td></tr>
+                    <tr className="border-b border-slate-200"><td className="py-1.5 px-2">보상 연차 (주말근무 등)</td><td className="py-1.5 px-2 text-right tabular-nums">{n1(s.comp)}</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{n1(s.remainComp)}</td><td className="py-1.5 px-2 text-xs text-slate-600">미사용 수당 (보상휴가 — 사용 촉진으로 없앨 수 없음)</td></tr>
+                    <tr><td className="py-1.5 px-2">초과 사용</td><td className="py-1.5 px-2 text-right">-</td><td className={`py-1.5 px-2 text-right tabular-nums font-bold ${s.over > 0 ? 'text-red-600' : ''}`}>{n1(s.over)}</td><td className="py-1.5 px-2 text-xs text-slate-600">있으면 공제 근거(취업규칙 · 본인 동의) 확인</td></tr>
+                  </tbody>
+                </table>
+                <p className="text-xs text-slate-500 mt-1">사용 {n1(s.used)}일 — 승인된 연차 · 반차 · 병가, 퇴사일 뒤에 시작하는 휴가는 빼고 계산.</p>
+              </div>
+              <div className="border border-slate-200 rounded-lg p-3">
+                <div className="text-sm font-bold text-slate-900 mb-2">입사일 기준 누적과 대조 <span className="ml-1 text-xs font-semibold text-amber-700">회계연도 기준 회사 — 퇴사 시 차액 정산</span></div>
+                <table className="w-full text-sm">
+                  <tbody>
+                    <tr className="border-b border-slate-200"><td className="py-1.5 px-2 w-48">입사일 기준 (법정)</td><td className="py-1.5 px-2 text-right tabular-nums font-bold w-20">{n1(s.legalTotal)}</td><td className="py-1.5 px-2 text-xs text-slate-600">{s.legalDetail} (개근 가정)</td></tr>
+                    <tr className="border-b border-slate-200"><td className="py-1.5 px-2">회계연도 기준 (실제 부여)</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{s.fiscalTotal == null ? '-' : n1(s.fiscalTotal)}</td>
+                      <td className="py-1.5 px-2 text-xs text-slate-600">
+                        ERP 부여 {n1(s.erpGrantTotal)} + 2025년 이전 부여 합계{' '}
+                        <input value={f.past_grant_total} disabled={ro} inputMode="decimal" placeholder="손 입력"
+                          onChange={ev => setF(x => ({ ...x, past_grant_total: ev.target.value }))} className={fieldBox({ noWidth: true, extra: 'w-24 inline-block' })} />
+                        {!ro && <button onClick={() => save(2)} disabled={busy} className={btnCls('secondary', 'sm', 'ml-1')}>반영</button>}
+                      </td></tr>
+                    <tr><td className="py-1.5 px-2 font-bold">차액</td><td className={`py-1.5 px-2 text-right tabular-nums font-bold ${(s.diff ?? 0) > 0 ? 'text-red-600' : ''}`}>{s.diff == null ? '확인 필요' : n1(s.diff)}</td>
+                      <td className="py-1.5 px-2 text-xs text-slate-600">양수면 회계연도 기준으로 덜 받은 일수 → 수당에 더해 정산</td></tr>
+                  </tbody>
+                </table>
+                <p className="text-xs text-slate-500 mt-1">2025년 이전 부여 기록은 ERP에 없습니다(2026년 이관부터). 옛 연차 엑셀에서 합계를 넣으세요. 없으면 비워 두면 &ldquo;확인 필요&rdquo;로 남습니다.</p>
+              </div>
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex items-center gap-2 flex-wrap">
+                <span>수당 대상: 남은 기본 <b>{n1(s.remainBase)}</b> + 보상 <b>{n1(s.remainComp)}</b>{s.diff != null && s.diff > 0 ? <> + 차액 <b>{n1(s.diff)}</b></> : null} = <b className="text-base">{n1(s.payDays)}일</b>
+                  {s.over > 0 && <span className="text-red-600"> · 초과 {n1(s.over)}일</span>}</span>
+                <button onClick={downloadCsv} className={btnCls('secondary', 'sm', 'ml-auto')}>정산표 내려받기 (CSV)</button>
+              </div>
+              <p className="text-xs text-slate-500">금액은 계산하지 않습니다 — 일수를 급여 담당에게 넘깁니다. 확정하면 이 숫자가 퇴사 기록에 그대로 남습니다.</p>
+            </>
+          )}
+          {!done && ctx.futureLeaves.length > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              퇴사일 뒤로 잡힌 휴가 {ctx.futureLeaves.length}건 — 퇴사 확정 때 자동으로 취소됩니다(사유 &ldquo;퇴사&rdquo;).
+            </p>
+          )}
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-3">
+          <div className="border border-slate-200 rounded-lg p-3">
+            <div className="text-sm font-bold text-slate-900 mb-2">담당 거래처 {ctx.vendors.length}곳 {ctx.vendors.length > 0 && <span className="ml-1 text-xs text-amber-700">넘길 사람 필요</span>}</div>
+            {ctx.vendors.length === 0 ? <p className="text-sm text-slate-500">현재 담당 거래처가 없습니다.</p> : (
+              <>
+                {!ro && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs font-bold text-slate-700">한 번에 넘기기</span>
+                    <select value={bulkTo} onChange={ev => setBulkTo(ev.target.value)} className={fieldBox({ kind: 'pick', noWidth: true, extra: 'w-48' })}>
+                      <option value="">직원 선택</option>
+                      {ctx.targets.map(t => <option key={t.id} value={t.id}>{t.name}{t.position ? ` ${t.position}` : ''}</option>)}
+                    </select>
+                    <button disabled={busy || !bulkTo} className={btnCls('primary', 'sm')}
+                      onClick={() => window.confirm(`담당 거래처 ${ctx.vendors.length}곳을 모두 ${nameOf(bulkTo)} 님에게 넘길까요?`) && transfer(ctx.vendors.map(v => ({ assignment_id: v.assignment_id, to_employee_id: bulkTo })))}>
+                      {ctx.vendors.length}곳 모두 넘기기
+                    </button>
+                    <span className="text-xs text-slate-500">— 또는 아래에서 거래처마다</span>
+                  </div>
+                )}
+                <table className="w-full text-sm">
+                  <thead><tr><th className="text-left py-1.5 px-2">매출처</th><th className="text-left py-1.5 px-2">구분</th><th className="text-left py-1.5 px-2">넘겨받을 직원</th></tr></thead>
+                  <tbody>
+                    {ctx.vendors.map(v => (
+                      <tr key={v.assignment_id} className="border-b border-slate-200">
+                        <td className="py-1.5 px-2">{v.vendor_name}</td>
+                        <td className="py-1.5 px-2 text-xs">{v.is_primary ? '주담당' : '부담당'}</td>
+                        <td className="py-1.5 px-2">
+                          {!ro && (
+                            <div className="flex gap-1">
+                              <select value={moveTo[v.assignment_id] ?? ''} onChange={ev => setMoveTo(m => ({ ...m, [v.assignment_id]: ev.target.value }))}
+                                className={fieldBox({ kind: 'pick', noWidth: true, extra: 'w-48' })}>
+                                <option value="">(넘기지 않고 배정만 종료)</option>
+                                {ctx.targets.map(t => <option key={t.id} value={t.id}>{t.name}{t.position ? ` ${t.position}` : ''}</option>)}
+                              </select>
+                              <button disabled={busy} className={btnCls('secondary', 'sm')}
+                                onClick={() => transfer([{ assignment_id: v.assignment_id, to_employee_id: moveTo[v.assignment_id] || null }])}>적용</button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-xs text-slate-500 mt-1">기존 배정은 퇴사일로 끝내고 새 배정을 시작합니다 — 누가 언제까지 담당이었는지 이력이 남습니다.</p>
+              </>
+            )}
+          </div>
+          <div className="border border-slate-200 rounded-lg p-3 text-sm">
+            <div className="font-bold text-slate-900 mb-1">그 밖에 남은 것</div>
+            <Item ok={!ctx.requests.length} label={`열린 업무 요청 ${ctx.requests.length}건`}
+              hint={ctx.requests.length ? <>{ctx.requests.slice(0, 3).map(r => `${r.role === 'assignee' ? '담당' : '보냄'} · ${r.title}`).join(' / ')}{ctx.requests.length > 3 ? ' …' : ''} — 업무 요청 화면에서 넘기거나 닫기</> : null} />
+            <Item ok label={`퇴사일 뒤 휴가 ${ctx.futureLeaves.length}건`}
+              hint={ctx.futureLeaves.length ? <>{ctx.futureLeaves.map(l => `${l.start_date} ${LEAVE_TYPE_LABEL[l.leave_type] ?? l.leave_type}`).join(' · ')} — 확정 때 자동 취소</> : null} />
+            <Item ok={!ctx.consultations.length} label={`진행 중 상담 ${ctx.consultations.length}건`}
+              hint={ctx.consultations.length ? <><a href="/orders/consultations" className="underline">상담일지</a>에서 담당 변경 또는 종결</> : null} />
+            <Item ok={!e.leave_approve_level} label={e.leave_approve_level ? `휴가 결재 ${e.leave_approve_level}차 권한자` : '휴가 결재 단계 — 없음'}
+              hint={e.leave_approve_level ? '마스터 계정이 계정 관리 › 권한에서 다른 사람에게 지정' : null} />
+            {!done && leftCount > 0 && (
+              <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                남은 것이 있으면 퇴사 확정 때 사유를 입력해야 합니다.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="space-y-3">
+          {!rec ? <p className="text-sm text-slate-600">퇴사 정보를 먼저 저장하세요.</p> : (
+            <div className="border border-slate-200 rounded-lg p-3">
+              <div className="text-sm font-bold text-slate-900 mb-1">법정 처리 — 퇴사일 {rec.resign_date} 기준</div>
+              {ctx.checklist.map(c => {
+                const on = c.auto ? (c.key === 'letter' ? !!rec.letter_date : true) : !!rec.checklist?.[c.key]
+                const soon = !on && dueSoon(rec, ctx.today).some(x => x.key === c.key)
+                return (
+                  <label key={c.key} className="flex items-start gap-2 py-1.5 border-b border-dashed border-slate-200 last:border-0 text-sm">
+                    <input type="checkbox" className="mt-1" checked={on} disabled={c.auto || busy || !ctx.can_edit || rec.status === 'canceled'}
+                      onChange={ev => toggleCheck(c.key, ev.target.checked)} />
+                    <span className="flex-1">{c.label}
+                      {!c.auto && rec.checklist?.[c.key] && <span className="block text-xs text-slate-500">체크 {rec.checklist[c.key].slice(0, 10)} {rec.checklist[c.key].split(' ').slice(1).join(' ')}</span>}
+                    </span>
+                    <span className={`text-xs font-semibold whitespace-nowrap ${on ? 'text-green-700' : soon ? 'text-red-600' : 'text-amber-700'}`}>{on && !c.auto ? '완료' : c.dueText}</span>
+                  </label>
+                )
+              })}
+              <p className="text-xs text-slate-500 mt-2">ERP가 신고하지는 않습니다. 기한 3일 전부터 인사 · 총무 알림에 뜹니다. 확정 후에도 체크할 수 있습니다.</p>
+            </div>
+          )}
+          {!done && rec && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm leading-6">
+              <b>퇴사 확정</b>하면: 퇴사일 다음 날부터 로그인 차단 · 그 뒤 재직 목록에서 빠짐(비활성) · 퇴사일 뒤 휴가 취소 · 연차 정산 숫자 고정.
+              근태 · 휴가 · 연차 · 업무일지 · 담당 이력은 그대로 남습니다.
+              {leftCount > 0 && <span className="block text-amber-700">정리가 {leftCount}건 남아 있습니다 — 확정하려면 사유가 필요합니다.</span>}
+            </div>
+          )}
+          {done && rec?.cleanup && (rec.cleanup as { override_note?: string | null }).override_note && (
+            <p className="text-xs text-slate-600">확정 사유(정리 남김): {(rec.cleanup as { override_note?: string }).override_note}</p>
+          )}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+function Item({ ok, label, hint }: { ok: boolean; label: string; hint?: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 py-1.5 border-b border-dashed border-slate-200 last:border-0">
+      <span className={`mt-0.5 inline-block w-3.5 h-3.5 rounded-sm border flex-none ${ok ? 'bg-slate-900 border-slate-900' : 'border-slate-400'}`} />
+      <span className="flex-1">{label}{hint && <span className="block text-xs text-slate-600">{hint}</span>}</span>
+      <span className={`text-xs font-semibold whitespace-nowrap ${ok ? 'text-slate-500' : 'text-amber-700'}`}>{ok ? '-' : '정리 필요'}</span>
+    </div>
+  )
+}
