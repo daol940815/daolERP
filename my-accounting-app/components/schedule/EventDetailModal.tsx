@@ -3,6 +3,7 @@
 // 일정 상세 창 (스케줄러 1500, 시안 ③) — 일시 · 장소 · 관련 인원 · 메모 · 등록 · 변경 이력 · 알림(보냄/예정/꺼짐)
 // 수정 · 취소 · 삭제는 등록자 + 인사 · 총무 수정 권한자에게만(서버 can_edit). 삭제는 알림이 한 번도 안 나간 일정만(can_delete).
 
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Badge, Button, Field, Input, Select } from '@/components/ui/kit'
@@ -16,6 +17,7 @@ interface Detail {
   push_off: string[]
   changes: { kind: string; changes: Record<string, unknown>; changed_by_name: string | null; changed_at: string }[]
   can_delete: boolean
+  project?: { id: string; name: string } | null   // 프로젝트 일정 (1601)
 }
 
 const CANCEL_REASONS = ['고객사 사정으로 연기', '고객사 사정으로 취소', '내부 일정 변경', '날짜를 다시 잡음(새로 등록)', '기타']
@@ -91,6 +93,10 @@ export default function EventDetailModal({ id, onClose, onChanged, onEdit }: {
       <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-slate-600 font-semibold">구분</dt>
         <dd className="flex gap-1.5"><Badge tone="green">{EVENT_CATEGORY_LABEL[ev.category]}</Badge><Badge>{VISIBILITY_LABEL[ev.visibility]}</Badge></dd>
+        {d.project && <>
+          <dt className="text-slate-600 font-semibold">프로젝트</dt>
+          <dd><Link href={`/me/projects/${d.project.id}?tab=schedule`} className="font-semibold text-violet-700 hover:underline">{d.project.name}</Link></dd>
+        </>}
         <dt className="text-slate-600 font-semibold">일시</dt><dd>{eventWhen(ev, true)}</dd>
         <dt className="text-slate-600 font-semibold">장소</dt><dd>{ev.location ?? <span className="text-slate-400">-</span>}</dd>
         <dt className="text-slate-600 font-semibold">관련 인원</dt>

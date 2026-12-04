@@ -15,17 +15,18 @@ import {
 interface Person { id: string; name: string; position: string | null; team: string | null; employment_type: string | null }
 interface Conflict { employee_id: string; name: string; text: string }
 
-export default function EventFormModal({ initial, date, myId, onClose, onSaved }: {
+export default function EventFormModal({ initial, date, myId, project, onClose, onSaved }: {
   initial?: EventView | null
   date?: string | null
   myId?: string | null
+  project?: { id: string; name: string; attendees: string[] } | null   // 프로젝트 일정(1601) — 새 일정에 프로젝트 · 기본 관련 인원(참여자)
   onClose: () => void
   onSaved: (id?: string) => void
 }) {
   const editing = !!initial
   const [f, setF] = useState(() => ({
     title: initial?.title ?? '',
-    category: (initial?.category ?? 'meeting') as EventCategory,
+    category: (initial?.category ?? (project ? 'company' : 'meeting')) as EventCategory,
     visibility: (initial?.visibility ?? 'all') as EventVisibility,
     start_date: initial?.start_date ?? date ?? '',
     end_date: initial && initial.end_date !== initial.start_date ? initial.end_date : '',
@@ -35,7 +36,8 @@ export default function EventFormModal({ initial, date, myId, onClose, onSaved }
     location: initial?.location ?? '',
     memo: initial?.memo ?? '',
   }))
-  const [att, setAtt] = useState<string[]>(() => initial ? initial.attendees.map(a => a.id) : (myId ? [myId] : []))
+  const [att, setAtt] = useState<string[]>(() => initial ? initial.attendees.map(a => a.id)
+    : Array.from(new Set([...(myId ? [myId] : []), ...(project?.attendees ?? [])])))
   const [people, setPeople] = useState<Person[]>([])
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const [busy, setBusy] = useState(false)
@@ -78,11 +80,12 @@ export default function EventFormModal({ initial, date, myId, onClose, onSaved }
     setBusy(true); setErr(null)
     const res = await fetch('/api/schedule/events', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: editing ? 'update' : 'create', id: initial?.id, ...f, attendees: att }),
+      body: JSON.stringify({ action: editing ? 'update' : 'create', id: initial?.id, ...f, attendees: att, ...(!editing && project ? { project_id: project.id } : {}) }),
     })
     const j = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setErr(j.error ?? '저장 실패'); return }
+    if (j.warning) window.alert(j.warning)
     requestNotifRefresh()
     onSaved(j.id ?? initial?.id)
   }
@@ -99,6 +102,11 @@ export default function EventFormModal({ initial, date, myId, onClose, onSaved }
       </>}>
       <div className="space-y-3">
         {err && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{err}</div>}
+        {project && !editing && (
+          <div className="px-3 py-2 bg-violet-50 border border-violet-200 text-violet-800 text-sm rounded-lg">
+            프로젝트 <b>{project.name}</b> 일정 — 회사 일정(스케줄 · 내 일정)에도 함께 보입니다. 관련 인원은 프로젝트 참여자로 채워 두었습니다.
+          </div>
+        )}
         <Field label="제목" required>
           <Input value={f.title} onChange={e => set('title', e.target.value)} placeholder="예: OO은행 본점 방문" maxLength={200} />
         </Field>

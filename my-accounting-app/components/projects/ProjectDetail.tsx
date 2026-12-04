@@ -1,7 +1,7 @@
 'use client'
 
 // 프로젝트 상세 (1600, 시안 3~5번 — docs/project-track.md)
-// 탭: 진행 기록 · 돈(원본 연결) · 관련 업체 · 할 일 · 파일 · 이전 회차.
+// 탭: 진행 기록 · 금액(원본 연결) · 일정(1601 — 회사 일정과 같은 표) · 관련 업체 · 할 일 · 파일 · 이전 회차.
 // 다른 사람이 기록을 남기면 알림 센터 폴링(60초)이 바뀌면서 이 화면도 다시 읽는다(useNotifRefresh — 자체 폴링 없음).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -19,10 +19,12 @@ import type { RelatedVendor } from '@/lib/projects-server'
 import { KIND_TONE, STATUS_TONE } from '@/components/projects/ProjectsList'
 import ProjectFormModal from '@/components/projects/ProjectFormModal'
 import LinkModal from '@/components/projects/LinkModal'
+import ScheduleTab from '@/components/projects/ScheduleTab'
 
-type Tab = 'posts' | 'money' | 'vendors' | 'todos' | 'files' | 'rounds'
-const TABS: Tab[] = ['posts', 'money', 'vendors', 'todos', 'files', 'rounds']
-const TAB_LABEL: Record<Tab, string> = { posts: '진행 기록', money: '돈', vendors: '관련 업체', todos: '할 일', files: '파일', rounds: '이전 회차' }
+type Tab = 'posts' | 'money' | 'schedule' | 'vendors' | 'todos' | 'files' | 'rounds'
+const TABS: Tab[] = ['posts', 'money', 'schedule', 'vendors', 'todos', 'files', 'rounds']
+// 2026-12-04 사용자: 탭 '돈' → '금액', '일정' 탭 추가(1601)
+const TAB_LABEL: Record<Tab, string> = { posts: '진행 기록', money: '금액', schedule: '일정', vendors: '관련 업체', todos: '할 일', files: '파일', rounds: '이전 회차' }
 
 interface Detail {
   ready: boolean
@@ -82,7 +84,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
   const s = d.summary
   const doneTodos = d.todos.filter(t => t.done_at).length
   const counts: Record<Tab, string | number | null> = {
-    posts: d.posts.length, money: d.lines.length, vendors: d.vendors.filter(v => v.amount || v.payable).length || null,
+    posts: d.posts.length, money: d.lines.length, schedule: null, vendors: d.vendors.filter(v => v.amount || v.payable).length || null,
     todos: d.todos.length ? `${doneTodos}/${d.todos.length}` : null, files: null, rounds: d.rounds.length > 1 ? d.rounds.length : null,
   }
 
@@ -142,6 +144,10 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
 
       {tab === 'posts' && <PostsTab d={d} myId={myId} act={act} />}
       {tab === 'money' && <MoneyTab d={d} act={act} onLink={() => setLinkOpen(true)} />}
+      {tab === 'schedule' && (
+        <ScheduleTab projectId={p.id} projectName={`${p.name}${p.round > 1 ? ` ${p.round}회차` : ''}`} myId={myId}
+          attendees={Array.from(new Set([p.owner_id, ...d.members.map(m => m.id)].filter((x): x is string => !!x)))} onChanged={load} />
+      )}
       {tab === 'vendors' && <VendorsTab d={d} act={act} />}
       {tab === 'todos' && <TodosTab d={d} act={act} />}
       {tab === 'files' && (
@@ -224,7 +230,7 @@ function PostsTab({ d, myId, act }: { d: Detail; myId: string | null; act: Act }
   )
 }
 
-// ───────── 돈 ─────────
+// ───────── 금액 ─────────
 type MoneyFilter = 'all' | 'sale' | 'cost' | 'other' | 'warn'
 function MoneyTab({ d, act, onLink }: { d: Detail; act: Act; onLink: () => void }) {
   const [f, setF] = useState<MoneyFilter>('all')
@@ -344,7 +350,7 @@ function VendorsTab({ d, act }: { d: Detail; act: Act }) {
                 <td className={tbl.td}>{d.perms.write && <Button size="sm" onClick={() => open(v)}>평 남기기</Button>}</td>
               </tr>
             ))}
-            {!d.vendors.length && <tr><td colSpan={8} className={tbl.empty}>돈 탭에서 원본을 연결하면 업체가 여기에 모입니다.</td></tr>}
+            {!d.vendors.length && <tr><td colSpan={8} className={tbl.empty}>금액 탭에서 원본을 연결하면 업체가 여기에 모입니다.</td></tr>}
           </tbody>
         </table>
       </TableCard>

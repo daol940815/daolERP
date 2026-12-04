@@ -120,7 +120,7 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
   const title = mode === 'edit' ? '프로젝트 수정' : mode === 'continue' ? '이전 회차에서 이어 만들기' : '새 프로젝트'
   return (
     <Modal size="lg" title={title} onClose={onClose}
-      desc={mode === 'continue' ? '이전 프로젝트의 성격 · 인원 · 할 일을 가져와 다음 회차를 만듭니다. 돈 연결은 가져오지 않습니다(관련 업체는 이전 회차 탭에서 참고).' : '성격에 따라 매출 · 비용이 어떻게 보일지가 정해집니다. 돈은 만든 뒤 상세의 돈 탭에서 원본을 연결합니다.'}
+      desc={mode === 'continue' ? '이전 프로젝트의 성격 · 인원 · 할 일을 가져와 다음 회차를 만듭니다. 금액(원본) 연결은 가져오지 않습니다(관련 업체는 이전 회차 탭에서 참고).' : '성격에 따라 매출 · 비용이 어떻게 보일지가 정해집니다. 금액은 만든 뒤 상세의 금액 탭에서 원본을 연결합니다.'}
       footer={<>
         <Button onClick={onClose}>취소</Button>
         <Button variant="primary" disabled={saving} onClick={save}>{saving ? '저장 중...' : mode === 'edit' ? '저장' : '만들기'}</Button>

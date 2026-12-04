@@ -1,4 +1,5 @@
 import { loadNewBranchOrderIds } from '@/lib/new-branch'
+import { loadOrderProjects, type OrderProjectTag } from '@/lib/projects-server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from './user-role'
 import { fetchAllRows } from './fetch-all-rows'
@@ -65,6 +66,7 @@ export interface OrderListFilter {
   vipOnly?: boolean          // 품명 'VIP' 품목이 있는 주문 (2026-11-09)
   invoiceOnly?: boolean
   newBranchOnly?: boolean    // 신규 지점의 첫 주문만 (2026-12-03, lib/new-branch.ts)
+  project?: 'exclude' | 'only' | 'all'   // 프로젝트 주문(1600 2단계) — 주문 현황 기본 = 빼기, 칩 = 그것만. 비우면 전부
   mine?: MineFilter          // all|journal(내 상담일지 건)|counselor(내 상담자 건)|handled(내 주문처리 건)
   reply?: string | null      // all|wait|my_wait|my_req_wait|to_me|unable — 완료 회신 (515)
 }
@@ -82,6 +84,7 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
     vipOnly: sp.get('vip') === '1',
     invoiceOnly: sp.get('invoice') === '1',
     newBranchOnly: sp.get('new_branch') === '1',
+    project: sp.get('project') === 'only' ? 'only' : sp.get('project') === 'all' ? 'all' : 'exclude',
     mine: parseMine(sp.get('mine')),
     reply: sp.get('reply') ?? 'all',
   }
@@ -210,7 +213,7 @@ export async function loadFilteredOrders(
   admin: SupabaseClient,
   me: CurrentUser,
   f: OrderListFilter,
-): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
+): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; projectMap: Map<string, OrderProjectTag>; projectCount: number; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
   // 1) 기간 필터로 주문 로드 (나머지 필터는 메모리) — 511 미적용이면 기존 컬럼으로 폴백
   const baseCols = 'id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, outstanding_amount, collect_status, source, memo, created_at, counselor_employee_id, created_by_employee_id, consultation_id, contact_id'
   const loadBase = (cols: string) => fetchAllRows<OrderListRow>((pf, pt) => {
@@ -246,7 +249,7 @@ export async function loadFilteredOrders(
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
-  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, newBranchIds] = await Promise.all([
+  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, newBranchIds, projectMap] = await Promise.all([
     fetchAllRows<{ order_id: string }>((pf, pt) =>
       admin.from('erp_order_items').select('order_id').eq('is_prepayment', true).range(pf, pt),
     ),
@@ -267,6 +270,7 @@ export async function loadFilteredOrders(
         )
       : Promise.resolve({ data: [] as { order_id: string }[] }),
     loadNewBranchOrderIds(admin),   // 신규 지점 첫 주문 (2026-12-03)
+    loadOrderProjects(admin).catch(() => new Map<string, OrderProjectTag>()),   // 프로젝트 주문 (1600 2단계)
   ])
   const prepayIds = new Set('error' in prepayResult ? [] : prepayResult.data.map(r => r.order_id))
   const vipIds = new Set('error' in vipResult ? [] : vipResult.data.map(r => r.order_id))
@@ -315,6 +319,10 @@ export async function loadFilteredOrders(
     if (f.newBranchOnly && !newBranchIds.has(o.id)) return false
     return true
   })
+  // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준
+  const projectCount = filtered.filter(o => projectMap.has(o.id)).length
+  if (f.project === 'only') filtered = filtered.filter(o => projectMap.has(o.id))
+  else if (f.project === 'exclude') filtered = filtered.filter(o => !projectMap.has(o.id))
 
   // 3-0) 내 주문 버튼 — 버튼 숫자는 이 필터 적용 전, 아래 수금 · 발주 · 회신 필터 적용 후 기준
   const mineOf = (rows: OrderListRow[]): MineCounts => ({
@@ -390,7 +398,7 @@ export async function loadFilteredOrders(
       ? (a.order_date < b.order_date ? 1 : -1)
       : (a.created_at < b.created_at ? 1 : -1))
 
-  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
+  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
 }
 
 export interface MineCounts { journal: number; counselor: number; handled: number }

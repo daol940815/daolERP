@@ -41,6 +41,7 @@ interface Row {
   is_vip?: boolean
   has_invoice: boolean
   is_new_branch?: boolean   // 신규 지점의 첫 주문 (2026-12-03)
+  project?: { id: string; name: string; round: number } | null   // 프로젝트 주문 (1600 2단계)
   po_status: 'none' | 'partial' | 'unsent' | 'full' | null
   reply_state: 'waiting' | 'done' | 'changed' | 'unable' | null   // 완료 회신 (515) — 대상 아니면 null
   canceled_at?: string | null
@@ -55,6 +56,7 @@ interface Kpi {
   reply?: { wait: number; my_wait: number; my_req_wait: number; to_me: number; unable: number }
   mine?: { journal: number; counselor: number; handled: number }   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   canceled_all_cnt?: number                     // 취소만 칩 숫자 (2026-11-10)
+  project_cnt?: number                          // 프로젝트 주문 칩 숫자 (1600 2단계)
 }
 interface Item {
   id: string; line_no: number; parent_line_no: number | null
@@ -134,6 +136,7 @@ export default function OrdersHomePage() {
   const [vip, setVip] = useState(false)   // 품명 'VIP' 품목 주문만 (2026-11-09)
   const [invoice, setInvoice] = useState(false)
   const [newBranch, setNewBranch] = useState(false)   // 신규 지점만 (2026-12-03)
+  const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 주문만 — 기본 목록은 프로젝트 주문을 뺀다 (1600 2단계)
   const [mine, setMine] = useState<MineFilter>('all')   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   const [reply, setReply] = useState('all')   // 완료 회신 필터 (515): all|my_wait|my_req_wait|wait|to_me|unable
   const [page, setPage] = useState(1)
@@ -163,6 +166,7 @@ export default function OrdersHomePage() {
     const pick = (k: string) => { const v = sp.get(k); return v && v !== 'all' ? v : 'all' }
     setCollect(pick('collect')); setPo(pick('po'))
     setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1'); setNewBranch(sp.get('new_branch') === '1')
+    setProjectOnly(sp.get('project') === 'only')
     const pg = Number(sp.get('page'))
     const pageNo = Number.isInteger(pg) && pg > 1 ? pg : 1
     restoredPage.current = pageNo
@@ -191,10 +195,11 @@ export default function OrdersHomePage() {
     if (vip) p.set('vip', '1')
     if (invoice) p.set('invoice', '1')
     if (newBranch) p.set('new_branch', '1')
+    if (projectOnly) p.set('project', 'only')
     if (mine !== 'all') p.set('mine', mine)
     if (reply !== 'all') p.set('reply', reply)
     return p
-  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, mine, reply])
+  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, projectOnly, mine, reply])
 
   // 입력값을 조건 칩으로 — 전체 항목은 띄어쓰기로 나눠 단어마다(지정어 "업체-하나은행"도 인식), 항목을 고르면 입력 그대로 한 조건
   const addCond = () => {
@@ -399,6 +404,10 @@ export default function OrdersHomePage() {
           <button onClick={() => setVip(v => !v)} className={chip(vip)} title="품명 'VIP' 품목이 있는 주문 — VIP 금액은 매출 · 미수에서 빠짐">VIP만</button>
           <button onClick={() => setInvoice(v => !v)} className={chip(invoice)}>계산서 발행건만</button>
           <button onClick={() => setNewBranch(v => !v)} className={chip(newBranch)} title={NEW_BRANCH_HINT}>신규 지점만</button>
+          <button onClick={() => setProjectOnly(v => !v)} className={chip(projectOnly)}
+            title={'프로젝트(행사 등)에 연결된 주문 — 기본 목록과 위 요약 숫자에서는 빠지고, 이 칩을 켜면 그것만 봅니다.\n프로젝트별 돈은 내 업무 › 프로젝트 내역에서 봅니다.'}>
+            프로젝트 주문{kpi?.project_cnt ? ` ${kpi.project_cnt}` : ''}
+          </button>
           <span className="flex-1" />
           {/* 내 주문 (2026-11-10): 상담일지 작성자 / 주문 상담자(고객 다올 담당) / 입력자 — 기준은 마우스 올리면 보임 */}
           <span className="text-xs text-slate-500 mr-0.5">내 주문</span>
@@ -452,6 +461,11 @@ export default function OrdersHomePage() {
                         {r.canceled_at && <span aria-hidden className="pointer-events-none absolute left-2 right-2 top-1/2 h-0.5 -translate-y-1/2 bg-red-600" />}
                         <div className="tabular-nums text-xs font-semibold whitespace-nowrap">{r.order_date}</div>
                         <div className="tabular-nums text-xs text-slate-500 whitespace-nowrap">{r.order_no ?? '-'}</div>
+                        {r.project && (
+                          <div className="mt-0.5 text-xs font-semibold text-violet-700 truncate max-w-[10rem]" title={`프로젝트: ${r.project.name}${r.project.round > 1 ? ` ${r.project.round}회차` : ''}`}>
+                            {r.project.name}{r.project.round > 1 ? ` ${r.project.round}회차` : ''}
+                          </div>
+                        )}
                       </td>
                       {/* 신규 지점 배지 (2026-12-03 사용자 결정): 지점명이 있으면 지점명 앞, 비어 있으면 업체명 앞 */}
                       <td className="py-2 px-3 font-semibold">{r.is_new_branch && !r.branch_name?.trim() && <NewBranchBadge />}{r.bank_name ?? '(주문처 미상)'}</td>

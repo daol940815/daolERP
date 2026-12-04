@@ -8,6 +8,8 @@ import {
 } from '@/lib/schedule-events'
 import { EVENTS_HINT, eventsMissing, immediateText, loadEvents, notifyEvent, viewerOf } from '@/lib/schedule-events-server'
 import type { HolidayMap } from '@/lib/attendance'
+import { canWriteProject } from '@/lib/projects'
+import { systemPost, viewerOf as projectViewerOf } from '@/lib/projects-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -138,6 +140,7 @@ export async function GET(req: NextRequest) {
       push_off: ev.attendees.filter(a => !withPush.has(a.id)).map(a => a.name),
       changes: (changes ?? []).map(c => ({ ...c, changed_by_name: c.changed_by ? (changerName.get(c.changed_by as string) ?? null) : null })),
       can_delete: ev.can_edit && !(notices ?? []).some(n => (n.sent as number) > 0),
+      project: await eventProject(admin, id),
     })
   }
 
@@ -187,6 +190,15 @@ function parseInput(body: Record<string, unknown>): Input | string {
   }
 }
 
+/** 일정이 붙은 프로젝트 (1601 미적용 · 없음이면 null) */
+async function eventProject(admin: ReturnType<typeof createAdminClient>, id: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await admin.from('schedule_events').select('project_id').eq('id', id).maybeSingle()
+  const pid = !error ? (data as { project_id?: string | null } | null)?.project_id : null
+  if (!pid) return null
+  const { data: p } = await admin.from('projects').select('id, name, deleted_at').eq('id', pid).maybeSingle()
+  return p && !p.deleted_at ? { id: p.id as string, name: p.name as string } : null
+}
+
 const norm = (k: string, v: unknown) => (k === 'start_time' || k === 'end_time') ? (hhmm(v as string | null) || null) : (v ?? null)
 
 export async function POST(req: NextRequest) {
@@ -208,6 +220,21 @@ export async function POST(req: NextRequest) {
     const inp = parseInput(body)
     if (typeof inp === 'string') return fail(inp)
     const { attendees, ...fields } = inp
+    // 프로젝트 일정 (1601) — 그 프로젝트의 참여자 · 마스터만 붙일 수 있다(진행 기록 쓰기와 같은 기준)
+    const projectId = typeof body.project_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.project_id) ? body.project_id : null
+    let project: { id: string; name: string } | null = null
+    if (projectId) {
+      const [{ data: p }, { data: mem }] = await Promise.all([
+        admin.from('projects').select('id, name, owner_id, created_by, deleted_at').eq('id', projectId).maybeSingle(),
+        admin.from('project_members').select('employee_id').eq('project_id', projectId),
+      ])
+      if (!p || p.deleted_at) return fail('프로젝트를 찾을 수 없습니다.', 404)
+      const pv = projectViewerOf(me)
+      if (!canWriteProject(pv, p as { owner_id: string | null; created_by: string | null }, (mem ?? []).map(m => m.employee_id as string))) {
+        return fail('프로젝트 일정은 그 프로젝트의 담당 · 참여 인원만 등록할 수 있습니다. 담당자에게 참여 인원 추가를 요청해 주세요.', 403)
+      }
+      project = { id: p.id as string, name: p.name as string }
+    }
     const { data: ev, error } = await admin.from('schedule_events')
       .insert({ ...fields, created_by: me.employeeId, updated_by: me.employeeId, schedule_set_at: nowIso })
       .select(EVENT_COLS).single()
@@ -218,10 +245,16 @@ export async function POST(req: NextRequest) {
       if (aErr) return dbFail(aErr.message)
     }
     await admin.from('schedule_event_changes').insert({ event_id: row.id, kind: 'create', changes: { attendees_added: attendees }, changed_by: me.employeeId })
+    let warning: string | null = null
+    if (project) {
+      const { error: pErr } = await admin.from('schedule_events').update({ project_id: project.id }).eq('id', row.id)
+      if (pErr) warning = '일정은 등록됐지만 프로젝트에 붙이지 못했습니다 — 1601 마이그레이션(프로젝트 일정)을 먼저 실행해야 합니다. 일정은 회사 일정에만 보입니다.'
+      else await systemPost(admin, project.id, me.employeeId, `${actor ?? '직원'} 님이 일정 "${row.title}"(${eventWhen(row)})을(를) 등록했습니다.`)
+    }
     const others = attendees.filter(id => id !== me.employeeId)
     const t = immediateText('invite', row, actor)
     await notifyEvent(admin, row, others, 'invite', nowIso, { ...t, kind: 'sched_change' })
-    return NextResponse.json({ ok: true, id: row.id })
+    return NextResponse.json({ ok: true, id: row.id, warning })
   }
 
   // 이하 기존 일정 대상

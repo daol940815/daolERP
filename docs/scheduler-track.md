@@ -149,3 +149,9 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - [ ] 알림 예약 작업 배포 후 1주 비용 · 부담 점검(Vercel · Supabase Usage 비교) — 구현 · 배포 후
 - [ ] 법인카드 출금일 날짜 — 사용자 확인 중.
 - [ ] 거래처 결제 조건(후보 1) — 100 · 600 트랙 조율.
+
+## 프로젝트 일정 (2026-12-04, 프로젝트 내역 트랙 1601 — docs/project-track.md)
+
+- `schedule_events.project_id`(1601, 프로젝트 트랙 번호) — 프로젝트 상세 › 일정 탭에서 등록한 일정. 회사 캘린더에도 그대로 보인다.
+- `/api/schedule/events` POST create 가 `project_id` 를 받으면 그 프로젝트 참여자 · 마스터만 허용, 상세 GET 응답에 `project`. `CalendarView` · `EventFormModal` 에 `project` prop(선택).
+- `EVENT_COLS` 는 그대로(1601 미적용 대비).

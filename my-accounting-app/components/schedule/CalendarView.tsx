@@ -64,10 +64,13 @@ const ALL_KINDS: ScheduleKind[] = [
 const CANCEL_CLS = 'bg-slate-100 text-slate-500 line-through'
 const won = (n: number) => n.toLocaleString('ko-KR')
 
-export default function CalendarView({ api = '/api/schedule', initialEventId, myId }: {
-  api?: string                 // /api/schedule (인사 · 총무 · 경영 현황) | /api/me/schedule (내 일정)
+export default function CalendarView({ api = '/api/schedule', initialEventId, myId, project, onChanged, notReadyText }: {
+  api?: string                 // /api/schedule (인사 · 총무 · 경영 현황) | /api/me/schedule (내 일정) | /api/me/projects/<id>/schedule (프로젝트 일정, 1601)
   initialEventId?: string      // 알림을 눌러 들어오면 그 일정 상세를 연다
   myId?: string | null
+  project?: { id: string; name: string; attendees: string[] } | null   // 프로젝트 일정 탭 — 등록 창에 프로젝트 · 기본 관련 인원
+  onChanged?: () => void       // 등록 · 수정 · 취소 뒤(프로젝트 일정표 새로고침용)
+  notReadyText?: string        // 일정 표가 준비 안 됐을 때 안내(기본 = 1500 안내)
 }) {
   const [data, setData] = useState<Res | null>(null)
   const [month, setMonth] = useState(kstMonthNow())
@@ -170,7 +173,7 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
       </div>
       {data && data.eventsReady === false && (
         <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-900 text-sm rounded-lg">
-          직접 등록 일정은 1500 마이그레이션 실행 후 쓸 수 있습니다. 지금은 기존 항목만 보입니다.
+          {notReadyText ?? '직접 등록 일정은 1500 마이그레이션 실행 후 쓸 수 있습니다. 지금은 기존 항목만 보입니다.'}
         </div>
       )}
 
@@ -314,12 +317,12 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
       )}
 
       {detailId && (
-        <EventDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={() => load(true)} onEdit={openEdit} />
+        <EventDetailModal id={detailId} onClose={() => setDetailId(null)} onChanged={() => { load(true); onChanged?.() }} onEdit={openEdit} />
       )}
       {form && (
-        <EventFormModal initial={form.initial} date={form.date} myId={data?.myId ?? myId}
+        <EventFormModal initial={form.initial} date={form.date} myId={data?.myId ?? myId} project={project}
           onClose={() => setForm(null)}
-          onSaved={id => { setForm(null); load(true); if (id) setDetailId(id) }} />
+          onSaved={id => { setForm(null); load(true); onChanged?.(); if (id) setDetailId(id) }} />
       )}
     </div>
   )
