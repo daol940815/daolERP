@@ -8,6 +8,7 @@ import PayFilterBar, { passPayFilter, usePayFilter, type StaffScope } from '@/co
 import { OrderNoLink } from '@/components/payments/OrderPreview'
 import { kindLabel, type CardEntry, type RecVat } from '@/lib/payment-kind'
 import InvoiceLinkModal from '../sales-cycle/invoice-link-modal'
+import { saveInvoiceLinks } from '../sales-cycle/billing-ask'
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 
 // 결제 확인 (1300, 2026-11-13 사용자 확정 — 시안 docs/mockups/결제처리_시안.html)
@@ -37,6 +38,7 @@ interface Row {
   invoice_kind?: string | null; invoice_kind_diff?: boolean
   last_release?: { text: string; by: string | null; at: string } | null
   staff_ids?: string[]; staff_names?: string[]
+  invoice_by_approval?: { found: boolean; id?: string; issue_date?: string; total?: number; remaining?: number; tax_type?: string | null; counterparty?: string | null; linked_here?: number; problem?: string | null } | null
 }
 // 취소 대기 (1305): 1차에서 남긴 취소 줄 — 카드 매출의 취소 행 · 홈택스 취소 계산서와 매칭해 확정한다
 interface CancelCand { kind: 'card' | 'invoice' | 'bank'; label: string; date: string; amount: number; note: string; neg_invoice_id?: string; pos_invoice_id?: string; tx_id?: string }
@@ -60,7 +62,7 @@ const BADGE: Record<Method, string> = {
 const clue = (r: Row) => r.method === 'card'
   ? [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}`].filter(Boolean).join(' · ')
   : r.method === 'transfer' ? (r.depositor_name ? `입금자 ${r.depositor_name}` : '입금자 미기재')
-    : (r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재')
+    : [r.approval_number && `계산서 승인 ${r.approval_number}`, r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재'].filter(Boolean).join(' · ')
 
 type Kpi = 'all' | 'ready' | 'mismatch' | 'overdue'
 
@@ -155,6 +157,26 @@ export default function MatchTab() {
     if (!res.ok) { setMsg(json.error ?? '확정 실패'); return }
     setMsg(`확정했습니다 — ${r.vendor_name ?? ''} ${won(r.amount)}원, 주문 ${r.orders.length}건의 미수가 줄었습니다.${json.keyword ? ` 통장 키워드 "${json.keyword}"를 기록했습니다.` : ''}`)
     setFindId(null); setMulti(new Set()); requestNotifRefresh(); load()
+  }
+  // 승인번호 일치 계산서 바로 연결 (2026-12-03) — 기록의 주문별 금액대로, 계산서 남은 금액 · 기록 남은 몫까지만
+  const linkByApproval = async (r: Row) => {
+    const v = r.invoice_by_approval
+    if (!v?.found || !v.id) return
+    let room = Math.min(r.amount - (r.invoice_linked ?? 0), v.remaining ?? 0)
+    if (room <= 0) return
+    const links = [] as { orderId: string; taxInvoiceId: string; amount: number; issueDate: string }[]
+    for (const o of r.orders) {
+      if (room <= 0) break
+      const a = Math.min(o.amount, room)
+      if (a > 0) links.push({ orderId: o.order_id, taxInvoiceId: v.id, amount: a, issueDate: v.issue_date ?? '' })
+      room -= a
+    }
+    if (!confirm(`승인번호가 같은 계산서(${v.issue_date} ${won(v.total ?? 0)}원)를 주문 ${r.orders.map(o => o.order_no ?? '').join(', ')}에 ${won(links.reduce((x, l) => x + l.amount, 0))}원 연결할까요?`)) return
+    setBusyId(r.id); setMsg(null)
+    const res = await saveInvoiceLinks(links)
+    setBusyId(null)
+    setMsg(res.message)
+    if (res.ok) { requestNotifRefresh(); load() }
   }
   const candSrc = (c: Cand): Src => ({
     source_type: c.source_type, source_id: c.source_id, tx_date: c.tx_date, label: c.label, learn: c.learn,
@@ -410,6 +432,22 @@ export default function MatchTab() {
                                 </button>
                               )}
                             </div>
+                            {!done && r.invoice_by_approval && (() => {
+                              const v = r.invoice_by_approval
+                              if (!v.found) return <div className="text-xs text-amber-800 mt-0.5">승인번호 {r.approval_number} — 홈택스 자료 대기(계산서 내역에 올라오면 여기 표시)</div>
+                              return (
+                                <div className={`mt-1 rounded-lg border px-2 py-1.5 ${v.problem ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-200'}`}>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-slate-900"><b>승인번호 일치</b> 계산서 {v.issue_date} <b className="tabular-nums">{won(v.total ?? 0)}</b>{v.tax_type === 'exempt' ? ' 면세' : v.tax_type === 'taxable' ? ' 과세' : ''}</span>
+                                    {canEdit && !v.problem && (v.remaining ?? 0) > 0 && (
+                                      <button onClick={() => linkByApproval(r)} disabled={busyId === r.id} className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">연결</button>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-slate-600">{v.counterparty ?? ''}{(v.remaining ?? 0) <= 0 && ' · 이미 다른 주문에 모두 연결됨'}</div>
+                                  {v.problem && <div className="text-xs text-red-700 font-semibold">{v.problem} — 연결하지 않습니다</div>}
+                                </div>
+                              )
+                            })()}
                             {!done && <div className="text-xs text-slate-600 mt-0.5">{linked > 0 ? `연결 ${won(linked)}원 · 남은 ${won(r.amount - linked)}원` : '홈택스 계산서를 주문에 먼저 연결합니다 — 후보 · 직접 연결은 연결 창에서'}{!r.vendor_id && ' (매출처 미연결 — 주문 상세에서 연결)'}</div>}
                           </div>
                         )

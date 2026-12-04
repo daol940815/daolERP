@@ -88,6 +88,7 @@ export default function OrderDetailPage() {
   const [prepay, setPrepay] = useState<PrepayInfo | null>(null)
   const [payState, setPayState] = useState<PayState | null>(null)   // 목록과 같은 결제 상태 표기
   // 계산서 연결 (2026-11-17) — 수금 · 정산 작업 수정 권한자에게만 버튼이 보인다. 창은 결제 확인 › 계산서 확인과 같은 것
+  const [canUnmatch, setCanUnmatch] = useState(false)   // 통장 · 카드 수금 매칭 해제 (2026-12-03)
   const [invoiceLink, setInvoiceLink] = useState<{ can_link: boolean; vendor_id: string | null; vendor_name: string | null; reason: string | null } | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payContacts, setPayContacts] = useState<{ id: string; contact_date: string; method: string; memo: string | null; promise_date: string | null; created_by_name: string | null }[]>([])
@@ -125,6 +126,7 @@ export default function OrderDetailPage() {
       setPrepay(json.prepay ?? null)
       setPayState(json.pay_state ?? null)
       setInvoiceLink(json.invoice_link ?? null)
+      setCanUnmatch(!!json.can_unmatch)
       setPayContacts(json.pay_contacts ?? [])
       setPayRecords(json.pay_records ?? { available: false, records: [], can_record: false })
       setConsultRequest(json.consult_request ?? null)
@@ -166,6 +168,16 @@ export default function OrderDetailPage() {
     setPrepayBusy(false)
     if (!res.ok) { setPrepayErr(json.error ?? '선결제 사용 실패'); return }
     setPrepayOpen(false); setPrepayAmt(''); setPrepayMemo('')
+    load()
+  }
+  // 통장 · 카드 수금 매칭 해제 (2026-12-03 사용자 요청) — 결제 확인 › 전체 현황과 같은 API · 사유 필수. 결제 기록 매칭분이면 그 기록은 매칭 대기로 돌아간다
+  const unmatchPayment = async (matchId: string, amount: number, label: string, fromRecord: boolean) => {
+    const reason = await reasonDlg.ask('release', `${label} ${won(amount)}원 매칭 해제`,
+      fromRecord ? '이 주문 수금에서 빠지고 미수가 되돌아옵니다. 결제 기록은 매칭 대기로 돌아갑니다.' : '이 주문 수금에서 빠지고 미수가 되돌아옵니다. 입금은 입금대장의 주문에 붙일 입금으로 돌아갑니다.')
+    if (!reason) return
+    const res = await fetch(`/api/erp-matching?id=${matchId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { window.alert(json.error ?? '매칭 해제 실패'); return }
     load()
   }
   const releasePrepay = async (matchId: string, amount: number) => {
@@ -586,6 +598,10 @@ export default function OrderDetailPage() {
                   </span>
                 )}
                 {m.memo && <span className="text-xs text-slate-500">{m.memo}</span>}
+                {canUnmatch && (m.source_type === 'bank' || m.source_type === 'card') && !m.from_invoice && m.amount > 0 && (
+                  <button onClick={() => unmatchPayment(m.id, m.amount, m.source_type === 'bank' ? '통장 입금' : '카드 결제', !!m.record_id)}
+                    className={btnCls('secondary', 'sm', 'ml-auto')}>매칭 해제</button>
+                )}
                 {m.source_type === 'prepay' && prepay?.can_use && (
                   <button onClick={() => releasePrepay(m.id, m.amount)}
                     className={btnCls('secondary', 'sm', 'ml-auto')}>해제</button>

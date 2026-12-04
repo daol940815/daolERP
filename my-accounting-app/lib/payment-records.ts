@@ -32,6 +32,9 @@ const chunk = <T,>(a: T[], n: number) => { const o: T[][] = []; for (let i = 0; 
 const addDays = (iso: string, days: number) => {
   const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10)
 }
+// 계산서 승인번호 — 숫자 24자리를 홈택스 표기(8-8-8)로. 비교는 숫자만으로 한다
+export const invoiceApprovalFmt = (digits: string) => `${digits.slice(0, 8)}-${digits.slice(8, 16)}-${digits.slice(16, 24)}`
+export const invoiceApprovalDigits = (v: string | null | undefined) => String(v ?? '').replace(/\D/g, '')
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
 const toInt = (v: unknown) => Math.round(Number(String(v ?? '').replace(/,/g, '')))
 
@@ -146,6 +149,40 @@ async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[],
   }
   return out
 }
+// 계산서 승인번호 → 홈택스 매출 계산서 (2026-12-03) — 남은 금액(다른 주문에 이미 연결된 것 뺌) · 이 기록의 주문에 이미 연결된 몫 · 막을 이유
+async function loadInvoicesByApproval(admin: SupabaseClient, recs: { id: string; amount: number; approval_number: string | null; vat_kind?: RecVat | null; orders: { order_id: string }[] }[]): Promise<Map<string, NonNullable<QueueRow['invoice_by_approval']>>> {
+  const out = new Map<string, NonNullable<QueueRow['invoice_by_approval']>>()
+  const digitsOf = new Map(recs.map(r => [r.id, invoiceApprovalDigits(r.approval_number)]))
+  const keys = Array.from(new Set(Array.from(digitsOf.values()).filter(d => d.length === 24)))
+  if (!keys.length) return out
+  const variants = keys.flatMap(d => [d, invoiceApprovalFmt(d)])
+  type Inv = { id: string; approval_number: string; issue_date: string; total_amount: number | null; tax_type: string | null; counterparty_name: string | null; direction: string }
+  const invs: Inv[] = []
+  for (const ch of chunk(variants, 100)) {
+    const { data } = await admin.from('tax_invoices').select('id, approval_number, issue_date, total_amount, tax_type, counterparty_name, direction').in('approval_number', ch)
+    invs.push(...((data ?? []) as Inv[]))
+  }
+  const byDigits = new Map(invs.map(v => [invoiceApprovalDigits(v.approval_number), v]))
+  const links: { order_id: string; tax_invoice_id: string; amount: number }[] = []
+  for (const ch of chunk(invs.map(v => v.id), 150)) {
+    const { data } = await admin.from('erp_order_invoices').select('order_id, tax_invoice_id, amount').in('tax_invoice_id', ch)
+    links.push(...((data ?? []) as typeof links))
+  }
+  for (const r of recs) {
+    const v = byDigits.get(digitsOf.get(r.id) ?? '')
+    if (!v) { out.set(r.id, { found: false }); continue }
+    const mine = new Set(r.orders.map(o => o.order_id))
+    const used = links.filter(l => l.tax_invoice_id === v.id).reduce((s, l) => s + Number(l.amount), 0)
+    const here = links.filter(l => l.tax_invoice_id === v.id && mine.has(l.order_id)).reduce((s, l) => s + Number(l.amount), 0)
+    const total = Number(v.total_amount ?? 0)
+    const problem = v.direction !== 'sales' ? '매출 계산서가 아닙니다 — 승인번호를 확인하세요'
+      : r.vat_kind && (v.tax_type === 'taxable' || v.tax_type === 'exempt') && v.tax_type !== r.vat_kind ? `기록은 ${REC_VAT_LABEL[r.vat_kind]}인데 이 계산서는 ${REC_VAT_LABEL[v.tax_type as RecVat]}입니다`
+      : total !== r.amount && here === 0 ? `계산서 합계 ${won(total)}원 — 기록 ${won(r.amount)}원과 다름(승인번호 오타일 수 있음)`
+      : null
+    out.set(r.id, { found: true, id: v.id, issue_date: String(v.issue_date).slice(0, 10), total, remaining: total - used, tax_type: v.tax_type, counterparty: v.counterparty_name, linked_here: here, problem })
+  }
+  return out
+}
 const vatSetLabel = (s: Set<RecVat>) => Array.from(s).map(v => REC_VAT_LABEL[v]).join(' · ')
 const KIND_FIX = '기록을 잘못 적었으면 입력자가 주문 상세에서 기록을 고치고, 결제(발행)가 잘못됐으면 취소 후 다시 해야 합니다.'
 const kindBlockMsg = (rec: Partial<PayKind>, srcLabel: string, src: Partial<PayKind>) =>
@@ -196,6 +233,13 @@ export function validateRecordInput(raw: unknown, requireKind = false): RecordIn
     if (b.due_date) {
       if (!isDate(b.due_date)) return { error: '입금 예정일 형식이 올바르지 않습니다.' }
       due = b.due_date
+    }
+    // 홈택스 계산서 승인번호(선택, 2026-12-03 사용자 결정) — 24자리, 하이픈은 있어도 없어도 같다. 매칭 대기에서 이 번호의 계산서를 1순위 후보로 띄운다
+    const raw = String(b.approval_number ?? '').trim()
+    if (raw) {
+      const d = raw.replace(/\D/g, '')
+      if (d.length !== 24) return { error: '계산서 승인번호는 24자리입니다(예: 20261201-41000000-12345678). 모르면 비워 두고 나중에 기록을 고쳐 넣으세요.' }
+      approval = invoiceApprovalFmt(d)
     }
   }
 
@@ -536,6 +580,8 @@ export interface QueueRow extends PayRecordView {
   staff_ids?: string[]; staff_names?: string[]   // 지점 담당 (vendor_staff 현재 배정) — 공통 필터 '내 담당' (2026-11-18)
   invoice_kind?: string | null       // 계산서 발행 기록: 주문에 연결된 홈택스 계산서의 과세 구분
   invoice_kind_diff?: boolean        // 기록한 과세 구분과 다름 — 매칭 불가
+  // 계산서 승인번호로 찾은 홈택스 계산서 (2026-12-03) — 기록에 승인번호를 적었을 때만. found=false 면 아직 업로드 안 됨
+  invoice_by_approval?: { found: boolean; id?: string; issue_date?: string; total?: number; remaining?: number; tax_type?: string | null; counterparty?: string | null; linked_here?: number; problem?: string | null } | null
 }
 
 // 원본별 배분 행 (어느 주문에 얼마, 결제 기록에 연결됐는지까지)
@@ -796,6 +842,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 
   const invKindAmt = await loadInvoiceKindAmounts(admin, invOrderIds)
   const invShare = await loadRecordInvoiceShare(admin, invOrderIds, invKindAmt)
+  const byApproval = await loadInvoicesByApproval(admin, recs.filter(r => r.method === 'invoice' && r.approval_number))
 
   const staffOf = await loadVendorStaff(admin, vendorIds)
   const today = kstToday()
@@ -806,6 +853,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     // 같은 주문 · 같은 구분 기록이 여럿이면 연결 계산서를 기록별로 나눈 몫(2026-12-03)
     invoice_linked: r.method === 'invoice' ? (invShare.get(r.id) ?? 0) : null,
     matched: [], mine: !!opts.meId && r.created_by === opts.meId,
+    ...(r.method === 'invoice' && r.approval_number ? { invoice_by_approval: byApproval.get(r.id) ?? { found: false } } : {}),
     ...(r.method === 'invoice' ? (() => {
       const f = invoiceFitOf(r.vat_kind, r.orders.map(o => o.order_id), invKindAmt)
       const other = invoiceFitOf(null, r.orders.map(o => o.order_id), invKindAmt).kinds

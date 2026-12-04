@@ -252,6 +252,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     pay_state: payState,
     // 계산서 연결 (2026-11-17 주문시스템 트랙 요청): 수금 · 정산 작업 수정 권한자만. 연결 창은 매출처 기준이라 그 매출처를 함께 내려 준다
     invoice_link: await invoiceLinkInfo(admin, snap.order, can(me, 'collections', 'edit')),
+    can_unmatch: can(me, 'collections', 'edit'),   // 통장 · 카드 수금 매칭 해제 버튼(2026-12-03) — 수금 · 정산 수정 권한
     // 결제 안내 연락 기록 (1301) — 입력은 결제 확인 › 결제 안내 대상, 여기는 표시만
     pay_contacts: payContacts.contacts,
     consult_request: consultRequest,
