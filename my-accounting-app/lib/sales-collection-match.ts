@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { MATCH_RULES } from '@/lib/matching-rules'
-import { loadSettledKeys } from './source-settle'
+import { addSettledPartials, loadSettledKeys } from './source-settle'
 
 // ── 매출 수금 후보 탐색 (매출 사이클 — 매입 지급후보의 매출판) ─────────────
 // 한 매출처의 "미수 ERP 주문"과 "미배분 입금(통장 + 카드 순매출)"을 놓고 조합을 찾는다.
@@ -181,6 +181,7 @@ export async function buildCollectionCandidates(
     }
   }
 
+  await addSettledPartials(admin, allocBySource)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
   const deposits: CollectionDeposit[] = []
   const settled = await loadSettledKeys(admin)   // 이전 처리분(1309)은 수금 후보에서 뺀다
   for (const t of txResult.data) {

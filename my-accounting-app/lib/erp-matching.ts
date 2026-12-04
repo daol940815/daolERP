@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { honorify } from '@/lib/contact-label'
-import { loadSettledKeys } from '@/lib/source-settle'
+import { addSettledPartials, loadSettledKeys } from '@/lib/source-settle'
 
 // 입금 ↔ ERP 주문 건 단위 매칭 (마이그레이션 021: erp_payment_matches)
 // 은행 입금과 카드결제(거래처 매칭된 card_sales) 대상. 현금영수증은 스키마만 지원.
@@ -79,6 +79,7 @@ export async function loadMatchingState(
       allocBySource.set(key, (allocBySource.get(key) ?? 0) + m.amount)
     }
   }
+  await addSettledPartials(admin, allocBySource)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
 
   // 매출처 별칭 → 거래처
   const aliasesResult = await fetchAllRows<{ id: string; vendor_id: string }>((from, to) =>

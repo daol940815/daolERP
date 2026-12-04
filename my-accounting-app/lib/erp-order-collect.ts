@@ -7,7 +7,7 @@ import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { syncRecordsForOrders } from '@/lib/payment-records'
 import type { Editor } from '@/lib/orders-portal'
 import { insertMatches } from './match-log'
-import { loadSettledKeys } from './source-settle'
+import { addSettledPartials, loadSettledKeys } from './source-settle'
 
 // ── 주문 쪽 수금 매칭 (2026-11-04) ───────────────────────────────────────
 // 입금 매칭 화면(/erp-matching)은 결제 1건 → 주문 여러 건으로 출발한다. 여기는 반대로
@@ -70,7 +70,7 @@ async function allocatedBySource(admin: SupabaseClient, keys: { type: string; id
       out.set(k, (out.get(k) ?? 0) + (m.amount as number))
     }
   }
-  return out
+  return addSettledPartials(admin, out)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
 }
 
 export async function loadOrderCollectSummary(admin: SupabaseClient, orderId: string): Promise<OrderCollectSummary | { error: string }> {

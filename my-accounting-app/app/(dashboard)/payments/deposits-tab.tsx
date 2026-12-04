@@ -12,7 +12,7 @@ import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 const won = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 // 이전 처리분 (1309)
-interface SettledRow { id: string; source_type: string; amount: number; tx_date: string | null; label: string | null; vendor_name: string | null; reason_text: string; memo: string | null; created_by_name: string | null; created_at: string }
+interface SettledRow { id: string; source_type: string; amount: number; partial?: boolean; tx_date: string | null; label: string | null; vendor_name: string | null; reason_text: string; memo: string | null; created_by_name: string | null; created_at: string }
 const stamp = (iso: string) => { const d = new Date(new Date(iso).getTime() + 9 * 3600000).toISOString(); return `${d.slice(5, 10)} ${d.slice(11, 16)}` }
 
 interface Candidate {
@@ -350,7 +350,7 @@ function ErpMatchingContent() {
                 {settled.map(x => (
                   <tr key={x.id} className="border-b border-slate-200">
                     <td className="py-2 px-3"><input type="checkbox" checked={setSel.has(x.id)} onChange={e => setSetSel(p => { const n = new Set(p); if (e.target.checked) n.add(x.id); else n.delete(x.id); return n })} /></td>
-                    <td className="py-2 px-3"><span className={`px-1.5 py-0.5 text-xs rounded ${x.source_type === 'card' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>{x.source_type === 'card' ? '카드' : '계좌'}</span></td>
+                    <td className="py-2 px-3"><span className={`px-1.5 py-0.5 text-xs rounded ${x.source_type === 'card' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>{x.source_type === 'card' ? '카드' : '계좌'}</span>{x.partial && <span className="ml-1 px-1.5 py-0.5 text-xs rounded bg-violet-100 text-violet-700" title="카드 한 건 중 남는 금액만 이전 처리분 — 나머지는 주문 수금(1313)">일부</span>}</td>
                     <td className="py-2 px-3 whitespace-nowrap text-slate-700">{x.tx_date ?? '-'}</td>
                     <td className="py-2 px-3"><p className="truncate max-w-[180px]">{x.vendor_name ?? '-'}</p></td>
                     <td className="py-2 px-3"><p className="truncate max-w-[180px] text-slate-700">{x.label ?? '-'}</p></td>
