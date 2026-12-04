@@ -82,6 +82,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const [contactTel, setContactTel] = useState('')
   const [phone, setPhone] = useState('')
   const [memo, setMemo] = useState('')
+  // 프로젝트 (1600 2단계) — 고르면 프로젝트 주문: 주문 현황 기본 목록에서 빠지고 프로젝트 내역에 모인다
+  const [projectId, setProjectId] = useState('')
+  const [projectOpts, setProjectOpts] = useState<{ id: string; name: string; round: number; start_date: string }[]>([])
   const [ship, setShip] = useState<ShipInput>(EMPTY_SHIP)   // 배송지 (513)
   const [shipFromConsult, setShipFromConsult] = useState(false)   // 상담 배송지 승계 시 자동 채움 끔 (706)
   const [prepayBalance, setPrepayBalance] = useState(0)      // 주문처 선결제 잔액 안내 (514)
@@ -122,6 +125,14 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   // 상담일지 전환 모드 정보
   const [consultInfo, setConsultInfo] = useState<{ label: string; needMaster: boolean } | null>(null)
   const [usedSeasons, setUsedSeasons] = useState<string[]>([])   // 주문시기(708) 드롭다운 — 이미 쓴 값
+
+  // 프로젝트 칸 목록 — 마감 안 된 프로젝트 (1600 미적용이면 빈 목록)
+  useEffect(() => {
+    fetch('/api/me/projects?pick=1').then(r => r.ok ? r.json() : null).then(j => {
+      const list = (j?.projects ?? []) as { id: string; name: string; round: number; start_date: string }[]
+      setProjectOpts(prev => [...list, ...prev.filter(x => !list.some(y => y.id === x.id))])
+    }).catch(() => {})
+  }, [])
 
   useEffect(() => {
     (async () => {
@@ -173,6 +184,10 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setContactTel(ord.contact ?? '')
           setPhone(ord.phone ?? '')
           setMemo(ord.memo ?? '')
+          if (o.project) {
+            setProjectId(o.project.id)
+            setProjectOpts(prev => prev.some(x => x.id === o.project.id) ? prev : [...prev, { id: o.project.id, name: o.project.name, round: o.project.round ?? 1, start_date: '' }])
+          }
           setShip({
             ship_name: ord.ship_name ?? null, ship_phone: ord.ship_phone ?? null, ship_zip: ord.ship_zip ?? null,
             ship_addr1: ord.ship_addr1 ?? null, ship_addr2: ord.ship_addr2 ?? null,
@@ -659,6 +674,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       contact: contactTel || null,
       phone: phone || null,
       memo: memo || null,
+      project_id: projectId || null,
       ship,
       items: (() => {
         const filled = items.filter(it => it.item_name.trim())
@@ -701,7 +717,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         if (json.warning) window.alert(json.warning)
         if (andContinue && !reissueId) {
           setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
-          setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo('')
+          setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId('')
           setItems([emptyItem(nextUid())])
         } else {
           router.push(`/orders/${json.id}`)
@@ -1019,7 +1035,21 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
             <label className={label}>메모</label>
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
           </div>
+          <div className="col-span-2">
+            <label className={label} title="행사 등 프로젝트로 쓰는 주문이면 고르세요. 발주서 · 결제는 평소대로 하고, 주문 현황 기본 목록에서는 빠집니다(칩 '프로젝트 주문').">
+              프로젝트 <span className="font-normal text-slate-500">(행사 등일 때만)</span>
+            </label>
+            <select value={projectId} onChange={e => setProjectId(e.target.value)} className={fieldCls('pick')}>
+              <option value="">없음 (일반 주문)</option>
+              {projectOpts.map(p => <option key={p.id} value={p.id}>{p.name}{p.round > 1 ? ` ${p.round}회차` : ''}</option>)}
+            </select>
+          </div>
         </div>
+        {projectId && (
+          <div className="mt-2 text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
+            프로젝트 주문 — 저장하면 이 주문은 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다. 발주서 · 결제 처리는 평소와 같습니다.
+          </div>
+        )}
 
         {prepayBalance > 0 && (
           <div className="mt-3 text-xs px-3 py-2 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800">

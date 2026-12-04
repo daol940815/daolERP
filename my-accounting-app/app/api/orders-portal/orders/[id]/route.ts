@@ -1,5 +1,6 @@
 import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
+import { loadOrderProjects, setOrderProject } from '@/lib/projects-server'
 import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
@@ -271,6 +272,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       balance: prepayBal.balance, deposit: prepayBal.deposit, deduction: prepayBal.deduction,
       can_use: can(me, 'orders', 'edit') && snap.order.source === 'direct' && !snap.order.canceled_at,
     },
+    // 프로젝트 (1600 2단계): 연결된 프로젝트 · 바꿀 수 있는지(주문 수정 권한, 취소 주문은 해제만)
+    project: (await loadOrderProjects(admin, [params.id])).get(params.id) ?? null,
+    can_set_project: can(me, 'orders', 'edit'),
     change_requests: requests ?? [],
     edit_logs: logs ?? [],
     can_edit: edit.canEdit,
@@ -305,7 +309,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }, { status: 403 })
   }
 
-  const parsed = validateOrderInput(await req.json().catch(() => null))
+  const body: unknown = await req.json().catch(() => null)
+  const parsed = validateOrderInput(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
   // 개인 고객(115): 업체 '개인' 입력 창구 → 고객 전용 매출처
@@ -356,6 +361,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       warning = [warning, `선결제 사용(${used.toLocaleString('ko-KR')}원)이 주문 금액(${net.toLocaleString('ko-KR')}원)보다 큽니다 — 결제 내역에서 해제 후 다시 사용하세요.`]
         .filter(Boolean).join(' / ')
     }
+  }
+  // 프로젝트 칸 (1600 2단계) — 본문에 project_id 키가 있을 때만(null = 해제)
+  if (body && typeof body === 'object' && 'project_id' in body) {
+    const raw = (body as Record<string, unknown>).project_id
+    const pr = await setOrderProject(admin, params.id, typeof raw === 'string' && raw ? raw : null, { employeeId: me.employeeId, employeeName: me.employeeName })
+    if ('error' in pr) warning = [warning, `프로젝트 연결 실패: ${pr.error}`].filter(Boolean).join(' / ')
   }
   return NextResponse.json({ ok: true, warning })
 }

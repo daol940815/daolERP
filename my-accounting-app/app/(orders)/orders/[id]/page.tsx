@@ -9,6 +9,7 @@ import ContactChip from './contact-chip'
 import { hasShip, needsShip, shipText, SHIP_KINDS } from '@/lib/ship-address'
 import RosterCard from '../roster-card'
 import ReplyCard, { type ReplyData } from './reply-card'
+import ProjectCell, { type OrderProject } from './project-cell'
 import PayRecords, { type PayRecordsData } from './pay-records'
 import InvoiceLinkModal from '@/app/(dashboard)/sales-cycle/invoice-link-modal'
 import { PAY_METHOD_TAG_LABEL, PAY_STAGE_LABEL, showMethodTag, type PayState } from '@/lib/pay-state'
@@ -96,6 +97,8 @@ export default function OrderDetailPage() {
   const [consultRequest, setConsultRequest] = useState<{ requested_by_name: string | null; assignee_name: string | null } | null>(null)
   const [people, setPeople] = useState<{ requester_name: string | null; counselor_name: string | null } | null>(null)   // 주문요청 · 다올담당 (2026-12-02)
   const [reply, setReply] = useState<ReplyData | null>(null)   // 완료 회신 (515)
+  const [project, setProject] = useState<OrderProject | null>(null)   // 프로젝트 (1600 2단계)
+  const [canSetProject, setCanSetProject] = useState(false)
   const [prepayOpen, setPrepayOpen] = useState(false)
   const [prepayAmt, setPrepayAmt] = useState('')
   const [prepayMemo, setPrepayMemo] = useState('')
@@ -132,6 +135,8 @@ export default function OrderDetailPage() {
       setConsultRequest(json.consult_request ?? null)
       setPeople(json.people ?? null)
       setReply(json.reply ?? null)
+      setProject(json.project ?? null)
+      setCanSetProject(!!json.can_set_project)
       setRequests(json.change_requests ?? [])
       setEditLogs(json.edit_logs ?? [])
       setCanEdit(json.can_edit)
@@ -331,6 +336,8 @@ export default function OrderDetailPage() {
             ['총금액', `${won(total)}원`],
             ['미수금', `${won(outstanding)}원`],
             ['메모', String(order.memo ?? '-')],
+            // 프로젝트 (1600 2단계) — 행사 등 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다
+            ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],
           ].map(([k, v]) => (
             <div key={String(k)}>
               <div className="text-xs text-slate-500">{k}</div>

@@ -43,6 +43,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ vendors: data ?? [] })
   }
 
+  // 주문 화면의 "프로젝트" 칸 — 마감 안 된 프로젝트 (2단계 1번)
+  if (sp.get('pick')) {
+    const { data, error } = await admin.from('projects').select('id, name, kind, round, start_date, end_date')
+      .is('deleted_at', null).is('closed_at', null).order('start_date', { ascending: false }).limit(300)
+    if (error) return NextResponse.json(isMissing1600(error.message) ? { ready: false, projects: [] } : { error: error.message }, { status: isMissing1600(error.message) ? 200 : 500 })
+    return NextResponse.json({ ready: true, projects: data ?? [] })
+  }
+
   if (sp.get('series')) {
     const { data, error } = await admin.from('projects').select('id, name, kind, round, start_date, end_date, repeat_kind, series_id')
       .is('deleted_at', null).order('start_date', { ascending: false }).limit(300)

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
 import { prepayReductionBlock } from '@/lib/prepay'
@@ -209,5 +210,13 @@ export async function POST(req: NextRequest) {
     refId: orderId,
   })
 
-  return NextResponse.json({ id: orderId, order_no: orderNo, total_amount: total, warning: [prepayWarn, stockWarn].filter(Boolean).join(' / ') || null, roster_attached: rosterAttached, phone_filled: phoneFilled })
+  // 프로젝트 칸 (1600 2단계) — 고른 경우만. 실패해도 주문은 저장된 상태라 경고로 알린다
+  let projectWarn: string | null = null
+  const projectId = ((rawBody ?? {}) as Record<string, unknown>).project_id
+  if (typeof projectId === 'string' && projectId) {
+    const pr = await setOrderProject(admin, orderId, projectId, { employeeId: me.employeeId, employeeName: me.employeeName })
+    if ('error' in pr) projectWarn = `프로젝트 연결 실패: ${pr.error} — 주문 상세의 프로젝트 칸에서 다시 지정해 주세요.`
+  }
+
+  return NextResponse.json({ id: orderId, order_no: orderNo, total_amount: total, warning: [prepayWarn, stockWarn, projectWarn].filter(Boolean).join(' / ') || null, roster_attached: rosterAttached, phone_filled: phoneFilled })
 }

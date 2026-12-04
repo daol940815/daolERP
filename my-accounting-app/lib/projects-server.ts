@@ -62,7 +62,7 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
   // ── 원본 읽기 (종류별 병렬) ──
   const [orders, items, matches, invoices, invPays, banks, cards] = await Promise.all([
     inChunks(idsOf('order'), async p => ((await admin.from('erp_orders')
-      .select('id, order_no, order_date, bank_name, branch_name, source, total_amount, outstanding_amount, collect_status, updated_at, customer_alias_id')
+      .select('id, order_no, order_date, bank_name, branch_name, source, total_amount, outstanding_amount, collect_status, updated_at, customer_alias_id, canceled_at')
       .in('id', p)).data ?? []) as Row[]),
     inChunks(idsOf('order'), async p => ((await admin.from('erp_order_items')
       .select('order_id, item_name, line_total, is_canceled, is_vip, is_prepayment, purchase_total, stock_cost, stock_role, purchase_vendor_name, purchase_alias_id')
@@ -144,6 +144,15 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
     const its = (itemsByOrder.get(o.id as string) ?? []) as (Row & ReceivableItemLike)[]
     const pm = out.get(l.project_id)!
     pm.summary.counts.order++
+    // 취소된 주문(취소 · 재등록 포함)은 합계에서 뺀다 — 줄은 남겨 연결을 풀 수 있게
+    if (o.canceled_at) {
+      push(l, {
+        date: str(o.order_date), ref: String(o.order_no ?? ''), counterparty: [o.bank_name, o.branch_name].filter(Boolean).join(' ') || null,
+        vendor_key: null, vendor_id: null, content: null, role: 'sale', account: null, amount: 0, rest: 0,
+        state: '취소된 주문 — 합계 제외', warn: true,
+      })
+      continue
+    }
     const net = netSalesOf(its)
     const events = (matchesByOrder.get(o.id as string) ?? []).map(m => ({ amount: num(m.amount), paid_date: str(m.paid_date) }))
     const outstanding = orderOutstanding(o as Parameters<typeof orderOutstanding>[0], its, events)
@@ -288,4 +297,77 @@ export function vendorsFromLines(lines: MoneyLine[]): Map<string, { vendor_id: s
 /** 프로젝트 기록에 남기는 자동 기록(system) — 실패해도 본 작업은 막지 않는다 */
 export async function systemPost(admin: SupabaseClient, projectId: string, authorId: string | null, body: string) {
   await admin.from('project_posts').insert({ project_id: projectId, kind: 'system', body, author_id: authorId })
+}
+
+// ── 주문 쪽에서 프로젝트 지정 (2단계 1번 — 신규 주문 · 주문 상세의 "프로젝트" 칸) ──
+// 권한: 주문 수정 권한자(라우트가 orders edit 로 막는다). 프로젝트 상세의 "원본 연결"과 같은 project_links 기록이다.
+
+export interface OrderProjectTag { id: string; name: string; kind: string; round: number }
+
+/** 주문 → 연결된 프로젝트 (ids 를 주지 않으면 전체). 1600 미적용이면 빈 맵 */
+export async function loadOrderProjects(admin: SupabaseClient, orderIds?: string[]): Promise<Map<string, OrderProjectTag>> {
+  const out = new Map<string, OrderProjectTag>()
+  let links: { source_id: string; project_id: string }[] = []
+  if (orderIds) {
+    links = await inChunks(orderIds, async part => {
+      const { data } = await admin.from('project_links').select('source_id, project_id').eq('source_type', 'order').in('source_id', part)
+      return (data ?? []) as { source_id: string; project_id: string }[]
+    })
+  } else {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from('project_links').select('source_id, project_id').eq('source_type', 'order').range(from, from + 999)
+      if (error || !data?.length) break
+      links.push(...(data as { source_id: string; project_id: string }[]))
+      if (data.length < 1000) break
+    }
+  }
+  if (!links.length) return out
+  const projects = await inChunks(links.map(l => l.project_id), async part => {
+    const { data } = await admin.from('projects').select('id, name, kind, round, deleted_at').in('id', part)
+    return (data ?? []) as { id: string; name: string; kind: string; round: number; deleted_at: string | null }[]
+  })
+  const byId = new Map(projects.filter(p => !p.deleted_at).map(p => [p.id, p]))
+  for (const l of links) {
+    const p = byId.get(l.project_id)
+    if (p) out.set(l.source_id, { id: p.id, name: p.name, kind: p.kind, round: p.round ?? 1 })
+  }
+  return out
+}
+
+/** 주문의 프로젝트를 바꾼다 — projectId null 이면 해제. 바뀐 양쪽 프로젝트 기록에 자동 기록을 남긴다 */
+export async function setOrderProject(
+  admin: SupabaseClient, orderId: string, projectId: string | null,
+  me: { employeeId: string | null; employeeName: string | null },
+): Promise<{ ok: true; changed: boolean } | { error: string; status: number }> {
+  const [{ data: order }, cur] = await Promise.all([
+    admin.from('erp_orders').select('id, order_no, canceled_at').eq('id', orderId).maybeSingle(),
+    admin.from('project_links').select('id, project_id').eq('source_type', 'order').eq('source_id', orderId).maybeSingle(),
+  ])
+  if (cur.error) return isMissing1600(cur.error.message) ? { error: HINT_1600, status: 409 } : { error: cur.error.message, status: 500 }
+  if (!order) return { error: '주문을 찾을 수 없습니다.', status: 404 }
+  const before = (cur.data?.project_id as string | undefined) ?? null
+  if (before === projectId) return { ok: true, changed: false }
+  let target: { id: string; name: string } | null = null
+  if (projectId) {
+    if (order.canceled_at) return { error: '취소된 주문은 프로젝트에 연결할 수 없습니다.', status: 400 }
+    const { data: p } = await admin.from('projects').select('id, name, closed_at, deleted_at').eq('id', projectId).maybeSingle()
+    if (!p || p.deleted_at) return { error: '프로젝트를 찾을 수 없습니다.', status: 404 }
+    if (p.closed_at) return { error: `"${p.name}" 프로젝트는 마감되었습니다. 담당자에게 마감 취소를 요청해 주세요.`, status: 400 }
+    target = { id: p.id as string, name: p.name as string }
+  }
+  const who = me.employeeName ?? '직원'
+  const no = (order.order_no as string | null) ?? ''
+  const now = new Date().toISOString()
+  if (cur.data) {
+    await admin.from('project_links').delete().eq('id', cur.data.id as string)
+    await systemPost(admin, before!, me.employeeId, `${who} 님이 주문 화면에서 주문 ${no}의 연결을 풀었습니다${target ? ` ("${target.name}" 프로젝트로 옮김)` : ''}.`)
+    await admin.from('projects').update({ updated_at: now, updated_by: me.employeeId }).eq('id', before!)
+  }
+  if (target) {
+    const { error } = await admin.from('project_links').insert({ project_id: target.id, source_type: 'order', source_id: orderId, linked_by: me.employeeId })
+    if (error) return { error: error.message, status: 500 }
+    await systemPost(admin, target.id, me.employeeId, `${who} 님이 주문 화면에서 주문 ${no}을(를) 이 프로젝트에 연결했습니다.`)
+    await admin.from('projects').update({ updated_at: now, updated_by: me.employeeId }).eq('id', target.id)
+  }
+  return { ok: true, changed: true }
 }
