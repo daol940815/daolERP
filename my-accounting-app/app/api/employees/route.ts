@@ -78,6 +78,16 @@ export async function GET() {
     }, { status: 500 })
   }
   // 휴가 결재 단계(204) · 업무용 핸드폰(205) — 별도 조회해 합친다. 미적용이면 *Ready=false 로 화면이 칸을 끈다
+  // 고객 카드 정보 보기(122) — 별도 조회. 미적용이면 cardViewReady=false 로 화면이 칸을 끈다
+  let cardViewReady = true
+  if (data?.length) {
+    const { data: cv, error: cvErr } = await admin.from('employees').select('id, card_view')
+    if (cvErr) cardViewReady = false
+    else {
+      const m = new Map((cv ?? []).map(r => [r.id as string, r.card_view as string | null]))
+      data = data.map(e => ({ ...e, card_view: m.get(e.id as string) ?? null }))
+    }
+  }
   let leaveLevelReady = true
   let workPhoneReady = true
   if (data?.length) {
@@ -120,7 +130,7 @@ export async function GET() {
   }
   return NextResponse.json({
     employees: data ?? [],
-    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady,
+    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady,
     me: { employeeId: g.me.employeeId, isMaster: g.me.isMaster, canEdit: g.me.isMaster || can(g.me, 'hr', 'edit') },
   })
 }
@@ -182,13 +192,29 @@ export async function POST(req: NextRequest) {
         leaveLevelChange = { before: lvBefore, after: lvAfter }
       }
     }
+    // 고객 카드 정보 보기(122) — 따로 저장해 122 미적용이어도 나머지 권한 저장은 된다. null = 기본 규칙
+    let cardViewChange: { before: string | null; after: string | null } | null = null
+    if ('card_view' in raw) {
+      const v = raw.card_view
+      const cvAfter = v === 'none' || v === 'masked' || v === 'full' ? v : null
+      const { data: cur, error: cErr } = await admin.from('employees').select('card_view').eq('id', id).maybeSingle()
+      if (cErr) {
+        return NextResponse.json({ error: '권한은 저장했지만 카드 정보 보기는 저장하지 못했습니다 — 122 마이그레이션을 먼저 실행해주세요.' }, { status: 500 })
+      }
+      const cvBefore = (cur?.card_view as string | null) ?? null
+      if (cvBefore !== cvAfter) {
+        const { error: cuErr } = await admin.from('employees').update({ card_view: cvAfter }).eq('id', id)
+        if (cuErr) return NextResponse.json({ error: cuErr.message }, { status: 500 })
+        cardViewChange = { before: cvBefore, after: cvAfter }
+      }
+    }
     const beforeState: Record<string, unknown> = { ...(before as Record<string, unknown>) }
     delete beforeState.id
     delete beforeState.name
     await admin.from('employee_permission_logs').insert({
       employee_id: id, changed_by: g.me.employeeId,
-      before_state: leaveLevelChange ? { ...beforeState, leave_approve_level: leaveLevelChange.before } : beforeState,
-      after_state: leaveLevelChange ? { ...after, leave_approve_level: leaveLevelChange.after } : after,
+      before_state: { ...beforeState, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.before } : {}), ...(cardViewChange ? { card_view: cardViewChange.before } : {}) },
+      after_state: { ...after, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.after } : {}), ...(cardViewChange ? { card_view: cardViewChange.after } : {}) },
       note: typeof raw.note === 'string' ? raw.note : null,
     })
     return NextResponse.json({ ok: true })

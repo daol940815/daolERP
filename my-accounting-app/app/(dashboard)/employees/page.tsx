@@ -61,6 +61,7 @@ export default function EmployeesPage() {
   const [edit, setEdit] = useState({ name: '', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', login_id: '' })
   const [birthdayReady, setBirthdayReady] = useState(true)
   const [leaveLevelReady, setLeaveLevelReady] = useState(false)   // 휴가 결재 단계(204)
+  const [cardViewReady, setCardViewReady] = useState(false)       // 고객 카드 정보 보기(122)
   const [workPhoneReady, setWorkPhoneReady] = useState(false)     // 업무용 핸드폰(205)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [meInfo, setMeInfo] = useState<{ employeeId: string | null; isMaster: boolean; canEdit: boolean }>({ employeeId: null, isMaster: false, canEdit: false })
@@ -82,7 +83,7 @@ export default function EmployeesPage() {
       setResignReady(json.resignReady === true)
       if (json.me) setMeInfo(json.me)
       setPermReady(json.permissionsReady !== false); setBirthdayReady(json.birthdayReady !== false)
-      setLeaveLevelReady(json.leaveLevelReady === true); setWorkPhoneReady(json.workPhoneReady === true)
+      setLeaveLevelReady(json.leaveLevelReady === true); setCardViewReady(json.cardViewReady === true); setWorkPhoneReady(json.workPhoneReady === true)
     }
     setSelected(new Set())
     setLoading(false)
@@ -422,6 +423,7 @@ export default function EmployeesPage() {
           others={rows.filter(r => r.id !== permTarget.id)}
           canEdit={meInfo.isMaster}
           leaveLevelReady={leaveLevelReady}
+          cardViewReady={cardViewReady}
           onClose={() => setPermTarget(null)}
           onSaved={() => { setPermTarget(null); flash('권한이 저장되었습니다.'); load() }}
         />
