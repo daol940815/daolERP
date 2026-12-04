@@ -42,7 +42,7 @@
 
 ## 1단계 구현 (2026-12-03 사용자 "시안대로 업데이트 진행해줘")
 
-- **1600 마이그레이션** `my-accounting-app/supabase/migrations/1600_projects.sql` — **사용자 실행 필요**(프로젝트 파일 `migrations/1600_projects.sql` 같은 내용).
+- **1600 마이그레이션** `my-accounting-app/supabase/migrations/1600_projects.sql` — **적용 완료 2026-12-04**(사용자 실행, 프로젝트 파일 `migrations/1600_projects.sql` 같은 내용).
   표: `projects`(성격 · 고객사 · 비용 기본 계정 · 기간 · 담당 · 반복 묶음 series_id/round · 마감 closed_at · 삭제 deleted_at) /
   `project_members` / `project_posts`(note · system) / `project_todos` / `project_links`(source_type order · tax_invoice · bank · card, UNIQUE(source_type, source_id) = 원본 1건은 프로젝트 하나) /
   `project_vendor_notes`(관련 업체 무엇을 · 한 줄 평, vendor_key 'v:<id>' · 'n:<이름>') / `project_reads`(새 소식 알림용 읽음). 미적용이면 화면은 안내만.
@@ -65,4 +65,5 @@
 
 1. 신규 주문 · 주문 상세에 "프로젝트" 칸(주문 쪽에서 연결) · 주문내역 기본 목록에서 프로젝트 주문 분리(칩 "프로젝트 주문").
 2. 내부 행사 · 홍보 프로젝트 주문을 회사 매출 · 미수 · 결제 안내 · 계산서 확인 · 매출처 실적에서 제외, 주문 매입가는 매출원가 대신 판관비(월별 손익 025 · 미수 뷰 · lib/receivable.ts 함께 — 마이그레이션 필요).
-3. 기존 '다올커머스' · 프로젝트명 매출처 주문 목록 진단 → 프로젝트로 옮길지 사용자 확인.
+3. ~~기존 '다올커머스' · 프로젝트명 매출처 주문 목록 진단 → 프로젝트로 옮길지 사용자 확인.~~ **2026-12-04 사용자 결정: 기존 내역은 그대로 두고, 프로젝트 내역을 만든 뒤부터 관리한다**(옮기지 않음 · 이 항목 종결).
+   따라서 2번(회사 숫자 제외)은 앞으로 프로젝트에 연결되는 주문에만 적용된다 — 기존 자사 매출처 주문은 지금처럼 회사 숫자에 남는다.
