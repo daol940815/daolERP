@@ -11,17 +11,21 @@ export interface ExistingContact { contact_id: string; name: string; vendor_name
 interface VendorOpt { id: string; name: string }
 const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
 
-export default function ContactRegisterDialog({ existing, employees, defaultStaffName, onClose, onDone }: {
+/** 미연결 담당자명(주문에 적힌 이름)을 새 인물로 등록할 때 — 소속은 그 주문의 거래처로 고정, 주문 표기(raw_name)도 함께 연결 */
+export interface RegisterPreset { vendor: VendorOpt; rawName: string; name: string; title: string }
+
+export default function ContactRegisterDialog({ existing, employees, defaultStaffName, preset, onClose, onDone }: {
   existing: ExistingContact[]                 // 같은 이름 미리 알림용 — 화면이 이미 가진 담당자 목록
   employees: { id: string; name: string }[]
   defaultStaffName?: string | null            // 로그인 직원 — 다올 담당 기본값
+  preset?: RegisterPreset | null
   onClose: () => void
   onDone: (name: string) => void
 }) {
-  const [name, setName] = useState('')
-  const [title, setTitle] = useState('')
+  const [name, setName] = useState(preset?.name ?? '')
+  const [title, setTitle] = useState(preset?.title ?? '')
   const [phone, setPhone] = useState('')
-  const [vendor, setVendor] = useState<VendorOpt | null>(null)
+  const [vendor, setVendor] = useState<VendorOpt | null>(preset?.vendor ?? null)
   const [vq, setVq] = useState('')
   const [vopts, setVopts] = useState<VendorOpt[]>([])
   const [vopen, setVopen] = useState(false)
@@ -65,6 +69,7 @@ export default function ContactRegisterDialog({ existing, employees, defaultStaf
         body: JSON.stringify({
           action: 'create_contact', name: nm, title: title.trim() || undefined, phone: phone.trim() || undefined,
           ...(vendor ? { vendor_id: vendor.id, staff_employee_id: staff } : {}),
+          ...(preset ? { raw_name: preset.rawName } : {}),
         }),
       })
       const json = await res.json().catch(() => ({}))
@@ -74,7 +79,11 @@ export default function ContactRegisterDialog({ existing, employees, defaultStaf
   }
 
   return (
-    <Modal title="담당자 등록" desc="이름과 소속을 한 번에 등록합니다. 소속은 비워 두고 나중에 지정해도 됩니다." onClose={busy ? undefined : onClose}
+    <Modal title={preset ? '신규 인물 등록' : '담당자 등록'}
+      desc={preset
+        ? `주문에 적힌 이름 "${preset.rawName}"을(를) 새 담당자로 등록하고 이 거래처의 주문과 연결합니다.`
+        : '이름과 소속을 한 번에 등록합니다. 소속은 비워 두고 나중에 지정해도 됩니다.'}
+      onClose={busy ? undefined : onClose}
       footer={<><Button onClick={onClose} disabled={busy}>취소</Button><Button variant="primary" onClick={save} disabled={busy}>{busy ? '등록 중...' : '등록'}</Button></>}>
       {same.length > 0 && (
         <div className="mb-3 px-2.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-xs text-amber-900">
@@ -91,6 +100,11 @@ export default function ContactRegisterDialog({ existing, employees, defaultStaf
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder="예: 과장" className={fieldBox()} />
         </Field>
       </div>
+      {preset ? (
+        <Field label="소속 거래처" hint="이 주문의 거래처 — 바꿀 수 없음" className="mt-2.5">
+          <input value={preset.vendor.name} readOnly className={fieldBox({ kind: 'auto' })} />
+        </Field>
+      ) : (
       <Field label="소속 거래처" hint="목록에서 선택" className="mt-2.5">
         <div className="relative">
           <input value={vendor ? vendor.name : vq} placeholder="매출처 검색 — 업체 · 지점명" className={fieldBox({ kind: 'pick' })}
@@ -112,6 +126,7 @@ export default function ContactRegisterDialog({ existing, employees, defaultStaf
           )}
         </div>
       </Field>
+      )}
       <div className="grid grid-cols-2 gap-2.5 mt-2.5">
         <Field label="핸드폰">
           <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="010-0000-0000" className={fieldBox()} />
