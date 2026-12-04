@@ -82,7 +82,7 @@
 - 탭 '돈' → **'금액'**(상세 탭 · 만들기 창 안내 · 도움말). 요약 카드의 "받을 돈 · 아직 줄 돈"은 그대로 둠(탭 이름만 요청).
 - **일정 = 회사 직접 등록 일정(schedule_events, 1500)에 프로젝트 칸만 붙인다**(새 일정 표를 만들지 않음) — 스케줄(`/hr/schedule`) · 내 일정(`/me/schedule`) 캘린더에 그대로 보이고,
   알림(전일 09 · 13시, 당일 09시, 1시간 전) · 공개 범위 · 수정 · 취소 권한은 일정 규칙 그대로. 스케줄러 트랙 문서에도 한 줄.
-- **1601 마이그레이션** `1601_project_schedule.sql`(프로젝트 파일 `migrations/1601_project_schedule.sql`): `schedule_events.project_id`(→ projects, ON DELETE SET NULL) + 인덱스. **사용자 실행 필요.**
+- **1601 마이그레이션** `1601_project_schedule.sql`(프로젝트 파일 `migrations/1601_project_schedule.sql`): `schedule_events.project_id`(→ projects, ON DELETE SET NULL) + 인덱스. **적용 완료 2026-12-04**(사용자 실행).
   미적용이면 일정 탭은 안내만(등록 버튼 없음), 일정 등록 API 는 일정만 만들고 "프로젝트에 못 붙임" 경고.
 - 화면: 상세 › 일정 탭 `components/projects/ScheduleTab.tsx` — 위 캘린더(공용 `CalendarView`, 월 캘린더 · 기간 타임라인, api = `/api/me/projects/[id]/schedule`) /
   아래 일정표(이 프로젝트 일정 전부, 다가오는 것 먼저 · 지난 일정 칩). 일정을 누르면 공용 `EventDetailModal`(상세에 "프로젝트" 줄 → 프로젝트 일정 탭 링크).
