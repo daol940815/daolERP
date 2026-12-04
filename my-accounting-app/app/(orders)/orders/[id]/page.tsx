@@ -81,6 +81,7 @@ export default function OrderDetailPage() {
   }, [])
   const { id } = useParams<{ id: string }>()
   const [order, setOrder] = useState<Record<string, unknown> | null>(null)
+  const [cardLine, setCardLine] = useState<string | null>(null)   // 결제 카드(122) — 서버가 보기 단계에 맞춰 만든 한 줄
   const [items, setItems] = useState<Item[]>([])
   const [requests, setRequests] = useState<ChangeRequest[]>([])
   const [editLogs, setEditLogs] = useState<EditLog[]>([])
@@ -134,6 +135,7 @@ export default function OrderDetailPage() {
       setPayRecords(json.pay_records ?? { available: false, records: [], can_record: false })
       setConsultRequest(json.consult_request ?? null)
       setPeople(json.people ?? null)
+      setCardLine(json.card_line ?? null)
       setReply(json.reply ?? null)
       setProject(json.project ?? null)
       setCanSetProject(!!json.can_set_project)
@@ -335,6 +337,8 @@ export default function OrderDetailPage() {
               : STATUS_KO[collectStatus] ?? (collectStatus || '-')],
             ['총금액', `${won(total)}원`],
             ['미수금', `${won(outstanding)}원`],
+            ['결제 카드', cardLine ?? '-'],
+            ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
             // 프로젝트 (1600 2단계) — 행사 등 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다
             ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],

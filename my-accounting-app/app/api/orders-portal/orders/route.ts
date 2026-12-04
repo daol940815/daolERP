@@ -8,6 +8,7 @@ import { notifyOrderEntered } from '@/lib/order-reply'
 import { isManagerLike } from '@/lib/permissions'
 import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
 import { getCurrentUser } from '@/lib/user-role'
+import { existingCardId } from '@/lib/customer-cards'
 import {
   validateOrderInput, buildOrderRows, insertOrderItems, ensureAlias, nextOrderNo,
   resolveDisplayNames, resolveVendorNames, loadOrderSnapshot, cancelOrder,
@@ -101,6 +102,7 @@ export async function POST(req: NextRequest) {
   if (names.error) return NextResponse.json({ error: names.error }, { status: 400 })
 
   const aliasId = await ensureAlias(admin, 'customer', vendorNames.aliasName, input.vendor_id)
+  if (input.card_id) input.card_id = await existingCardId(admin, input.card_id)   // 결제 카드(122) — 실제 카드만 연결
   const { orderFields, shipFields, itemRows, total } = buildOrderRows(input, {
     managerName: names.managerName,
     counselorName: names.counselorName,

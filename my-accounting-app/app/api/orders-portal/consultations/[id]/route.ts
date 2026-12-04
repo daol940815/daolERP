@@ -4,6 +4,7 @@ import { applyIndividualToConsultFields } from '@/lib/individual-customer'
 import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { decryptPayment, encryptPayment, encryptionReady, maskPayment } from '@/lib/payment-crypto'
+import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
@@ -241,6 +242,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란)
   await applyIndividualToConsultFields(admin, parsed.fields)
 
+  parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
   // 결제정보: 빈 값이면 기존 유지, '__clear__'면 삭제, 새 값이면 재암호화
   let paymentEnc = (snap.consult as Row).payment_info_enc as string | null
   if (parsed.paymentPlain === '__clear__') paymentEnc = null

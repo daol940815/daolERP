@@ -106,6 +106,8 @@ export function parseConsultBody(body: Record<string, unknown>) {
     memo: toStr(body.memo),
     // 결제·발송 정보 확장 (509, 계산서 발행용 — 실무자 요청)
     invoice_email: toStr(body.invoice_email),
+    // 결제 카드(122) — 매출처 · 고객에 저장된 카드 연결(번호를 옮겨 적지 않는다). 실제 카드인지는 저장 전에 API가 확인
+    card_id: (typeof body.card_id === 'string' && body.card_id) || null,
     fax: toStr(body.fax),
     biz_number: toStr(body.biz_number),
     ceo_name: toStr(body.ceo_name),

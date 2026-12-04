@@ -384,3 +384,107 @@ export async function setInvoiceEmail(admin: SupabaseClient, vendorId: string, r
   if (error) return { error: isMissing122(error.message) ? CARDS_MIGRATION_HINT : error.message }
   return { ok: true, email }
 }
+
+// ── 상담일지 · 주문서 · 결제 기록에서 쓰는 목록 (2단계) ──
+// 고른 지점의 카드 + 고른 고객의 개인 카드만(사용 중인 것). includeId = 문서에 이미 연결된 카드 — 사용 중지됐거나 붙은 곳이 바뀌었어도 함께 준다.
+export interface FormCard {
+  id: string; owner: 'vendor' | 'contact'; owner_name: string
+  name: string                 // 드롭다운에 보이는 이름(별명 또는 '지점 카드' · '개인 카드')
+  masked: string | null        // 보기 단계 none 이면 null
+  has_number: boolean; is_active: boolean
+  in_scope: boolean            // 지금 고른 지점 · 고객의 카드인가 (false = 이미 연결돼 있던 다른 곳의 카드)
+}
+export interface FormCardsResult {
+  ready: boolean
+  cards: FormCard[]
+  vendor: { id: string; name: string; individual: boolean } | null
+  contact: { id: string; label: string } | null
+  invoice_email: { value: string; source: 'vendor' | 'billing' | 'contact'; source_name: string } | null
+  biz_number: { value: string; source_name: string } | null
+}
+const formCard = (c: DbCard, ownerName: string, view: CardView, inScope: boolean): FormCard => ({
+  id: c.id, owner: c.vendor_id ? 'vendor' : 'contact', owner_name: ownerName,
+  name: c.label?.trim() || (c.vendor_id ? '지점 카드' : '개인 카드'),
+  masked: view === 'none' ? null : c.card_masked, has_number: !!c.number_enc, is_active: c.is_active, in_scope: inScope,
+})
+
+export async function loadFormCards(admin: SupabaseClient, q: { vendorId: string | null; contactId: string | null; includeId?: string | null }, view: CardView): Promise<FormCardsResult | { error: string }> {
+  let vendor: FormCardsResult['vendor'] = null
+  let vRow: Record<string, unknown> | null = null
+  if (q.vendorId) {
+    const { data } = await admin.from('vendors').select('*').eq('id', q.vendorId).maybeSingle()
+    if (data) { vRow = data as Record<string, unknown>; vendor = { id: data.id as string, name: data.name as string, individual: !!vRow.individual_contact_id } }
+  }
+  // 개인 고객 전용 매출처는 그 고객이 곧 카드 주인
+  const contactId = q.contactId ?? ((vRow?.individual_contact_id as string | null) ?? null)
+  let contact: FormCardsResult['contact'] = null
+  let contactEmail: string | null = null
+  if (contactId) {
+    const { data: c } = await admin.from('contacts').select('id, name, email').eq('id', contactId).maybeSingle()
+    if (c) {
+      let title: string | null = null
+      if (vendor) {
+        const { data: a } = await admin.from('contact_assignments').select('title').eq('contact_id', contactId).eq('vendor_id', vendor.id).is('ended_at', null).limit(1)
+        title = (a?.[0]?.title as string | null) ?? null
+      }
+      contact = { id: c.id as string, label: contactLabel(c.name as string, title) }
+      contactEmail = ((c.email as string | null) ?? '').trim() || null
+    }
+  }
+
+  // 계산서 이메일: 지점 → 청구처 → 고객 이메일. 사업자등록번호: 청구처(없으면 지점)
+  let invoice: FormCardsResult['invoice_email'] = null
+  let biz: FormCardsResult['biz_number'] = null
+  if (vRow && vendor) {
+    const own = ((vRow.invoice_email as string | null) ?? '').trim()
+    let bRow: Record<string, unknown> | null = null
+    if (vRow.billing_vendor_id) {
+      const { data: b } = await admin.from('vendors').select('*').eq('id', vRow.billing_vendor_id as string).maybeSingle()
+      bRow = (b as Record<string, unknown> | null) ?? null
+    }
+    if (own) invoice = { value: own, source: 'vendor', source_name: vendor.name }
+    else if (bRow && ((bRow.invoice_email as string | null) ?? '').trim()) invoice = { value: String(bRow.invoice_email).trim(), source: 'billing', source_name: bRow.name as string }
+    const bz = ((bRow?.biz_number as string | null) ?? '').trim() || ((vRow.biz_number as string | null) ?? '').trim()
+    if (bz) biz = { value: bz, source_name: ((bRow?.biz_number as string | null) ?? '').trim() ? (bRow!.name as string) : vendor.name }
+  }
+  if (!invoice && contactEmail && contact) invoice = { value: contactEmail, source: 'contact', source_name: contact.label }
+
+  const base = { vendor, contact, invoice_email: invoice, biz_number: biz }
+  const ors: string[] = []
+  if (vendor && !vendor.individual) ors.push(`vendor_id.eq.${vendor.id}`)
+  if (contact) ors.push(`contact_id.eq.${contact.id}`)
+  if (q.includeId) ors.push(`id.eq.${q.includeId}`)
+  if (!ors.length) return { ready: true, cards: [], ...base }
+  const r = await admin.from('customer_cards').select(CARD_COLS).or(ors.join(',')).order('created_at')
+  if (r.error) return isMissing122(r.error.message) ? { ready: false, cards: [], ...base } : { error: r.error.message }
+  const rows = (r.data ?? []) as DbCard[]
+  const names = await ownerNames(admin, rows.filter(c => !(vendor && c.vendor_id === vendor.id) && !(contact && c.contact_id === contact.id)))
+  const cards = rows
+    .map(c => {
+      const mineV = !!vendor && !vendor.individual && c.vendor_id === vendor.id, mineC = !!contact && c.contact_id === contact.id
+      const inScope = mineV || mineC
+      return formCard(c, mineV ? vendor!.name : mineC ? contact!.label : names.get((c.vendor_id ?? c.contact_id) as string) ?? '다른 곳', view, inScope)
+    })
+    .filter(c => (c.in_scope && c.is_active) || c.id === q.includeId)
+  return { ready: true, cards, ...base }
+}
+
+// 문서(주문 상세 · 출력 양식)에 보여 줄 카드 한 줄
+export async function cardBrief(admin: SupabaseClient, cardId: string | null | undefined, view: CardView): Promise<FormCard | null> {
+  if (!cardId) return null
+  const { data, error } = await admin.from('customer_cards').select(CARD_COLS).eq('id', cardId).maybeSingle()
+  if (error || !data) return null
+  const c = data as DbCard
+  const names = await ownerNames(admin, [c])
+  return formCard(c, names.get((c.vendor_id ?? c.contact_id) as string) ?? '', view, true)
+}
+// 화면 · 출력에 쓰는 한 줄 글자 — '지점 공용 9410-61**-****-7071' / 번호 비공개 계정은 이름만
+export const cardLine = (c: Pick<FormCard, 'name' | 'masked' | 'owner' | 'owner_name' | 'is_active'>) =>
+  [c.owner === 'contact' && c.owner_name ? `${c.owner_name} ${c.name}` : c.name, c.masked ?? '(번호 비공개)', c.is_active ? '' : '(사용 중지)'].filter(Boolean).join(' ')
+// 문서에 저장하려는 card_id 가 실제 카드인지만 확인(없는 값이면 null)
+export async function existingCardId(admin: SupabaseClient, raw: unknown): Promise<string | null> {
+  const id = typeof raw === 'string' && /^[0-9a-f-]{36}$/i.test(raw) ? raw : null
+  if (!id) return null
+  const { data, error } = await admin.from('customer_cards').select('id').eq('id', id).maybeSingle()
+  return !error && data ? id : null
+}

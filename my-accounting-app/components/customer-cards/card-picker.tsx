@@ -1,0 +1,101 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import { Select } from '@/components/ui/kit'
+import CardRegisterDialog, { registerDoneText } from './card-register-dialog'
+
+// 결제 카드 칸 — 상담일지 · 주문서 공용 (122 2단계, 시안 3 · 3-1 탭)
+//  - 고른 지점의 카드 + 고른 고객의 개인 카드를 드롭다운으로 보여 준다. 번호를 옮겨 적지 않고 "어느 카드"인지만 연결한다.
+//  - 선택 사항 — 비워 두고 결제 뒤 결제 기록에서 골라도 된다.
+//  - "새 카드 입력 …"을 고르면 창이 뜨고, 등록하면 그 카드가 선택된다.
+//  - 지점 · 고객이 바뀌면 다시 불러오고, 그 지점 · 고객의 카드가 아니게 된 선택은 지운다.
+//  - 계산서 이메일 · 사업자등록번호 기본값도 같은 응답에 실려 온다(onDefaults).
+
+export interface FormCard { id: string; owner: 'vendor' | 'contact'; owner_name: string; name: string; masked: string | null; has_number: boolean; is_active: boolean; in_scope: boolean }
+export interface CardDefaults {
+  invoice_email: { value: string; source: 'vendor' | 'billing' | 'contact'; source_name: string } | null
+  biz_number: { value: string; source_name: string } | null
+  view?: 'none' | 'masked' | 'full'      // 이 계정의 카드 정보 보기 단계
+}
+interface Data extends CardDefaults {
+  ready: boolean; hint: string | null; cards: FormCard[]
+  vendor: { id: string; name: string; individual: boolean } | null
+  contact: { id: string; label: string } | null
+}
+const NEW = '__new'
+
+export default function CardPicker({ vendorId, contactId, value, onChange, from, disabled, onDefaults, className }: {
+  vendorId: string | null
+  contactId: string | null
+  value: string | null
+  onChange: (id: string | null) => void
+  from: 'consult' | 'order'
+  disabled?: boolean
+  onDefaults?: (d: CardDefaults & { vendorId: string | null; contactId: string | null }) => void
+  className?: string
+}) {
+  const [data, setData] = useState<Data | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const first = useRef(true)
+  const valueRef = useRef(value); valueRef.current = value
+  const cbRef = useRef({ onChange, onDefaults }); cbRef.current = { onChange, onDefaults }
+
+  useEffect(() => {
+    if (!vendorId && !contactId) { setData(null); return }
+    let alive = true
+    const qs = new URLSearchParams()
+    if (vendorId) qs.set('vendor_id', vendorId)
+    if (contactId) qs.set('contact_id', contactId)
+    if (valueRef.current) qs.set('include', valueRef.current)
+    fetch(`/api/orders-portal/cards?${qs}`, { cache: 'no-store' })
+      .then(async r => ({ ok: r.ok, json: await r.json().catch(() => ({})) }))
+      .then(({ ok, json }) => {
+        if (!alive) return
+        if (!ok) { setErr(json.error ?? '카드 목록을 불러오지 못했습니다.'); return }
+        setErr(null); setData(json as Data)
+        cbRef.current.onDefaults?.({ invoice_email: json.invoice_email ?? null, biz_number: json.biz_number ?? null, view: json.view, vendorId, contactId })
+        // 지점 · 고객을 바꾼 뒤에는 그쪽 카드가 아닌 선택을 지운다(처음 불러올 때는 저장돼 있던 연결을 그대로 둔다)
+        const cur = valueRef.current
+        if (!first.current && cur && !(json.cards as FormCard[]).some(c => c.id === cur && c.in_scope)) cbRef.current.onChange(null)
+        first.current = false
+      })
+      .catch(() => { if (alive) setErr('카드 목록을 불러오지 못했습니다.') })
+    return () => { alive = false }
+  }, [vendorId, contactId, tick])
+
+  if (!vendorId && !contactId) {
+    return <Select kind="pick" disabled className={className}><option>지점 · 고객을 먼저 고르세요</option></Select>
+  }
+  const cards = data?.cards ?? []
+  const text = (c: FormCard) => [c.name, c.masked ?? '', c.is_active ? '' : '(사용 중지)'].filter(Boolean).join('  ')
+  const vendorCards = cards.filter(c => c.in_scope && c.owner === 'vendor'), contactCards = cards.filter(c => c.in_scope && c.owner === 'contact')
+  const others = cards.filter(c => !c.in_scope)
+  const canAdd = !!data?.ready && !disabled && ((!!data.vendor && !data.vendor.individual) || !!data.contact)
+
+  return (
+    <>
+      <Select kind="pick" className={className} disabled={disabled || !data} value={value ?? ''}
+        onChange={e => { const v = e.target.value; if (v === NEW) { setNote(null); setAdding(true) } else onChange(v || null) }}>
+        <option value="">{data ? '선택 안 함 (계좌이체 · 미정 · 나중에 결제 기록에서)' : '불러오는 중…'}</option>
+        {vendorCards.length > 0 && <optgroup label="이 지점의 카드">{vendorCards.map(c => <option key={c.id} value={c.id}>{text(c)}</option>)}</optgroup>}
+        {contactCards.length > 0 && <optgroup label={`이 고객의 카드${data?.contact ? ` — ${data.contact.label}` : ''}`}>{contactCards.map(c => <option key={c.id} value={c.id}>{text(c)}</option>)}</optgroup>}
+        {others.length > 0 && <optgroup label="연결돼 있던 카드">{others.map(c => <option key={c.id} value={c.id}>{[c.owner_name, text(c)].filter(Boolean).join(' · ')}</option>)}</optgroup>}
+        {canAdd && <option value={NEW}>새 카드 입력 …</option>}
+      </Select>
+      {data && !data.ready && <div className="mt-1 text-xs text-amber-700">{data.hint}</div>}
+      {err && <div className="mt-1 text-xs text-red-700">{err}</div>}
+      {note && <div className="mt-1 text-xs text-slate-600">{note}</div>}
+      {data?.view === 'none' && cards.length > 0 && <div className="mt-1 text-xs text-slate-500">이 계정은 카드번호가 보이지 않습니다 — 이름으로 고릅니다.</div>}
+      {adding && data && (
+        <CardRegisterDialog endpoint="/api/orders-portal/cards" from={from}
+          vendor={data.vendor && !data.vendor.individual ? { id: data.vendor.id, name: data.vendor.name } : null}
+          contacts={data.contact ? [data.contact] : []}
+          onClose={() => setAdding(false)}
+          onDone={r => { setAdding(false); setNote(registerDoneText(r)); onChange(r.id); valueRef.current = r.id; setTick(t => t + 1) }} />
+      )}
+    </>
+  )
+}
