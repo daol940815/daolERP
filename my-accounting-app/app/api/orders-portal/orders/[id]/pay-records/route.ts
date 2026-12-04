@@ -43,7 +43,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json(r)
   }
   // 새 기록은 방식 · 과세 구분 필수 (1304 미적용이면 받지 않는다). 이전 기록 수정(PATCH)은 선택.
-  const input = validateRecordInput(await req.json().catch(() => ({})), (await loadRecKinds(admin, [])) != null)
+  // 새 카드 기록은 결제 카드 필수(2026-12-04) — 122(고객 카드) 미적용 환경에서는 받지 않는다
+  const cardsReady = !(await admin.from('customer_cards').select('id', { head: true, count: 'exact' }).limit(1)).error
+  const input = validateRecordInput(await req.json().catch(() => ({})), (await loadRecKinds(admin, [])) != null, cardsReady)
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const r = await createRecord(admin, params.id, input, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })

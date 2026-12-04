@@ -411,6 +411,10 @@ export interface HubPrepayEntry {
   entry_type: 'deposit' | 'deduction'
   amount: number
   memo: string | null
+  id?: string
+  legacy?: boolean                 // 기존 ERP 주문 미수 차감(1314) — 주문 없는 차감 줄
+  created_by_name?: string | null
+  created_at?: string | null
 }
 
 export interface HubDetail {
@@ -499,14 +503,14 @@ export async function buildHubDetail(
       .order('tx_date', { ascending: false })
       .range(f, t))
   const prepayP = aliasIds.length
-    ? fetchAllRows<{ entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null }>((f, t) =>
+    ? fetchAllRows<{ entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null; id?: string; kind?: string | null; created_by_name?: string | null; created_at?: string | null }>((f, t) =>
         admin.from('erp_prepayments')
-          .select('entry_date, entry_type, amount, memo')
+          .select('*')   // 1314 칸(kind · created_by_name)이 없는 환경에서도 깨지지 않게
           .eq('direction', 'customer')
           .in('alias_id', aliasIds)
           .order('entry_date', { ascending: false })
           .range(f, t))
-    : Promise.resolve({ data: [] as { entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null }[] })
+    : Promise.resolve({ data: [] as { entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null; id?: string; kind?: string | null; created_by_name?: string | null; created_at?: string | null }[] })
   const staffP = admin
     .from('vendor_staff')
     .select('id, employee_id, is_primary, started_at, employees(name, team)')
@@ -611,7 +615,8 @@ export async function buildHubDetail(
         const amt = e.amount ?? 0
         if (e.entry_type === 'deposit') prepayDeposit += amt
         else prepayDeduction += amt
-        prepayLedger.push({ entry_date: e.entry_date, entry_type: e.entry_type, amount: amt, memo: e.memo })
+        prepayLedger.push({ entry_date: e.entry_date, entry_type: e.entry_type, amount: amt, memo: e.memo, id: e.id,
+          ...(e.kind === 'legacy_order' ? { legacy: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}) })
       }
     }
   }

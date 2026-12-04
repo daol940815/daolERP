@@ -17,6 +17,7 @@ import { BankBranchCard } from './bank-branch-card'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
+import { usePrepayLegacy } from './prepay-legacy'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
@@ -117,6 +118,8 @@ export default function SalesHubDetailPage() {
       setError(e instanceof Error ? e.message : '조회 실패')
     } finally { setLoading(false) }
   }, [vendorId, from, to])
+  // 선결제 — 기존 ERP 주문 미수 차감(1314)
+  const legacy = usePrepayLegacy(vendorId, data?.vendor.name ?? '', load)
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
@@ -1034,7 +1037,11 @@ export default function SalesHubDetailPage() {
           <div className="space-y-3">
             {tab === '선결제 내역' && (
               <div className="bg-white border border-slate-300 rounded-xl p-4">
-                <div className="text-sm font-bold text-slate-900 mb-1">선결제 원장 <span className="font-normal text-slate-500 text-xs">입금 {eok(data.kpi.prepay_deposit)} · 사용 {eok(data.kpi.prepay_deduction)} · 잔액 {eok(data.kpi.prepay_balance)}</span></div>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+                  <div className="text-sm font-bold text-slate-900">선결제 원장 <span className="font-normal text-slate-500 text-xs">입금 {eok(data.kpi.prepay_deposit)} · 사용 {eok(data.kpi.prepay_deduction)} · 잔액 {eok(data.kpi.prepay_balance)}</span></div>
+                  {legacy.canEdit && <button onClick={legacy.openForm} className={btnCls('secondary', 'sm')} title="신규 ERP에 없는 11월 이전 주문의 미수를 선결제 잔액에서 차감합니다">기존 ERP 미수 차감</button>}
+                </div>
+                {legacy.node}
                 {/* 입금액 · 사용액 · 잔액 칸 (2026-12-01 사용자 요청) — 오래된 것이 위, 줄마다 그 시점 잔액. 같은 날은 입금을 먼저 */}
                 {data.prepay_ledger.length ? (() => {
                   const asc = data.prepay_ledger.map((e, i) => ({ e, i }))
@@ -1059,9 +1066,17 @@ export default function SalesHubDetailPage() {
                             <tr key={i} className="border-b border-slate-200 align-top">
                               <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
                               <td className="py-1.5 pr-3">
-                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : '사용'}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : e.legacy ? 'bg-amber-100 text-amber-800' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : e.legacy ? '기존 ERP 미수 차감' : '사용'}</span>
                               </td>
-                              <td className="py-1.5 pr-3 text-xs text-slate-700">{e.memo ?? ''}</td>
+                              <td className="py-1.5 pr-3 text-xs text-slate-700">
+                                {e.legacy ? (e.memo ?? '').replace('[기존 ERP 미수 차감] ', '') : e.memo ?? ''}
+                                {e.legacy && (
+                                  <div className="text-xs text-slate-500">
+                                    {[e.created_by_name, e.created_at ? `${new Date(new Date(e.created_at).getTime() + 9 * 3600000).toISOString().slice(5, 16).replace('T', ' ')}` : ''].filter(Boolean).join(' ')}
+                                    {legacy.canEdit && <button onClick={() => legacy.remove(e)} className="ml-2 text-red-700 underline">삭제</button>}
+                                  </div>
+                                )}
+                              </td>
                               <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-blue-700">{e.entry_type === 'deposit' ? won(e.amount) : ''}</td>
                               <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-orange-700">{e.entry_type === 'deduction' ? won(e.amount) : ''}</td>
                               <td className={`py-1.5 text-right tabular-nums whitespace-nowrap font-semibold ${bal < 0 ? 'text-red-700' : 'text-slate-900'}`}>{won(bal)}</td>
