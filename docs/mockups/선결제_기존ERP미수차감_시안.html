@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 선결제 기존 ERP 주문 미수 차감</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 6px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-amber { background: #fef3c7; color: #b45309; } .b-slate { background: #f1f5f9; color: #475569; } .b-blue { background: #dbeafe; color: #1d4ed8; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; }
+  td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; } th.num { text-align: right; }
+  .in { color: #1d4ed8; } .out { color: #c2410c; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sp { justify-content: space-between; }
+  .modal { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.18); padding: 18px; border: 1px solid #cbd5e1; max-width: 560px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin: 10px 0 4px; }
+  .input { border: 1px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; width: 100%; }
+  .input.auto { background: #f1f5f9; color: #334155; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .warn { margin-top: 8px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
+  .err { margin-top: 8px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .req { color: #dc2626; }
+</style></head><body><div class="wrap">
+
+<h1>선결제 — 기존 ERP 주문 미수 차감 시안</h1>
+<p class="sub">2026-12-04 · 결제처리 트랙 · 매출처 상세 › 선결제 내역 탭 · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  배경: 신규 ERP에는 11월 이전 주문이 없어, 그 주문의 미수를 선결제 잔액에서 차감할 방법이 없다(선결제 사용은 주문 상세에서만 가능).<br>
+  결정(2026-12-04): ① 주문일이 <b>2026-11-01 이전</b>인 건만 ② 계산서 연결 없이 <b>선결제 내역에만 기록</b> ③ 매출처 상세 선결제 원장에 버튼, 수금 · 정산 수정 권한자만.<br>
+  신규 ERP의 매출 · 미수 · 분개는 바뀌지 않는다. 잔액만 줄어든다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 선결제 원장</button>
+  <button onclick="go(1)">2. 차감 입력 창</button>
+  <button onclick="go(2)">3. 막는 경우 · 삭제</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <div class="row sp">
+      <h2>선결제 원장 <span class="muted" style="font-weight:400;font-size:12px">입금 5,000,000 · 사용 2,150,000 · 잔액 2,850,000</span></h2>
+      <button class="btn btn-line" onclick="go(1)">기존 ERP 미수 차감</button>
+    </div>
+    <table style="margin-top:8px">
+      <thead><tr><th>일자</th><th>구분</th><th class="num">입금액</th><th class="num">사용액</th><th class="num">잔액</th><th>내용</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>2026-10-31</td><td><span class="b b-slate">이월</span></td><td class="num in">5,000,000</td><td class="num">-</td><td class="num">5,000,000</td><td>10월 말 잔액 스냅샷</td><td></td></tr>
+        <tr><td>2026-11-12</td><td><span class="b b-blue">주문 사용</span></td><td class="num">-</td><td class="num out">1,200,000</td><td class="num">3,800,000</td><td>D261112-004</td><td></td></tr>
+        <tr><td>2026-12-04</td><td><span class="b b-amber">기존 ERP 미수 차감</span></td><td class="num">-</td><td class="num out">950,000</td><td class="num">2,850,000</td>
+          <td>기존 주문 2026-10-17 · 번호 20261017-031<div class="muted" style="font-size:12px">추석 선물세트 잔금 · 홍길동 12-04 14:20</div></td>
+          <td><button class="btn btn-line btn-sm" onclick="go(2)">삭제</button></td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="2"><b>합계</b></td><td class="num in"><b>5,000,000</b></td><td class="num out"><b>2,150,000</b></td><td class="num"><b>2,850,000</b></td><td colspan="2"></td></tr></tfoot>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>표시</h3>
+    <ul>
+      <li>사용액 칸에 들어가고 구분에 주황 "기존 ERP 미수 차감" 표시 — 주문 사용과 섞이지 않는다.</li>
+      <li>내용에 기존 주문일 · 주문번호 · 메모 · 입력한 사람 · 시각.</li>
+      <li>[기존 ERP 미수 차감] 버튼과 [삭제]는 수금 · 정산 수정 권한자에게만 보인다. 주문 사용 줄은 지금처럼 주문 상세에서만 푼다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="modal">
+    <h2>기존 ERP 주문 미수 차감</h2>
+    <p class="sub">가나은행 다라지점 · 선결제 잔액 3,800,000원</p>
+    <div class="g2">
+      <div><label>기존 주문일 <span class="req">*</span></label><input class="input" value="2026-10-17"><div class="sub">2026-11-01 이전만</div></div>
+      <div><label>기존 ERP 주문번호</label><input class="input" value="20261017-031"><div class="sub">알면 적는다(같은 번호 중복 경고)</div></div>
+    </div>
+    <div class="g2">
+      <div><label>차감 금액 <span class="req">*</span></label><input class="input" value="950,000" style="text-align:right"></div>
+      <div><label>차감 후 잔액</label><input class="input auto" value="2,850,000" readonly style="text-align:right"></div>
+    </div>
+    <label>내용 <span class="req">*</span></label>
+    <input class="input" value="추석 선물세트 잔금">
+    <div class="warn">신규 ERP에 있는 주문(11월 이후)은 여기서 차감하지 마세요 — 주문 상세의 선결제 사용으로 해야 그 주문의 미수가 줄어듭니다.</div>
+    <div class="row sp" style="margin-top:14px">
+      <span class="muted" style="font-size:12px">차감일 = 오늘(2026-12-04) · 입력자 자동 기록</span>
+      <div class="row"><button class="btn btn-line">닫기</button><button class="btn btn-dark">차감 기록</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>막는 경우</h2>
+    <div class="err">차감 금액(4,000,000원)이 선결제 잔액(3,800,000원)보다 큽니다.</div>
+    <div class="err">기존 주문일이 2026-11-01 이후입니다. 신규 ERP 주문은 주문 상세에서 선결제를 사용하세요.</div>
+    <div class="warn">같은 기존 주문번호(20261017-031)로 이미 950,000원을 차감했습니다(12-04 홍길동). 그래도 기록할까요? — 확인하면 저장(나눠 차감하는 경우)</div>
+  </div>
+  <div class="card">
+    <h2>삭제</h2>
+    <div class="modal" style="box-shadow:none;max-width:480px">
+      <h3>기존 ERP 미수 차감 삭제</h3>
+      <p class="sub">2026-12-04 · 950,000원 · 기존 주문 2026-10-17 — 삭제하면 잔액이 3,800,000원으로 돌아갑니다.</p>
+      <label>삭제 사유 <span class="req">*</span></label>
+      <select class="input"><option>금액을 잘못 입력함</option><option>다른 매출처에 입력함</option><option>이미 처리된 미수였음</option><option>기타 — 직접 입력</option></select>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-line">닫기</button><button class="btn btn-dark">삭제</button></div>
+    </div>
+  </div>
+  <div class="card explain">
+    <h3>규칙</h3>
+    <ul>
+      <li>수정은 없다 — 잘못 넣었으면 삭제(사유 필수) 후 다시 입력. 입력 · 삭제 모두 사람 · 시각 · 사유가 이력에 남는다(삭제한 줄도 이력에 남음).</li>
+      <li>마이그레이션 1314: 선결제 원장에 구분 · 기존 주문일 · 기존 주문번호 · 입력자 칸 + 이력 표.</li>
+      <li>매출 · 주문 미수 · 계산서 · 분개는 건드리지 않는다. 선결제 잔액(매출처 상세 · 주문 상세의 사용 가능 잔액 · 선결제 보고)만 줄어든다.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>
