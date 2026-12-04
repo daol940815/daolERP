@@ -24,13 +24,15 @@ interface Data extends CardDefaults {
 }
 const NEW = '__new'
 
-export default function CardPicker({ vendorId, contactId, value, onChange, from, disabled, onDefaults, className }: {
+export default function CardPicker({ vendorId, contactId, value, onChange, from, disabled, onDefaults, onPicked, allowReveal, className }: {
   vendorId: string | null
   contactId: string | null
   value: string | null
   onChange: (id: string | null) => void
-  from: 'consult' | 'order'
+  from: 'consult' | 'order' | 'payrecord'
   disabled?: boolean
+  onPicked?: (card: FormCard | null) => void      // 지금 선택된 카드(목록을 불러온 뒤 · 선택이 바뀔 때) — 뒤 4자리 자동 입력 등에 쓴다
+  allowReveal?: boolean                           // 수기결제용 "번호 보기" 버튼(보기 단계가 전체인 계정에만 보인다)
   onDefaults?: (d: CardDefaults & { vendorId: string | null; contactId: string | null }) => void
   className?: string
 }) {
@@ -41,7 +43,26 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
   const [tick, setTick] = useState(0)
   const first = useRef(true)
   const valueRef = useRef(value); valueRef.current = value
-  const cbRef = useRef({ onChange, onDefaults }); cbRef.current = { onChange, onDefaults }
+  const cbRef = useRef({ onChange, onDefaults, onPicked }); cbRef.current = { onChange, onDefaults, onPicked }
+  const [shown, setShown] = useState<{ id: string; number: string | null; expiry: string | null } | null>(null)
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (hideTimer.current) clearTimeout(hideTimer.current) }, [])
+  // 선택된 카드를 알려 준다(목록이 오거나 선택이 바뀔 때)
+  useEffect(() => {
+    if (!data) return
+    cbRef.current.onPicked?.(value ? data.cards.find(c => c.id === value) ?? null : null)
+    setShown(s => (s && s.id !== value ? null : s))
+  }, [data, value])
+  const reveal = async () => {
+    if (!value) return
+    if (shown) { setShown(null); return }
+    const res = await fetch(`/api/orders-portal/cards?reveal=${value}&screen=${from}`, { cache: 'no-store' })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { setErr(json.error ?? '번호 보기 실패'); return }
+    setErr(null); setShown({ id: value, number: json.number ?? null, expiry: json.expiry ?? null })
+    if (hideTimer.current) clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(() => setShown(null), 30_000)
+  }
 
   useEffect(() => {
     if (!vendorId && !contactId) { setData(null); return }
@@ -89,6 +110,12 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
       {err && <div className="mt-1 text-xs text-red-700">{err}</div>}
       {note && <div className="mt-1 text-xs text-slate-600">{note}</div>}
       {data?.view === 'none' && cards.length > 0 && <div className="mt-1 text-xs text-slate-500">이 계정은 카드번호가 보이지 않습니다 — 이름으로 고릅니다.</div>}
+      {allowReveal && data?.view === 'full' && value && cards.find(c => c.id === value)?.has_number && (
+        <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
+          <button type="button" onClick={reveal} className="px-2 py-0.5 border border-slate-400 rounded hover:bg-slate-50 text-slate-800">{shown ? '번호 가리기' : '수기결제용 번호 보기'}</button>
+          {shown ? <span className="font-mono text-slate-900">{shown.number}{shown.expiry ? ` · ${shown.expiry}` : ''}</span> : <span className="text-slate-500">열람 기록이 남습니다 · 30초 뒤 다시 가려집니다</span>}
+        </div>
+      )}
       {adding && data && (
         <CardRegisterDialog endpoint="/api/orders-portal/cards" from={from}
           vendor={data.vendor && !data.vendor.individual ? { id: data.vendor.id, name: data.vendor.name } : null}

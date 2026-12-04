@@ -5,6 +5,7 @@ import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/paymen
 import { CARD_ENTRIES, CARD_ENTRY_LABEL, REC_VATS, REC_VAT_LABEL, kindLabel, type CardEntry, type RecVat } from '@/lib/payment-kind'
 
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
+import CardPicker from '@/components/customer-cards/card-picker'
 // 결제 기록 (1300, 2026-11-13 사용자 확정 — 시안 docs/mockups/결제처리_시안.html)
 // 1차 수기 입력: 카드결제 / 계좌이체 / 계산서 발행. 기록만으로는 미수가 줄지 않는다('확인 대기').
 // 2차 결제 확인(수금 · 정산 작업 › 결제 확인)에서 원본과 대조해 확정하면 미수가 줄고 기록은 잠긴다.
@@ -18,6 +19,7 @@ export type PayMethod = 'card' | 'transfer' | 'invoice'
 export interface PayRecord {
   id: string; method: PayMethod; pay_date: string; amount: number
   approval_number: string | null; card_last4: string | null; depositor_name: string | null; due_date: string | null
+  card_id?: string | null; card_name?: string | null   // 등록 카드 연결(122) — 이름만(번호는 싣지 않는다)
   memo: string | null; created_by_name: string | null; created_at: string
   confirmed_by_name: string | null; confirmed_at: string | null
   card_entry?: CardEntry | null; vat_kind?: RecVat | null; source_kind?: string | null
@@ -48,14 +50,16 @@ const stamp = (iso: string) => {
   return `${d.slice(5, 10)} ${d.slice(11, 16)}`
 }
 
-export function clueOf(r: Pick<PayRecord, 'method' | 'approval_number' | 'card_last4' | 'depositor_name' | 'due_date'>) {
-  if (r.method === 'card') return [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}`].filter(Boolean).join(' · ')
+export function clueOf(r: Pick<PayRecord, 'method' | 'approval_number' | 'card_last4' | 'depositor_name' | 'due_date'> & { card_name?: string | null }) {
+  if (r.method === 'card') return [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}${r.card_name ? `(${r.card_name})` : ''}`].filter(Boolean).join(' · ')
   if (r.method === 'transfer') return r.depositor_name ? `입금자 ${r.depositor_name}` : '입금자 미기재'
   return [r.approval_number && `계산서 승인 ${r.approval_number}`, r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재'].filter(Boolean).join(' · ')
 }
 
-export default function PayRecords({ orderId, data, outstanding, onChanged }: {
+export default function PayRecords({ orderId, data, outstanding, onChanged, vendorId = null, contactId = null, orderCardId = null }: {
   orderId: string; data: PayRecordsData; outstanding: number; onChanged: () => void
+  vendorId?: string | null; contactId?: string | null   // 이 주문의 지점 · 고객 — 등록 카드 목록(122)
+  orderCardId?: string | null                            // 주문서에서 골라 둔 결제 카드 — 새 카드 기록에 미리 선택
 }) {
   const [open, setOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
@@ -63,6 +67,8 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
   const [payDate, setPayDate] = useState(today())
   const [approval, setApproval] = useState('')
   const [last4, setLast4] = useState('')
+  const [cardId, setCardId] = useState<string | null>(null)        // 등록 카드(122) — 고르면 뒤 4자리는 그 카드 것
+  const [cardTail, setCardTail] = useState<string | null>(null)   // 고른 카드의 뒤 4자리(번호 비공개 계정은 null — 서버가 채운다)
   const [entry, setEntry] = useState<CardEntry | null>(null)
   const [vat, setVat] = useState<RecVat | null>(null)
   const [depositor, setDepositor] = useState('')
@@ -93,6 +99,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
     setErr(null); setEditId(rec?.id ?? null); setReason(null); setAct(null)
     setMethod(rec?.method ?? 'card'); setPayDate(rec?.pay_date ?? today())
     setApproval(rec?.approval_number ?? ''); setLast4(rec?.card_last4 ?? '')
+    setCardId(rec ? rec.card_id ?? null : orderCardId); setCardTail(null)
     setEntry(rec?.card_entry ?? null); setVat(rec?.vat_kind ?? null)
     setDepositor(rec?.depositor_name ?? ''); setDueDate(rec?.due_date ?? ''); setMemo(rec?.memo ?? '')
     setOpen(true)
@@ -156,7 +163,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
       ...(majorChanged ? { reason } : {}),
       method, pay_date: payDate, amount: total,
       card_entry: method === 'card' ? entry : null, vat_kind: method === 'transfer' ? null : vat,
-      approval_number: approval, card_last4: last4, depositor_name: depositor, due_date: dueDate || null, memo,
+      approval_number: approval, card_last4: last4, card_id: method === 'card' ? cardId : null, depositor_name: depositor, due_date: dueDate || null, memo,
       allocations: Object.entries(alloc).map(([order_id, v]) => ({ order_id, amount: num(v) })).filter(a => a.amount > 0),
     }
     const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records${editId ? `?record_id=${editId}` : ''}`, {
@@ -257,10 +264,19 @@ export default function PayRecords({ orderId, data, outstanding, onChanged }: {
                 <input value={approval} onChange={e => setApproval(e.target.value.trim())} placeholder="카드 전표의 승인번호" className={inputCls} />
               </div>
               <div>
-                <label className={labelCls}>카드 뒤 4자리</label>
-                <input value={last4} onChange={e => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="0000" className={inputCls} />
+                <label className={labelCls}>카드 뒤 4자리{cardId && <span className="font-normal text-slate-500"> 자동</span>}</label>
+                {cardId
+                  ? <input value={cardTail ?? ''} readOnly placeholder="등록 카드에서 자동" className={fieldBox({ kind: 'auto' })} />
+                  : <input value={last4} onChange={e => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="0000" className={inputCls} />}
               </div>
             </>)}
+            {method === 'card' && (vendorId || contactId) && (
+              <div className="col-span-2 lg:col-span-4">
+                <label className={labelCls}>결제 카드 <span className="font-normal text-slate-500">매출처 · 고객에 등록된 카드 — 고르면 뒤 4자리가 자동으로 들어갑니다. 등록 안 된 카드면 비워 두고 뒤 4자리를 직접 적으세요</span></label>
+                <CardPicker vendorId={vendorId} contactId={contactId} value={cardId} onChange={setCardId} from="payrecord" allowReveal
+                  onPicked={c => setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null)} />
+              </div>
+            )}
             {method === 'transfer' && (
               <div className="col-span-2">
                 <label className={labelCls}>입금자명</label>

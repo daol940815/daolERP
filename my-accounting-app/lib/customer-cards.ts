@@ -265,7 +265,7 @@ export async function registerCard(admin: SupabaseClient, input: RegisterInput, 
       if (((o.card_numbers as string[] | null) ?? []).some(n => cardNumberKey(n) === key) && !elsewhere.includes(o.name as string)) elsewhere.push(o.name as string)
     }
     if (elsewhere.length) {
-      return { confirm: 'dup', elsewhere, message: `같은 카드(앞 6 · 뒤 4가 같은 번호)가 ${elsewhere.join(', ')}에 이미 있습니다. 여기에도 따로 등록하면 이 카드의 카드매출 자동 연결은 먼저 등록된 곳으로만 됩니다.` }
+      return { confirm: 'dup', elsewhere, message: `같은 카드(앞 6 · 뒤 4가 같은 번호)가 ${elsewhere.join(', ')}에 이미 있습니다. 여기에도 따로 등록하면 이 카드로 결제된 카드매출은 어느 쪽인지 알 수 없어 자동으로 매출처에 연결하지 않습니다(사람이 고릅니다).` }
     }
   }
 
@@ -487,4 +487,56 @@ export async function existingCardId(admin: SupabaseClient, raw: unknown): Promi
   if (!id) return null
   const { data, error } = await admin.from('customer_cards').select('id').eq('id', id).maybeSingle()
   return !error && data ? id : null
+}
+
+// ── 결제 기록 · 결제 매칭 (3단계) ─────────────────────
+// 카드 id → 대조 키(앞6|뒤4) · 뒤 4자리 · 이름. 대조 키는 서버 안에서만 쓴다(화면으로 내려보내지 않는다 — 번호 비공개 계정에 앞자리가 새지 않게).
+export async function loadCardKeys(admin: SupabaseClient, ids: (string | null | undefined)[]): Promise<Map<string, { key: string; tail: string; name: string }>> {
+  const out = new Map<string, { key: string; tail: string; name: string }>()
+  const uniq = Array.from(new Set(ids.filter((x): x is string => !!x)))
+  for (let i = 0; i < uniq.length; i += 150) {
+    const { data, error } = await admin.from('customer_cards').select('id, vendor_id, card_key, label').in('id', uniq.slice(i, i + 150))
+    if (error) return out   // 122 미적용 등 — 카드 연결 없이 지금처럼 뒤 4자리로만 본다
+    for (const c of data ?? []) out.set(c.id as string, { key: c.card_key as string, tail: String(c.card_key).split('|')[1] ?? '', name: ((c.label as string | null) ?? '').trim() || (c.vendor_id ? '지점 카드' : '개인 카드') })
+  }
+  return out
+}
+
+// 카드매출 자동 연결용: 대조 키 → 매출처. 올릴 때(카드 내역 업로드) 이 표로 매출처를 붙인다.
+//  - 매출처에 쌓인 가려진 번호(vendors.card_numbers) + 등록 카드(사용 중) 모두 본다.
+//  - 지점 카드 → 그 지점. 고객 개인 카드 → 그 고객의 현재 소속 지점(한 곳일 때만) 또는 개인 고객 전용 매출처.
+//  - 한 번호가 두 매출처로 풀리면 자동으로 붙이지 않는다(ambiguous) — 임의로 한쪽에 붙던 문제를 없앤다. 사람이 '카드번호 매출처 연결' · 주문 매칭에서 정한다.
+export async function loadCardVendorMap(admin: SupabaseClient): Promise<{ byKey: Map<string, string>; ambiguous: Set<string> }> {
+  const hits = new Map<string, Set<string>>()
+  const add = (key: string | null, vendorId: string | null | undefined) => { if (!key || !vendorId) return; const s = hits.get(key) ?? new Set<string>(); s.add(vendorId); hits.set(key, s) }
+  const vs = await fetchAllRows<{ id: string; card_numbers: string[] | null; individual_contact_id?: string | null }>((f, t) =>
+    admin.from('vendors').select('*').eq('status', 'active').order('id').range(f, t))
+  const active = new Set<string>(); const individualOf = new Map<string, string>()
+  if (!('error' in vs)) for (const v of vs.data) {
+    active.add(v.id)
+    if (v.individual_contact_id) individualOf.set(v.individual_contact_id, v.id)
+    for (const n of v.card_numbers ?? []) add(cardNumberKey(n), v.id)
+  }
+  const cards = await fetchAllRows<{ vendor_id: string | null; contact_id: string | null; card_key: string }>((f, t) =>
+    admin.from('customer_cards').select('vendor_id, contact_id, card_key').eq('is_active', true).order('id').range(f, t))
+  if (!('error' in cards)) {
+    const contactIds = Array.from(new Set(cards.data.map(c => c.contact_id).filter((x): x is string => !!x)))
+    const vendorsOfContact = new Map<string, Set<string>>()
+    for (let i = 0; i < contactIds.length; i += 150) {
+      const { data } = await admin.from('contact_assignments').select('contact_id, vendor_id').in('contact_id', contactIds.slice(i, i + 150)).is('ended_at', null)
+      for (const a of data ?? []) { if (!active.has(a.vendor_id as string)) continue; const s = vendorsOfContact.get(a.contact_id as string) ?? new Set<string>(); s.add(a.vendor_id as string); vendorsOfContact.set(a.contact_id as string, s) }
+    }
+    for (const c of cards.data) {
+      if (c.vendor_id) { if (active.has(c.vendor_id)) add(c.card_key, c.vendor_id); continue }
+      if (!c.contact_id) continue
+      const own = individualOf.get(c.contact_id)
+      const where = vendorsOfContact.get(c.contact_id) ?? new Set<string>()
+      if (own) add(c.card_key, own)
+      else if (where.size === 1) add(c.card_key, Array.from(where)[0])
+      else if (where.size > 1) for (const v of Array.from(where)) add(c.card_key, v)   // 두 지점 소속 — 어느 지점인지 모르니 보류
+    }
+  }
+  const byKey = new Map<string, string>(); const ambiguous = new Set<string>()
+  for (const [k, s] of Array.from(hits)) { if (s.size === 1) byKey.set(k, Array.from(s)[0]); else ambiguous.add(k) }
+  return { byKey, ambiguous }
 }
