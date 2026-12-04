@@ -4,6 +4,7 @@ import { applyIndividualToConsultFields } from '@/lib/individual-customer'
 import { getCurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { encryptPayment, encryptionReady } from '@/lib/payment-crypto'
+import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_MIGRATION_HINT, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
@@ -261,6 +262,7 @@ export async function POST(req: NextRequest) {
     if (r) parsed.fields.contact_id = r.contactId
   }
 
+  parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
   let paymentEnc: string | null = null
   if (parsed.paymentPlain) {
     if (!encryptionReady()) {

@@ -20,6 +20,7 @@ import { loadOrderReplyDetail } from '@/lib/order-reply'
 import { loadRecordsOfOrder } from '@/lib/payment-records'
 import { loadPayStateMap } from '@/lib/pay-state-server'
 import { listContacts } from '@/lib/payment-guide'
+import { cardBrief, cardLine } from '@/lib/customer-cards'
 
 export const dynamic = 'force-dynamic'
 
@@ -246,6 +247,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     order: snap.order,
     canceled_by_name: canceledByName,
     people: { requester_name: requester, counselor_name: counselorName },
+    // 결제 카드(122) — 번호는 이 계정의 보기 단계에 맞는 것만(비공개 계정은 이름만)
+    card_line: await (async () => { const c = await cardBrief(admin, (snap.order.card_id as string | null) ?? null, me.cardView); return c ? cardLine(c) : null })(),
     items,
     payments,
     receivable,

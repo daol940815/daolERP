@@ -18,6 +18,7 @@ import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendor
 import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import ShipCard, { EMPTY_SHIP } from '../ship-card'
+import CardPicker, { type CardDefaults } from '@/components/customer-cards/card-picker'
 import { needsShip, SHIP_KINDS, type ShipInput } from '@/lib/ship-address'
 import RosterCard from '../roster-card'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from '../inactive-vendor-hits'
@@ -72,7 +73,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   // 상담 단위 상태·기타사항은 품목별로 이동(509, 실무자 요청) — 기존 기록은 읽기 전용 표시·보존
   const [productStatus, setProductStatus] = useState('')
   const [optionNote, setOptionNote] = useState('')
-  const [payment, setPayment] = useState('')            // 새로 입력하는 결제정보 (평문)
+  const payment = ''   // 결제정보 자유 입력은 없앴다(2026-12-04 — 카드는 매출처 · 고객에 저장하고 골라 쓴다). 빈 값 = 이전에 적어 둔 것은 그대로 둔다
   const [paymentMasked, setPaymentMasked] = useState<string | null>(null)
   const [paymentLocked, setPaymentLocked] = useState(false)   // 저장돼 있으나 열람 권한 없음 ((b) 정책)
   const [sheetPlain, setSheetPlain] = useState(false)         // 출력용 엑셀에 결제정보 평문 포함 (열람 권한자만, 2026-11-16)
@@ -87,6 +88,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [memo, setMemo] = useState('')
   // 결제·발송 정보 확장 (509 — 계산서 발행용)
   const [invoiceEmail, setInvoiceEmail] = useState('')
+  // 결제 카드(122) — 매출처 · 고객에 저장된 카드를 연결만 한다(번호를 옮겨 적지 않음). 선택 사항
+  const [cardId, setCardId] = useState<string | null>(null)
+  // 계산서 이메일 · 사업자등록번호 자동 입력: 마지막으로 자동으로 넣은 값을 기억해, 사람이 고친 값은 덮어쓰지 않는다
+  const [emailAuto, setEmailAuto] = useState<{ value: string; from: string } | null>(null)
+  const autoRef = useRef<{ email: string | null; biz: string | null }>({ email: null, biz: null })
   const [fax, setFax] = useState('')
   const [bizNumber, setBizNumber] = useState('')
   const [ceoName, setCeoName] = useState('')
@@ -190,6 +196,28 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   // 전환 후 수정 잠금(이력 보존) · 종결 · 삭제된 상담 잠금 · 요청받은 직원 읽기 전용
   const locked = converted || (isEdit && (closed || deleted || !canEdit))
 
+  // 계산서 이메일 · 사업자등록번호 자동 입력(122): 카드 칸이 지점 · 고객의 기본값을 함께 받아 온다.
+  // 비어 있거나 직전에 자동으로 넣은 값일 때만 채운다 — 사람이 적은 값은 건드리지 않는다. 열람 전용이면 채우지 않는다.
+  const [cardDefaults, setCardDefaults] = useState<CardDefaults | null>(null)
+  const liveRef = useRef({ invoiceEmail, bizNumber, locked }); liveRef.current = { invoiceEmail, bizNumber, locked }
+  useEffect(() => {
+    if (!cardDefaults || liveRef.current.locked) return
+    const e = cardDefaults.invoice_email
+    const curE = liveRef.current.invoiceEmail.trim()
+    if (!curE || curE === autoRef.current.email) {
+      const next = e?.value ?? ''
+      if (next !== curE) setInvoiceEmail(next)
+      autoRef.current.email = next || null
+      setEmailAuto(e ? { value: e.value, from: `${e.source === 'vendor' ? '매출처' : e.source === 'billing' ? '청구처' : '고객'} ${e.source_name}${e.source === 'contact' ? '의 이메일' : '의 계산서 이메일'}` } : null)
+    }
+    const curB = liveRef.current.bizNumber.trim()
+    if (!curB || curB === autoRef.current.biz) {
+      const next = cardDefaults.biz_number?.value ?? ''
+      if (next !== curB) setBizNumber(next)
+      autoRef.current.biz = next || null
+    }
+  }, [cardDefaults])
+
   useEffect(() => {
     (async () => {
       try {
@@ -234,6 +262,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           setAddressChecked(v.address_checked ?? '')
           setRosterMethod(v.roster_method ?? '')
           setMemo(v.memo ?? '')
+          setCardId(v.card_id ?? null)
           setInvoiceEmail(v.invoice_email ?? '')
           setFax(v.fax ?? '')
           setBizNumber(v.biz_number ?? '')
@@ -333,6 +362,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           setPhone(v.phone ?? '')
           setTel(v.tel ?? '')
           setSenderName(v.sender_name ?? '')
+          setCardId(v.card_id ?? null)                 // 카드는 번호가 아니라 연결이라 복사한다(필요 없으면 비우면 됨)
           setInvoiceEmail(v.invoice_email ?? '')
           setFax(v.fax ?? '')
           setBizNumber(v.biz_number ?? '')
@@ -696,6 +726,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     roster_method: rosterMethod || null,
     memo: memo || null,
     invoice_email: invoiceEmail || null,
+    card_id: cardId,
     fax: fax || null,
     biz_number: bizNumber || null,
     ceo_name: ceoName || null,
@@ -801,8 +832,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {/* 출력용 엑셀 (2026-11-16 사용자 승인 — 시안 docs/mockups/상담일지_출력양식_시안.html): 저장된 상담만 */}
           {isEdit && !deleted && (
             <>
-              {paymentMasked && !paymentLocked && (
-                <label className="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap" title="결제정보 열람 권한자만 — 켜고 받으면 누가 받았는지 기록됩니다">
+              {((paymentMasked && !paymentLocked) || (cardId && cardDefaults?.view === 'full')) && (
+                <label className="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap" title="결제정보 열람 권한자 · 카드 정보 보기가 전체인 계정만 — 켜고 받으면 카드번호 전체 · 유효기간이 들어가고 누가 받았는지 기록됩니다">
                   <input type="checkbox" checked={sheetPlain} onChange={e => setSheetPlain(e.target.checked)} /> 결제정보 평문 포함
                 </label>
               )}
@@ -1685,33 +1716,26 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       {/* 결제 정보 — 발송 정보와 분리 (사용자 피드백 1) */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">결제정보는 암호화 저장 · 계산서 발행용 포함</span>
+          결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div className="col-span-2">
-            <label className={label}>결제정보 <span className="text-blue-600">(암호화 저장)</span></label>
-            {/* (b) 정책: 열람은 본인 작성분 또는 결제정보 열람 권한 계정만 */}
-            {paymentLocked && (
-              <div className="text-xs text-slate-500 mb-1">
-                저장됨 — 열람 권한이 없습니다 (본인 작성분 또는 결제정보 열람 권한 계정만)
+            <label className={label}>결제 카드 <span className="font-normal text-slate-500">저장된 카드에서 선택 · 비워 둬도 됨</span></label>
+            <CardPicker vendorId={vendorId} contactId={contactId} value={cardId} onChange={setCardId} from="consult" disabled={locked} onDefaults={setCardDefaults} />
+            {/* 이전 방식(자유 입력 · 암호화)으로 적어 둔 결제정보 — 열람만. (b) 정책: 본인 작성분 또는 결제정보 열람 권한 계정 */}
+            {paymentLocked && <div className="text-xs text-slate-500 mt-1">이전에 적어 둔 결제정보가 있습니다 — 열람 권한이 없습니다(본인 작성분 또는 결제정보 열람 권한 계정만)</div>}
+            {paymentMasked && (
+              <div className="text-xs text-slate-600 mt-1 tabular-nums">
+                이전에 적어 둔 결제정보: {paymentRevealed ?? paymentMasked}
+                {!paymentRevealed && <button type="button" onClick={revealPayment} className="ml-1.5 text-blue-600 hover:underline">[열람]</button>}
               </div>
             )}
-            {paymentMasked && !payment && (
-              <div className="text-xs text-slate-600 mb-1 tabular-nums">
-                저장됨: {paymentRevealed ?? paymentMasked}
-                {!paymentRevealed && (
-                  <button type="button" onClick={revealPayment} className="ml-1.5 text-blue-600 hover:underline">[열람]</button>
-                )}
-              </div>
-            )}
-            <input value={payment} disabled={locked} onChange={e => setPayment(e.target.value)}
-              placeholder={paymentMasked || paymentLocked ? '새 값 입력 시 교체 (비우면 유지)' : '카드번호 등 — 평문 입력, 암호화 저장'}
-              className={free} />
           </div>
           {/* 계산서 발행용 정보 (509 — 실무자 요청) */}
           <div className="col-span-2 md:col-span-1">
             <label className={label}>계산서 이메일</label>
             <input value={invoiceEmail} disabled={locked} onChange={e => setInvoiceEmail(e.target.value)} className={free} placeholder="세금계산서 수신" />
+            {emailAuto && invoiceEmail === emailAuto.value && <div className="text-xs text-slate-500 mt-1">{emailAuto.from} — 자동 입력(이번 건만 고쳐 쓸 수 있음)</div>}
           </div>
           <div>
             <label className={label}>팩스</label>

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { contactLabel } from '@/lib/contact-label'
+import { existingCardId } from '@/lib/customer-cards'
 import { isLegalTail } from '@/lib/vendor-group-names'
 import { hasShip, shipText, type ShipInput } from './ship-address'
 import { MIGRATION_708_HINT, parsePurchaseDiscount } from './consultations'
@@ -55,6 +56,9 @@ export interface OrderInput {
   supervisor_contact?: string | null
   memo?: string | null
   ship?: ShipInput                    // 배송지 (513 — 지점·샘플 배송용, 선택 항목)
+  // 결제 카드 · 계산서 이메일 (122) — 요청에 그 칸이 있을 때만 값이 온다(undefined = 손대지 않음: 이 칸을 모르는 화면 · 예전 수정 요청이 값을 지우지 않게)
+  card_id?: string | null
+  invoice_email?: string | null
   items: OrderItemInput[]
 }
 
@@ -127,6 +131,8 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       supervisor: String(b.supervisor ?? '').trim() || null,
       supervisor_contact: String(b.supervisor_contact ?? '').trim() || null,
       memo: String(b.memo ?? '').trim() || null,
+      ...('card_id' in b ? { card_id: (typeof b.card_id === 'string' && b.card_id) || null } : {}),
+      ...('invoice_email' in b ? { invoice_email: String(b.invoice_email ?? '').trim() || null } : {}),
       ship: (() => {
         const sh = (b.ship ?? {}) as Record<string, unknown>
         const t = (v: unknown) => String(v ?? '').trim() || null
@@ -281,6 +287,8 @@ export function buildOrderRows(input: OrderInput, ctx: ApplyContext) {
     supervisor: input.supervisor,
     supervisor_contact: input.supervisor_contact,
     memo: input.memo,
+    ...(input.card_id !== undefined ? { card_id: input.card_id } : {}),
+    ...(input.invoice_email !== undefined ? { invoice_email: input.invoice_email } : {}),
     total_amount: total,
   }
   // 배송지는 별도로 돌려준다 — 513 미적용 DB에서도 배송지 없이 저장되도록 호출 측이 조건부로 펼친다
@@ -458,6 +466,7 @@ export async function applyOrderEdit(
 ): Promise<{ error: string } | { warning: string | null; released: string[] }> {
   const snap = await loadOrderSnapshot(admin, orderId)
   if (!snap) return { error: '주문을 찾을 수 없습니다.' }
+  if (input.card_id) input.card_id = await existingCardId(admin, input.card_id)   // 결제 카드(122) — 실제 카드만 연결
   const { orderFields, shipFields, itemRows, total } = buildOrderRows(input, ctx)
   // 513 적용 DB(컬럼 존재)면 항상 반영(비우기 포함), 미적용이면 값이 있을 때만 시도 → 오류 안내
   const shipColumns = 'ship_addr1' in (snap.order as AnyRow)

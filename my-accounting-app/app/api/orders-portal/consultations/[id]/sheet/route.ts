@@ -5,6 +5,7 @@ import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { isOrderAssignee } from '@/lib/order-request'
 import { decryptPayment, maskPayment } from '@/lib/payment-crypto'
+import { cardBrief, cardLine, revealCard } from '@/lib/customer-cards'
 import { loadBillingFamily } from '@/lib/billing'
 import { findRoster } from '@/lib/delivery-roster-server'
 import { normalizeSeason } from '@/lib/order-season'
@@ -62,6 +63,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     else {
       const plain = decryptPayment(String(c.payment_info_enc))
       payment = plain === null ? '(복호화 실패)' : paymentPlain ? plain : maskPayment(plain)
+    }
+  }
+
+  // 결제 카드(122): 매출처 · 고객에 저장된 카드. 기본은 가려진 번호(번호 비공개 계정은 이름만),
+  // '평문 포함'은 카드 정보 보기가 전체인 계정만 — 전체 번호 · 유효기간을 넣고 열람 기록을 남긴다.
+  let cardPlain = false
+  if (c.card_id) {
+    const brief = await cardBrief(admin, String(c.card_id), me.cardView)
+    if (brief) {
+      let line = cardLine(brief)
+      if (wantPlain && me.cardView === 'full' && brief.has_number) {
+        const full = await revealCard(admin, brief.id, { id: me.employeeId, name: me.employeeName }, 'consult-sheet')
+        if (!('error' in full) && full.number) { line = `${brief.owner === 'contact' && brief.owner_name ? `${brief.owner_name} ` : ''}${brief.name} ${full.number}${full.expiry ? ` (유효기간 ${full.expiry})` : ''}`; cardPlain = true }
+      }
+      payment = [line, payment].filter(Boolean).join(' / ')
     }
   }
 
@@ -136,7 +152,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ship: hasShip ? {
       ship_name: s(c.ship_name), ship_phone: s(c.ship_phone), ship_zip: s(c.ship_zip), ship_addr1: s(c.ship_addr1), ship_addr2: s(c.ship_addr2),
     } : null,
-    payment, payment_plain: paymentPlain,
+    payment, payment_plain: paymentPlain || cardPlain,
     invoice_email: s(c.invoice_email), fax: s(c.fax), biz_number: s(c.biz_number), ceo_name: s(c.ceo_name),
     prepay: items.some(it => s(it.item_name) === '선결제'),
     memo: s(c.memo),

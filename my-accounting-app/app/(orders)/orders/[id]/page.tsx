@@ -80,6 +80,7 @@ export default function OrderDetailPage() {
   }, [])
   const { id } = useParams<{ id: string }>()
   const [order, setOrder] = useState<Record<string, unknown> | null>(null)
+  const [cardLine, setCardLine] = useState<string | null>(null)   // 결제 카드(122) — 서버가 보기 단계에 맞춰 만든 한 줄
   const [items, setItems] = useState<Item[]>([])
   const [requests, setRequests] = useState<ChangeRequest[]>([])
   const [editLogs, setEditLogs] = useState<EditLog[]>([])
@@ -131,6 +132,7 @@ export default function OrderDetailPage() {
       setPayRecords(json.pay_records ?? { available: false, records: [], can_record: false })
       setConsultRequest(json.consult_request ?? null)
       setPeople(json.people ?? null)
+      setCardLine(json.card_line ?? null)
       setReply(json.reply ?? null)
       setRequests(json.change_requests ?? [])
       setEditLogs(json.edit_logs ?? [])
@@ -330,6 +332,8 @@ export default function OrderDetailPage() {
               : STATUS_KO[collectStatus] ?? (collectStatus || '-')],
             ['총금액', `${won(total)}원`],
             ['미수금', `${won(outstanding)}원`],
+            ['결제 카드', cardLine ?? '-'],
+            ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
           ].map(([k, v]) => (
             <div key={String(k)}>

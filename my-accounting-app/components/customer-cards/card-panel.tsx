@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, Field, Input, Select, btnCls, cardCls, tbl } from '@/components/ui/kit'
 import { Modal } from '@/components/ui/modal'
+import CardRegisterDialog, { fmtCardExpiry as fmtExpiry, registerDoneText } from './card-register-dialog'
 
 // 결제 · 계산서 정보 — 고객 카드 목록 + 계산서 이메일 (122, 2026-12-04 사용자 결정 · 시안 docs/mockups/카드_이메일_재정립_시안.html)
 //  - 매출처 상세: 지점 카드 + 이 지점 고객의 개인 카드 + 지금까지 쌓인 가려진 번호(전체 번호 없음) · 계산서 이메일
@@ -24,8 +25,6 @@ interface Data {
 type Props = { mode: 'vendor'; vendorId: string; vendorName: string } | { mode: 'contact'; contactId: string }
 
 const REVEAL_MS = 30_000
-const fmtNumber = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 16); return d.length === 15 ? `${d.slice(0, 4)}-${d.slice(4, 10)}-${d.slice(10)}` : (d.match(/.{1,4}/g) ?? []).join('-') }
-const fmtExpiry = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d }
 
 export default function CardPanel(props: Props) {
   const [data, setData] = useState<Data | null>(null)
@@ -35,7 +34,7 @@ export default function CardPanel(props: Props) {
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState<Record<string, { number: string | null; expiry: string | null }>>({})
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const [reg, setReg] = useState<{ owner: 'vendor' | 'contact' | null; contactId: string; number: string; expiry: string; label: string; lockNumber?: boolean } | null>(null)
+  const [reg, setReg] = useState<{ preset: 'vendor' | null } | null>(null)
   const [edit, setEdit] = useState<{ card: CardRow; label: string; expiry: string; owner: 'vendor' | 'contact'; contactId: string } | null>(null)
   const [dlgErr, setDlgErr] = useState<string | null>(null)
 
@@ -75,35 +74,7 @@ export default function CardPanel(props: Props) {
     setErr(null); flash('계산서 이메일을 저장했습니다.'); load()
   }
 
-  const openRegister = (preset?: { lockVendor?: boolean }) => {
-    setDlgErr(null)
-    const fixedContact = props.mode === 'contact' || data?.individual
-    setReg({
-      owner: fixedContact ? 'contact' : preset?.lockVendor ? 'vendor' : null,
-      contactId: props.mode === 'contact' ? props.contactId : data?.contacts?.[0]?.id ?? '',
-      number: '', expiry: '', label: '',
-    })
-  }
-  const submitRegister = async (flags: { confirm_luhn?: boolean; allow_dup?: boolean } = {}) => {
-    if (!reg) return
-    if (!reg.owner) { setDlgErr('누구 카드인지 골라 주세요.'); return }
-    const ownerId = reg.owner === 'vendor' ? (props.mode === 'vendor' ? props.vendorId : '') : reg.contactId
-    if (!ownerId) { setDlgErr(reg.owner === 'contact' ? '고객을 골라 주세요.' : '매출처를 알 수 없습니다.'); return }
-    setBusy(true)
-    const r = await post({ action: 'register', owner: reg.owner, owner_id: ownerId, number: reg.number, expiry: reg.expiry, label: reg.label, from: props.mode, ...flags })
-    setBusy(false)
-    if (r.status === 409 && r.json.confirm) {
-      if (!window.confirm(`${r.json.message}\n\n${r.json.confirm === 'dup' ? '그래도 여기에 따로 등록할까요?' : '이 번호 그대로 저장할까요?'}`)) return
-      return submitRegister({ ...flags, ...(r.json.confirm === 'dup' ? { allow_dup: true } : { confirm_luhn: true }) })
-    }
-    if (!r.ok) { setDlgErr(String(r.json.error ?? '등록 실패')); return }
-    setReg(null)
-    flash(r.json.reused ? '이미 등록된 카드입니다 — 유효기간 · 별명을 고쳤습니다.'
-      : r.json.filled ? '가려진 번호만 있던 카드에 전체 번호를 채웠습니다.'
-      : reg.owner === 'vendor' && r.json.auto_link === false ? '등록했습니다. 같은 번호가 다른 매출처에 있어 카드매출 자동 연결은 그쪽으로 유지됩니다.'
-      : '카드를 등록했습니다.')
-    load()
-  }
+  const openRegister = (preset?: { lockVendor?: boolean }) => { setDlgErr(null); setReg({ preset: preset?.lockVendor ? 'vendor' : null }) }
   const submitEdit = async () => {
     if (!edit?.card.id) return
     const ownerId = edit.owner === 'vendor' ? (props.mode === 'vendor' ? props.vendorId : edit.card.owner_id) : edit.contactId
@@ -231,29 +202,11 @@ export default function CardPanel(props: Props) {
       </div>
 
       {reg && (
-        <Modal title="카드 등록" onClose={() => setReg(null)} size="md"
-          footer={<><Button onClick={() => setReg(null)}>취소</Button><Button variant="primary" disabled={busy} onClick={() => submitRegister()}>등록</Button></>}>
-          <div className="space-y-3">
-            <Field label="누구 카드인가요?" required hint="지점 카드는 이 지점의 누가 주문해도 목록에 나오고, 고객 개인 카드는 고객이 지점을 옮겨도 따라갑니다">
-              {ownerChoice(reg.owner, o => setReg(r => r && { ...r, owner: o }), reg.contactId, id => setReg(r => r && { ...r, contactId: id }))}
-            </Field>
-            <div className="grid grid-cols-3 gap-3">
-              <Field label="카드번호 (16자리 전체)" required className="col-span-2">
-                <Input className="font-mono" inputMode="numeric" autoComplete="off" value={reg.number} placeholder="0000-0000-0000-0000"
-                  onChange={e => setReg(r => r && { ...r, number: fmtNumber(e.target.value) })} />
-              </Field>
-              <Field label="유효기간" required>
-                <Input className="font-mono" inputMode="numeric" autoComplete="off" value={reg.expiry} placeholder="MM/YY"
-                  onChange={e => setReg(r => r && { ...r, expiry: fmtExpiry(e.target.value) })} />
-              </Field>
-            </div>
-            <Field label="별명" hint="드롭다운에 보이는 이름 — 비워 두면 '지점 카드' · '개인 카드'">
-              <Input value={reg.label} placeholder="예: 지점 공용, 명절 선물용" onChange={e => setReg(r => r && { ...r, label: e.target.value })} />
-            </Field>
-            {dlgErr && <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{dlgErr}</div>}
-            <div className="text-xs text-slate-500">번호와 유효기간은 암호화해 저장합니다. 카드 뒷면 보안코드(CVC)는 저장하지 않습니다 — 입력 칸이 없습니다.</div>
-          </div>
-        </Modal>
+        <CardRegisterDialog endpoint="/api/vendor-hub/cards" from={props.mode} preset={reg.preset}
+          vendor={props.mode === 'vendor' && !data.individual ? { id: props.vendorId, name: props.vendorName } : null}
+          contacts={props.mode === 'contact' ? [{ id: props.contactId, label: data.contact_label ?? '이 고객' }] : data.contacts ?? []}
+          onClose={() => setReg(null)}
+          onDone={r => { setReg(null); flash(registerDoneText(r)); load() }} />
       )}
 
       {edit && (

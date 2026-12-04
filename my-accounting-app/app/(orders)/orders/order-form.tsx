@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import ShipCard, { EMPTY_SHIP } from './ship-card'
+import CardPicker, { type CardDefaults } from '@/components/customer-cards/card-picker'
 import { hasShip, needsShip, SHIP_KINDS, type ShipInput } from '@/lib/ship-address'
 import RosterCard from './roster-card'
 import { normTel } from '@/lib/contact-phone-sync'
@@ -82,6 +83,24 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const [contactTel, setContactTel] = useState('')
   const [phone, setPhone] = useState('')
   const [memo, setMemo] = useState('')
+  // 결제 카드 · 계산서 이메일 (122) — 카드는 매출처 · 고객에 저장된 것을 연결만(선택 사항, 결제 뒤 결제 기록에서 골라도 됨).
+  // 계산서 이메일은 지점 → 청구처 → 고객 이메일 순으로 자동 입력하고 주문마다 저장한다. 사람이 고친 값은 덮어쓰지 않는다.
+  const [cardId, setCardId] = useState<string | null>(null)
+  const [invoiceEmail, setInvoiceEmail] = useState('')
+  const [emailAuto, setEmailAuto] = useState<{ value: string; from: string } | null>(null)
+  const [cardDefaults, setCardDefaults] = useState<CardDefaults | null>(null)
+  const emailAutoRef = useRef<string | null>(null)
+  const emailLive = useRef(invoiceEmail); emailLive.current = invoiceEmail
+  useEffect(() => {
+    if (!cardDefaults) return
+    const e = cardDefaults.invoice_email
+    const cur = emailLive.current.trim()
+    if (cur && cur !== emailAutoRef.current) return
+    const next = e?.value ?? ''
+    if (next !== cur) setInvoiceEmail(next)
+    emailAutoRef.current = next || null
+    setEmailAuto(e ? { value: e.value, from: `${e.source === 'vendor' ? '매출처' : e.source === 'billing' ? '청구처' : '고객'} ${e.source_name}${e.source === 'contact' ? '의 이메일' : '의 계산서 이메일'}` } : null)
+  }, [cardDefaults])
   const [ship, setShip] = useState<ShipInput>(EMPTY_SHIP)   // 배송지 (513)
   const [shipFromConsult, setShipFromConsult] = useState(false)   // 상담 배송지 승계 시 자동 채움 끔 (706)
   const [prepayBalance, setPrepayBalance] = useState(0)      // 주문처 선결제 잔액 안내 (514)
@@ -173,6 +192,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setContactTel(ord.contact ?? '')
           setPhone(ord.phone ?? '')
           setMemo(ord.memo ?? '')
+          setCardId(ord.card_id ?? null); setInvoiceEmail(ord.invoice_email ?? '')
           setShip({
             ship_name: ord.ship_name ?? null, ship_phone: ord.ship_phone ?? null, ship_zip: ord.ship_zip ?? null,
             ship_addr1: ord.ship_addr1 ?? null, ship_addr2: ord.ship_addr2 ?? null,
@@ -252,6 +272,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setPhone(consult.phone ?? '')
           setContactTel(consult.tel ?? '')
           setMemo(consult.memo ?? '')
+          setCardId(consult.card_id ?? null); setInvoiceEmail(consult.invoice_email ?? '')   // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122)
           // 배송지 (706): 상담에 입력한 배송지가 주문처 최근 배송지보다 우선 (사용자 확정 2026-11-06)
           if (hasShip(consult)) {
             setShip({
@@ -659,6 +680,8 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       contact: contactTel || null,
       phone: phone || null,
       memo: memo || null,
+      card_id: cardId,
+      invoice_email: invoiceEmail.trim() || null,
       ship,
       items: (() => {
         const filled = items.filter(it => it.item_name.trim())
@@ -702,6 +725,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         if (andContinue && !reissueId) {
           setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
           setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo('')
+          setCardId(null); setInvoiceEmail(''); emailAutoRef.current = null; setEmailAuto(null)
           setItems([emptyItem(nextUid())])
         } else {
           router.push(`/orders/${json.id}`)
@@ -1018,6 +1042,15 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           <div className="col-span-2">
             <label className={label}>메모</label>
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
+          </div>
+          <div className="col-span-2">
+            <label className={label}>결제 카드 <span className="font-normal text-slate-500">저장된 카드에서 선택 · 비워 둬도 됨</span></label>
+            <CardPicker vendorId={vendorId} contactId={contactId} value={cardId} onChange={setCardId} from="order" onDefaults={setCardDefaults} />
+          </div>
+          <div className="col-span-2">
+            <label className={label}>계산서 이메일</label>
+            <input value={invoiceEmail} onChange={e => setInvoiceEmail(e.target.value)} className={free} placeholder="세금계산서 수신" />
+            {emailAuto && invoiceEmail === emailAuto.value && <div className="text-xs text-slate-500 mt-1">{emailAuto.from} — 자동 입력(이번 주문만 고쳐 쓸 수 있음)</div>}
           </div>
         </div>
 
