@@ -10,6 +10,7 @@ import { contactLabel } from '@/lib/contact-label'
 import CustomerKpiTiles, { matchCategory, OTYPE_META } from '../_components/CustomerKpiTiles'
 import type { ContactFlag, KpiCategory, KpiFlags } from '../_components/CustomerKpiTiles'
 
+import ContactRegisterDialog from './contact-register-dialog'
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
@@ -90,6 +91,7 @@ export default function ContactManagerPage() {
   // 다올 담당 선택용 직원 목록 (112 — 매출처 고객 등록 · 배정 시 필수)
   const [emps, setEmps] = useState<{ id: string; name: string }[]>([])
   const [gapStaff, setGapStaff] = useState('')
+  const [regOpen, setRegOpen] = useState(false)   // 담당자 등록 창 (2026-12-04 — 브라우저 기본 창에서 화면 안의 창으로)
   const [missingOnly, setMissingOnly] = useState(false)   // 다올 담당 미기입만 (112)
   useEffect(() => {
     fetch('/api/vendor-hub/staff').then(r => r.json()).then(j => setEmps(j.employees ?? [])).catch(() => {})
@@ -242,18 +244,18 @@ export default function ContactManagerPage() {
             ↓ 엑셀
           </button>
           {canEdit && <button
-            onClick={async () => {
-              const name = window.prompt('등록할 담당자 이름 (예: 김수영)')
-              if (!name?.trim()) return
-              const okd = await post({ action: 'create_contact', name: name.trim() }, `${name.trim()} 등록됨 — 상세에서 소속을 지정하세요.`)
-              if (okd) setSearch(name.trim())
-            }}
+            onClick={() => setRegOpen(true)}
             className={btnCls('primary', 'md', 'whitespace-nowrap')}>
             담당자 등록
           </button>}
         </div>
       </div>
 
+      {regOpen && bundle && (
+        <ContactRegisterDialog existing={bundle.contacts} employees={emps} defaultStaffName={bundle.me_name}
+          onClose={() => setRegOpen(false)}
+          onDone={name => { setRegOpen(false); showMsg(`${name} 등록됨`); setSearch(name); load() }} />
+      )}
       {msg && <div className="mb-3 mt-2 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {bundle && !bundle.migration105 && (
         <div className="mb-3 mt-2 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
