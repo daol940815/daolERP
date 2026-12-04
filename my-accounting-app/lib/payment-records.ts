@@ -207,7 +207,9 @@ export interface RecordInput {
 }
 
 // requireKind: 새 기록은 방식 · 과세 구분 필수. 1304 이전 기록의 수정 · 1304 미적용 환경에서는 선택(false).
-export function validateRecordInput(raw: unknown, requireKind = false): RecordInput | { error: string } {
+// requireCard: 새 카드 결제 기록은 결제 카드(등록 카드 연결 — 카드번호 전체 · 유효기간은 고객 카드 목록에 암호화 저장) 필수 (2026-12-04 사용자 결정).
+//   예외는 단말기 결제 + card_unknown(카드번호를 모름 — 전표의 뒤 4자리). 이전 기록 수정(PATCH)은 선택.
+export function validateRecordInput(raw: unknown, requireKind = false, requireCard = false): RecordInput | { error: string } {
   const b = (raw ?? {}) as Record<string, unknown>
   const method = b.method as PayMethod
   if (!['card', 'transfer', 'invoice'].includes(method)) return { error: '결제 수단을 고르세요.' }
@@ -232,6 +234,10 @@ export function validateRecordInput(raw: unknown, requireKind = false): RecordIn
     // 카드번호 전체는 받지 않는다 — 4자리를 넘겨 붙여넣으면 저장하지 않고 돌려보낸다
     if (digits && digits.length !== 4) return { error: '카드번호는 뒤 4자리만 입력하세요. (전체 번호는 저장하지 않습니다)' }
     last4 = digits || null
+    if (requireCard && !cardId) {
+      if (!(entry === 'terminal' && b.card_unknown === true)) return { error: '결제 카드를 고르거나 새 카드 입력으로 카드번호 전체 · 유효기간을 등록하세요. (단말기 결제인데 카드번호를 모르면 "카드번호를 모름"을 체크하고 뒤 4자리만 입력)' }
+      if (!last4) return { error: '전표의 카드 뒤 4자리를 입력하세요.' }
+    }
   } else if (method === 'transfer') {
     depositor = text(b.depositor_name, 40)
   } else {

@@ -931,3 +931,24 @@
   확정 API `excess`: prior = 확정 뒤 `settlePartial`(1313 partial = true, record_id) / other = 카드 잔액으로 남김. **서버는 카드 남는 금액이 있는데 excess 가 없으면 확정을 거부**(다른 입금 찾기에서도 같은 창).
   일부 표시는 원본을 후보에서 통째로 빼지 않고 금액만큼 쓴 것으로 센다 — `addSettledPartials` 를 원본 잔액 계산 5곳(payment-records 대기열 · 확정 · 묶음, erp-order-collect, sales-collection-match, erp-matching)에 적용. 입금대장 이전 처리분 목록에 '일부' 배지.
   **마이그레이션 1313_source_settlement_partial.sql — 적용 2026-12-04(검증 2/0)**. 미적용이면 '이전 주문분' 확정은 되고 남는 금액 표시만 실패 경고(입금대장에서 수동 표시).
+
+## 선결제 — 기존 ERP 주문 미수 차감 (2026-12-04 사용자 제안 · 결정)
+
+- 배경: 신규 ERP에 11월 이전 주문이 없어 그 미수를 선결제 잔액에서 차감할 수 없다(선결제 사용은 주문 상세에서만).
+- 결정: 선결제 원장(`erp_prepayments`)에 주문 없는 차감 줄 "기존 ERP 미수 차감"을 남긴다. ① 기존 주문일 **2026-11-01 이전만** ② 계산서 연결 칸 없음 — **선결제 내역에만 기록**
+  ③ 화면 = 매출처 상세 › 선결제 내역 탭 원장의 버튼, 수금 · 정산 수정 권한자만.
+- 보완(제안 → 시안 반영): 잔액 초과 차단 · 기존 주문일/금액/내용 필수(주문번호 선택, 같은 번호 중복 경고) · 수정 없음(삭제 = 사유 필수 + 이력) · 원장에 구분 표시. 매출 · 주문 미수 · 분개 불변.
+- 주의(미확인): 잔액 스냅샷으로 넣은 매출처(삼성화재 수도권마케팅2팀 · 하나은행 서린지점)는 스냅샷이 기존 미수를 이미 뺀 금액이면 이중 차감 — 사용자가 판단.
+- 시안 docs/mockups/선결제_기존ERP미수차감_시안.html — 2026-12-04 사용자 승인("시안대로 진행").
+- 구현(2026-12-04): `lib/prepay-legacy.ts`(`createLegacyDeduction` · `deleteLegacyDeduction`, `LEGACY_BEFORE` = 2026-11-01) · API `/api/erp-prepayments/legacy`(collections) ·
+  화면 `sales-hub/[vendorId]/prepay-legacy.tsx`(`usePrepayLegacy`) — 원장에 주황 '기존 ERP 미수 차감' + 입력자 · 시각 + [삭제](사유 `prepay_legacy_delete`).
+  원장 줄 = erp_prepayments(kind 'legacy_order', order_id 없음, entry_date = 입력일, memo 앞에 "[기존 ERP 미수 차감] 기존 주문 …") — 잔액 계산(`prepayBalanceOf`)은 그대로 차감으로 센다.
+  **마이그레이션 1314_prepay_legacy_deduction.sql — 적용 2026-12-04(검증 5/1/0)**. 미적용이면 버튼을 눌러 저장할 때 1314 안내가 뜬다.
+
+## 카드 결제 기록 — 결제 카드 필수 (2026-12-04 사용자 요청)
+
+- 요청: 주문 상세 › 결제 기록 추가 › 카드결제에서도 카드번호 · 유효기간을 전부 입력.
+- 구현: **전체 번호 · 유효기간은 결제 기록에 저장하지 않고 고객 카드 목록(122, 암호문)에 등록 → 기록에는 `card_id` 연결**(기존 규칙 유지). 새 카드 기록은 결제 카드 필수
+  (등록 카드 선택 또는 "새 카드 입력 …" = 16자리 전체 + 유효기간). 고른 카드에 전체 번호가 없으면 저장 불가.
+  예외 1건(내 판단 — 사용자 확인 필요): 단말기 결제는 전표에 가려진 번호만 찍혀 직원이 전체 번호를 모를 수 있어 "카드번호를 모름"(단말기일 때만) 체크 + 뒤 4자리 허용. 수기 결제는 예외 없음.
+  이전 기록 수정(PATCH)은 강제하지 않는다. 서버 `validateRecordInput(raw, requireKind, requireCard)`.

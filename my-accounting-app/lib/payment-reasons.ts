@@ -1,7 +1,7 @@
 // 결제 기록 취소 · 삭제 · 수정 사유 항목 (1305, 2026-11-18 사용자 확정 — 초안대로)
 // 화면: 글자를 치면 label · keywords 로 걸러지는 드롭다운에서 고른다. 'etc'(기타)는 직접 입력이 필수.
 // 항목을 고치려면 여기만 고친다(저장은 code + 표시 문구). 클라이언트에서도 쓴다.
-export type ReasonKind = 'cancel' | 'delete' | 'update' | 'release' | 'settle' | 'unsettle' | 'stock_out' | 'stock_confirm' | 'stock_adjust' | 'no_evidence' | 'no_evidence_release'
+export type ReasonKind = 'cancel' | 'delete' | 'update' | 'release' | 'settle' | 'unsettle' | 'stock_out' | 'stock_confirm' | 'stock_adjust' | 'no_evidence' | 'no_evidence_release' | 'prepay_legacy_delete'
 export interface ReasonItem { code: string; label: string; keywords?: string }
 
 export const REASONS: Record<ReasonKind, ReasonItem[]> = {
@@ -67,6 +67,13 @@ export const REASONS: Record<ReasonKind, ReasonItem[]> = {
     { code: 'wrong_order', label: '다른 주문을 잘못 처리함', keywords: '잘못 다른 주문' },
     { code: 'etc', label: '기타 — 직접 입력' },
   ],
+  // 선결제 기존 ERP 미수 차감 줄 삭제 (1314, 2026-12-04)
+  prepay_legacy_delete: [
+    { code: 'wrong_amount', label: '금액 · 주문일을 잘못 입력함(다시 입력 예정)', keywords: '금액 주문일 잘못 오기 다시' },
+    { code: 'wrong_vendor', label: '다른 매출처에 입력함', keywords: '다른 매출처 지점 잘못' },
+    { code: 'already_settled', label: '이미 처리된 미수였음(중복 차감)', keywords: '이미 처리 중복 이중' },
+    { code: 'etc', label: '기타 — 직접 입력' },
+  ],
   // 재고 관리 확인 필요 탭 (1401, 2026-11-23 — 재고 관리 트랙)
   stock_out: [
     { code: 'from_stock', label: '사무실 선매입 재고에서 보냄(매입 중복)', keywords: '재고 사무실 중복 매입가 두 번' },
@@ -94,7 +101,7 @@ export function resolveReason(kind: ReasonKind, raw: unknown): { code: string; t
   const b = (raw ?? {}) as Record<string, unknown>
   const code = String(b.code ?? '').trim()
   const item = REASONS[kind].find(r => r.code === code)
-  const name = kind === 'cancel' ? '취소' : kind === 'delete' ? '삭제' : kind === 'release' ? '매칭 해제' : kind === 'settle' ? '이전 처리분' : kind === 'unsettle' ? '이전 처리분 해제'
+  const name = kind === 'cancel' ? '취소' : kind === 'delete' ? '삭제' : kind === 'release' ? '매칭 해제' : kind === 'settle' ? '이전 처리분' : kind === 'unsettle' ? '이전 처리분 해제' : kind === 'prepay_legacy_delete' ? '삭제'
     : kind === 'stock_out' ? '재고 출고로 바꾸는' : kind === 'stock_confirm' ? '확인' : kind === 'stock_adjust' ? '조정' : '수정'
   if (!item) return { error: `${name} 사유를 고르세요.` }
   if (code === 'etc') {
