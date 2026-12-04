@@ -943,7 +943,7 @@
 - 구현(2026-12-04): `lib/prepay-legacy.ts`(`createLegacyDeduction` · `deleteLegacyDeduction`, `LEGACY_BEFORE` = 2026-11-01) · API `/api/erp-prepayments/legacy`(collections) ·
   화면 `sales-hub/[vendorId]/prepay-legacy.tsx`(`usePrepayLegacy`) — 원장에 주황 '기존 ERP 미수 차감' + 입력자 · 시각 + [삭제](사유 `prepay_legacy_delete`).
   원장 줄 = erp_prepayments(kind 'legacy_order', order_id 없음, entry_date = 입력일, memo 앞에 "[기존 ERP 미수 차감] 기존 주문 …") — 잔액 계산(`prepayBalanceOf`)은 그대로 차감으로 센다.
-  **마이그레이션 1314_prepay_legacy_deduction.sql — 미실행(사용자 실행 대기)**. 미적용이면 버튼을 눌러 저장할 때 1314 안내가 뜬다.
+  **마이그레이션 1314_prepay_legacy_deduction.sql — 적용 2026-12-04(검증 5/1/0)**. 미적용이면 버튼을 눌러 저장할 때 1314 안내가 뜬다.
 
 ## 카드 결제 기록 — 결제 카드 필수 (2026-12-04 사용자 요청)
 
