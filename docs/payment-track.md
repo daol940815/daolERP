@@ -930,4 +930,4 @@
   남는 금액이 이미 다른 주문에 배분돼 있으면(잔액 = 기록 금액) 약한 후보로 그대로 확정 가능. '금액 큼'은 불일치 KPI 안에 둔다.
   확정 API `excess`: prior = 확정 뒤 `settlePartial`(1313 partial = true, record_id) / other = 카드 잔액으로 남김. **서버는 카드 남는 금액이 있는데 excess 가 없으면 확정을 거부**(다른 입금 찾기에서도 같은 창).
   일부 표시는 원본을 후보에서 통째로 빼지 않고 금액만큼 쓴 것으로 센다 — `addSettledPartials` 를 원본 잔액 계산 5곳(payment-records 대기열 · 확정 · 묶음, erp-order-collect, sales-collection-match, erp-matching)에 적용. 입금대장 이전 처리분 목록에 '일부' 배지.
-  **마이그레이션 1313_source_settlement_partial.sql — 미실행(사용자 실행 대기)**. 미적용이면 '이전 주문분' 확정은 되고 남는 금액 표시만 실패 경고(입금대장에서 수동 표시).
+  **마이그레이션 1313_source_settlement_partial.sql — 적용 2026-12-04(검증 2/0)**. 미적용이면 '이전 주문분' 확정은 되고 남는 금액 표시만 실패 경고(입금대장에서 수동 표시).
