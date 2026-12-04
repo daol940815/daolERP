@@ -85,6 +85,8 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const [memo, setMemo] = useState('')
   // 프로젝트 (1600 2단계) — 고르면 프로젝트 주문: 주문 현황 기본 목록에서 빠지고 프로젝트 내역에 모인다
   const [projectId, setProjectId] = useState('')
+  // 주문 구분 스위치 (2026-12-04 사용자 결정 나안): 일반 주문 | 프로젝트 주문 — 프로젝트 주문이면 프로젝트 칸이 열린다
+  const [projectMode, setProjectMode] = useState(false)
   const [projectOpts, setProjectOpts] = useState<{ id: string; name: string; round: number; start_date: string }[]>([])
   // 결제 카드 · 계산서 이메일 (122) — 카드는 매출처 · 고객에 저장된 것을 연결만(선택 사항, 결제 뒤 결제 기록에서 골라도 됨).
   // 계산서 이메일은 지점 → 청구처 → 고객 이메일 순으로 자동 입력하고 주문마다 저장한다. 사람이 고친 값은 덮어쓰지 않는다.
@@ -204,7 +206,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setPhone(ord.phone ?? '')
           setMemo(ord.memo ?? '')
           if (o.project) {
-            setProjectId(o.project.id)
+            setProjectId(o.project.id); setProjectMode(true)
             setProjectOpts(prev => prev.some(x => x.id === o.project.id) ? prev : [...prev, { id: o.project.id, name: o.project.name, round: o.project.round ?? 1, start_date: '' }])
           }
           setCardId(ord.card_id ?? null); setInvoiceEmail(ord.invoice_email ?? '')
@@ -713,6 +715,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     if (!payload.vendor_id) { setError('주문처를 선택해주세요.'); return }
     if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (없으면 "+ 신규 담당자"로 등록)'); return }
     if (!payload.counselor_employee_id) { setError('다올담당을 선택해주세요.'); return }
+    if (projectMode && !projectId) { setError('프로젝트를 고르거나 주문 구분을 일반 주문으로 바꿔주세요.'); return }
     if (!payload.items.length) { setError('품목을 1개 이상 입력해주세요.'); return }
     // 재고 출고가 남은 재고보다 많으면 저장 전에 알린다 (서버도 같은 검사로 막는다)
     const shortRow = items.find(it => it.stock_role === 'out' && (stockPreview.get(it.uid)?.short ?? 0) > 0)
@@ -740,7 +743,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         if (json.warning) window.alert(json.warning)
         if (andContinue && !reissueId) {
           setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
-          setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId('')
+          setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId(''); setProjectMode(false)
           setCardId(null); setInvoiceEmail(''); emailAutoRef.current = null; setEmailAuto(null)
           setItems([emptyItem(nextUid())])
         } else {
@@ -818,10 +821,22 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
 
-      {/* 주문 정보 — 기존 입력 순서 그대로 */}
+      {/* 주문 정보 — 고객 · 담당 직원만 (2026-12-04 사용자 결정 A안, 시안 docs/mockups/신규주문_주문정보정리_시안.html).
+          결제 카드 · 계산서 이메일 · 계산서 발행처 · 선결제 잔액은 주문 상품 아래 '결제 정보'로, 프로젝트는 제목 줄 '주문 구분' 스위치로 연다 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
-        <div className="text-sm font-bold text-slate-900 mb-3">
-          주문 정보 <span className="text-xs font-normal text-slate-500 ml-1">기존 입력 순서 그대로</span>
+        <div className="flex items-center gap-3 mb-3 flex-wrap">
+          <div className="text-sm font-bold text-slate-900">
+            주문 정보 <span className="text-xs font-normal text-slate-500 ml-1">고객 · 담당 직원</span>
+          </div>
+          <div className="ml-auto inline-flex items-center gap-2" title="행사 등 프로젝트로 쓰는 주문이면 '프로젝트 주문'을 고르세요. 발주서 · 결제는 평소대로 하고, 주문 현황 기본 목록에서는 빠집니다(칩 '프로젝트 주문').">
+            <span className="text-xs font-bold text-slate-700">주문 구분</span>
+            <div className="inline-flex rounded-lg border border-slate-400 overflow-hidden text-sm" role="group" aria-label="주문 구분">
+              <button type="button" aria-pressed={!projectMode} onClick={() => { setProjectMode(false); setProjectId('') }}
+                className={`px-3 h-8 ${!projectMode ? 'bg-slate-900 text-white font-semibold' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>일반 주문</button>
+              <button type="button" aria-pressed={projectMode} onClick={() => setProjectMode(true)}
+                className={`px-3 h-8 border-l border-slate-400 ${projectMode ? 'bg-violet-700 text-white font-semibold' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>프로젝트 주문</button>
+            </div>
+          </div>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div>
@@ -900,11 +915,6 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                 </>
               )}
             />
-            {billingTo && (
-              <div className="text-xs text-blue-700 mt-0.5">
-                계산서 발행처: <b>{billingTo.name}</b>{billingTo.biz_number ? ` (${billingTo.biz_number})` : ''}
-              </div>
-            )}
           </div>
           <div className="col-span-2">
             <label className={label}>{indPick ? '고객(주문자)' : '담당자(거래처)'} <em className="not-italic text-red-500">*</em></label>
@@ -1055,42 +1065,25 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               </>
             )
           })()}
-          <div className="col-span-2">
+          <div className="col-span-2 md:col-span-6">
             <label className={label}>메모</label>
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
           </div>
-          <div className="col-span-2">
-            <label className={label} title="행사 등 프로젝트로 쓰는 주문이면 고르세요. 발주서 · 결제는 평소대로 하고, 주문 현황 기본 목록에서는 빠집니다(칩 '프로젝트 주문').">
-              프로젝트 <span className="font-normal text-slate-500">(행사 등일 때만)</span>
-            </label>
-            <select value={projectId} onChange={e => setProjectId(e.target.value)} className={fieldCls('pick')}>
-              <option value="">없음 (일반 주문)</option>
-              {projectOpts.map(p => <option key={p.id} value={p.id}>{p.name}{p.round > 1 ? ` ${p.round}회차` : ''}</option>)}
-            </select>
-          </div>
-          <div className="col-span-2">
-            <label className={label}>결제 카드 <span className="font-normal text-slate-500">저장된 카드에서 선택 · 비워 둬도 됨</span></label>
-            <CardPicker vendorId={vendorId} contactId={contactId} value={cardId} onChange={setCardId} from="order" onDefaults={setCardDefaults} />
-          </div>
-          <div className="col-span-2">
-            <label className={label}>계산서 이메일</label>
-            <input value={invoiceEmail} onChange={e => setInvoiceEmail(e.target.value)} className={free} placeholder="세금계산서 수신" />
-            {emailAuto && invoiceEmail === emailAuto.value && <div className="text-xs text-slate-500 mt-1">{emailAuto.from} — 자동 입력(이번 주문만 고쳐 쓸 수 있음)</div>}
-          </div>
         </div>
-        {projectId && (
-          <div className="mt-2 text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
-            프로젝트 주문 — 저장하면 이 주문은 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다. 발주서 · 결제 처리는 평소와 같습니다.
+        {projectMode && (
+          <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2">
+            <div className="col-span-2">
+              <label className={label}>프로젝트 <em className="not-italic text-red-500">*</em></label>
+              <select value={projectId} onChange={e => setProjectId(e.target.value)} className={fieldCls('pick')}>
+                <option value="">프로젝트를 고르세요</option>
+                {projectOpts.map(p => <option key={p.id} value={p.id}>{p.name}{p.round > 1 ? ` ${p.round}회차` : ''}</option>)}
+              </select>
+            </div>
+            <div className="col-span-2 md:col-span-4 self-end text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
+              프로젝트 주문 — 저장하면 이 주문은 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다. 발주서 · 결제 처리는 평소와 같습니다.
+            </div>
           </div>
         )}
-
-        {prepayBalance > 0 && (
-          <div className="mt-3 text-xs px-3 py-2 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800">
-            이 주문처의 선결제 잔액 <b className="tabular-nums">{prepayBalance.toLocaleString('ko-KR')}원</b> — 저장 후 주문 상세 › 결제 내역에서
-            &lsquo;선결제 사용&rsquo;으로 결제에 쓸 수 있습니다.
-          </div>
-        )}
-
         {addingVendor && (
           <div className="mt-3 p-3 bg-blue-50/50 border border-blue-200 rounded-lg flex items-end gap-2 flex-wrap">
             <div className="text-xs font-semibold text-blue-800 w-full">신규 매출처 등록</div>
@@ -1506,8 +1499,40 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           className="mt-2 px-3.5 py-1.5 border border-dashed border-slate-400 rounded-lg text-xs text-slate-600 hover:border-slate-400">
           + 상품 행 추가
         </button>
+      </div>
 
-        <div className="flex items-center justify-between mt-4 flex-wrap gap-3">
+      {/* 결제 정보 — 주문 상품 아래, 상담일지와 같은 자리 (2026-12-04 사용자 결정 A안) */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
+        <div className="text-sm font-bold text-slate-900 mb-3">
+          결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
+          <div className="col-span-2">
+            <label className={label}>결제 카드 <span className="font-normal text-slate-500">저장된 카드에서 선택 · 비워 둬도 됨</span></label>
+            <CardPicker vendorId={vendorId} contactId={contactId} value={cardId} onChange={setCardId} from="order" onDefaults={setCardDefaults} />
+          </div>
+          <div className="col-span-2">
+            <label className={label}>계산서 이메일</label>
+            <input value={invoiceEmail} onChange={e => setInvoiceEmail(e.target.value)} className={free} placeholder="세금계산서 수신" />
+            {emailAuto && invoiceEmail === emailAuto.value && <div className="text-xs text-slate-500 mt-1">{emailAuto.from} — 자동 입력(이번 주문만 고쳐 쓸 수 있음)</div>}
+          </div>
+          <div className="col-span-2">
+            <label className={label}>계산서 발행처 <span className="font-normal text-slate-500">(청구처 · 자동)</span></label>
+            <div className={auto} title="매출처 허브에 등록된 청구처 — 바꾸려면 매출처 상세에서">
+              {billingTo ? `${billingTo.name}${billingTo.biz_number ? ` (${billingTo.biz_number})` : ''}` : (vendorId ? '주문처와 같음' : '-')}
+            </div>
+          </div>
+        </div>
+        {prepayBalance > 0 && (
+          <div className="mt-3 text-xs px-3 py-2 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800">
+            이 주문처의 선결제 잔액 <b className="tabular-nums">{prepayBalance.toLocaleString('ko-KR')}원</b> — 저장 후 주문 상세 › 결제 내역에서
+            &lsquo;선결제 사용&rsquo;으로 결제에 쓸 수 있습니다.
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <span />
           <div className="flex gap-2">
             {!isEdit && !reissueFromNo && (
