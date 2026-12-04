@@ -81,6 +81,7 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
   const [pickDate, setPickDate] = useState<string | null>(null)
   const [showCancelled, setShowCancelled] = useState(false)
   const [mineOnly, setMineOnly] = useState(false)
+  const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 일정 탭 — 이 프로젝트 일정만
   const [detailId, setDetailId] = useState<string | null>(initialEventId ?? null)
   const [form, setForm] = useState<{ initial?: EventView | null; date?: string | null } | null>(null)
 
@@ -102,8 +103,9 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
 
   const shown = useMemo(
     () => (data?.events ?? []).filter(e => !off.includes(e.kind)
-      && (showCancelled || !e.cancelled) && (!mineOnly || e.mine || e.kind === 'holiday')),
-    [data, off, showCancelled, mineOnly])
+      && (showCancelled || !e.cancelled) && (!mineOnly || e.mine || e.kind === 'holiday')
+      && (!projectOnly || e.project || e.kind === 'holiday')),
+    [data, off, showCancelled, mineOnly, projectOnly])
   const byDate = useMemo(
     () => data ? spreadByDate(shown, data.month, data.holidays) : {},
     [shown, data])
@@ -136,7 +138,8 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
   const canCreate = !!data?.canCreate && data.eventsReady !== false
   const openCreate = (date?: string | null) => setForm({ date: date ?? pickDate ?? data?.today ?? null })
   const openEdit = async (ev: EventView) => { setDetailId(null); setForm({ initial: ev }) }
-  const chipColor = (e: ScheduleEvent) => e.cancelled ? CANCEL_CLS : COLOR[e.kind]
+  // 프로젝트 일정 탭에서는 회사 일정과 섞여 보이므로 이 프로젝트 일정에 보라 테두리를 둔다
+  const chipColor = (e: ScheduleEvent) => `${e.cancelled ? CANCEL_CLS : COLOR[e.kind]}${e.project ? ' ring-2 ring-inset ring-violet-500 font-semibold' : ''}`
 
   // 월 캘린더 칸 — 앞뒤 빈칸을 채워 7열을 맞춘다
   const cells = useMemo(() => {
@@ -200,6 +203,11 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
           </button>
         )}
         <button onClick={() => setMineOnly(v => !v)} className={chipCls(mineOnly)}>내 일정만</button>
+        {project && (
+          <button onClick={() => setProjectOnly(v => !v)} className={chipCls(projectOnly)}>
+            <span className="w-2 h-2 rounded-sm ring-2 ring-violet-500" />이 프로젝트 일정만
+          </button>
+        )}
       </div>
 
       {loading ? <div className="text-center py-20 text-slate-500">로딩 중...</div> : data && (
@@ -277,6 +285,7 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
                     <div className="flex items-center gap-1.5">
                       <span className={`w-2 h-2 rounded-sm ${e.cancelled ? 'bg-slate-300' : DOT[e.kind]}`} />
                       <span className={`text-xs font-medium ${e.cancelled ? 'line-through text-slate-500' : ''}`}>{e.time ? <b className="mr-1">{e.time}</b> : null}{e.who ? `${e.who} · ` : ''}{e.title}</span>
+                      {e.project && <span className="text-xs font-bold text-violet-700 shrink-0">프로젝트</span>}
                       {e.amount != null && (
                         <span className="ml-auto text-xs tabular-nums font-semibold">{won(e.amount)}</span>
                       )}
@@ -380,7 +389,7 @@ function Timeline({ data, events, onPick }: { data: Res; events: ScheduleEvent[]
                   return (
                     <div key={`${i}-${j}`}
                       onClick={() => { if (e.eventId) onPick(e.eventId) }}
-                      className={`absolute top-1 h-5 rounded text-xs leading-5 px-1.5 truncate ${e.cancelled ? CANCEL_CLS : COLOR[e.kind]} ${e.eventId ? 'cursor-pointer' : ''}`}
+                      className={`absolute top-1 h-5 rounded text-xs leading-5 px-1.5 truncate ${e.cancelled ? CANCEL_CLS : COLOR[e.kind]} ${e.project ? 'ring-2 ring-inset ring-violet-500 font-semibold' : ''} ${e.eventId ? 'cursor-pointer' : ''}`}
                       style={{ left: `${((s - 1) / last) * 100}%`, width: `${((en - s + 1) / last) * 100}%` }}
                       title={`${e.title}${e.note ? ` — ${e.note}` : ''}`}>
                       {e.title}

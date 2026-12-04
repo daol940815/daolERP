@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { kstToday, monthRange, type HolidayMap } from '@/lib/attendance'
-import type { ScheduleEvent } from '@/lib/schedule'
+import { kstToday, leaveDays, leavePeriodText, monthRange, type AttendanceLeave, type HolidayMap, type LeaveType } from '@/lib/attendance'
+import { expandRules, partTimePeriods, type PartTimeRow, type RuleRow, type ScheduleEvent } from '@/lib/schedule'
 import { eventsAsSchedule, loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
 import { canWriteProject } from '@/lib/projects'
 import { viewerOf } from '@/lib/projects-server'
@@ -10,7 +10,8 @@ import { viewerOf } from '@/lib/projects-server'
 export const dynamic = 'force-dynamic'
 
 // 프로젝트 일정 (1601 — docs/project-track.md) — 직접 등록 일정(schedule_events, 1500) 중 이 프로젝트에 붙은 것
-// GET ?month=YYYY-MM — 캘린더 부품(components/schedule/CalendarView)과 같은 모양: 공휴일 + 이 프로젝트 일정
+// GET ?month=YYYY-MM — 캘린더 부품(components/schedule/CalendarView)과 같은 모양: 공휴일 + 회사 일정(휴가 · 아르바이트 기간 · 규칙 · 직접 등록 일정)
+//                      이 프로젝트 일정은 project=true. 회계 관련(대출 · 세무 · 급여 · 회계 전용 규칙 · 금액) · 생일은 싣지 않는다(2026-12-04 사용자 요청)
 // GET ?list=1        — 일정표: 이 프로젝트 일정 전부(취소 포함, 날짜순)
 // 보이는 범위 · 수정 권한은 일정 규칙 그대로(canSeeEvent · canEditEvent). 등록 = 프로젝트 참여자 · 마스터.
 
@@ -48,16 +49,62 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const month = sp.get('month') ?? kstToday().slice(0, 7)
   if (!/^\d{4}-\d{2}$/.test(month)) return NextResponse.json({ error: 'month 형식은 YYYY-MM' }, { status: 400 })
   const [mStart, mEnd] = monthRange(month)
-  const [{ data: hols }, evRes] = await Promise.all([
+  const partViewer = sv.parttime   // 아르바이트는 본인 관련만(2026-11-30 결정) — 회사 일정을 넓혀 주지 않는다
+
+  // 회사 일정 함께 보기 (2026-12-04 사용자 요청): 휴가 · 아르바이트 근무기간 · 규칙 일정 · 직접 등록 일정 전부.
+  // 회계 관련은 뺀다 — 대출 상환 · 세무 · 급여 규칙 · 회계 전용(finance_only) 규칙, 금액은 싣지 않는다. 생일도 싣지 않는다.
+  const [{ data: hols }, leavesRes, ptRes, rulesRes, evRes] = await Promise.all([
     admin.from('attendance_holidays').select('holiday_date, name').gte('holiday_date', mStart).lte('holiday_date', mEnd),
-    eventIds.length
-      ? loadEvents(admin, sv, { from: mStart, to: mEnd, includeCancelled: true, ids: eventIds.slice(0, 300) })
-      : Promise.resolve({ ready: true, events: [] }),
+    (() => {
+      let q = admin.from('attendance_leaves').select('id, employee_id, leave_type, start_date, end_date, status')
+        .in('status', ['approved', 'requested']).lte('start_date', mEnd).gte('end_date', mStart)
+      if (partViewer) q = q.eq('employee_id', me.employeeId ?? '00000000-0000-0000-0000-000000000000')
+      return q
+    })(),
+    partViewer
+      ? Promise.resolve({ data: [] as PartTimeRow[], error: null })
+      : admin.from('employees').select('id, name, work_start, work_end').eq('employment_type', 'parttime').eq('is_active', true),
+    partViewer
+      ? Promise.resolve({ data: [] as RuleRow[], error: null })
+      : admin.from('schedule_rules')
+          .select('id, title, category, repeat_kind, repeat_day, repeat_month, on_date, end_date, holiday_shift, amount, employee_id, finance_only, active, memo')
+          .eq('active', true).eq('finance_only', false).not('category', 'in', '(payroll,tax)'),
+    loadEvents(admin, sv, { from: mStart, to: mEnd, includeCancelled: true }),
   ])
   const holidays: HolidayMap = {}
   for (const h of hols ?? []) holidays[h.holiday_date as string] = h.name as string
   const events: ScheduleEvent[] = Object.entries(holidays).map(([date, name]) => ({ kind: 'holiday', date, title: name }))
-  events.push(...eventsAsSchedule(evRes.events))
+
+  const leaveRows = (leavesRes.data ?? []) as { employee_id: string; leave_type: string; start_date: string; end_date: string; status: string }[]
+  const ruleRows = ((rulesRes.data ?? []) as RuleRow[]).filter(r => r.repeat_kind !== 'once')
+  const nameById = new Map<string, string>()
+  const needNames = Array.from(new Set([...leaveRows.map(l => l.employee_id), ...ruleRows.map(r => r.employee_id).filter(Boolean) as string[]]))
+  for (let i = 0; i < needNames.length; i += 150) {
+    const { data: emps } = await admin.from('employees').select('id, name').in('id', needNames.slice(i, i + 150))
+    for (const e of emps ?? []) nameById.set(e.id as string, e.name as string)
+  }
+  // 휴가 — 인사 · 총무 수정 권한자와 본인에게만 종류, 그 밖에는 "휴가"로만(2026-11-30 겹침 확인과 같은 기준). 사유는 싣지 않는다
+  const LABEL: Record<string, string> = { annual: '연차', half_am: '오전 반차', half_pm: '오후 반차', half: '반차', sick: '병가', official: '공가', unpaid: '무급휴가', other: '휴가' }
+  for (const l of leaveRows) {
+    const own = l.employee_id === me.employeeId
+    const showType = sv.hrEdit || own
+    events.push({
+      kind: l.status === 'approved' ? 'leave' : 'leave_pending',
+      date: l.start_date, endDate: l.end_date, workDaysOnly: true, mine: own,
+      title: showType ? (LABEL[l.leave_type] ?? '휴가') : '휴가',
+      who: nameById.get(l.employee_id) ?? null,
+      note: showType
+        ? leavePeriodText({ start_date: l.start_date, end_date: l.end_date, leave_type: l.leave_type as LeaveType },
+            leaveDays({ start_date: l.start_date, end_date: l.end_date, leave_type: l.leave_type } as AttendanceLeave, undefined, undefined, holidays))
+        : (l.status === 'approved' ? null : '승인 대기'),
+    })
+  }
+  events.push(...partTimePeriods((ptRes.data ?? []) as PartTimeRow[], month))
+  if (!rulesRes.error) events.push(...expandRules(ruleRows, month, holidays, nameById).map(e => ({ ...e, amount: null })))
+
+  const projectIds = new Set(eventIds)
+  events.push(...eventsAsSchedule(evRes.events).map(e => ({ ...e, project: !!e.eventId && projectIds.has(e.eventId) })))
+
   return NextResponse.json({
     month, today: kstToday(), holidays, events, showMoney: false,
     eventsReady: ready, canCreate, myId: me.employeeId, hint,
