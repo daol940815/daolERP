@@ -10,7 +10,7 @@ import { contactLabel } from '@/lib/contact-label'
 import CustomerKpiTiles, { matchCategory, OTYPE_META } from '../_components/CustomerKpiTiles'
 import type { ContactFlag, KpiCategory, KpiFlags } from '../_components/CustomerKpiTiles'
 
-import ContactRegisterDialog from './contact-register-dialog'
+import ContactRegisterDialog, { type RegisterPreset } from './contact-register-dialog'
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
@@ -91,6 +91,7 @@ export default function ContactManagerPage() {
   // 다올 담당 선택용 직원 목록 (112 — 매출처 고객 등록 · 배정 시 필수)
   const [emps, setEmps] = useState<{ id: string; name: string }[]>([])
   const [gapStaff, setGapStaff] = useState('')
+  const [regPreset, setRegPreset] = useState<RegisterPreset | null>(null)   // 미연결 담당자명 → 신규 인물 등록 창
   const [regOpen, setRegOpen] = useState(false)   // 담당자 등록 창 (2026-12-04 — 브라우저 기본 창에서 화면 안의 창으로)
   const [missingOnly, setMissingOnly] = useState(false)   // 다올 담당 미기입만 (112)
   useEffect(() => {
@@ -251,6 +252,12 @@ export default function ContactManagerPage() {
         </div>
       </div>
 
+      {regPreset && bundle && (
+        <ContactRegisterDialog key={`${regPreset.vendor.id}:${regPreset.rawName}`} preset={regPreset}
+          existing={bundle.contacts} employees={emps} defaultStaffName={bundle.me_name}
+          onClose={() => setRegPreset(null)}
+          onDone={name => { setRegPreset(null); showMsg(`${name} 신규 등록 + 연결 완료`); load() }} />
+      )}
       {regOpen && bundle && (
         <ContactRegisterDialog existing={bundle.contacts} employees={emps} defaultStaffName={bundle.me_name}
           onClose={() => setRegOpen(false)}
@@ -682,16 +689,9 @@ export default function ContactManagerPage() {
                     <td className="py-2 px-3 text-right whitespace-nowrap">
                       {canEdit && <><button disabled={busy}
                         onClick={() => {
-                          const name = window.prompt('신규 인물 이름 (직함 제외)', u.raw_name.replace(/님$/, '').split(/\s+/)[0])
-                          if (!name?.trim()) return
-                          const title = window.prompt('직함 (선택)', u.raw_name.replace(/님$/, '').split(/\s+/).slice(1).join(' ') || '') ?? ''
-                          // 다올 담당 (112 — 필수): 직원 이름으로 입력
-                          const staffName = window.prompt(`이 고객의 다올 담당 직원 이름 (필수)\n${emps.map(e => e.name).join(', ')}`, '') ?? ''
-                          const staff = emps.find(e => e.name === staffName.trim())
-                          if (!staff) { alert('직원 목록에 있는 이름을 정확히 입력해주세요. 은행 · 지점 · 고객마다 다올 담당이 기입되어야 합니다.'); return }
-                          post({ action: 'create_contact', name: name.trim(), title: title.trim() || undefined,
-                            vendor_id: u.vendor_id, raw_name: u.raw_name, staff_employee_id: staff.id },
-                            `${name.trim()} 신규 등록 + 연결 완료`)
+                          // 주문 표기에서 이름 · 직함을 미리 나눠 창에 채운다 (2026-12-04 — 브라우저 기본 창 3개에서 등록 창 하나로)
+                          const parts = u.raw_name.replace(/님$/, '').trim().split(/\s+/)
+                          setRegPreset({ vendor: { id: u.vendor_id, name: u.vendor_name }, rawName: u.raw_name, name: parts[0] ?? '', title: parts.slice(1).join(' ') })
                         }}
                         className={btnCls('secondary', 'sm', 'mr-1')}>
                         신규 인물
