@@ -5,6 +5,7 @@ import { loadCardSaleContext, syncCardSaleJournal } from '@/lib/journal/card-sal
 import { cardNumberKey } from '@/lib/card-number'
 import { vatKindOfCpid, normalizeCpid } from '@/lib/card-sale-vat'
 import * as XLSX from 'xlsx'
+import { loadCardVendorMap } from '@/lib/customer-cards'
 
 export const dynamic = 'force-dynamic'
 
@@ -223,21 +224,9 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 거래처 자동 매칭 (카드번호 기준 — 상호명이 없어 신규 등록은 하지 않음) ──
-  const { data: vendors } = await admin
-    .from('vendors')
-    .select('id, card_numbers')
-    .eq('status', 'active')            // 병합·비활성 거래처에 붙지 않게 (2026-10-22)
-    .not('card_numbers', 'eq', '{}')
-
-  // 학습된 카드번호(전체 번호)와 명세서의 마스킹 번호를 매칭할 수 있게
-  // 완전일치가 아니라 정규화 키(앞6+뒤4)로 비교한다
-  const vendorByCard = new Map<string, string>()
-  for (const v of vendors ?? []) {
-    for (const card of (v.card_numbers as string[] | null) ?? []) {
-      const key = cardNumberKey(card)
-      if (key) vendorByCard.set(key, v.id as string)
-    }
-  }
+  // 매출처에 쌓인 가려진 번호 + 등록 카드(122 — 지점 카드 · 고객 개인 카드)를 앞 6 · 뒤 4로 대조한다(lib/customer-cards.ts).
+  // 고객 카드는 그 고객의 현재 소속 지점으로. 한 번호가 두 매출처로 풀리면 붙이지 않는다 — 전에는 나중에 읽힌 쪽에 임의로 붙었다(2026-12-04).
+  const { byKey: vendorByCard } = await loadCardVendorMap(admin)
 
   // 기존에 저장된 건의 vendor_id는 유지 (수동 보정값을 재업로드 시 덮어쓰지 않기 위함)
   // 승인번호 목록을 청크로 나눠 페이지네이션 조회 (.in() 결과도 PostgREST max-rows(1000)에 걸리므로)

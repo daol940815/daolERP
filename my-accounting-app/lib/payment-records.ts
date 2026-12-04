@@ -12,6 +12,8 @@ import { hasCancelCols, loadCancelLines, loadCancelRowIds, netRecordLinks, type 
 import { kindDiff, kindLabel, kindMissing, kindOfCardSale, CARD_ENTRY_LABEL, REC_VAT_LABEL, type CardEntry, type PayKind, type RecVat } from './payment-kind'
 import { loadVendorStaff } from './payment-overview'
 import { loadSettledKeys } from './source-settle'
+import { cardNumberKey } from './card-number'
+import { loadCardKeys } from './customer-cards'
 
 // ── 결제 기록 (1300, 2026-11-13 사용자 확정 — docs/payment-track.md · 시안 docs/mockups/결제처리_시안.html) ──
 // 1차: 영업지원이 주문 상세에서 결제를 기록한다(카드결제 / 계좌이체 / 계산서 발행). 미수는 그대로 — '확인 대기'.
@@ -194,6 +196,7 @@ export interface RecordInput {
   amount: number
   approval_number: string | null
   card_last4: string | null
+  card_id?: string | null             // 등록 카드 연결(122) — 있으면 뒤 4자리는 서버가 그 카드에서 채운다
   depositor_name: string | null
   due_date: string | null
   memo: string | null
@@ -214,6 +217,7 @@ export function validateRecordInput(raw: unknown, requireKind = false): RecordIn
   const text = (v: unknown, max: number) => { const s = String(v ?? '').trim(); return s ? s.slice(0, max) : null }
 
   let approval: string | null = null, last4: string | null = null, depositor: string | null = null, due: string | null = null
+  const cardId = method === 'card' && typeof b.card_id === 'string' && /^[0-9a-f-]{36}$/i.test(b.card_id) ? b.card_id : null
   // 방식 · 과세 구분 (1304): 카드 = 둘 다, 계산서 = 과세 구분만, 계좌이체 = 받지 않는다
   const entry = method === 'card' && (b.card_entry === 'terminal' || b.card_entry === 'manual') ? b.card_entry : null
   const vat = method !== 'transfer' && (b.vat_kind === 'taxable' || b.vat_kind === 'exempt') ? b.vat_kind : null
@@ -253,7 +257,7 @@ export function validateRecordInput(raw: unknown, requireKind = false): RecordIn
   if (!allocations.length) return { error: '주문별 금액을 입력하세요.' }
   const sum = allocations.reduce((s, a) => s + a.amount, 0)
   if (sum !== amount) return { error: `주문별 금액 합계(${won(sum)}원)가 결제 금액(${won(amount)}원)과 다릅니다.` }
-  return { method, pay_date: b.pay_date, amount, approval_number: approval, card_last4: last4, depositor_name: depositor, due_date: due, memo: text(b.memo, 300), card_entry: entry, vat_kind: vat, allocations }
+  return { method, pay_date: b.pay_date, amount, approval_number: approval, card_last4: last4, card_id: cardId, depositor_name: depositor, due_date: due, memo: text(b.memo, 300), card_entry: entry, vat_kind: vat, allocations }
 }
 
 export type Reason = { code: string; text: string }
@@ -345,14 +349,22 @@ async function checkAllocations(admin: SupabaseClient, input: RecordInput, exclu
   return { orders }
 }
 
+// 등록 카드를 골랐으면 그 카드의 뒤 4자리를 쓴다(손으로 적은 값보다 우선). 없는 카드면 연결하지 않는다.
+async function resolveCard(admin: SupabaseClient, input: RecordInput): Promise<{ card_id: string | null; card_last4: string | null }> {
+  if (input.method !== 'card' || !input.card_id) return { card_id: null, card_last4: input.card_last4 }
+  const c = (await loadCardKeys(admin, [input.card_id])).get(input.card_id)
+  return c ? { card_id: input.card_id, card_last4: /^\d{4}$/.test(c.tail) ? c.tail : input.card_last4 } : { card_id: null, card_last4: input.card_last4 }
+}
+
 export async function createRecord(admin: SupabaseClient, baseOrderId: string, input: RecordInput, editor: Editor): Promise<{ error: string } | { ok: true; id: string }> {
   if (!input.allocations.some(a => a.order_id === baseOrderId)) return { error: '이 주문의 금액이 빠져 있습니다.' }
   const chk = await checkAllocations(admin, input, null)
   if ('error' in chk) return chk
   const vendorId = await vendorOfOrder(admin, chk.orders.get(baseOrderId)!)
+  const card = await resolveCard(admin, input)
   const { data: rec, error } = await admin.from('order_payment_records').insert({
     method: input.method, pay_date: input.pay_date, amount: input.amount,
-    approval_number: input.approval_number, card_last4: input.card_last4, depositor_name: input.depositor_name,
+    approval_number: input.approval_number, card_last4: card.card_last4, card_id: card.card_id, depositor_name: input.depositor_name,
     due_date: input.due_date, memo: input.memo, vendor_id: vendorId,
     ...(input.card_entry || input.vat_kind ? { card_entry: input.card_entry, vat_kind: input.vat_kind } : {}),
     created_by: editor.employeeId, created_by_name: editor.employeeName,
@@ -386,11 +398,12 @@ export async function updateRecord(admin: SupabaseClient, recordId: string, inpu
   const chk = await checkAllocations(admin, input, recordId)
   if ('error' in chk) return chk
   const hasKind = (await loadRecKinds(admin, [])) != null
+  const card = await resolveCard(admin, input)
   const { error } = await admin.from('order_payment_records').update({
     ...(hasKind ? { card_entry: input.card_entry, vat_kind: input.vat_kind } : {}),
     ...(reason ? { reason_code: reason.code, reason_text: reason.text } : {}),   // 마지막 수정 사유 (1305)
     method: input.method, pay_date: input.pay_date, amount: input.amount,
-    approval_number: input.approval_number, card_last4: input.card_last4, depositor_name: input.depositor_name,
+    approval_number: input.approval_number, card_last4: card.card_last4, card_id: card.card_id, depositor_name: input.depositor_name,
     due_date: input.due_date, memo: input.memo, updated_at: new Date().toISOString(),
   }).eq('id', recordId).is('confirmed_at', null)
   if (error) return { error: errMsg(error.message) }
@@ -422,6 +435,8 @@ export interface PayRecordView {
   amount: number
   approval_number: string | null
   card_last4: string | null
+  card_id?: string | null            // 등록 카드 연결(122)
+  card_name?: string | null          // 그 카드의 이름(별명 또는 '지점 카드' · '개인 카드') — 번호는 싣지 않는다
   depositor_name: string | null
   due_date: string | null
   memo: string | null
@@ -440,7 +455,7 @@ export interface PayRecordView {
   reason_text?: string | null        // 마지막 수정 사유 (1305)
   orders: { order_id: string; order_no: string | null; amount: number }[]
 }
-const REC_COLS = 'id, method, pay_date, amount, approval_number, card_last4, depositor_name, due_date, memo, vendor_id, created_by, created_by_name, created_at, confirmed_by_name, confirmed_at'
+const REC_COLS = 'id, method, pay_date, amount, approval_number, card_last4, card_id, depositor_name, due_date, memo, vendor_id, created_by, created_by_name, created_at, confirmed_by_name, confirmed_at'
 
 // 기록별 마지막 매칭 해제 이력 (사유 · 사람 · 시각)
 async function loadLastReleases(admin: SupabaseClient, ids: string[]): Promise<Map<string, { text: string; by: string | null; at: string }>> {
@@ -472,7 +487,8 @@ async function attachOrders(admin: SupabaseClient, recs: Record<string, unknown>
     list.push({ order_id: l.order_id, order_no: orders.get(l.order_id)?.order_no ?? null, amount: Number(l.amount) })
     by.set(l.record_id, list)
   }
-  return recs.map(r => ({ ...(r as unknown as PayRecordView), last_release: releases.get(r.id as string) ?? null, card_entry: kinds?.get(r.id as string)?.card_entry ?? null, vat_kind: kinds?.get(r.id as string)?.vat_kind ?? null, amount: Number(r.amount), orders: (by.get(r.id as string) ?? []).sort((a, b) => (a.order_no ?? '').localeCompare(b.order_no ?? '')) }))
+  const cardNames = await loadCardKeys(admin, recs.map(r => r.card_id as string | null))   // 등록 카드 이름(번호는 싣지 않는다)
+  return recs.map(r => ({ ...(r as unknown as PayRecordView), card_name: r.card_id ? cardNames.get(r.card_id as string)?.name ?? null : null, last_release: releases.get(r.id as string) ?? null, card_entry: kinds?.get(r.id as string)?.card_entry ?? null, vat_kind: kinds?.get(r.id as string)?.vat_kind ?? null, amount: Number(r.amount), orders: (by.get(r.id as string) ?? []).sort((a, b) => (a.order_no ?? '').localeCompare(b.order_no ?? '')) }))
 }
 
 // 주문 상세용: 이 주문이 들어 있는 결제 기록 (1300 미적용이면 available=false)
@@ -737,7 +753,7 @@ const dayDiff = (a: string, b: string) => Math.round((new Date(a).getTime() - ne
 // 승인번호를 적은 기록이면 그 승인을 반드시 포함. 무효(중복해제 · 입금완료 아님) · 이전 처리분 · 구분이 다른 승인은 뺀다.
 // 조합이 하나면 강한 후보, 여럿이면(같은 금액 승인이 필요한 수보다 많음) 약한 후보 — 승인번호를 확인하고 확정하거나 "다른 입금 찾기"에서 골라 확정.
 const BUNDLE_MAX_ITEMS = 16
-async function buildCardBundles(admin: SupabaseClient, recs: QueueRow[], settled: Set<string>): Promise<Map<string, SourceCandidate>> {
+async function buildCardBundles(admin: SupabaseClient, recs: QueueRow[], settled: Set<string>, regKeys?: Map<string, { key: string }>): Promise<Map<string, SourceCandidate>> {
   const out = new Map<string, SourceCandidate>()
   const targets = recs.filter(r => /^\d{4}$/.test(r.card_last4 ?? '') && r.amount > 0)
   if (!targets.length) return out
@@ -759,7 +775,10 @@ async function buildCardBundles(admin: SupabaseClient, recs: QueueRow[], settled
     .filter(x => x.net > 0 && !(used.get(`card:${x.c.id}`) ?? 0))
 
   for (const r of targets) {
-    const items = pool.filter(x => tailOf(x.c) === r.card_last4 && Math.abs(dayDiff(x.c.tx_date, r.pay_date)) <= 3 && x.net < r.amount && !kindDiff(r, kinds.get(x.c.id)).length)
+    // 등록 카드를 고른 기록은 뒤 4자리만 같은 다른 카드의 승인을 묶지 않는다(원본 번호에 앞 6자리가 있을 때)
+    const reg = r.card_id ? regKeys?.get(r.card_id)?.key ?? null : null
+    const sameReg = (c: C) => { const k = reg ? cardNumberKey(c.card_number) : null; return !reg || !k || k === reg }
+    const items = pool.filter(x => tailOf(x.c) === r.card_last4 && sameReg(x.c) && Math.abs(dayDiff(x.c.tx_date, r.pay_date)) <= 3 && x.net < r.amount && !kindDiff(r, kinds.get(x.c.id)).length)
       .sort((a, b) => Math.abs(dayDiff(a.c.tx_date, r.pay_date)) - Math.abs(dayDiff(b.c.tx_date, r.pay_date)) || a.c.tx_date.localeCompare(b.c.tx_date))
       .slice(0, BUNDLE_MAX_ITEMS)
     if (items.length < 2) continue
@@ -985,7 +1004,20 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 
   // 매출처 통장 키워드 (2026-11-25) — 입금자가 키워드에 걸리면 "키워드 일치"(강한 후보)
   const bankKw = await loadBankKeywords(admin, rows.filter(r => r.method !== 'card').map(r => r.vendor_id ?? '').filter(Boolean))
-  const bundles = await buildCardBundles(admin, rows.filter(r => r.method === 'card'), settledKeys)
+  // 등록 카드(122)를 고른 기록 — 원본 카드번호의 앞 6 · 뒤 4와 대조한다. 대조 키는 여기서만 쓰고 화면으로 내려보내지 않는다.
+  const regKeys = await loadCardKeys(admin, rows.filter(r => r.method === 'card').map(r => r.card_id))
+  const cardFit = (r: QueueRow, cardNumber: string | null): 'registered' | 'tail' | 'other' | 'diff' | null => {
+    const tail = String(cardNumber ?? '').replace(/\D/g, '').slice(-4)
+    if (!r.card_last4 || !tail) return null
+    const reg = r.card_id ? regKeys.get(r.card_id)?.key ?? null : null
+    const k = reg ? cardNumberKey(cardNumber) : null
+    if (reg && k) return reg === k ? 'registered' : r.card_last4 === tail ? 'other' : 'diff'
+    return r.card_last4 === tail ? 'tail' : 'diff'
+  }
+  const cardFitText = (f: ReturnType<typeof cardFit>, cardNumber: string | null) =>
+    f === 'registered' ? '등록 카드 일치' : f === 'tail' ? '카드 일치' : f === 'other' ? '뒤 4자리는 같지만 등록 카드와 다른 카드(앞자리 다름)'
+      : f === 'diff' ? `카드 뒤 4자리 다름(${String(cardNumber ?? '').replace(/\D/g, '').slice(-4)})` : null
+  const bundles = await buildCardBundles(admin, rows.filter(r => r.method === 'card'), settledKeys, regKeys)
 
   for (const r of rows) {
     if (r.method === 'card') {
@@ -994,11 +1026,11 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         const key = `card:${hit.appr.id}`
         const own = ownOf(r, key)
         const remaining = hit.net - (alloc.get(key) ?? 0) + own   // 이 기록의 주문에 이미 붙은 몫은 쓸 수 있는 잔액으로 본다
-        const tail = String(hit.appr.card_number ?? '').replace(/\D/g, '').slice(-4)
         const same = hit.net === r.amount && remaining >= r.amount
         const parts = ['승인번호 일치']
         if (hit.net === r.amount) parts.push('금액 일치'); else parts.push(`금액 ${won(Math.abs(hit.net - r.amount))}원 다름`)
-        if (r.card_last4 && tail) parts.push(r.card_last4 === tail ? '카드 일치' : `카드 뒤 4자리 다름(${tail})`)
+        const fit = cardFit(r, hit.appr.card_number); const fitText = cardFitText(fit, hit.appr.card_number)
+        if (fitText) parts.push(fitText)
         if (own > 0) parts.push(own >= r.amount ? `이 주문에 이미 ${won(own)}원 매칭됨 — 확정하면 기록에 연결` : `이 주문에 이미 ${won(own)}원 매칭됨(기록과 다름)`)
         if (hit.net === r.amount && remaining < r.amount) { const n = otherNote(r, key); if (n) parts.push(n) }
         const sk = cardKinds.get(hit.appr.id); const dn = diffNote(r, sk); parts.push(...dn)
@@ -1013,14 +1045,14 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           const net = cardNet(c.approval_number)?.net ?? Math.abs(Number(c.amount ?? 0))
           const remaining = net - (alloc.get(`card:${c.id}`) ?? 0) + ownOf(r, `card:${c.id}`)
           if (net !== r.amount || remaining < r.amount) continue
-          const tail = String(c.card_number ?? '').replace(/\D/g, '').slice(-4)
-          if (r.card_last4 && tail && r.card_last4 !== tail) continue
+          const fit = cardFit(r, c.card_number)
+          if (fit === 'diff' || fit === 'other') continue          // 다른 카드의 승인은 후보로 띄우지 않는다
           if (kindDiff(r, cardKinds.get(c.id)).length) continue   // 구분을 적은 기록은 같은 종류의 원본에서만 찾는다
           r.candidates.push({
             kind: kindLabel(cardKinds.get(c.id)), kind_diff: false,
             source_type: 'card', source_id: c.id, tx_date: c.tx_date, label: `카드 매출 ${c.acquirer ?? ''}`.trim(),
             amount: net, remaining, strength: 'weak',
-            reason: `승인번호 다름(원본 ${c.approval_number}) · 금액 일치${r.card_last4 && tail ? ' · 카드 일치' : ''}`,
+            reason: `승인번호 다름(원본 ${c.approval_number}) · 금액 일치${fit === 'registered' ? ' · 등록 카드 일치' : fit === 'tail' ? ' · 카드 일치' : ''}`,
           })
         }
       }

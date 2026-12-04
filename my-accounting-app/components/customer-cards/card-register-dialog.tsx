@@ -15,7 +15,7 @@ export const fmtCardExpiry = (v: string) => { const d = v.replace(/\D/g, '').sli
 export const registerDoneText = (r: RegisterDone) =>
   r.reused ? '이미 등록된 카드입니다 — 유효기간 · 별명을 고쳤습니다.'
   : r.filled ? '가려진 번호만 있던 카드에 전체 번호를 채웠습니다.'
-  : r.owner === 'vendor' && !r.auto_link ? '등록했습니다. 같은 번호가 다른 매출처에 있어 카드매출 자동 연결은 그쪽으로 유지됩니다.'
+  : r.owner === 'vendor' && !r.auto_link ? '등록했습니다. 같은 번호가 다른 매출처에도 있어 이 카드의 카드매출은 자동으로 연결하지 않습니다(사람이 고릅니다).'
   : '카드를 등록했습니다.'
 
 export default function CardRegisterDialog({ endpoint, from, vendor, contacts, preset = null, onClose, onDone }: {

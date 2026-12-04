@@ -27,6 +27,7 @@ interface Cand {
 interface Row {
   id: string; method: Method; pay_date: string; amount: number
   approval_number: string | null; card_last4: string | null; depositor_name: string | null; due_date: string | null
+  card_name?: string | null   // 등록 카드 이름(122)
   memo: string | null; vendor_id?: string | null; vendor_name: string | null; created_by_name: string | null; created_at: string
   confirmed_by_name: string | null; confirmed_at: string | null
   orders: { order_id: string; order_no: string | null; amount: number }[]
@@ -60,7 +61,7 @@ const BADGE: Record<Method, string> = {
   card: 'bg-violet-50 text-violet-700', transfer: 'bg-blue-50 text-blue-700', invoice: 'bg-indigo-50 text-indigo-700',
 }
 const clue = (r: Row) => r.method === 'card'
-  ? [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}`].filter(Boolean).join(' · ')
+  ? [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}${r.card_name ? `(${r.card_name})` : ''}`].filter(Boolean).join(' · ')
   : r.method === 'transfer' ? (r.depositor_name ? `입금자 ${r.depositor_name}` : '입금자 미기재')
     : [r.approval_number && `계산서 승인 ${r.approval_number}`, r.due_date ? `입금 예정 ${r.due_date}` : '입금 예정일 미기재'].filter(Boolean).join(' · ')
 
