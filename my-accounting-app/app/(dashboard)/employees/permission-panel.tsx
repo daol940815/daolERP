@@ -20,6 +20,7 @@ export interface PermEmp {
   can_view_salary: boolean | null
   can_view_payment_info: boolean | null
   leave_approve_level?: number | null      // 휴가 결재 단계 1·2·3 (204)
+  card_view?: string | null                // 고객 카드 정보 보기 none·masked·full, null = 기본 규칙 (122)
   login_id: string | null
   position: string | null
 }
@@ -47,11 +48,12 @@ interface LogRow {
   changer: { name: string } | { name: string }[] | null
 }
 
-export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, onClose, onSaved }: {
+export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, cardViewReady = false, onClose, onSaved }: {
   emp: PermEmp
   others: PermEmp[]
   canEdit: boolean
   leaveLevelReady?: boolean
+  cardViewReady?: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -66,6 +68,8 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
   const [salary, setSalary] = useState(emp.can_view_salary === true)
   const [payment, setPayment] = useState(emp.can_view_payment_info === true)
   const [leaveLevel, setLeaveLevel] = useState<number | null>(emp.leave_approve_level ?? null)
+  type CardView = 'none' | 'masked' | 'full'
+  const [cardView, setCardView] = useState<CardView | null>((['none', 'masked', 'full'] as const).find(v => v === emp.card_view) ?? null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -93,6 +97,7 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
         work_start: workStart || null, work_end: workEnd || null, is_master: isMaster, permissions: perm,
         can_approve: approve, can_view_salary: salary, can_view_payment_info: payment, note: note || null,
         ...(leaveLevelReady ? { leave_approve_level: leaveLevel } : {}),
+        ...(cardViewReady ? { card_view: cardView } : {}),
       }) })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
@@ -223,6 +228,25 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
                 ) : <span className="text-xs text-slate-500">204 마이그레이션 후 설정</span>}
               </td>
               <td className="py-2 px-3 text-xs text-slate-500">숫자가 높을수록 상위. 2차는 3차 전결 가능. 본인 휴가는 자기 단계 이하 자동 통과</td>
+            </tr>
+            <tr className="border-b border-slate-200">
+              <td className="py-2 px-3 font-medium">카드 정보 보기</td>
+              <td colSpan={3} className="text-center py-2">
+                {cardViewReady ? (
+                  <div className="inline-flex border border-slate-400 rounded overflow-hidden text-xs">
+                    {([[null, '기본'], ['none', '비공개'], ['masked', '가려진 번호'], ['full', '전체']] as [CardView | null, string][]).map(([v, l]) => (
+                      <button key={String(v)} type="button" disabled={!canEdit} onClick={() => setCardView(v)}
+                        className={`px-2 py-0.5 ${cardView === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'} disabled:cursor-default`}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                ) : <span className="text-xs text-slate-500">122 마이그레이션 후 설정</span>}
+              </td>
+              <td className="py-2 px-3 text-xs text-slate-500">
+                고객 카드번호. 비공개 = 이름만 보고 선택(입력은 가능, 저장 뒤 안 보임) · 가려진 번호 = 앞 6 · 뒤 4 · 전체 = 전체 보기 가능(열람 기록).
+                기본 = {isMaster || payment ? '전체(마스터 · 결제정보 열람)' : employment === 'parttime' ? '비공개(아르바이트)' : '가려진 번호'}
+              </td>
             </tr>
             <Toggle v={isMaster} set={setIsMaster} label="마스터 계정" hint="전 영역 수정 + 권한 편집. 자기 자신은 해제 불가" />
           </tbody>

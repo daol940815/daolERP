@@ -8,6 +8,7 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import CardPanel from '@/components/customer-cards/card-panel'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 interface Detail {
@@ -126,6 +127,9 @@ export default function ContactDetailPage() {
       </div>
 
       {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
+
+      {/* 이 고객의 카드 (122) — 고객 개인 카드는 지점을 옮겨도 따라간다 */}
+      <div className="mb-4 -mt-1"><CardPanel mode="contact" contactId={contactId} /></div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* ── 좌측: 프로필 + 소속 이력 ── */}

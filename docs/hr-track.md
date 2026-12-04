@@ -388,3 +388,9 @@ ALTER TABLE vendors
 > - 연락처(phone·email)는 본인이 내 정보에서 직접 수정합니다(사용자 확정). 직원 상세에서도 수정 가능하되 이력은 없음.
 > - 권한 정보는 내 정보에 노출하지 않습니다(사용자 결정) — 직원 상세(인사 뷰)에서만.
 > - `employment_type`에 'contract'를 추가하면 내 정보 카드의 고용 형태 라벨(`EMPLOYMENT_LABEL`)에 이미 '계약직'이 있어 추가 수정 불필요.
+
+## (고객관리 트랙 알림) 계정 관리 권한 창에 "카드 정보 보기" 칸 추가 (2026-12-04, 마이그레이션 122)
+
+고객 카드번호를 계정마다 3단계(비공개 · 가려진 번호 · 전체)로 보여 주기 위한 칸. `employees.card_view`(NULL = 기본 규칙: 마스터 · 결제정보 열람 = 전체, 아르바이트 = 비공개, 그 외 = 가려진 번호 — `lib/user-role.ts` `defaultCardView`).
+`/api/employees` GET이 `cardViewReady`와 함께 내려주고, `set_permissions`가 `card_view`를 따로 저장(122 미적용이어도 나머지 권한 저장은 됨 — 휴가 결재 단계와 같은 방식), 권한 변경 기록에 포함.
+화면 `permission-panel.tsx`에 줄 하나 추가. 상세는 `docs/customer-management-track.md` "카드번호 · 이메일 재정립".

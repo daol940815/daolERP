@@ -21,6 +21,11 @@ export async function mergeContactInto(
     if (error && !/does not exist|contact_id/.test(error.message)) return error.message
   }
   {
+    // 고객 개인 카드(122)도 남는 인물로 옮긴다 — 미적용이면 건너뜀
+    const { error } = await admin.from('customer_cards').update({ contact_id: targetId }).eq('contact_id', sourceId)
+    if (error && !/does not exist|schema cache|customer_cards/.test(error.message)) return error.message
+  }
+  {
     // 유니크 충돌 안전 이전: target에 같은 (vendor_id, raw_name)이 없을 때만 이전, 잔여 삭제
     const { data: links } = await admin.from('contact_name_links')
       .select('id, vendor_id, raw_name').eq('contact_id', sourceId)

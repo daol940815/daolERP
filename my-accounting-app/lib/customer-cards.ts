@@ -1,0 +1,386 @@
+import { createHash } from 'crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { cardNumberKey } from '@/lib/card-number'
+import { decryptPayment, encryptPayment, encryptionReady } from '@/lib/payment-crypto'
+import { contactLabel } from '@/lib/contact-label'
+import { fetchAllRows } from '@/lib/fetch-all-rows'
+
+// ─────────────────────────────────────────────────────────
+// 고객 카드 목록 (122, 2026-12-04 사용자 결정 — 시안 docs/mockups/카드_이메일_재정립_시안.html)
+//
+//  - 카드는 지점(vendor) 또는 고객(contact) 한 곳에 붙는다. 어느 쪽인지는 입력하는 사람이 고른다(시스템이 정하지 않음).
+//  - 전체 번호 · 유효기간은 암호문만 저장(lib/payment-crypto — 상담일지 결제정보와 같은 키). 가려진 번호(앞 6 · 뒤 4)는 평문.
+//  - 보기 단계(CardView): none = 번호 비공개(이름만) · masked = 가려진 번호 · full = "전체 보기" 가능.
+//    서버가 단계에 맞는 값만 내려보낸다 — 화면에서 숨기는 것이 아니다.
+//  - 지금까지 매출처에 쌓인 가려진 번호(vendors.card_numbers — 카드매출 자동 연결용)는 옮기지 않고 목록에 "전체 번호 없음" 줄로
+//    함께 보여 준다(virtual). 전체 번호를 넣으면 그때 카드 줄이 생긴다. 지점 카드를 등록하면 가려진 번호를 card_numbers 에도 넣어
+//    카드매출 자동 연결이 지금처럼 동작한다(같은 번호가 다른 매출처에 이미 있으면 넣지 않는다 — 임의 연결 방지).
+// ─────────────────────────────────────────────────────────
+
+export type CardView = 'none' | 'masked' | 'full'
+export const CARD_VIEW_LABEL: Record<CardView, string> = { none: '비공개', masked: '가려진 번호', full: '전체' }
+export const CARDS_MIGRATION_HINT = '고객 카드 기능이 아직 적용되지 않았습니다 — 122 마이그레이션을 실행해 주세요.'
+const isMissing122 = (msg: string | undefined | null) => /customer_cards|customer_card_views|invoice_email|schema cache/i.test(msg ?? '')
+
+export interface CardRow {
+  id: string | null                 // null = 매출처에 가려진 번호만 있는 줄(virtual)
+  vkey: string | null               // virtual 줄의 식별자(번호를 드러내지 않는 해시)
+  owner: 'vendor' | 'contact'
+  owner_id: string
+  owner_name: string                // 지점 이름 또는 '홍길동 과장님'
+  label: string | null
+  masked: string | null             // 보기 단계 none 이면 null
+  has_number: boolean
+  has_expiry: boolean
+  is_active: boolean
+  sales_count: number | null        // 이 매출처에 연결된 카드매출 건수(대조 키 기준) — 고객 화면에서는 null
+  last_sale: string | null
+  created_by_name: string | null
+  created_at: string | null
+}
+
+// ── 번호 다루기 ──────────────────────────────────────
+export const digitsOf = (s: string) => String(s ?? '').replace(/\D/g, '')
+const group = (d: string) => d.length === 15 ? `${d.slice(0, 4)}-${d.slice(4, 10)}-${d.slice(10)}` : (d.match(/.{1,4}/g) ?? [d]).join('-')
+export const formatCardNumber = (digits: string) => group(digits)
+// 앞 6 · 뒤 4만 남기고 가린다 — 9410-61**-****-7071
+export function maskCardNumber(digits: string): string {
+  const d = digitsOf(digits)
+  const m = d.split('').map((c, i) => (i < 6 || i >= d.length - 4 ? c : '*')).join('')
+  return group(m)
+}
+// 검증 숫자(룬) — 오타 확인용. 틀려도 저장은 막지 않고 한 번 더 묻는다.
+export function luhnOk(digits: string): boolean {
+  let sum = 0, alt = false
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = Number(digits[i]); if (alt) { n *= 2; if (n > 9) n -= 9 }
+    sum += n; alt = !alt
+  }
+  return digits.length > 0 && sum % 10 === 0
+}
+// 유효기간: 'MM/YY' 로 정리. 형식이 아니면 null.
+export function normalizeExpiry(raw: string): string | null {
+  const d = digitsOf(raw)
+  if (d.length !== 4) return null
+  const mm = Number(d.slice(0, 2))
+  if (mm < 1 || mm > 12) return null
+  return `${d.slice(0, 2)}/${d.slice(2)}`
+}
+export function expiryPassed(mmYY: string, today = new Date()): boolean {
+  const [mm, yy] = mmYY.split('/').map(Number)
+  const y = 2000 + yy
+  return y < today.getFullYear() || (y === today.getFullYear() && mm < today.getMonth() + 1)
+}
+const vkeyOf = (vendorId: string, raw: string) => createHash('sha256').update(`${vendorId}|${raw}`).digest('hex').slice(0, 20)
+export const cardDisplayName = (c: Pick<CardRow, 'owner' | 'label'>) => c.label?.trim() || (c.owner === 'vendor' ? '지점 카드' : '개인 카드')
+
+interface DbCard {
+  id: string; vendor_id: string | null; contact_id: string | null; card_key: string; card_masked: string
+  number_enc: string | null; expiry_enc: string | null; label: string | null; is_active: boolean
+  created_by_name: string | null; created_at: string | null
+}
+const CARD_COLS = 'id, vendor_id, contact_id, card_key, card_masked, number_enc, expiry_enc, label, is_active, created_by_name, created_at'
+
+function toRow(c: DbCard, ownerName: string, view: CardView, sales?: Map<string, { n: number; last: string | null }>): CardRow {
+  const s = sales?.get(c.card_key)
+  return {
+    id: c.id, vkey: null, owner: c.vendor_id ? 'vendor' : 'contact', owner_id: (c.vendor_id ?? c.contact_id) as string, owner_name: ownerName,
+    label: c.label, masked: view === 'none' ? null : c.card_masked, has_number: !!c.number_enc, has_expiry: !!c.expiry_enc, is_active: c.is_active,
+    sales_count: sales ? (s?.n ?? 0) : null, last_sale: s?.last ?? null, created_by_name: c.created_by_name, created_at: c.created_at,
+  }
+}
+
+// ── 목록: 매출처 상세 ────────────────────────────────
+export interface VendorCardsResult {
+  ready: boolean
+  cards: CardRow[]
+  invoice_email: string | null
+  billing: { id: string; name: string; invoice_email: string | null } | null
+  contacts: { id: string; label: string }[]     // 이 지점의 현재 담당자(고객 카드로 등록할 때 고르는 목록)
+  individual: boolean                           // 개인 고객 전용 매출처 — 카드는 고객에게만 붙인다
+}
+export async function listVendorCards(admin: SupabaseClient, vendorId: string, view: CardView): Promise<VendorCardsResult | { error: string }> {
+  const { data: v, error: vErr } = await admin.from('vendors').select('*').eq('id', vendorId).maybeSingle()
+  if (vErr || !v) return { error: vErr?.message ?? '매출처를 찾을 수 없습니다.' }
+  const ready122 = 'invoice_email' in (v as Record<string, unknown>)
+
+  const { data: asg } = await admin.from('contact_assignments')
+    .select('contact_id, title, contacts(name)').eq('vendor_id', vendorId).is('ended_at', null)
+  const individualContact = ((v as Record<string, unknown>).individual_contact_id as string | null) ?? null
+  const contactName = new Map<string, string>()
+  for (const a of asg ?? []) contactName.set(a.contact_id as string, contactLabel(((a.contacts as { name?: string } | null)?.name) ?? '', (a.title as string | null) ?? null))
+  if (individualContact && !contactName.has(individualContact)) {
+    const { data: ic } = await admin.from('contacts').select('name').eq('id', individualContact).maybeSingle()
+    if (ic) contactName.set(individualContact, contactLabel(ic.name as string, null))
+  }
+  const contactIds = Array.from(contactName.keys())
+
+  let billing: VendorCardsResult['billing'] = null
+  const billingId = ((v as Record<string, unknown>).billing_vendor_id as string | null) ?? null
+  if (billingId) {
+    const { data: b } = await admin.from('vendors').select('*').eq('id', billingId).maybeSingle()
+    if (b) billing = { id: b.id as string, name: b.name as string, invoice_email: ((b as Record<string, unknown>).invoice_email as string | null) ?? null }
+  }
+  const base = {
+    invoice_email: ((v as Record<string, unknown>).invoice_email as string | null) ?? null, billing,
+    contacts: contactIds.map(id => ({ id, label: contactName.get(id)! })), individual: !!individualContact,
+  }
+
+  const own = await admin.from('customer_cards').select(CARD_COLS).eq('vendor_id', vendorId)
+  if (own.error) return isMissing122(own.error.message) ? { ready: false, cards: [], ...base } : { error: own.error.message }
+  let ofContacts: DbCard[] = []
+  if (contactIds.length) {
+    const r = await admin.from('customer_cards').select(CARD_COLS).in('contact_id', contactIds)
+    if (r.error) return { error: r.error.message }
+    ofContacts = (r.data ?? []) as DbCard[]
+  }
+  // 이 매출처에 연결된 카드매출을 대조 키로 묶는다
+  const salesR = await fetchAllRows<{ card_number: string | null; tx_date: string | null }>((f, t) =>
+    admin.from('card_sales').select('card_number, tx_date').eq('vendor_id', vendorId).order('id').range(f, t))
+  const sales = new Map<string, { n: number; last: string | null }>()
+  if (!('error' in salesR)) for (const s of salesR.data) {
+    const k = cardNumberKey(s.card_number); if (!k) continue
+    const cur = sales.get(k) ?? { n: 0, last: null }
+    cur.n += 1; if (s.tx_date && (!cur.last || s.tx_date > cur.last)) cur.last = s.tx_date
+    sales.set(k, cur)
+  }
+  const rows: CardRow[] = [
+    ...((own.data ?? []) as DbCard[]).map(c => toRow(c, v.name as string, view, sales)),
+    ...ofContacts.map(c => toRow(c, contactName.get(c.contact_id as string) ?? '고객', view, sales)),
+  ]
+  // 매출처에 가려진 번호만 있는 것(자동 연결용) — 카드 줄이 없는 번호만
+  const known = new Set(((own.data ?? []) as DbCard[]).map(c => c.card_key))
+  for (const raw of ((v.card_numbers as string[] | null) ?? [])) {
+    const k = cardNumberKey(raw)
+    if (k && known.has(k)) continue
+    const s = k ? sales.get(k) : undefined
+    rows.push({
+      id: null, vkey: vkeyOf(vendorId, raw), owner: 'vendor', owner_id: vendorId, owner_name: v.name as string, label: null,
+      masked: view === 'none' ? null : raw, has_number: false, has_expiry: false, is_active: true,
+      sales_count: s?.n ?? 0, last_sale: s?.last ?? null, created_by_name: null, created_at: null,
+    })
+  }
+  rows.sort((a, b) => Number(b.is_active) - Number(a.is_active) || (a.owner === b.owner ? 0 : a.owner === 'vendor' ? -1 : 1)
+    || Number(b.has_number) - Number(a.has_number) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
+  return { ready: ready122, cards: rows, ...base }
+}
+
+// ── 목록: 고객(담당자) 상세 ──────────────────────────
+export async function listContactCards(admin: SupabaseClient, contactId: string, view: CardView): Promise<{ ready: boolean; cards: CardRow[]; contact_label: string } | { error: string }> {
+  const { data: c } = await admin.from('contacts').select('id, name').eq('id', contactId).maybeSingle()
+  if (!c) return { error: '담당자를 찾을 수 없습니다.' }
+  const { data: a } = await admin.from('contact_assignments').select('title, is_representative, started_at').eq('contact_id', contactId).is('ended_at', null).limit(1)
+  const label = contactLabel(c.name as string, (a?.[0]?.title as string | null) ?? null)
+  const r = await admin.from('customer_cards').select(CARD_COLS).eq('contact_id', contactId).order('created_at')
+  if (r.error) return isMissing122(r.error.message) ? { ready: false, cards: [], contact_label: label } : { error: r.error.message }
+  const rows = ((r.data ?? []) as DbCard[]).map(x => toRow(x, label, view))
+  rows.sort((x, y) => Number(y.is_active) - Number(x.is_active))
+  return { ready: true, cards: rows, contact_label: label }
+}
+
+// ── 등록 ─────────────────────────────────────────────
+export interface CardActor { id: string | null; name: string | null }
+export interface RegisterInput {
+  owner: 'vendor' | 'contact'
+  owner_id: string
+  number: string
+  expiry: string
+  label?: string | null
+  from: 'vendor' | 'contact' | 'consult' | 'order' | 'payrecord'
+  confirm_luhn?: boolean     // 검증 숫자가 틀려도 저장
+  allow_dup?: boolean        // 다른 곳에 같은 번호가 있어도 따로 등록
+}
+export type RegisterResult =
+  | { ok: true; id: string; reused: boolean; filled: boolean; auto_link: boolean }
+  | { error: string }
+  | { confirm: 'luhn'; message: string }
+  | { confirm: 'dup'; message: string; elsewhere: string[] }
+
+const ownerNames = async (admin: SupabaseClient, cards: DbCard[]) => {
+  const vIds = Array.from(new Set(cards.map(c => c.vendor_id).filter((x): x is string => !!x)))
+  const cIds = Array.from(new Set(cards.map(c => c.contact_id).filter((x): x is string => !!x)))
+  const [vs, cs] = await Promise.all([
+    vIds.length ? admin.from('vendors').select('id, name').in('id', vIds) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    cIds.length ? admin.from('contacts').select('id, name').in('id', cIds) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+  ])
+  const m = new Map<string, string>()
+  for (const v of vs.data ?? []) m.set(v.id as string, v.name as string)
+  for (const c of cs.data ?? []) m.set(c.id as string, contactLabel(c.name as string, null))
+  return m
+}
+const sameNumber = (c: DbCard, digits: string) => { if (!c.number_enc) return null; const p = decryptPayment(c.number_enc); return p === null ? null : p === digits }
+
+export async function registerCard(admin: SupabaseClient, input: RegisterInput, actor: CardActor): Promise<RegisterResult> {
+  if (!encryptionReady()) return { error: '암호화 키(PAYMENT_ENC_KEY)가 서버에 설정돼 있지 않아 카드번호를 저장할 수 없습니다. ERP 담당자에게 알려 주세요.' }
+  const digits = digitsOf(input.number)
+  if (digits.length !== 16 && digits.length !== 15) return { error: '카드번호는 16자리(아멕스 15자리) 숫자여야 합니다.' }
+  const expiry = normalizeExpiry(input.expiry)
+  if (!expiry) return { error: '유효기간은 MM/YY 형식으로 입력하세요(예: 08/28).' }
+  if (expiryPassed(expiry)) return { error: `유효기간(${expiry})이 이미 지났습니다. 다시 확인해 주세요.` }
+  if (!luhnOk(digits) && !input.confirm_luhn) return { confirm: 'luhn', message: '카드번호의 검증 숫자가 맞지 않습니다 — 잘못 적었을 수 있습니다. 번호를 다시 확인해 주세요. 맞다면 그대로 저장할 수 있습니다.' }
+  const key = cardNumberKey(digits)!
+  const ownerCol = input.owner === 'vendor' ? 'vendor_id' : 'contact_id'
+  const label = input.label?.trim() || null
+
+  // 붙일 곳 확인
+  type VendorRow = { id: string; name: string; card_numbers: string[] | null; status: string | null }
+  let vendor = null as VendorRow | null
+  if (input.owner === 'vendor') {
+    const { data } = await admin.from('vendors').select('*').eq('id', input.owner_id).maybeSingle()
+    if (!data) return { error: '매출처를 찾을 수 없습니다.' }
+    if (data.status === 'merged') return { error: `'${data.name}'은(는) 다른 매출처로 합쳐졌습니다. 화면을 새로 고쳐 주세요.` }
+    if ((data as Record<string, unknown>).individual_contact_id) return { error: '개인 고객은 지점이 없습니다 — 고객 개인 카드로 등록해 주세요.' }
+    vendor = data as unknown as VendorRow
+  } else {
+    const { data } = await admin.from('contacts').select('id, merged_into_id').eq('id', input.owner_id).maybeSingle()
+    if (!data) return { error: '고객(담당자)을 찾을 수 없습니다.' }
+    if (data.merged_into_id) return { error: '다른 인물로 합쳐진 담당자입니다. 화면을 새로 고쳐 주세요.' }
+  }
+
+  const all = await admin.from('customer_cards').select(CARD_COLS).eq('card_key', key)
+  if (all.error) return { error: isMissing122(all.error.message) ? CARDS_MIGRATION_HINT : all.error.message }
+  const cards = (all.data ?? []) as DbCard[]
+  const mine = cards.filter(c => (input.owner === 'vendor' ? c.vendor_id : c.contact_id) === input.owner_id)
+  const stamp = { updated_by_name: actor.name, updated_at: new Date().toISOString() }
+
+  // ① 같은 곳에 같은 번호 → 있는 카드를 쓴다(유효기간 · 별명 갱신, 사용 중지였으면 다시 사용)
+  const exact = mine.find(c => sameNumber(c, digits) === true)
+  if (exact) {
+    const { error } = await admin.from('customer_cards').update({ expiry_enc: encryptPayment(expiry), ...(label ? { label } : {}), is_active: true, ...stamp }).eq('id', exact.id)
+    if (error) return { error: error.message }
+    return { ok: true, id: exact.id, reused: true, filled: false, auto_link: false }
+  }
+  // ② 같은 곳에 가려진 번호만 있던 줄 → 전체 번호를 채운다
+  const maskedOnly = mine.find(c => !c.number_enc)
+
+  // ③ 다른 곳에 같은 번호 → 확인을 받는다
+  if (!input.allow_dup) {
+    const others = cards.filter(c => !mine.includes(c) && c.is_active && sameNumber(c, digits) !== false)
+    const names = await ownerNames(admin, others)
+    const elsewhere = others.map(c => names.get((c.vendor_id ?? c.contact_id) as string) ?? '다른 곳')
+    // 다른 매출처에 가려진 번호로만 있는 경우(자동 연결용)
+    const { data: vs } = await admin.from('vendors').select('id, name, card_numbers').neq('status', 'merged').not('card_numbers', 'eq', '{}')
+    for (const o of vs ?? []) {
+      if (input.owner === 'vendor' && o.id === input.owner_id) continue
+      if (((o.card_numbers as string[] | null) ?? []).some(n => cardNumberKey(n) === key) && !elsewhere.includes(o.name as string)) elsewhere.push(o.name as string)
+    }
+    if (elsewhere.length) {
+      return { confirm: 'dup', elsewhere, message: `같은 카드(앞 6 · 뒤 4가 같은 번호)가 ${elsewhere.join(', ')}에 이미 있습니다. 여기에도 따로 등록하면 이 카드의 카드매출 자동 연결은 먼저 등록된 곳으로만 됩니다.` }
+    }
+  }
+
+  const fields = { card_key: key, card_masked: maskCardNumber(digits), number_enc: encryptPayment(digits), expiry_enc: encryptPayment(expiry) }
+  let id: string
+  if (maskedOnly) {
+    const { error } = await admin.from('customer_cards').update({ ...fields, ...(label ? { label } : {}), is_active: true, ...stamp }).eq('id', maskedOnly.id)
+    if (error) return { error: error.message }
+    id = maskedOnly.id
+  } else {
+    const hadVirtual = !!vendor && (vendor.card_numbers ?? []).some(n => cardNumberKey(n) === key)
+    const { data, error } = await admin.from('customer_cards').insert({
+      [ownerCol]: input.owner_id, ...fields, label, created_by: actor.id, created_by_name: actor.name,
+      created_from: hadVirtual ? 'existing' : input.from, updated_by_name: actor.name,
+    }).select('id').single()
+    if (error) return { error: isMissing122(error.message) ? CARDS_MIGRATION_HINT : error.message }
+    id = data.id as string
+  }
+  // 지점 카드: 가려진 번호를 매출처의 자동 연결 목록에도 둔다(다른 매출처에 같은 번호가 없을 때만)
+  let autoLink = false
+  if (vendor) autoLink = await ensureAutoLink(admin, vendor.id, fields.card_masked, key)
+  return { ok: true, id, reused: false, filled: !!maskedOnly, auto_link: autoLink }
+}
+
+// 매출처의 카드매출 자동 연결 목록(vendors.card_numbers)에 가려진 번호를 넣는다. 다른 매출처에 같은 번호가 있으면 넣지 않는다.
+async function ensureAutoLink(admin: SupabaseClient, vendorId: string, masked: string, key: string): Promise<boolean> {
+  const { data: vs } = await admin.from('vendors').select('id, card_numbers').neq('status', 'merged').not('card_numbers', 'eq', '{}')
+  const holders = (vs ?? []).filter(o => ((o.card_numbers as string[] | null) ?? []).some(n => cardNumberKey(n) === key))
+  if (holders.some(o => o.id === vendorId)) return true
+  if (holders.length) return false
+  const { data: v } = await admin.from('vendors').select('card_numbers').eq('id', vendorId).maybeSingle()
+  const { error } = await admin.from('vendors').update({ card_numbers: [...((v?.card_numbers as string[] | null) ?? []), masked] }).eq('id', vendorId)
+  return !error
+}
+async function dropAutoLink(admin: SupabaseClient, vendorId: string, key: string) {
+  const { data: v } = await admin.from('vendors').select('card_numbers').eq('id', vendorId).maybeSingle()
+  const cur = (v?.card_numbers as string[] | null) ?? []
+  const next = cur.filter(n => cardNumberKey(n) !== key)
+  if (next.length !== cur.length) await admin.from('vendors').update({ card_numbers: next }).eq('id', vendorId)
+}
+
+// ── 수정 · 사용 중지 · 붙은 곳 바꾸기 ────────────────
+export async function updateCard(admin: SupabaseClient, id: string,
+  patch: { label?: string | null; expiry?: string; owner?: 'vendor' | 'contact'; owner_id?: string }, actor: CardActor): Promise<{ ok: true } | { error: string }> {
+  const { data: c, error } = await admin.from('customer_cards').select(CARD_COLS).eq('id', id).maybeSingle()
+  if (error || !c) return { error: error?.message ?? '카드를 찾을 수 없습니다.' }
+  const upd: Record<string, unknown> = { updated_by_name: actor.name, updated_at: new Date().toISOString() }
+  if (patch.label !== undefined) upd.label = patch.label?.trim() || null
+  if (patch.expiry !== undefined && patch.expiry.trim()) {
+    const e = normalizeExpiry(patch.expiry)
+    if (!e) return { error: '유효기간은 MM/YY 형식으로 입력하세요(예: 08/28).' }
+    if (expiryPassed(e)) return { error: `유효기간(${e})이 이미 지났습니다.` }
+    upd.expiry_enc = encryptPayment(e)
+  }
+  if (patch.owner && patch.owner_id) {
+    const cur = c as DbCard
+    const same = (patch.owner === 'vendor' ? cur.vendor_id : cur.contact_id) === patch.owner_id
+    if (!same) {
+      if (patch.owner === 'vendor') {
+        const { data: v } = await admin.from('vendors').select('*').eq('id', patch.owner_id).maybeSingle()
+        if (!v || v.status === 'merged') return { error: '옮길 매출처를 찾을 수 없습니다.' }
+        if ((v as Record<string, unknown>).individual_contact_id) return { error: '개인 고객은 지점이 없습니다 — 고객 개인 카드로 두세요.' }
+      } else {
+        const { data: p } = await admin.from('contacts').select('id, merged_into_id').eq('id', patch.owner_id).maybeSingle()
+        if (!p || p.merged_into_id) return { error: '옮길 고객(담당자)을 찾을 수 없습니다.' }
+      }
+      upd.vendor_id = patch.owner === 'vendor' ? patch.owner_id : null
+      upd.contact_id = patch.owner === 'contact' ? patch.owner_id : null
+    }
+  }
+  const { error: uErr } = await admin.from('customer_cards').update(upd).eq('id', id)
+  if (uErr) return { error: uErr.message }
+  return { ok: true }
+}
+
+export async function setCardActive(admin: SupabaseClient, id: string, active: boolean, actor: CardActor): Promise<{ ok: true } | { error: string }> {
+  const { data: c, error } = await admin.from('customer_cards').select(CARD_COLS).eq('id', id).maybeSingle()
+  if (error || !c) return { error: error?.message ?? '카드를 찾을 수 없습니다.' }
+  const card = c as DbCard
+  const { error: uErr } = await admin.from('customer_cards').update({ is_active: active, updated_by_name: actor.name, updated_at: new Date().toISOString() }).eq('id', id)
+  if (uErr) return { error: uErr.message }
+  // 지점 카드: 사용 중지하면 카드매출 자동 연결도 멈추고, 다시 쓰면 되살린다
+  if (card.vendor_id) { if (active) await ensureAutoLink(admin, card.vendor_id, card.card_masked, card.card_key); else await dropAutoLink(admin, card.vendor_id, card.card_key) }
+  return { ok: true }
+}
+
+// 매출처에 가려진 번호만 있는 줄(virtual)을 자동 연결 목록에서 뺀다 — 이미 연결된 카드매출은 그대로 둔다.
+export async function removeVirtualCard(admin: SupabaseClient, vendorId: string, vkey: string): Promise<{ ok: true } | { error: string }> {
+  const { data: v } = await admin.from('vendors').select('card_numbers').eq('id', vendorId).maybeSingle()
+  const cur = (v?.card_numbers as string[] | null) ?? []
+  const hit = cur.find(n => vkeyOf(vendorId, n) === vkey)
+  if (!hit) return { error: '이미 빠진 번호입니다. 화면을 새로 고쳐 주세요.' }
+  const { error } = await admin.from('vendors').update({ card_numbers: cur.filter(n => n !== hit) }).eq('id', vendorId)
+  return error ? { error: error.message } : { ok: true }
+}
+
+// ── 전체 보기(열람 기록) ─────────────────────────────
+export async function revealCard(admin: SupabaseClient, id: string, actor: CardActor, screen: string): Promise<{ number: string | null; expiry: string | null } | { error: string }> {
+  const { data: c, error } = await admin.from('customer_cards').select(CARD_COLS).eq('id', id).maybeSingle()
+  if (error || !c) return { error: error?.message ?? '카드를 찾을 수 없습니다.' }
+  const card = c as DbCard
+  if (!card.number_enc) return { error: '전체 번호가 등록되지 않은 카드입니다.' }
+  const number = decryptPayment(card.number_enc)
+  if (number === null) return { error: '복호화하지 못했습니다 — 서버의 암호화 키를 확인해야 합니다. ERP 담당자에게 알려 주세요.' }
+  const expiry = card.expiry_enc ? decryptPayment(card.expiry_enc) : null
+  const { error: lErr } = await admin.from('customer_card_views').insert({ card_id: id, employee_id: actor.id, employee_name: actor.name, screen })
+  if (lErr) return { error: `열람 기록을 남기지 못해 번호를 보여 드리지 않습니다: ${lErr.message}` }
+  return { number: formatCardNumber(number), expiry }
+}
+
+// ── 계산서 이메일 ────────────────────────────────────
+export async function setInvoiceEmail(admin: SupabaseClient, vendorId: string, raw: string): Promise<{ ok: true; email: string | null } | { error: string }> {
+  const email = raw.trim() || null
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: '이메일 주소 형식이 아닙니다.' }
+  const { error } = await admin.from('vendors').update({ invoice_email: email }).eq('id', vendorId)
+  if (error) return { error: isMissing122(error.message) ? CARDS_MIGRATION_HINT : error.message }
+  return { ok: true, email }
+}

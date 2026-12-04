@@ -16,6 +16,7 @@ import { OrgDialog, OrgHeader, OrgTab, useOrg, type OrgMode } from './org-panel'
 import { BankBranchCard } from './bank-branch-card'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import CardPanel from '@/components/customer-cards/card-panel'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
@@ -401,11 +402,11 @@ export default function SalesHubDetailPage() {
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.alias_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
               ERP 별칭 {data.links.alias_count || '미'}연동
             </Link>
-            <Link href={data.links.card_count ? `/cards?q=${encodeURIComponent(data.vendor.name)}` : '/card-sales/customer-links'}
-              title={data.links.card_count ? '이 거래처의 카드매출 내역 보기' : '카드번호 연결 도구로 이동'}
+            <a href="#pay-info"
+              title="아래 '결제 · 계산서 정보'의 카드 목록으로 이동"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.card_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
               카드번호 {data.links.card_count ? `${data.links.card_count}건` : '미연동'}
-            </Link>
+            </a>
             <Link href={`/opening-balances?tab=vendor&q=${encodeURIComponent(data.vendor.name)}`}
               title="기초잔액 입력 화면으로 이동"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.has_opening ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
@@ -418,6 +419,9 @@ export default function SalesHubDetailPage() {
           {data.vendor.note && <>최근 메모: &quot;{data.vendor.note.slice(0, 40)}{data.vendor.note.length > 40 ? '…' : ''}&quot;</>}
         </div>
       </div>
+
+      {/* 결제 · 계산서 정보 — 고객 카드 목록 · 계산서 이메일 (122) */}
+      <CardPanel mode="vendor" vendorId={vendorId} vendorName={data.vendor.name} />
 
       {/* 담당 패널 */}
       <div className="grid lg:grid-cols-2 gap-3 mt-4">

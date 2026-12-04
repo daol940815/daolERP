@@ -1,5 +1,6 @@
 import { createAdminClient, createClient } from '@/lib/supabase-server'
 import type { Permissions, PermSubject } from '@/lib/permissions'
+import type { CardView } from '@/lib/customer-cards'
 
 // 로그인 사용자의 역할·권한 판정.
 //  - employees.auth_user_id 로 연결된 직원이 있으면 그 role·permissions를 따른다.
@@ -30,14 +31,21 @@ export interface CurrentUser extends PermSubject {
   workEnd: string | null
   canViewSalary: boolean
   canViewPaymentInfo: boolean
+  cardView: CardView          // 고객 카드 정보 보기 단계 (122) — none · masked · full
 }
 
 const LEGACY_COLS = 'id, name, role, is_active'
 
+export function defaultCardView(stored: unknown, f: { master: boolean; payment: boolean; parttime: boolean }): CardView {
+  if (stored === 'none' || stored === 'masked' || stored === 'full') return stored
+  if (f.master || f.payment) return 'full'
+  return f.parttime ? 'none' : 'masked'
+}
+
 const adminFallback = (userId: string, email: string | null): CurrentUser => ({
   userId, email, role: 'admin', employeeId: null, employeeName: null,
   team: null, employmentType: 'regular', workEnd: null,
-  isMaster: false, permissions: {}, canApprove: false, canViewSalary: false, canViewPaymentInfo: false,
+  isMaster: false, permissions: {}, canApprove: false, canViewSalary: false, canViewPaymentInfo: false, cardView: 'full',
 })
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
@@ -82,6 +90,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       canApprove: emp.can_approve === true,
       canViewSalary: emp.can_view_salary === true,
       canViewPaymentInfo: emp.can_view_payment_info === true,
+      // 고객 카드 정보 보기(122): 계정에 지정한 값이 있으면 그 값, 없으면 기본 규칙 —
+      // 마스터 · 결제정보 열람 권한 = 전체, 아르바이트 = 비공개, 그 외 = 가려진 번호
+      cardView: defaultCardView(emp.card_view, { master: emp.is_master === true && !expired, payment: emp.can_view_payment_info === true, parttime: emp.employment_type === 'parttime' }),
       expired,
     }
   } catch {
