@@ -155,3 +155,4 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - `schedule_events.project_id`(1601, 프로젝트 트랙 번호) — 프로젝트 상세 › 일정 탭에서 등록한 일정. 회사 캘린더에도 그대로 보인다.
 - `/api/schedule/events` POST create 가 `project_id` 를 받으면 그 프로젝트 참여자 · 마스터만 허용, 상세 GET 응답에 `project`. `CalendarView` · `EventFormModal` 에 `project` prop(선택).
 - `EVENT_COLS` 는 그대로(1601 미적용 대비).
+- 2026-12-04: 프로젝트 일정 탭 캘린더는 회사 일정을 함께 보여 준다(회계 관련 · 생일 제외, 다른 직원 휴가는 '휴가'로만). `ScheduleEvent.project` · `CalendarView` 칩 "이 프로젝트 일정만". 세부는 docs/project-track.md.

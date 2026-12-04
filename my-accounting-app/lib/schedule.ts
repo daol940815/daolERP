@@ -47,6 +47,7 @@ export interface ScheduleEvent {
   time?: string | null       // 시작 시각 'HH:MM' (직접 등록 일정)
   cancelled?: boolean        // 취소된 직접 등록 일정 (기본 숨김)
   mine?: boolean             // 내가 등록 · 관련된 일정, 내 휴가 ("내 일정만" 칩)
+  project?: boolean          // 프로젝트 일정 탭에서 그 프로젝트에 붙은 일정 ("이 프로젝트 일정만" 칩 · 보라 테두리, 1601)
 }
 
 /** 일정 종류별 원본 화면. 서버에서 pathAccessible 로 걸러 붙인다(접근 못 하는 화면 링크는 주지 않음). */
