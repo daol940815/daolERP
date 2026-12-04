@@ -84,6 +84,8 @@ export async function GET(req: NextRequest) {
     neg_date: p.neg.issue_date,
     amount: p.pos.total_amount ?? 0,
     tax_type: p.pos.tax_type,
+    neg_amount: p.neg.total_amount ?? 0,     // 2026-12-04 — 목록 배지에 상대(음수) 계산서를 보여 주려고
+    neg_tax_type: p.neg.tax_type,
     item_name: p.pos.item_name,
     gap_days: p.gap_days,
   }))

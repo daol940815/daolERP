@@ -642,6 +642,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [selected, setSelected]       = useState<Set<string>>(new Set())
   const [showCancelPairs, setShowCancelPairs] = useState(false)
   const [cancelPairIds, setCancelPairIds] = useState<Set<string>>(new Set())
+  // 취소쌍 상대 계산서 (2026-12-04) — 상대가 다른 달 · 다른 과세 탭이면 목록에 안 보여 배지에 날짜 · 금액을 적고, 누르면 그 계산서로 이동
+  const [pairOf, setPairOf] = useState<Map<string, { id: string; date: string; amount: number; tax: string | null }>>(new Map())
   const [netting, setNetting] = useState(false)
 
   // 칩 전환: 구분·종류만 바꾸고 나머지 필터(기간·검색·확인 상태)는 그대로. 특정 계산서 진입(focus)·선택은 해제.
@@ -686,8 +688,13 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
       const json = await res.json()
       if (Array.isArray(json.pairs)) {
         const ids = new Set<string>()
-        for (const p of json.pairs) { ids.add(p.pos_id); ids.add(p.neg_id) }
-        setCancelPairIds(ids)
+        const po = new Map<string, { id: string; date: string; amount: number; tax: string | null }>()
+        for (const p of json.pairs) {
+          ids.add(p.pos_id); ids.add(p.neg_id)
+          po.set(p.pos_id, { id: p.neg_id, date: p.neg_date, amount: Number(p.neg_amount ?? -p.amount), tax: p.neg_tax_type ?? p.tax_type ?? null })
+          po.set(p.neg_id, { id: p.pos_id, date: p.pos_date, amount: Number(p.amount), tax: p.tax_type ?? null })
+        }
+        setCancelPairIds(ids); setPairOf(po)
       }
     } catch { /* 탐지 실패는 조용히 무시 */ }
   }, [direction])
@@ -1208,9 +1215,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     )}
                   </td>
                   <td className="py-2.5 px-3 text-slate-600 max-w-[360px] truncate">{inv.item_name ?? '-'}</td>
-                  <td className="py-2.5 px-3 text-right text-slate-700 whitespace-nowrap">{won(inv.supply_amount)}</td>
-                  <td className="py-2.5 px-3 text-right text-slate-700 whitespace-nowrap">{won(inv.tax_amount)}</td>
-                  <td className="py-2.5 px-3 text-right font-medium text-slate-900 whitespace-nowrap">{won(inv.total_amount)}</td>
+                  {/* 음수(취소 · 수정) 계산서는 빨간색 (2026-12-04) */}
+                  <td className={`py-2.5 px-3 text-right whitespace-nowrap ${(inv.supply_amount ?? 0) < 0 ? 'text-red-700' : 'text-slate-700'}`}>{won(inv.supply_amount)}</td>
+                  <td className={`py-2.5 px-3 text-right whitespace-nowrap ${(inv.tax_amount ?? 0) < 0 ? 'text-red-700' : 'text-slate-700'}`}>{won(inv.tax_amount)}</td>
+                  <td className={`py-2.5 px-3 text-right font-medium whitespace-nowrap ${(inv.total_amount ?? 0) < 0 ? 'text-red-700' : 'text-slate-900'}`}>{won(inv.total_amount)}</td>
                   <td className="px-3 py-2">
                     <SearchableSelect
                       value={inv.confirmed_account_id ?? ''}
@@ -1244,15 +1252,33 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     >
                       {inv.payment_status === 'matched' ? '✓ 확인됨' : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
                     </button>
-                    {inv.payment_status !== 'matched' && cancelPairIds.has(inv.id) && (
-                      <button
-                        onClick={() => setShowCancelPairs(true)}
-                        className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-xs hover:bg-amber-200"
-                        title="취소발행 상계 대상 — 클릭하면 취소쌍 목록을 엽니다"
-                      >
-                        취소쌍
-                      </button>
-                    )}
+                    {inv.payment_status !== 'matched' && cancelPairIds.has(inv.id) && (() => {
+                      const pt = pairOf.get(inv.id)
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1 ml-1">
+                          <button
+                            onClick={() => setShowCancelPairs(true)}
+                            className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-xs hover:bg-amber-200"
+                            title="취소발행 상계 대상 — 클릭하면 취소쌍 목록을 엽니다"
+                          >
+                            취소쌍
+                          </button>
+                          {pt && (
+                            <button
+                              onClick={() => {
+                                const t = pt.tax === 'exempt' || pt.tax === 'taxable' ? pt.tax as Tax : taxType
+                                if (t !== taxType) { setTaxType(t); router.replace(`/tax-invoices?dir=${direction}&tax=${t}`, { scroll: false }) }
+                                setStatusFilter('all'); setDateFrom(''); setDateTo(''); setFocusId(pt.id)
+                              }}
+                              className="text-xs text-slate-700 underline whitespace-nowrap"
+                              title="짝이 되는 계산서로 이동합니다(다른 달 · 다른 과세 탭이면 목록에 안 보일 수 있음)"
+                            >
+                              상대 {pt.date.slice(5, 10)} <span className={pt.amount < 0 ? 'text-red-700' : ''}>{won(pt.amount)}</span>
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })()}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap">
                     {inv.matched_transaction_id ? (
