@@ -18,6 +18,7 @@ type Line = StatementLine & { uid: number }
 interface SendRow {
   id: string; total_amount: number; adjusted: boolean; to_email: string; cc: string | null; subject: string
   attachment_names: string[]; sent_at: string; sent_by_name: string | null
+  file_name?: string | null   // NULL = 자동 엑셀 미첨부(첨부 파일만 보냄)
 }
 interface Data {
   order: { id: string; order_no: string | null; order_date: string | null; bank_name: string | null; branch_name: string | null; manager_name: string | null; contact_phone: string | null; invoice_email: string | null; canceled: boolean }
@@ -51,6 +52,7 @@ export default function StatementPage() {
   const [capFor, setCapFor] = useState<{ uid: number; cap: string; pick: 'one' | 'split'; name?: string | null } | null>(null)
   const [exemptFor, setExemptFor] = useState<number | null>(null)   // 면세로 바꾼 줄 — 면세 품명 추천 창
   const [mail, setMail] = useState({ to: '', cc: '', subject: '', body: '' })
+  const [attachExcel, setAttachExcel] = useState(true)   // 거래명세서 엑셀 자동 첨부 — 끄면 3단계 첨부 파일만 (2026-12-07)
   const [busy, setBusy] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const uidRef = useRef(1)
@@ -183,11 +185,11 @@ export default function StatementPage() {
     URL.revokeObjectURL(a.href)
   }
   const send = async () => {
-    if (!(await confirmDialog(`${mail.to}(으)로 거래명세서를 보낼까요?`))) return
+    if (!(await confirmDialog(`${mail.to}(으)로 거래명세서를 보낼까요?${attachExcel ? '' : ' (자동 엑셀 없이 첨부 파일만)'}`))) return
     setError(null); setNotice(null); setBusy(true)
     const res = await fetch(`/api/orders-portal/orders/${id}/statement/send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lines: payload(), ...mail }),
+      body: JSON.stringify({ lines: payload(), ...mail, attach_excel: attachExcel }),
     })
     const j = await res.json().catch(() => ({}))
     setBusy(false)
@@ -433,7 +435,7 @@ export default function StatementPage() {
 
       {/* 3. 첨부 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
-        {step(3, '첨부', '영수증 등 — 거래명세서 엑셀은 자동으로 함께 붙습니다 · 첨부 합계 10MB까지')}
+        {step(3, '첨부', '영수증 · 확인한 거래명세서 파일 등 — 자동 엑셀 첨부는 4단계에서 켜고 끕니다 · 첨부 합계 10MB까지')}
         <AttachmentBox ownerType="trade_statement" ownerId={id} title="함께 보낼 파일" />
       </div>
 
@@ -462,6 +464,13 @@ export default function StatementPage() {
             <textarea rows={4} value={mail.body} disabled={!canEdit} onChange={e => setMail({ ...mail, body: e.target.value })} className={fieldBox({ area: true })} />
           </div>
         </div>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-900 cursor-pointer">
+          <input type="checkbox" checked={attachExcel} disabled={!canEdit} onChange={e => setAttachExcel(e.target.checked)} className="mt-1" />
+          <span>
+            거래명세서 엑셀 자동 첨부
+            <span className="block text-xs text-slate-600">끄면 3단계 첨부에 올린 파일만 보냅니다 — 내려받아 확인한 엑셀이나 직접 만든 PDF를 올려서 보낼 때. 첨부가 없으면 보낼 수 없습니다.</span>
+          </span>
+        </label>
         <div className="mt-3 flex items-center gap-3 flex-wrap">
           <button type="button" className={btnCls('primary', 'md')} disabled={!ok || !canEdit || busy || !data.smtp_ready || !mail.to.trim() || !mail.subject.trim()} onClick={send}>
             {busy ? '처리 중…' : '메일 발송'}
@@ -474,8 +483,11 @@ export default function StatementPage() {
           {data.sends.map(s => (
             <div key={s.id} className="py-0.5">
               {kst(s.sent_at)} · {s.sent_by_name ?? '-'} · {s.to_email}{s.cc ? ` (참조 ${s.cc})` : ''} · {won(s.total_amount)}원
-              {s.adjusted ? ' · 조정함' : ' · 주문 그대로'}{s.attachment_names.length ? ` · 첨부 ${s.attachment_names.length}` : ''}
-              {' — '}<a href={`/api/orders-portal/orders/${id}/statement/sends/${s.id}`} className="text-blue-700 underline">그때 보낸 거래명세서 받기</a>
+              {s.adjusted ? ' · 조정함' : ' · 주문 그대로'}{s.attachment_names.length ? ` · 첨부 ${s.attachment_names.length}(${s.attachment_names.join(', ')})` : ''}
+              {s.file_name === null && ' · 자동 엑셀 미첨부'}
+              {' — '}<a href={`/api/orders-portal/orders/${id}/statement/sends/${s.id}`} className="text-blue-700 underline">
+                {s.file_name === null ? '그때 화면 내용으로 엑셀 받기' : '그때 보낸 거래명세서 받기'}
+              </a>
             </div>
           ))}
         </div>
