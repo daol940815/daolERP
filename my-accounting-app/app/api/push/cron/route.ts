@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { NextRequest, NextResponse } from 'next/server'
 import { purgeStaleDrafts } from '@/lib/attachments-server'
 import { purgeStaleCards } from '@/lib/customer-cards'
@@ -51,8 +52,8 @@ async function remindOrderRequests(admin: SupabaseClient): Promise<{ consults: n
 async function remindReplyWaiting(admin: SupabaseClient): Promise<{ orders: number; sent: number }> {
   const todayKst = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
   const startOfToday = new Date(`${todayKst}T00:00:00+09:00`).toISOString()
-  const { data: os, error } = await admin.from('erp_orders')
-    .select('id, order_no, bank_name, branch_name, created_by_employee_id')
+  const { data: os, error } = await notStockDoc(admin.from('erp_orders')
+    .select('id, order_no, bank_name, branch_name, created_by_employee_id'))
     .eq('source', 'direct').is('canceled_at', null)
     .gte('created_at', REPLY_START).lt('created_at', startOfToday).limit(2000)
   if (error || !os?.length) return { orders: 0, sent: 0 }

@@ -150,6 +150,7 @@ async function buildReceivableFromOrders(
     let oq = admin
       .from('erp_orders')
       .select('id, customer_alias_id, bank_name, branch_name, total_amount, outstanding_amount, collect_status, staff_name, source, updated_at')
+      .not('order_no', 'like', 'S%')   // 선매입 문서 제외 (lib/stock-doc.ts)
       .range(rFrom, rTo)
     if (from) oq = oq.gte('order_date', from)
     if (to)   oq = oq.lte('order_date', to)
@@ -485,6 +486,7 @@ export async function buildReceivableAgingRows(
       .from('erp_orders')
       .select('id, customer_alias_id, bank_name, branch_name, order_date, total_amount, outstanding_amount, collect_status, source, updated_at')
       .neq('collect_status', 'collected')
+      .not('order_no', 'like', 'S%')   // 선매입 문서 제외 (lib/stock-doc.ts)
       .gt('outstanding_amount', 0)
       .lte('order_date', asOf)
       .range(rFrom, rTo)

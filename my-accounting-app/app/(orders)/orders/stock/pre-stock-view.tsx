@@ -7,6 +7,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { STOCK_VAT_NOTE } from '@/lib/stock-cost'
+import { useRouter } from 'next/navigation'
+import StockDocDialog from './stock-doc-dialog'
+import StockDocList from './stock-doc-list'
+import { orderHref } from '@/lib/stock-doc-no'
 
 import { btnCls, chipCls, fieldBox, kpiLabelCls } from '@/components/ui/kit'
 const won = (n: number | null | undefined) => Math.round(n ?? 0).toLocaleString('ko-KR')
@@ -46,6 +50,9 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
   const [ledgerOf, setLedgerOf] = useState<string | null>(productId)
   const [taking, setTaking] = useState(false)   // 실사 입력 창
   const [takeMsg, setTakeMsg] = useState<string | null>(null)
+  const [view, setView] = useState<'items' | 'docs'>('items')   // 품목별 재고 | 선매입 문서 (2026-12-07)
+  const [buying, setBuying] = useState(false)                   // 선매입 발주 창
+  const router = useRouter()
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -88,13 +95,18 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
           className="border border-slate-300 rounded-lg px-2 py-1 text-[0.8125rem]" />
         {asof && <button type="button" onClick={() => setAsof('')} className="text-slate-600 underline">오늘로</button>}
         {isPast && <span className="text-amber-700">{data!.asof} 말 기준 재고입니다{yearEnd ? ' — 연말 재고(세무사에게 넘길 기말 재고자산)' : ''}.</span>}
-        <span className="ml-auto text-slate-500 text-xs">입력 · 수정은 주문 입력의 품목 행 &quot;재고&quot; 칸에서 합니다</span>
+        <span className="ml-auto text-slate-500 text-xs">선매입은 [+ 선매입 발주]로, 고객 주문에서 꺼내 쓸 때는 주문 품목 행 &quot;재고&quot; 칸 · 발주 칸에서</span>
         {data?.can_edit && (data?.rows.length ?? 0) > 0 && (
           <button type="button" onClick={() => { setTaking(true); setTakeMsg(null) }}
             className="px-3 py-1.5 border border-slate-400 bg-white rounded-lg text-[0.8125rem] font-semibold text-slate-800 hover:bg-slate-50">실사 입력</button>
         )}
+        {data?.can_edit && <button type="button" onClick={() => setBuying(true)} className={btnCls('primary', 'md')}>+ 선매입 발주</button>}
       </div>
 
+      {buying && data && (
+        <StockDocDialog today={data.today} onClose={() => setBuying(false)}
+          onSaved={id => { setBuying(false); router.push(`/orders/stock/doc/${id}`) }} />
+      )}
       {takeMsg && <div className="mb-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg">{takeMsg}</div>}
       {taking && data && (
         <StocktakeDialog rows={data.rows} today={data.today} onClose={() => setTaking(false)}
@@ -132,6 +144,12 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
         </div>
       )}
 
+      <div className="flex items-center gap-1.5 mb-2">
+        <button type="button" onClick={() => setView('items')} className={chipCls(view === 'items')}>품목별 재고</button>
+        <button type="button" onClick={() => setView('docs')} className={chipCls(view === 'docs')}>선매입 문서</button>
+      </div>
+      {view === 'docs' && <StockDocList />}
+      <div className={view === 'docs' ? 'hidden' : ''}>
       <div className="flex items-center gap-2 flex-wrap mb-2">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="품번 · 품명 · 매입처 검색"
           className="border border-slate-300 rounded-lg px-3 py-1.5 text-[0.8125rem] w-64" />
@@ -205,7 +223,7 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
                           <span key={l.key}>
                             {i > 0 && <span className="text-slate-400 mx-1.5">|</span>}
                             {l.order_id
-                              ? <Link href={`/orders/${l.order_id}`} className="text-blue-700 hover:underline tabular-nums">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link>
+                              ? <Link href={orderHref(l.order_id, l.order_no)} className="text-blue-700 hover:underline tabular-nums">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link>
                               : <span>조정</span>}
                             {' '}<span className="tabular-nums">{mmdd(l.date)} · {won(l.quantity)}개 × {won(l.unit_cost)} · 남음 {won(l.remaining)}</span>
                           </span>
@@ -235,6 +253,7 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
         · 재고 금액 = 남은 입고분 수량 × 각 입고 단가(입고 행 매입합계 ÷ 수량, 부가세 포함). 세무사 자료가 오기 전 내부 확인용 기말 재고 금액으로도 씁니다.<br />
         · 기존에 배송종류 &quot;샘플&quot;로 넣은 선매입 건은 기초재고를 넣기 전까지 여기에 나오지 않습니다(확인 중).
       </p>
+      </div>
 
       {ledgerOf && <Ledger productId={ledgerOf} asof={data?.asof ?? null} onClose={() => setLedgerOf(null)} />}
     </div>
@@ -289,7 +308,7 @@ function Ledger({ productId, asof, onClose }: { productId: string; asof: string 
                   <td className="py-1.5 px-2.5 tabular-nums">{mmdd(l.date)}</td>
                   <td className={`py-1.5 px-2.5 font-medium ${KIND[l.kind].cls}`}>{KIND[l.kind].label}</td>
                   <td className="py-1.5 px-2.5 tabular-nums">
-                    {l.order_id ? <Link href={`/orders/${l.order_id}`} className="text-blue-700 hover:underline">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link> : '조정 기록'}
+                    {l.order_id ? <Link href={orderHref(l.order_id, l.order_no)} className="text-blue-700 hover:underline">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link> : '조정 기록'}
                   </td>
                   <td className="py-1.5 px-2.5">{l.party || '-'}</td>
                   <td className="py-1.5 px-2.5">{l.purpose || '-'}</td>

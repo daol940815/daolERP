@@ -90,6 +90,8 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
     const stockRole = toStockRole(r.stock_role)
     if (stockRole && !r.product_id) return { error: `품목 "${name}"의 재고 칸을 쓰려면 품번(품목 관리)을 골라야 합니다.` }
     if (stockRole && (name === '선결제' || isVipItemName(name))) return { error: `"${name}" 품목은 재고 칸을 쓸 수 없습니다.` }
+    // 선매입 입고는 주문 입력이 아니라 재고 관리 › 선매입 발주로 (2026-12-07 사용자 결정 — 매출처가 자사인 주문을 만들지 않는다)
+    if (stockRole === 'in') return { error: `"${name}" — 선매입(미리 사 두기)은 주문 입력이 아니라 재고 관리 › 선매입 재고의 [선매입 발주]로 넣어 주세요.` }
     items.push({
       product_id: (r.product_id as string) || null,
       item_code: String(r.item_code ?? '').trim() || null,
@@ -111,10 +113,9 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       stock_role: stockRole,
     })
     // 재고 칸 규칙 (2026-11-23 확정 — 서버에서 다시 고정한다)
-    //  선매입 입고: 판매가 · 택배비(판매) · 판매할인 0 → 매출 0. 매입가는 입력값 그대로(발주서 · 매입처에 줄 돈).
+    //  선매입 입고는 주문 입력에서 받지 않는다(위에서 거부 — 선매입 문서 lib/stock-doc.ts 가 판매 쪽 0으로 만든다).
     //  재고 출고  : 매입가 · 매입배송비 · 매입할인 0 → 매입처에 줄 돈 없음. 원가는 저장 후 재고 원가(선입선출)로.
     const last = items[items.length - 1]
-    if (stockRole === 'in') Object.assign(last, { sale_price: 0, shipping_fee: 0, discount_amount: 0, discount_mode: '정액', discount_unit: 0 })
     if (stockRole === 'out') Object.assign(last, { purchase_price: 0, purchase_shipping: 0, purchase_discount: 0, purchase_discount_mode: '정액', purchase_discount_unit: 0 })
   }
   if (!items.length) return { error: '품목을 1개 이상 입력해주세요.' }

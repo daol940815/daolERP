@@ -5,6 +5,7 @@
 //  · 결제 기록 ↔ 요청 연결: 요청을 받은 담당자가, 요청에 묶인 주문에, 요청 생성 뒤 저장한 기록(취소 줄은 netRecordLinks 로 뺀다).
 //  · 자동 처리 보고: 연결된 기록 합계가 요청 금액 이상이면 기록을 저장한 담당자의 몫을 처리 보고로 바꾼다(완료 확정은 요청자).
 //    기록을 삭제 · 취소 · 수정해 합계가 모자라지면, 마지막 보고가 자동 보고였던 요청만 진행 중으로 되돌린다.
+import { notStockDoc } from '@/lib/stock-doc-no'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   OPEN_STATUSES, PAY_REQ_METHODS, payReqIsCard, payReqNeedsCard, payReqNeedsVat,
@@ -75,7 +76,7 @@ export async function searchOrders(admin: SupabaseClient, q: string): Promise<Wr
   const tokens = q.split(/\s+/).map(t => t.replace(/[,()%*\\]/g, '').trim()).filter(Boolean).slice(0, 5)
   if (!tokens.length) return []
   const rows = await readOrders(admin, cols => {
-    let b = admin.from('erp_orders').select(cols).is('canceled_at', null)
+    let b = notStockDoc(admin.from('erp_orders').select(cols).is('canceled_at', null))   // 선매입 문서 제외
     for (const t of tokens) b = b.or(`order_no.ilike.%${t}%,bank_name.ilike.%${t}%,branch_name.ilike.%${t}%,manager_name.ilike.%${t}%`)
     return b.order('order_date', { ascending: false }).order('created_at', { ascending: false }).limit(30)
   })

@@ -1,0 +1,177 @@
+'use client'
+
+// 선매입 발주 창 (재고 관리 트랙, 2026-12-07 시안 ② — docs/mockups/재고관리_선매입발주_시안.html)
+// 미리 사 두는 상품을 발주한다. 매출처 · 담당자 · 판매가 칸이 없다. 저장 = 선매입 문서(S…) → 문서 상세의 발주 칸에서 발주서 작성 · 발송.
+// 새 문서 · 수정(발주서 만들기 전) 공용.
+
+import { useEffect, useMemo, useState } from 'react'
+import { Modal } from '@/components/ui/modal'
+import { Button, Field, Input, fieldCls } from '@/components/ui/kit'
+import { Combo, NumInput, cartonShipping, fmtPurchasePrice, purchaseAmount, toInt, toPurchasePrice, won, type Product } from '../form-shared'
+import type { ShipInput } from '@/lib/ship-address'
+
+export interface StockDocRow {
+  key: number
+  product_id: string | null; item_code: string; item_name: string; purchase_vendor_name: string
+  quantity: number; purchase_price: number; purchase_discount: number; purchase_shipping: number; memo: string
+  carton_unit: number; carton_shipping_fee: number; loose_shipping_fee: number
+}
+export interface StockDocDraft { order_date: string; memo: string; ship: ShipInput; items: StockDocRow[] }
+
+const EMPTY_SHIP: ShipInput = { ship_name: null, ship_phone: null, ship_zip: null, ship_addr1: null, ship_addr2: null }
+let seq = 1
+const emptyRow = (): StockDocRow => ({
+  key: seq++, product_id: null, item_code: '', item_name: '', purchase_vendor_name: '', quantity: 1,
+  purchase_price: 0, purchase_discount: 0, purchase_shipping: 0, memo: '', carton_unit: 0, carton_shipping_fee: 0, loose_shipping_fee: 0,
+})
+const rowTotal = (r: StockDocRow) => purchaseAmount(r.purchase_price, r.quantity) + r.purchase_shipping - r.purchase_discount
+
+export default function StockDocDialog({ docId, initial, lastShip, today, onClose, onSaved }: {
+  docId?: string                     // 있으면 수정
+  initial?: StockDocDraft
+  lastShip?: ShipInput | null        // 새 문서 배송지 기본값 = 가장 최근 선매입 문서 배송지(사무실)
+  today: string
+  onClose: () => void
+  onSaved: (id: string, orderNo?: string) => void
+}) {
+  const [products, setProducts] = useState<Product[]>([])
+  const [date, setDate] = useState(initial?.order_date ?? today)
+  const [memo, setMemo] = useState(initial?.memo ?? '')
+  const [ship, setShip] = useState<ShipInput>(initial?.ship ?? lastShip ?? EMPTY_SHIP)
+  const [rows, setRows] = useState<StockDocRow[]>(initial?.items?.length ? initial.items : [emptyRow()])
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  // 새 문서 배송지 기본값 — 가장 최근 선매입 문서의 배송지(사무실)
+  useEffect(() => {
+    if (initial || lastShip !== undefined) return
+    fetch('/api/stock/docs').then(r => r.ok ? r.json() : null)
+      .then(j => { if (j?.last_ship) setShip(j.last_ship) }).catch(() => {})
+  }, [initial, lastShip])
+  useEffect(() => {
+    fetch('/api/orders-portal/products').then(r => r.ok ? r.json() : null)
+      .then(j => setProducts(((j?.products ?? []) as Product[]).filter(p => p.is_active)))
+      .catch(() => setErr('품목 목록을 불러오지 못했습니다.'))
+  }, [])
+
+  // 매입처 한 곳만 (발주서 1장 = 매입처 1곳) — 첫 품목의 매입처로 목록을 좁힌다
+  const vendor = rows.find(r => r.product_id)?.purchase_vendor_name ?? ''
+  const options = useMemo(() => products
+    .filter(p => !vendor || p.purchase_vendor_name === vendor)
+    .map(p => ({ id: p.id, label: [p.item_code, p.item_name].filter(Boolean).join(' · '), sub: p.purchase_vendor_name ?? '', soldout: !!p.is_soldout })), [products, vendor])
+
+  const setRow = (key: number, patch: Partial<StockDocRow>) => setRows(prev => prev.map(r => r.key === key ? { ...r, ...patch } : r))
+  const pick = (key: number, pid: string | null) => {
+    const p = products.find(x => x.id === pid)
+    if (!p) return
+    const cur = rows.find(r => r.key === key)!
+    const unit = p.carton_unit ?? 0
+    setRow(key, {
+      product_id: p.id, item_code: p.item_code ?? '', item_name: p.item_name, purchase_vendor_name: p.purchase_vendor_name ?? '',
+      purchase_price: p.purchase_price, carton_unit: unit, carton_shipping_fee: p.carton_shipping_fee ?? 0, loose_shipping_fee: p.loose_shipping_fee ?? 0,
+      purchase_shipping: unit > 0 ? cartonShipping(unit, p.carton_shipping_fee ?? 0, p.loose_shipping_fee ?? 0, cur.quantity || 1) : 0,
+    })
+  }
+  const setQty = (r: StockDocRow, qty: number) => setRow(r.key, {
+    quantity: qty, ...(r.carton_unit > 0 ? { purchase_shipping: cartonShipping(r.carton_unit, r.carton_shipping_fee, r.loose_shipping_fee, qty) } : {}),
+  })
+  const total = rows.filter(r => r.product_id).reduce((s, r) => s + rowTotal(r), 0)
+
+  const save = async () => {
+    setErr(null)
+    const items = rows.filter(r => r.product_id).map(r => ({
+      product_id: r.product_id, item_code: r.item_code, item_name: r.item_name, purchase_vendor_name: r.purchase_vendor_name,
+      quantity: r.quantity, purchase_price: r.purchase_price, purchase_shipping: r.purchase_shipping,
+      purchase_discount: r.purchase_discount, purchase_discount_mode: '정액', memo: r.memo,
+    }))
+    if (!items.length) { setErr('품목을 골라 주세요.'); return }
+    setSaving(true)
+    try {
+      const res = await fetch(docId ? `/api/stock/docs/${docId}` : '/api/stock/docs', {
+        method: docId ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_date: date, memo, ship, items }),
+      })
+      const j = await res.json()
+      if (!res.ok) throw new Error(j.error ?? '저장 실패')
+      onSaved(docId ?? j.id, j.order_no)
+    } catch (e) { setErr(e instanceof Error ? e.message : '저장 실패') }
+    setSaving(false)
+  }
+
+  const num = fieldCls('free', 'sm', 'text-right tabular-nums')
+  return (
+    <Modal size="xl" onClose={onClose} title={docId ? '선매입 문서 수정' : '선매입 발주'}
+      desc={docId ? '발주서를 만들기 전에만 고칠 수 있습니다. 이미 고객 주문에서 쓴 수량보다 적게 줄일 수 없습니다.'
+        : '미리 사 두는 상품을 발주합니다. 저장하면 재고로 잡히고, 이어지는 문서 화면의 발주 칸에서 지금처럼 발주서를 작성 · 발송합니다.'}
+      footer={<>
+        <Button onClick={onClose}>닫기</Button>
+        <Button variant="primary" disabled={saving} onClick={save}>{saving ? '저장 중...' : docId ? '수정 저장' : '저장하고 발주서 작성으로'}</Button>
+      </>}>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <Field label="발주일" required><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
+        <Field label="매입처" hint="품목을 고르면 자동 · 한 문서에 한 곳"><Input kind="auto" readOnly value={vendor || '품목을 고르면 채워집니다'} /></Field>
+        <Field label="메모"><Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="예: 설 대비" /></Field>
+      </div>
+
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-sm min-w-[52rem]">
+          <thead>
+            <tr>
+              <th className="px-2 py-1.5 text-left">품번 · 품명</th>
+              <th className="px-2 py-1.5 text-right w-20">수량</th>
+              <th className="px-2 py-1.5 text-right w-28">매입가</th>
+              <th className="px-2 py-1.5 text-right w-24">매입할인</th>
+              <th className="px-2 py-1.5 text-right w-24">매입배송비</th>
+              <th className="px-2 py-1.5 text-right w-28">매입합계</th>
+              <th className="px-2 py-1.5 text-left w-32">메모</th>
+              <th className="w-8" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.key} className="border-b border-slate-200 align-top">
+                <td className="px-2 py-1">
+                  <Combo value={r.product_id} display={r.product_id ? [r.item_code, r.item_name].filter(Boolean).join(' · ') : ''}
+                    options={options} onSelect={id => pick(r.key, id)} placeholder="품번 · 품명 검색" />
+                </td>
+                <td className="px-2 py-1"><NumInput value={r.quantity || ''} onChange={e => setQty(r, toInt(e.target.value))} className={num} /></td>
+                <td className="px-2 py-1"><NumInput decimals={2} value={r.purchase_price ? fmtPurchasePrice(r.purchase_price) : ''}
+                  onChange={e => setRow(r.key, { purchase_price: toPurchasePrice(e.target.value) })} className={num} placeholder="0" /></td>
+                <td className="px-2 py-1"><NumInput value={r.purchase_discount ? won(r.purchase_discount) : ''}
+                  onChange={e => setRow(r.key, { purchase_discount: toInt(e.target.value) })} className={num} placeholder="0" /></td>
+                <td className="px-2 py-1"><NumInput value={r.purchase_shipping ? won(r.purchase_shipping) : ''}
+                  onChange={e => setRow(r.key, { purchase_shipping: toInt(e.target.value) })} className={num} placeholder="0" /></td>
+                <td className="px-2 py-1 text-right tabular-nums font-semibold pt-2">{r.product_id ? won(rowTotal(r)) : '-'}</td>
+                <td className="px-2 py-1"><Input fieldSize="sm" value={r.memo} onChange={e => setRow(r.key, { memo: e.target.value })} /></td>
+                <td className="px-1 py-1 text-center pt-2">
+                  {rows.length > 1 && <button type="button" onClick={() => setRows(prev => prev.filter(x => x.key !== r.key))} className="text-red-600 text-sm" title="행 삭제">✕</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="bg-slate-100 font-bold">
+              <td className="px-2 py-1.5" colSpan={5}>매입합계 (매입처에 줄 돈)</td>
+              <td className="px-2 py-1.5 text-right tabular-nums">{won(total)}</td>
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
+        </table>
+        <Button size="sm" className="mt-2" onClick={() => setRows(prev => [...prev, emptyRow()])}>+ 품목 추가</Button>
+        <p className="text-xs text-slate-600 mt-1">매입가 · 매입배송비는 품목 관리 값이 자동으로 들어오고 고칠 수 있습니다. 재고 단가 = 매입합계 ÷ 수량(부가세 포함).</p>
+      </div>
+
+      <div className="mt-3">
+        <div className="text-xs font-bold text-slate-700 mb-1">배송지 (사무실) <span className="font-normal text-slate-600">— 발주서 배송명단에 들어갑니다. 다음 선매입부터 자동으로 채워집니다.</span></div>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+          <Input fieldSize="sm" placeholder="받는 분" value={ship.ship_name ?? ''} onChange={e => setShip({ ...ship, ship_name: e.target.value || null })} />
+          <Input fieldSize="sm" placeholder="연락처" value={ship.ship_phone ?? ''} onChange={e => setShip({ ...ship, ship_phone: e.target.value || null })} />
+          <Input fieldSize="sm" placeholder="우편번호" value={ship.ship_zip ?? ''} onChange={e => setShip({ ...ship, ship_zip: e.target.value || null })} />
+          <Input fieldSize="sm" placeholder="주소" className="md:col-span-1" value={ship.ship_addr1 ?? ''} onChange={e => setShip({ ...ship, ship_addr1: e.target.value || null })} />
+          <Input fieldSize="sm" placeholder="상세 주소" value={ship.ship_addr2 ?? ''} onChange={e => setShip({ ...ship, ship_addr2: e.target.value || null })} />
+        </div>
+      </div>
+      {err && <div className="mt-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
+    </Modal>
+  )
+}

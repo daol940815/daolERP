@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetch-all-rows'
 import { loadReceivableMap } from './orders-portal-list'
@@ -77,8 +78,8 @@ export interface OverviewDetail { matches: OverviewMatch[]; contact_count: numbe
 
 export async function loadOverview(admin: SupabaseClient): Promise<{ error: string } | { rows: OverviewRow[]; released: UnmatchLog[] }> {
   type O = { id: string; order_no: string | null; order_date: string; bank_name: string | null; branch_name: string | null; manager_name: string | null; customer_alias_id: string | null; vendor_id: string | null }
-  const res = await fetchAllRows<O>((f, t) => admin.from('erp_orders')
-    .select('id, order_no, order_date, bank_name, branch_name, manager_name, customer_alias_id, vendor_id')
+  const res = await fetchAllRows<O>((f, t) => notStockDoc(admin.from('erp_orders')
+    .select('id, order_no, order_date, bank_name, branch_name, manager_name, customer_alias_id, vendor_id'))
     .eq('source', 'direct').is('canceled_at', null).gte('order_date', DATA_START)
     .order('order_date', { ascending: false }).order('order_no', { ascending: false }).range(f, t))
   if ('error' in res) return { error: res.error }
