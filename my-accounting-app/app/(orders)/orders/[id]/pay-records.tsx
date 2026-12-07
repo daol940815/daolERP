@@ -55,6 +55,9 @@ const stamp = (iso: string) => {
   return `${d.slice(5, 10)} ${d.slice(11, 16)}`
 }
 
+// 계산서 승인번호 입력 — 숫자만 받고(24자리까지) 8-8-8 구분 줄을 자동으로 넣는다 (2026-12-08 사용자 결정: 승인번호 칸은 숫자 외 입력 불가)
+const fmtInvoiceApproval = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 24); return [d.slice(0, 8), d.slice(8, 16), d.slice(16, 24)].filter(Boolean).join('-') }
+
 export function clueOf(r: Pick<PayRecord, 'method' | 'approval_number' | 'card_last4' | 'depositor_name' | 'due_date'> & { card_name?: string | null }) {
   if (r.method === 'card') return [r.approval_number && `승인 ${r.approval_number}`, r.card_last4 && `카드 뒤 ${r.card_last4}${r.card_name ? `(${r.card_name})` : ''}`].filter(Boolean).join(' · ')
   if (r.method === 'transfer') return r.depositor_name ? `입금자 ${r.depositor_name}` : '입금자 미기재'
@@ -111,7 +114,8 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     setErr(null); setEditId(rec?.id ?? null); setReason(null); setAct(null)
     if (!pre) setFromReq(null)
     setMethod(rec?.method ?? (pre ? payReqRecordMethod(pre.payload.method).method : 'card')); setPayDate(rec?.pay_date ?? today())
-    setApproval(rec?.approval_number ?? ''); setLast4(rec?.card_last4 ?? '')
+    // 승인번호는 숫자만(2026-12-08) — 예전에 글자가 섞여 저장된 기록을 열면 숫자만 남겨 보여 준다
+    setApproval(rec?.method === 'invoice' ? fmtInvoiceApproval(rec.approval_number ?? '') : (rec?.approval_number ?? '').replace(/\D/g, '')); setLast4(rec?.card_last4 ?? '')
     setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false)
     setEntry(rec?.card_entry ?? (pre ? payReqRecordMethod(pre.payload.method).entry : null)); setVat(rec?.vat_kind ?? pre?.payload.vat_kind ?? null)
     setDepositor(rec?.depositor_name ?? ''); setDueDate(rec?.due_date ?? ''); setMemo(rec?.memo ?? '')
@@ -337,7 +341,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             {method === 'card' && (<>
               <div>
                 <label className={labelCls}>승인번호</label>
-                <input value={approval} onChange={e => setApproval(e.target.value.trim())} placeholder="카드 전표의 승인번호" className={inputCls} />
+                <input value={approval} onChange={e => setApproval(e.target.value.replace(/\D/g, '').slice(0, 20))} inputMode="numeric" autoComplete="off" placeholder="숫자만 (카드 전표의 승인번호)" className={inputCls} />
               </div>
               <div>
                 <label className={labelCls}>카드 뒤 4자리{cardId && <span className="font-normal text-slate-500"> 자동</span>}</label>
@@ -374,7 +378,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             {method === 'invoice' && (
               <div>
                 <label className={labelCls}>계산서 승인번호 (선택)</label>
-                <input value={approval} onChange={e => setApproval(e.target.value.trim())} placeholder="20261201-41000000-12345678" className={inputCls} />
+                <input value={approval} onChange={e => setApproval(fmtInvoiceApproval(e.target.value))} inputMode="numeric" autoComplete="off" placeholder="숫자 24자리 (구분 줄은 자동)" className={inputCls} />
               </div>
             )}
             {method === 'invoice' && (
