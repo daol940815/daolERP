@@ -24,7 +24,7 @@ interface Data extends CardDefaults {
 }
 const NEW = '__new'
 
-export default function CardPicker({ vendorId, contactId, value, onChange, from, disabled, onDefaults, onPicked, allowReveal, className }: {
+export default function CardPicker({ vendorId, contactId, value, onChange, from, disabled, onDefaults, onPicked, allowReveal, autoReveal, className }: {
   vendorId: string | null
   contactId: string | null
   value: string | null
@@ -33,6 +33,7 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
   disabled?: boolean
   onPicked?: (card: FormCard | null) => void      // 지금 선택된 카드(목록을 불러온 뒤 · 선택이 바뀔 때) — 뒤 4자리 자동 입력 등에 쓴다
   allowReveal?: boolean                           // "결제진행용 번호 보기" 버튼 — 결제 기록 카드 칸에서 켠다(단말기 · 수기 모두 — 단말기도 번호를 입력해 결제하는 경우가 많다, 2026-12-07) (보기 단계가 전체인 계정에만 보인다, 30초 · 열람 기록)
+  autoReveal?: boolean                            // 결제 기록 카드 칸(2026-12-07 사용자 결정): 보기 단계가 전체인 계정은 카드를 고르면 버튼 없이 전체 번호 · 유효기간이 바로 보인다(고를 때마다 열람 기록 1건)
   onDefaults?: (d: CardDefaults & { vendorId: string | null; contactId: string | null }) => void
   className?: string
 }) {
@@ -63,6 +64,23 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
     if (hideTimer.current) clearTimeout(hideTimer.current)
     hideTimer.current = setTimeout(() => setShown(null), 30_000)
   }
+
+  // 결제 진행용 — 전체 보기 계정은 고른 카드의 번호를 바로 보여 준다(서버가 보기 단계를 다시 검사하고 열람 기록을 남긴다)
+  const autoOn = !!autoReveal && data?.view === 'full' && !!value && !!data?.cards.find(c => c.id === value)?.has_number
+  useEffect(() => {
+    if (!autoOn || !value) return
+    let alive = true
+    if (hideTimer.current) clearTimeout(hideTimer.current)
+    fetch(`/api/orders-portal/cards?reveal=${value}&screen=${from}`, { cache: 'no-store' })
+      .then(async r => ({ ok: r.ok, json: await r.json().catch(() => ({})) }))
+      .then(({ ok, json }) => {
+        if (!alive) return
+        if (!ok) { setErr(json.error ?? '번호 보기 실패'); return }
+        setErr(null); setShown({ id: value, number: json.number ?? null, expiry: json.expiry ?? null })
+      })
+      .catch(() => { if (alive) setErr('번호 보기 실패') })
+    return () => { alive = false }
+  }, [autoOn, value, from])
 
   useEffect(() => {
     if (!vendorId && !contactId) { setData(null); return }
@@ -110,7 +128,16 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
       {err && <div className="mt-1 text-xs text-red-700">{err}</div>}
       {note && <div className="mt-1 text-xs text-slate-600">{note}</div>}
       {data?.view === 'none' && cards.length > 0 && <div className="mt-1 text-xs text-slate-500">이 계정은 카드번호가 보이지 않습니다 — 이름으로 고릅니다.</div>}
-      {allowReveal && data?.view === 'full' && value && cards.find(c => c.id === value)?.has_number && (
+      {autoOn && (
+        <div className="mt-1.5 flex items-center gap-3 flex-wrap rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5">
+          {shown && shown.id === value
+            ? <><span className="text-xs text-slate-600">카드번호</span><b className="font-mono text-base text-slate-900 tracking-wide">{shown.number ?? '-'}</b>
+                <span className="text-xs text-slate-600">유효기간</span><b className="font-mono text-base text-slate-900">{shown.expiry ?? '-'}</b>
+                <span className="text-xs text-slate-500">결제 진행용 · 열람 기록이 남았습니다</span></>
+            : <span className="text-xs text-slate-500">카드번호 불러오는 중…</span>}
+        </div>
+      )}
+      {allowReveal && !autoOn && data?.view === 'full' && value && cards.find(c => c.id === value)?.has_number && (
         <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
           <button type="button" onClick={reveal} className="px-2 py-0.5 border border-slate-400 rounded hover:bg-slate-50 text-slate-800">{shown ? '번호 가리기' : '결제진행용 번호 보기'}</button>
           {shown ? <span className="font-mono text-slate-900">{shown.number}{shown.expiry ? ` · ${shown.expiry}` : ''}</span> : <span className="text-slate-500">열람 기록이 남습니다 · 30초 뒤 다시 가려집니다</span>}
