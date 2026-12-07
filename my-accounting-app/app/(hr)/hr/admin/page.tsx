@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
   DAY_STATUS_LABEL, DOW_LABEL, LEAVE_TYPE_LABEL,
   dayOfWeek, isOffKind, judgeDay, kstMonthNow, kstTime, monthDates, summarizeMonth,
@@ -151,7 +152,7 @@ export default function AttendanceAdminPage() {
   }
 
   const deleteHoliday = async (date: string, name: string) => {
-    if (!window.confirm(`${date} ${name}을(를) 휴일에서 제외할까요?\n해당 날짜가 근무일로 다시 판정됩니다.`)) return
+    if (!(await confirmDialog(`${date} ${name}을(를) 휴일에서 제외할까요?\n해당 날짜가 근무일로 다시 판정됩니다.`))) return
     if (await post('/api/attendance/holidays', { action: 'delete', date })) {
       flash('삭제되었습니다.'); loadHolidays(); load()
     }
@@ -160,7 +161,7 @@ export default function AttendanceAdminPage() {
   // 공공데이터포털 특일정보에서 그 해 법정공휴일을 받아 교체 (회사 휴무는 보존)
   const syncHolidays = async () => {
     if (holidayRows.some(h => h.source === 'public') &&
-      !window.confirm(`${holidayYear}년 법정공휴일을 공식 데이터로 다시 불러옵니다.\n기존 법정공휴일은 교체되고, 직접 등록한 회사 휴무는 유지됩니다.`)) return
+      !(await confirmDialog(`${holidayYear}년 법정공휴일을 공식 데이터로 다시 불러옵니다.\n기존 법정공휴일은 교체되고, 직접 등록한 회사 휴무는 유지됩니다.`))) return
     setSyncing(true)
     const res = await fetch('/api/attendance/holidays', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -12,6 +12,7 @@ import AttachmentBox from '@/components/attachments/AttachmentBox'
 import { ComboFree } from '../../form-shared'
 import { lineTotal, planUnitCap, recalc, type CapPart, type StatementLine } from '@/lib/statement-adjust'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 type Line = StatementLine & { uid: number }
 interface SendRow {
   id: string; total_amount: number; adjusted: boolean; to_email: string; cc: string | null; subject: string
@@ -118,7 +119,7 @@ export default function StatementPage() {
     setSel(new Set())
   }
   const reset = async () => {
-    if (!data || !confirm('조정한 내용을 지우고 주문 내용으로 되돌릴까요?')) return
+    if (!data || !(await confirmDialog('조정한 내용을 지우고 주문 내용으로 되돌릴까요?'))) return
     setLines(withUid(data.base_lines)); setSel(new Set())
     if (canEdit) await fetch(`/api/orders-portal/orders/${id}/statement/data`, { method: 'DELETE' })
   }
@@ -153,7 +154,7 @@ export default function StatementPage() {
     URL.revokeObjectURL(a.href)
   }
   const send = async () => {
-    if (!confirm(`${mail.to}(으)로 거래명세서를 보낼까요?`)) return
+    if (!(await confirmDialog(`${mail.to}(으)로 거래명세서를 보낼까요?`))) return
     setError(null); setNotice(null); setBusy(true)
     const res = await fetch(`/api/orders-portal/orders/${id}/statement/send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
   DAY_STATUS_LABEL, DOW_LABEL, LEAVE_TYPE_LABEL,
   dayOfWeek, isOffKind, judgeDay, kstMonthNow, kstTime, monthDates, summarizeMonth,
@@ -75,7 +76,7 @@ export default function AttendanceClient() {
 
   const check = async (action: 'check_in' | 'check_out') => {
     if (action === 'check_out' && status?.record?.check_out_at &&
-      !window.confirm('이미 퇴근 체크가 있습니다. 지금 시각으로 갱신할까요?')) return
+      !(await confirmDialog('이미 퇴근 체크가 있습니다. 지금 시각으로 갱신할까요?'))) return
     if (await post('/api/attendance/status', { action })) {
       flash(action === 'check_in' ? '출근 체크 완료' : '퇴근 체크 완료')
       loadStatus(); loadMonth()

@@ -9,6 +9,7 @@ import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { Modal } from '@/components/ui/modal'
 import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/payments/ReasonPicker'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 증빙 없이 처리됨 (1310, 2026-11-25 — 시안 docs/mockups/증빙없이처리_현금매출_시안.html)
 type NeVat = 'taxable' | 'exempt' | 'mixed'
 interface Done {
@@ -85,10 +86,10 @@ export default function InvoiceTab() {
     setBusy(false); setAsk(null); setMsg(r.message)
     if (r.ok) load()
   }
-  const linkCandidate = (r: Row, c: Cand) => {
+  const linkCandidate = async (r: Row, c: Cand) => {
     const links: InvoiceLink[] = [{ orderId: r.order_id, taxInvoiceId: c.id, amount: r.need, issueDate: c.issue_date }]
     if (!c.foreign) {
-      if (confirm(`주문 ${r.order_no ?? ''}에 계산서 ${c.issue_date.slice(0, 10)} ${won(r.need)}원을 연결할까요?`)) save(links)
+      if (await confirmDialog(`주문 ${r.order_no ?? ''}에 계산서 ${c.issue_date.slice(0, 10)} ${won(r.need)}원을 연결할까요?`)) save(links)
       return
     }
     setAsk({

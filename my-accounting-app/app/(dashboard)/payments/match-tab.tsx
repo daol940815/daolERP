@@ -12,6 +12,7 @@ import { saveInvoiceLinks } from '../sales-cycle/billing-ask'
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { Modal } from '@/components/ui/modal'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 결제 확인 (1300, 2026-11-13 사용자 확정 — 시안 docs/mockups/결제처리_시안.html)
 // 영업지원이 주문 상세에 남긴 결제 기록(1차)을 카드 매출 · 통장 입금 원본과 대조해 확정한다(2차).
 // 방식 · 과세 구분(1304, 2026-11-18): 기록한 구분과 원본의 구분이 다르면 '구분 다름'으로 보여 주고 확정을 막는다(서버도 거부).
@@ -162,7 +163,7 @@ export default function MatchTab() {
     const what = src.parts?.length
       ? `${src.label}\n${src.parts.map(p => `  ${p.tx_date}${p.approval_number ? ` 승인 ${p.approval_number}` : ''} ${won(p.amount)}원`).join('\n')}`
       : `${src.label} ${src.tx_date}`
-    if (!excess && !confirm(`이 결제를 확정할까요?\n\n기록: ${SHORT[r.method]} ${r.pay_date} ${won(r.amount)}원\n원본: ${what}\n\n주문별 수금 처리\n${orders}${learn ? `\n\n입금자 "${learn}"를 ${r.vendor_name ?? '매출처'} 통장 키워드로 기록합니다.` : ''}`)) return false
+    if (!excess && !(await confirmDialog(`이 결제를 확정할까요?\n\n기록: ${SHORT[r.method]} ${r.pay_date} ${won(r.amount)}원\n원본: ${what}\n\n주문별 수금 처리\n${orders}${learn ? `\n\n입금자 "${learn}"를 ${r.vendor_name ?? '매출처'} 통장 키워드로 기록합니다.` : ''}`))) return false
     setBusyId(r.id); setMsg(null)
     const sources = src.parts?.length
       ? src.parts.map(p => ({ source_type: src.source_type, source_id: p.source_id, amount: p.amount }))
@@ -191,7 +192,7 @@ export default function MatchTab() {
       if (a > 0) links.push({ orderId: o.order_id, taxInvoiceId: v.id, amount: a, issueDate: v.issue_date ?? '' })
       room -= a
     }
-    if (!confirm(`승인번호가 같은 계산서(${v.issue_date} ${won(v.total ?? 0)}원)를 주문 ${r.orders.map(o => o.order_no ?? '').join(', ')}에 ${won(links.reduce((x, l) => x + l.amount, 0))}원 연결할까요?`)) return
+    if (!(await confirmDialog(`승인번호가 같은 계산서(${v.issue_date} ${won(v.total ?? 0)}원)를 주문 ${r.orders.map(o => o.order_no ?? '').join(', ')}에 ${won(links.reduce((x, l) => x + l.amount, 0))}원 연결할까요?`))) return
     setBusyId(r.id); setMsg(null)
     const res = await saveInvoiceLinks(links)
     setBusyId(null)
@@ -208,7 +209,7 @@ export default function MatchTab() {
       ? (c.orig.confirmed ? `원 결제의 수금 매칭이 ${won(c.amount)}원 줄고 주문 미수가 그만큼 늘어납니다.` : '원 결제가 아직 매칭 전이라 미수는 그대로입니다.')
       : c.method === 'invoice' ? '취소 계산서가 주문에 연결되고, 원 계산서에 붙어 있던 입금이 풀려 주문 미수가 다시 생깁니다.'
         : `입금 매칭은 그대로 두고 환불 출금 ${won(c.amount)}원을 주문에 붙입니다. 주문 미수가 그만큼 늘어납니다.`
-    if (!confirm(`이 취소를 확정할까요?\n\n취소 기록: ${SHORT[c.method]} ${c.cancel_date} −${won(c.amount)}원\n원본: ${cand.label} ${cand.date}\n\n${effect}\n확정한 취소는 되돌릴 수 없습니다.`)) return
+    if (!(await confirmDialog(`이 취소를 확정할까요?\n\n취소 기록: ${SHORT[c.method]} ${c.cancel_date} −${won(c.amount)}원\n원본: ${cand.label} ${cand.date}\n\n${effect}\n확정한 취소는 되돌릴 수 없습니다.`))) return
     setBusyId(c.id); setMsg(null)
     const res = await fetch(`/api/payment-records/${c.id}/cancel-confirm`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button, Field, Input, Select } from '@/components/ui/kit'
 import { Modal } from '@/components/ui/modal'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 새 카드 입력 창 — 매출처 상세 · 담당자 상세 · 상담일지 · 주문서 공용 (122, 시안 3-1 탭)
 //  - "누구 카드인가요?"는 반드시 사람이 고른다(기본 선택 없음). 지점이 없으면(개인 고객 · 담당자 화면) 고객 개인 카드로 고정.
 //  - 서버가 묻는 확인 두 가지(검증 숫자 불일치 · 다른 곳에 같은 번호)는 창으로 한 번 더 받는다.
@@ -47,7 +48,7 @@ export default function CardRegisterDialog({ endpoint, from, vendor, contacts, p
     const json = await res.json().catch(() => ({})) as Record<string, unknown>
     setBusy(false)
     if (res.status === 409 && json.confirm) {
-      if (!window.confirm(`${json.message}\n\n${json.confirm === 'dup' ? '그래도 여기에 따로 등록할까요?' : '이 번호 그대로 저장할까요?'}`)) return
+      if (!(await confirmDialog(`${json.message}\n\n${json.confirm === 'dup' ? '그래도 여기에 따로 등록할까요?' : '이 번호 그대로 저장할까요?'}`))) return
       return submit({ ...flags, ...(json.confirm === 'dup' ? { allow_dup: true } : { confirm_luhn: true }) })
     }
     if (!res.ok) { setErr(String(json.error ?? '등록 실패')); return }

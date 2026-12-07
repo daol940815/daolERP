@@ -5,6 +5,7 @@ import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 선결제 — 기존 ERP 주문 미수 차감 (1314, 2026-12-04 — 시안 docs/mockups/선결제_기존ERP미수차감_시안.html, 서버 lib/prepay-legacy.ts)
 // 매출처 상세 › 선결제 내역 탭의 원장에서 쓴다. 버튼 · 삭제는 수금 · 정산 수정 권한자에게만 보인다(차단은 서버).
 const won = (n: number) => n.toLocaleString('ko-KR')
@@ -42,7 +43,7 @@ export function usePrepayLegacy(vendorId: string, vendorName: string, onChanged:
     })
     const j = await res.json().catch(() => ({}))
     setBusy(false)
-    if (res.status === 409 && j.duplicate) { if (confirm(j.duplicate)) await submit(true); return }
+    if (res.status === 409 && j.duplicate) { if (await confirmDialog(j.duplicate)) await submit(true); return }
     if (!res.ok) { setErr(j.error ?? '기록 실패'); return }
     setOpen(false); loadMeta(); onChanged()
   }

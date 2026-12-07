@@ -8,6 +8,7 @@ import { planFromSheet, type PlanRow } from '@/lib/resign-upload'
 import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 퇴사 처리 창 (210, 2026-12-03 — 시안 docs/mockups/퇴사처리_시안.html)
 // ① 퇴사 정보 → ② 연차 정산(일수만) → ③ 업무 정리(담당 거래처 이관 등) → ④ 노무 체크 · 퇴사 확정. 단계마다 저장, 닫아도 이어서.
 // 확정한 기록은 읽기 전용(노무 체크만 계속). 실제 차단 · 판정은 /api/employees/resign.
@@ -114,12 +115,12 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
       .map(r => ({ assignment_id: r.assignment_id!, to_employee_id: r.kind === 'move' ? r.to_employee_id : null }))
     if (!items.length) return
     const errs = upPlan.rows.filter(r => r.kind === 'error').length
-    if (!window.confirm(`${items.length}곳을 엑셀대로 처리할까요?${errs ? `\n확인 필요 ${errs}곳은 건너뜁니다.` : ''}`)) return
+    if (!(await confirmDialog(`${items.length}곳을 엑셀대로 처리할까요?${errs ? `\n확인 필요 ${errs}곳은 건너뜁니다.` : ''}`))) return
     await transfer(items)
     setUpPlan(null)
   }
   const confirm = async () => {
-    if (!window.confirm(`${e.name} 님의 퇴사를 확정할까요?\n퇴사일 ${f.resign_date} 다음 날부터 로그인이 막히고, 퇴사일 뒤 휴가는 취소됩니다. 정산 숫자는 지금 값으로 고정됩니다.`)) return
+    if (!(await confirmDialog(`${e.name} 님의 퇴사를 확정할까요?\n퇴사일 ${f.resign_date} 다음 날부터 로그인이 막히고, 퇴사일 뒤 휴가는 취소됩니다. 정산 숫자는 지금 값으로 고정됩니다.`))) return
     let r = await post({ action: 'confirm', employee_id: employeeId })
     if (!r.ok && Array.isArray(r.json.left)) {
       const note = await askDlg.ask({ title: '정리가 남았습니다', desc: `남은 것: ${(r.json.left as string[]).join(' · ')}\n남긴 채 퇴사를 확정하려면 사유를 적어 주세요.`, label: '사유', required: true, multiline: true, danger: true, confirmLabel: '남긴 채 확정' })
@@ -312,7 +313,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
                       {ctx.targets.map(t => <option key={t.id} value={t.id}>{t.name}{t.position ? ` ${t.position}` : ''}</option>)}
                     </select>
                     <button disabled={busy || !bulkTo} className={btnCls('primary', 'sm')}
-                      onClick={() => window.confirm(`담당 거래처 ${ctx.vendors.length}곳을 모두 ${nameOf(bulkTo)} 님에게 넘길까요?`) && transfer(ctx.vendors.map(v => ({ assignment_id: v.assignment_id, to_employee_id: bulkTo })))}>
+                      onClick={async () => (await confirmDialog(`담당 거래처 ${ctx.vendors.length}곳을 모두 ${nameOf(bulkTo)} 님에게 넘길까요?`)) && transfer(ctx.vendors.map(v => ({ assignment_id: v.assignment_id, to_employee_id: bulkTo })))}>
                       {ctx.vendors.length}곳 모두 넘기기
                     </button>
                     <span className="text-xs text-slate-500">— 또는 아래에서 거래처마다</span>

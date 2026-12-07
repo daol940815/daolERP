@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { KIND_LABEL, RULE_CATEGORIES, type RuleCategory, type RuleRow } from '@/lib/schedule'
 import { Card, TableCard, btnCls, fieldBox, labelCls, tbl } from '@/components/ui/kit'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 스케줄 관리 — ERP 원본에서 끌어올 수 없는 일정만 여기서 등록한다.
 // 반복(매월·매년)은 규칙만 저장하고 캘린더가 그 달의 날짜를 계산한다.
 // 휴일 처리 방향이 항목마다 다르다: 세무는 순연(next), 급여는 앞당김(prev).
@@ -108,7 +109,7 @@ export default function RulesTab() {
   }
 
   const remove = async (r: Row) => {
-    if (!window.confirm(`'${r.title}' 규칙을 삭제할까요?\n캘린더에서 사라지며 되돌릴 수 없습니다.\n(잠시 숨기려면 삭제 대신 '끄기'를 쓰세요)`)) return
+    if (!(await confirmDialog(`'${r.title}' 규칙을 삭제할까요?\n캘린더에서 사라지며 되돌릴 수 없습니다.\n(잠시 숨기려면 삭제 대신 '끄기'를 쓰세요)`))) return
     if (await post({ action: 'delete', id: r.id })) { flash('삭제되었습니다.'); load() }
   }
 

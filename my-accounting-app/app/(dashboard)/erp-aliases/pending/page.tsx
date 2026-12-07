@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 거래처 연동 재정비 2단계 — ERP 별칭 등록 대기.
 // ERP 업로드가 만든 별칭 중 거래처 미연결분을 자동 판정과 함께 보여주고,
 // 선택한 것을 일괄 생성·연결하거나 제외한다 (확정은 사용자).
@@ -53,7 +54,7 @@ export default function ErpAliasPendingPage() {
     const label = mode === 'apply'
       ? `선택 ${targets.length}건을 자동 판정대로 생성·연결합니다.`
       : `선택 ${targets.length}건을 거래처 관리 대상에서 제외합니다.`
-    if (!confirm(`${label}\n진행할까요?`)) return
+    if (!(await confirmDialog(`${label}\n진행할까요?`))) return
     setBusy(true)
     const actions = targets.map(r => mode === 'exclude'
       ? { aliasId: r.id, action: 'exclude' as const }

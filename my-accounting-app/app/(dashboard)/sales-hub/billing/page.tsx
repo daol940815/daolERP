@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 import { btnCls, chipCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Suggestion {
   vendor_id: string; vendor_name: string; entity_id: string; entity_name: string; entity_biz: string | null
   group_name: string; staff: string | null; reasons: string[]; caution: string | null
@@ -60,7 +61,7 @@ export default function BillingAssignPage() {
     if (!pickedRows.length) return
     const byEntity = new Map<string, string[]>()
     for (const r of pickedRows) byEntity.set(r.entity_id, [...(byEntity.get(r.entity_id) ?? []), r.vendor_id])
-    if (!confirm(`${pickedRows.length}곳의 청구처를 지정합니다.\n(${Array.from(byEntity.keys()).map(id => `${pickedRows.find(r => r.entity_id === id)?.entity_name} ${byEntity.get(id)!.length}곳`).join(' · ')})`)) return
+    if (!(await confirmDialog(`${pickedRows.length}곳의 청구처를 지정합니다.\n(${Array.from(byEntity.keys()).map(id => `${pickedRows.find(r => r.entity_id === id)?.entity_name} ${byEntity.get(id)!.length}곳`).join(' · ')})`))) return
     setBusy(true)
     let done = 0
     for (const [entityId, ids] of Array.from(byEntity.entries())) {
@@ -77,7 +78,7 @@ export default function BillingAssignPage() {
     setBusy(false); flash(ok ? `${s.vendor_name} — 자체 발행으로 확정(다시 추천하지 않음)` : (json.error ?? '실패')); if (ok) load()
   }
   const clearLink = async (l: Linked) => {
-    if (!confirm(`${l.vendor_name}의 청구처(${l.entity_name}) 지정을 해제할까요?\n해제하면 이 매출처가 직접 계산서를 받는 것으로 돌아가고, 다시 추천 목록에 나올 수 있습니다.`)) return
+    if (!(await confirmDialog(`${l.vendor_name}의 청구처(${l.entity_name}) 지정을 해제할까요?\n해제하면 이 매출처가 직접 계산서를 받는 것으로 돌아가고, 다시 추천 목록에 나올 수 있습니다.`))) return
     setBusy(true)
     const { ok, json } = await post({ action: 'clear', vendor_ids: [l.vendor_id] })
     setBusy(false); flash(ok ? '해제했습니다.' : (json.error ?? '실패')); if (ok) load()

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { KpiCard, KpiGrid, TableCard, btnCls, chipCls, fieldBox, tbl } from '@/components/ui/kit'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 키워드 관리 탭 — 통장 · 계산서 같은 모양 (2026-11-26, 서버 lib/keyword-admin.ts)
 type Tab = 'bank' | 'invoice'
 interface Kw { text: string; hits: number; dup_with: string[]; suspicious: string | null }
@@ -69,9 +70,9 @@ export default function KeywordTabView({ tab }: { tab: Tab }) {
     load()
     return true
   }
-  const remove = (v: V, k: Kw) => {
+  const remove = async (v: V, k: Kw) => {
     const extra = tab === 'invoice' ? ' 옛 이름 · 별칭 검색에서도 빠집니다.' : ''
-    if (!confirm(`"${k.text}"를 ${v.name} ${S.word}에서 뺍니다.\n이미 연결된 ${tab === 'bank' ? '통장 입금 · 매칭' : '계산서'}은 그대로이고, 앞으로의 추천 · 자동 연결에만 영향이 있습니다.${extra}`)) return
+    if (!(await confirmDialog(`"${k.text}"를 ${v.name} ${S.word}에서 뺍니다.\n이미 연결된 ${tab === 'bank' ? '통장 입금 · 매칭' : '계산서'}은 그대로이고, 앞으로의 추천 · 자동 연결에만 영향이 있습니다.${extra}`))) return
     patch(v, { remove: k.text })
   }
   const add = async (v: V) => {

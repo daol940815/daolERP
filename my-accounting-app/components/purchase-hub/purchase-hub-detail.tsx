@@ -11,6 +11,7 @@ import type { PurchaseHubPerms } from '@/components/purchase-hub/perms'
 import PoFormTab from '@/components/purchase-hub/po-form-tab'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매입처 관리 — 매입처 360° 상세(B) 공용 컴포넌트
 // 영업·주문 영역과 회계·재무 영역 양쪽에서 쓴다 (basePath·perms는 목록과 동일 의미).
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
@@ -132,7 +133,7 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
   const unlinkInvoices = async (links: { payment_id: string; invoice_id: string; issue_date: string; amount: number }[]) => {
     if (!links.length) return
     const list = links.map(l => `· ${l.issue_date} 계산서 ${won(l.amount)}원`).join('\n')
-    if (!window.confirm(`이 출금과 아래 계산서의 결제연결을 해제합니다.\n${list}\n\n계산서는 다시 '미지급'이 되고, 출금 자체와 거래처 지정은 바뀌지 않습니다. 계속할까요?`)) return
+    if (!(await confirmDialog(`이 출금과 아래 계산서의 결제연결을 해제합니다.\n${list}\n\n계산서는 다시 '미지급'이 되고, 출금 자체와 거래처 지정은 바뀌지 않습니다. 계속할까요?`))) return
     for (const l of links) {
       const res = await fetch(`/api/tax-invoices/${l.invoice_id}/payments`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paymentId: l.payment_id }) })
       if (!res.ok) { flash(res.status === 403 ? '계산서 연결 해제 실패 — 회계 · 재무 수정 권한이 필요합니다' : '계산서 연결 해제 실패'); load(); return }
@@ -141,11 +142,11 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
   }
   // 거래처 지정 해제 (오매칭 교정) — 통장 거래의 거래처만 비운다. 계산서 연결은 '계산서 연결 해제'로 따로 푼다
   const unlinkBankTx = async (txId: string, basis: string) => {
-    if (!window.confirm('이 통장 거래의 거래처 지정(이 매입처)을 해제합니다. 계산서 결제연결과 거래 자체는 바뀌지 않습니다. 계속할까요?')) return
+    if (!(await confirmDialog('이 통장 거래의 거래처 지정(이 매입처)을 해제합니다. 계산서 결제연결과 거래 자체는 바뀌지 않습니다. 계속할까요?'))) return
     const res = await fetch(`/api/transactions/${txId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vendor_id: null }) })
     if (!res.ok) { flash(res.status === 403 ? '거래처 지정 해제 실패 — 회계 · 재무 수정 권한이 필요합니다' : '거래처 지정 해제 실패'); return }
     const m = basis.match(/통장 키워드 "(.+)"/)
-    if (m && data && window.confirm(`통장 키워드 "${m[1]}"로 연결된 거래였습니다. 이 키워드도 지울까요? (지우지 않으면 다음 자동 매칭에서 다시 연결됩니다)`)) {
+    if (m && data && (await confirmDialog(`통장 키워드 "${m[1]}"로 연결된 거래였습니다. 이 키워드도 지울까요? (지우지 않으면 다음 자동 매칭에서 다시 연결됩니다)`))) {
       await saveKeywords('bank', data.keywords.bank.filter(k => k !== m[1]))
     } else { flash('거래처 지정 해제 완료'); load() }
   }
@@ -207,9 +208,9 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
   // 비활성화 — 실적이 있어 지울 수 없는 거래처를 정리하는 방법
   const toggleActive = async () => {
     const next = !(data?.vendor.is_active ?? true)
-    if (!window.confirm(next
+    if (!(await confirmDialog(next
       ? '이 매입처를 다시 활성화할까요?'
-      : '이 매입처를 비활성화할까요?\n기록은 그대로 남고, 신규 선택 목록에서만 빠집니다.')) return
+      : '이 매입처를 비활성화할까요?\n기록은 그대로 남고, 신규 선택 목록에서만 빠집니다.'))) return
     const { ok, json } = await patch({ is_active: next })
     flash(ok ? (next ? '활성화됨' : '비활성화됨') : (json.error ?? '변경 실패'))
     if (ok) load()
@@ -217,7 +218,7 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
 
   // 삭제 — 서버가 실적을 확인해 하나라도 있으면 거부한다 (비활성화 안내)
   const removeVendor = async () => {
-    if (!window.confirm('이 매입처를 삭제할까요?\n실적이 하나라도 있으면 삭제되지 않습니다. 되돌릴 수 없습니다.')) return
+    if (!(await confirmDialog('이 매입처를 삭제할까요?\n실적이 하나라도 있으면 삭제되지 않습니다. 되돌릴 수 없습니다.'))) return
     const res = await fetch(`/api/purchase-hub/${vendorId}`, { method: 'DELETE' })
     const json = await res.json().catch(() => ({}))
     if (!res.ok) { flash(json.error ?? '삭제 실패'); return }

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Member { id: string; name: string; count?: number; amount?: number; type?: string; biz_number?: string | null }
 interface Group { members: Member[] }
 interface Dups { alias_customer: Group[]; alias_purchase: Group[]; vendors: Group[] }
@@ -58,7 +59,7 @@ export default function VendorDedupPage() {
       }
       detail = `\n\n옮겨지는 것:\n${lines.join('\n')}`
     }
-    if (!confirm(`'${intoName}'을(를) 대표로 하여 ${others.length}건을 병합합니다.\n병합된 이름은 별칭으로 저장되어 이후 자동 인식됩니다.${detail}\n\n진행할까요?`)) return
+    if (!(await confirmDialog(`'${intoName}'을(를) 대표로 하여 ${others.length}건을 병합합니다.\n병합된 이름은 별칭으로 저장되어 이후 자동 인식됩니다.${detail}\n\n진행할까요?`))) return
     setBusy(key); setMsg(null)
     try {
       for (const m of others) {

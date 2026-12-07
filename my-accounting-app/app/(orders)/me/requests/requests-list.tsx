@@ -21,6 +21,7 @@ import { useNotifRefresh, requestNotifRefresh } from '@/lib/use-notif-refresh'
 import { HELP_QUESTION_PREFIX, HELP_PERMISSION_PREFIX } from '@/lib/help-registry'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 type Filter = 'all' | 'unread' | 'active' | 'due_today' | 'overdue' | 'reported' | 'rejected' | 'open'
 // 개인 · 공용(담당자 1명 / 여러 명)은 KPI 필터와 함께 걸 수 있게 따로 둔다 (2026-11-18 — 알림 '공용 요청 마감 지남' = 공용 + 마감 지남)
 type Kind = '' | 'personal' | 'shared'
@@ -88,11 +89,11 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
     load(); requestNotifRefresh()
   }
   const reject = async (r: WrRow) => { const reason = await prompt.ask({ title: '반려 사유', detail: r.title, required: true, danger: true, confirmLabel: '반려하기' }); if (reason) act(r.id, 'reject', reason) }
-  const cancel = (r: WrRow) => { if (window.confirm(`'${r.title}' 요청을 취소할까요?`)) act(r.id, 'cancel') }
-  const complete = (r: WrRow) => {
+  const cancel = async (r: WrRow) => { if (await confirmDialog(`'${r.title}' 요청을 취소할까요?`)) act(r.id, 'cancel') }
+  const complete = async (r: WrRow) => {
     const pending = r.assignees.filter(a => a.status === 'accepted' || a.status === 'in_progress' || a.status === 'invited').length
     const warn = r.assign_mode === 'all' && pending ? `\n아직 보고하지 않은 담당자 ${pending}명에게는 "요청자가 완료 처리함"으로 닫힙니다.` : ''
-    if (window.confirm(`'${r.title}' 요청을 완료로 확정할까요?${warn}`)) act(r.id, 'complete')
+    if (await confirmDialog(`'${r.title}' 요청을 완료로 확정할까요?${warn}`)) act(r.id, 'complete')
   }
   const report = async (r: WrRow) => { const memo = await prompt.ask({ title: '처리 완료 보고 — 결과 메모', detail: r.title, confirmLabel: '보고하기', placeholder: '무엇을 했는지 · 결과는 어디에 있는지' }); if (memo !== null) act(r.id, 'report', memo || undefined) }
 

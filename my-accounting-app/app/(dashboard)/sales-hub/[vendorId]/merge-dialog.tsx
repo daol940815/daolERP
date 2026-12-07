@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 상세 › 다른 매출처와 합치기 (2026-11-16 사용자 승인, 시안 docs/mockups/매출처_합치기_시안.html)
 // 1) 대상 검색 · 남길 쪽 선택 → 2) 미리보기(건수 · 경고 · 막는 이유) → 3) 실행 → 같은 이름 담당자 합치기 안내
 // 취소는 남은 매출처 상세 › 병합 이력(merge-history.tsx, 119).
@@ -56,7 +57,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
   }
   const run = async () => {
     if (!pv) return
-    if (!confirm(`'${pv.from.name}'을(를) '${pv.into.name}'(으)로 합칩니다.\n흡수된 쪽은 "병합됨"이 되고 이름은 별칭으로 남습니다. 진행할까요?`)) return
+    if (!(await confirmDialog(`'${pv.from.name}'을(를) '${pv.into.name}'(으)로 합칩니다.\n흡수된 쪽은 "병합됨"이 되고 이름은 별칭으로 남습니다. 진행할까요?`))) return
     setBusy(true); setMsg(null)
     const res = await fetch('/api/vendor-hub/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -71,7 +72,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
   const mergePeople = async (name: string, ids: string[]) => {
     const keep = keepers[name]
     if (!keep) return
-    if (!confirm(`${name} 님 ${ids.length}건을 한 사람으로 합칩니다. 같은 분이 맞나요?`)) return
+    if (!(await confirmDialog(`${name} 님 ${ids.length}건을 한 사람으로 합칩니다. 같은 분이 맞나요?`))) return
     setBusy(true); setMsg(null)
     for (const id of ids.filter(i => i !== keep)) {
       const res = await fetch('/api/contact-manager', {

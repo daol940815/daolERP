@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 상세 — 은행연합회 점포 정보 (121, 2026-11-23 · 시안 docs/mockups/은행점포_목록_시안.html 4번)
 //  - 연결된 점포가 있으면 점포명 · 주소 · 전화(기준월)
 //  - 은행 매출처인데 연결이 없으면 "점포 목록에 없음" + 비슷한 미연결 점포로 연결 / "점포 아님"(본점 부서 · 팀 · 모임) 표시
@@ -36,7 +37,7 @@ export function BankBranchCard({ vendorId }: { vendorId: string }) {
         {b.address && <span>· {b.address}</span>}
         {b.phone && <span>· {b.phone}</span>}
         {canEdit && (
-          <button disabled={busy} onClick={() => { if (confirm('이 매출처와 점포의 연결을 풉니다. 매출처 · 주문은 그대로입니다. 진행할까요?')) post({ action: 'unlink', branch_id: b.id }) }}
+          <button disabled={busy} onClick={async () => { if (await confirmDialog('이 매출처와 점포의 연결을 풉니다. 매출처 · 주문은 그대로입니다. 진행할까요?')) post({ action: 'unlink', branch_id: b.id }) }}
             className="text-xs text-slate-500 hover:text-red-600 underline">연결 풀기</button>
         )}
       </div>

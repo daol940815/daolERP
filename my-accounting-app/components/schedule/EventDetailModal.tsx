@@ -10,6 +10,7 @@ import { Badge, Button, Field, Input, Select } from '@/components/ui/kit'
 import { requestNotifRefresh } from '@/lib/use-notif-refresh'
 import { EVENT_CATEGORY_LABEL, VISIBILITY_LABEL, eventWhen, type EventView } from '@/lib/schedule-events'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Detail {
   event: EventView
   notices: { slot: string; key: string; at: string; people: number; delivered: number; label: string }[]
@@ -64,7 +65,7 @@ export default function EventDetailModal({ id, onClose, onChanged, onEdit }: {
     if (await post({ action: 'cancel', id, reason: r })) { setCancelOpen(false); load() }
   }
   const doDelete = async () => {
-    if (!window.confirm('이 일정을 삭제할까요? 되돌릴 수 없습니다.\n(잘못 넣은 일정만 삭제하세요 — 약속이 바뀐 것이면 "일정 취소")')) return
+    if (!(await confirmDialog('이 일정을 삭제할까요? 되돌릴 수 없습니다.\n(잘못 넣은 일정만 삭제하세요 — 약속이 바뀐 것이면 "일정 취소")'))) return
     if (await post({ action: 'delete', id })) onClose()
   }
 

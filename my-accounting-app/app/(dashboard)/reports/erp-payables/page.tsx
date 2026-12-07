@@ -6,6 +6,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Vendor { id: string; name: string }
 
 const won = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('ko-KR')}원`
@@ -90,7 +91,7 @@ export default function ErpPayablesPage() {
 
     let usePrepay = false
     if (row.payment_term === 'advance' || row.prepay_balance > 0) {
-      usePrepay = window.confirm(`선입금 잔액(${won(row.prepay_balance)})에서 차감 처리할까요?\n[확인]=선입금 차감 / [취소]=일반 결제`)
+      usePrepay = (await confirmDialog(`선입금 잔액(${won(row.prepay_balance)})에서 차감 처리할까요?\n[확인]=선입금 차감 / [취소]=일반 결제`))
     }
 
     const res = await fetch('/api/erp-settlements', {
@@ -111,7 +112,7 @@ export default function ErpPayablesPage() {
   }
 
   const handleUnpay = async (row: ErpPayableRow) => {
-    if (!window.confirm(`${row.erp_name} / ${row.settlement_month} 정산을 미결제로 되돌리시겠습니까?\n선입금 차감 내역도 함께 취소됩니다.`)) return
+    if (!(await confirmDialog(`${row.erp_name} / ${row.settlement_month} 정산을 미결제로 되돌리시겠습니까?\n선입금 차감 내역도 함께 취소됩니다.`))) return
     const res = await fetch('/api/erp-settlements', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

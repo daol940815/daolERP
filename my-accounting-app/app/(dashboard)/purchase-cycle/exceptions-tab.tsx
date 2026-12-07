@@ -7,6 +7,7 @@ import { ReviewBadge, type ReviewInfo } from './review-badge'
 import { won } from '@/lib/purchase-cycle-status'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 type CycleStatus = '완료' | '계산서 대기' | '지급 대기' | '금액 차이' | '과다 지급' | '경비성'
 type Severity = '정상 대기' | '주의' | '확인 필요'
 
@@ -72,7 +73,7 @@ export default function ExceptionsTab({ vendorId, basePath, canEdit = true }: { 
 
   // 1:1 정확 일치 자동매칭 (기존 세금계산서 자동매칭 재사용 — 확실한 것만 조용히 연결)
   const runAutoMatch = async () => {
-    if (!window.confirm('매입 세금계산서 전체에 대해 금액·거래처가 정확히 일치하는 통장 출금을 자동 연결합니다.')) return
+    if (!(await confirmDialog('매입 세금계산서 전체에 대해 금액·거래처가 정확히 일치하는 통장 출금을 자동 연결합니다.'))) return
     setAutoMatching(true)
     const res = await fetch('/api/tax-invoices/auto-match', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

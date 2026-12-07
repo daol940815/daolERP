@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { requestNotifRefresh } from '@/lib/use-notif-refresh'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 완료 회신 카드 (515, 2026-11-05 사용자 확정 — 시안 docs/mockups/완료회신_시안.html A)
 // 주문 · 발주를 처리한 직원이 요청자 · 상담자에게 결과를 회신한다. 회신해야 완료.
 //  - 처리 결과 요약은 주문 · 발주서에서 화면 표시 시 계산 (저장 안 함)
@@ -60,7 +61,7 @@ export default function ReplyCard({ orderId, reply, summary, onSaved }: {
       return
     }
     if (result !== 'unable' && unsent.length
-      && !window.confirm(`아직 발송 안 된 발주서가 ${unsent.length}건 있습니다 (${unsent.map(p => p.vendor_name).join(', ')}). 그래도 회신할까요?`)) return
+      && !(await confirmDialog(`아직 발송 안 된 발주서가 ${unsent.length}건 있습니다 (${unsent.map(p => p.vendor_name).join(', ')}). 그래도 회신할까요?`))) return
     setBusy(true)
     const res = await fetch(`/api/orders-portal/orders/${orderId}/reply`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -11,6 +11,7 @@ import { WR_TAG_COLORS, tagDotCls, type WrTag } from '@/lib/work-requests'
 import { TagChip } from '@/components/work-requests/tag-chip'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Resp { tags: WrTag[]; ready: boolean; can_manage: boolean; active_max: number; usage?: Record<string, number>; error?: string }
 const splitKw = (v: string) => Array.from(new Set(v.split(',').map(x => x.trim()).filter(Boolean)))
 
@@ -65,14 +66,14 @@ export default function TagManagePage() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form.label.trim()) { flash('태그 이름을 입력하세요.'); return }
-    if (similarNew.length && !window.confirm(`비슷한 태그가 있습니다: ${similarNew.map(x => `${x.tag.label}(${x.why})`).join(', ')}\n같은 뜻이면 통계가 갈라집니다. 그래도 추가할까요?`)) return
+    if (similarNew.length && !(await confirmDialog(`비슷한 태그가 있습니다: ${similarNew.map(x => `${x.tag.label}(${x.why})`).join(', ')}\n같은 뜻이면 통계가 갈라집니다. 그래도 추가할까요?`))) return
     if (await send('POST', { label: form.label.trim(), keywords: splitKw(form.keywords), color: form.color })) setForm({ label: '', keywords: '', color: 'pink' })
   }
   const saveEdit = async () => {
     if (!edit) return
     if (await send('PATCH', { id: edit.id, label: edit.label.trim(), keywords: splitKw(edit.keywords), color: edit.color })) setEdit(null)
   }
-  const hide = (t: WrTag) => { if (window.confirm(`'${t.label}' 태그를 숨길까요?\n새 요청에서는 고를 수 없게 되고, 과거 요청과 통계에는 그대로 남습니다.`)) send('PATCH', { id: t.id, active: false }) }
+  const hide = async (t: WrTag) => { if (await confirmDialog(`'${t.label}' 태그를 숨길까요?\n새 요청에서는 고를 수 없게 되고, 과거 요청과 통계에는 그대로 남습니다.`)) send('PATCH', { id: t.id, active: false }) }
 
   const back = <Link href="/me/requests" className="text-sm text-slate-600 hover:text-slate-900">← 업무 요청</Link>
   if (err) return <div className="max-w-5xl mx-auto">{back}<div className="mt-3 px-4 py-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">{err}</div></div>

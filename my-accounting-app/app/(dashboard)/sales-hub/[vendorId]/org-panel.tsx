@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 하위 조직 · 위치 (120, 2026-11-20 사용자 승인 — 시안 docs/mockups/매출처_하위조직_시안.html)
 //  - OrgHeader: 경로(업체 › 상위들 › 이 조직) · 위치 배지 · 상위 조직/위치 변경 · 하위 조직 추가 · 집계 범위(이 조직만 / 하위 포함)
 //  - OrgTab: 하위 조직 트리(숫자 포함) · 새 하위 조직 등록 · 기존 매출처 편입 · 하위에서 빼기 · 변경 이력
@@ -167,7 +168,7 @@ export function OrgTab({ org, onEdit, onChanged }: {
 }) {
   const [busy, setBusy] = useState(false)
   const detach = async (r: OrgRow) => {
-    if (!confirm(`'${r.name}'을(를) 하위 조직에서 뺍니다(업체 바로 아래로). 주문 · 담당자는 그대로입니다. 진행할까요?`)) return
+    if (!(await confirmDialog(`'${r.name}'을(를) 하위 조직에서 뺍니다(업체 바로 아래로). 주문 · 담당자는 그대로입니다. 진행할까요?`))) return
     setBusy(true)
     const res = await fetch('/api/vendor-hub/org', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'set', vendor_id: r.id, parent_id: null }) })
     const j = await res.json().catch(() => ({}))

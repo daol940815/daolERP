@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 수금 후보 모달 (매출 사이클 — 후보는 시스템, 확정은 사용자)
 // 매입 지급후보 모달과 동일한 구조: 금액이 정확히 맞는 조합만 제시한다.
 
@@ -57,7 +58,7 @@ export default function CollectionModal({ vendorId, vendorName, from, onClose, o
     const targets = groups.filter((_, i) => checked.has(i))
     if (!targets.length) { setError('선택된 조합이 없습니다.'); return }
     const amount = targets.reduce((s, g) => s + g.amount, 0)
-    if (!confirm(`${targets.length}개 조합(${won(amount)})을 수금 확정합니다.\n(연결은 언제든 해제할 수 있습니다)`)) return
+    if (!(await confirmDialog(`${targets.length}개 조합(${won(amount)})을 수금 확정합니다.\n(연결은 언제든 해제할 수 있습니다)`))) return
     setApplying(true)
     setError(null)
     const res = await fetch('/api/sales-cycle/collection-candidates', {

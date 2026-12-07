@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Account {
   id: string
   code: string
@@ -230,7 +231,7 @@ export default function AccountsPage() {
   }
 
   const handleDelete = async (account: Account) => {
-    if (!window.confirm(`'${account.name}' 계정을 삭제하시겠습니까?`)) return
+    if (!(await confirmDialog(`'${account.name}' 계정을 삭제하시겠습니까?`))) return
     const res = await fetch(`/api/accounts/${account.id}`, { method: 'DELETE' })
     if (res.ok) {
       setAccounts(prev => prev.filter(a => a.id !== account.id))

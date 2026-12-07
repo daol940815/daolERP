@@ -9,6 +9,7 @@ import { useReasonDialog } from '@/components/payments/ReasonDialog'
 import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/payments/ReasonPicker'
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 // 이전 처리분 (1309)
@@ -152,7 +153,7 @@ function ErpMatchingContent() {
     if (!list.length) return
     const withRec = list.filter(d => d.recommend)
     if (withRec.length) {
-      const keep = window.confirm(`추천 주문이 있는 입금 ${withRec.length}건이 포함돼 있습니다.\n추천이 있다는 것은 주문에 붙여야 할 돈일 수 있습니다.\n\n[확인] 함께 이전 처리분으로 표시 / [취소] 추천 있는 줄은 빼고 표시`)
+      const keep = await confirmDialog(`추천 주문이 있는 입금 ${withRec.length}건이 포함돼 있습니다.\n추천이 있다는 것은 주문에 붙여야 할 돈일 수 있습니다.\n\n[확인] 함께 이전 처리분으로 표시 / [취소] 추천 있는 줄은 빼고 표시`)
       if (!keep) list = list.filter(d => !d.recommend)
       if (!list.length) return
     }
@@ -191,9 +192,9 @@ function ErpMatchingContent() {
     const targets = list.filter(d => d.recommend)
     if (!targets.length) return
     const sum = targets.reduce((x, d) => x + d.remaining, 0)
-    if (!window.confirm(targets.length === 1
+    if (!(await confirmDialog(targets.length === 1
       ? `${targets[0].vendor_name} 입금 ${won(targets[0].remaining)}을(를) 주문 ${targets[0].recommend!.order_no}에 붙여 확정할까요?`
-      : `추천 ${targets.length}건(${won(sum)})을 추천된 주문에 붙여 확정할까요?`)) return
+      : `추천 ${targets.length}건(${won(sum)})을 추천된 주문에 붙여 확정할까요?`))) return
     setWorking(true)
     let ok = 0; let fail = ''
     for (const d of targets) {

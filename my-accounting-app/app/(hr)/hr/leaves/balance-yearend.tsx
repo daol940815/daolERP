@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { fetchBalance, fmt, type BalanceRes, type RecommendRow } from './balance-types'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 연차 내역 › 연차 관리 › 연말 · 연초 정리 — 그해 기본 연차와 지난해 보상 잔여(이월)를 추천하고, 체크한 행만 부여로 확정한다.
 // 시스템은 추천만, 확정은 인사 · 총무(CLAUDE.md 원칙). 이미 기본 · 이월이 있는 직원은 기본 체크를 끈다(두 번 확정 방지).
 // 규칙: 1월 1일 기준 근속 n년 → 15 + (n-1)/2 내림(최대 25), 1년 미만은 그해 돌아오는 입사 월마다 1일.
@@ -41,7 +42,7 @@ export default function YearEndTab() {
       carry_days: Number(edits[x.employee_id].carry) || null, rule: x.rule,
     }))
     if (!items.length) { setMsg('확정할 직원을 체크하세요.'); return }
-    if (!window.confirm(`${year}년 연차를 ${items.length}명에게 부여합니다. 진행할까요?`)) return
+    if (!(await confirmDialog(`${year}년 연차를 ${items.length}명에게 부여합니다. 진행할까요?`))) return
     setBusy(true)
     const res = await fetch('/api/attendance/balance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recommend_confirm', year, items }) })
     const json = await res.json().catch(() => ({}))

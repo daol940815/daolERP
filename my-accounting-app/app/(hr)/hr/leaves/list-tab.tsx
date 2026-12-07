@@ -16,6 +16,7 @@ import { requestNotifRefresh, useNotifRefresh } from '@/lib/use-notif-refresh'
 
 import { btnCls, chipCls } from '@/components/ui/kit'
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 연차 내역 › 휴가 목록 탭 (2026-11-04 — 승인 대기 · 처리 내역을 한 목록으로 통합, 3단계 결재 · 전결)
 // 2026-11-30 연차 내역으로 통합: 제목 · 휴가 신청 · 대리 등록 버튼은 leave-records.tsx(화면 틀), 이 탭 위에 내 연차 줄.
 // 전 직원이 본다. 처리 버튼은 서버가 행마다 내려주는 actions 대로만 보인다(실제 차단은 API).
@@ -145,13 +146,13 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
 
   const who = (r: Row) => `${r.employee?.name ?? ''} ${LEAVE_TYPE_LABEL[r.leave_type]} (${leavePeriodText(r, r.days)})`
 
-  const approve = (r: Row) => {
+  const approve = async (r: Row) => {
     const s = r.current_step
     const lv = data?.myLevel
     // 상위 결재 — 처리자 단계까지 한 번에 통과한다는 것을 알린다
     const span = data?.stepsReady && s && lv && lv > s ? STEPS.filter(x => x >= s && x <= lv && !r.steps.some(y => y.step === x)) : []
     const text = span.length > 1 ? `${span.join(' · ')}차를 함께 승인합니다.` : '승인합니다.'
-    if (!window.confirm(`${who(r)}\n${text}`)) return
+    if (!(await confirmDialog(`${who(r)}\n${text}`))) return
     post({ action: 'approve', id: r.id }, '승인했습니다.')
   }
   const proxy = async (r: Row) => {
@@ -164,8 +165,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
     if (note === null) return
     post({ action: 'reject', id: r.id, note: note.trim() }, '반려했습니다.')
   }
-  const cancel = (r: Row) => {
-    if (!window.confirm(`${who(r)}\n이 휴가 신청을 취소할까요?`)) return
+  const cancel = async (r: Row) => {
+    if (!(await confirmDialog(`${who(r)}\n이 휴가 신청을 취소할까요?`))) return
     post({ action: 'cancel', id: r.id }, '신청을 취소했습니다.')
   }
   const cancelApproved = async (r: Row) => {
@@ -181,8 +182,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
     if (note === null) return
     post({ action: 'cancel_request', id: r.id, note: note.trim() }, '취소를 요청했습니다. 인사 · 총무가 확인하면 휴가가 취소됩니다.')
   }
-  const withdrawCancelRequest = (r: Row) => {
-    if (!window.confirm(`${who(r)}\n취소 요청을 철회할까요? 휴가는 그대로 승인 상태로 남습니다.`)) return
+  const withdrawCancelRequest = async (r: Row) => {
+    if (!(await confirmDialog(`${who(r)}\n취소 요청을 철회할까요? 휴가는 그대로 승인 상태로 남습니다.`))) return
     post({ action: 'cancel_request_withdraw', id: r.id }, '취소 요청을 철회했습니다.')
   }
   const rejectCancelRequest = async (r: Row) => {

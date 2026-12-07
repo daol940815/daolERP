@@ -5,6 +5,7 @@ import { Badge, Button, Field, Input, Select, btnCls, cardCls, tbl } from '@/com
 import { Modal } from '@/components/ui/modal'
 import CardRegisterDialog, { fmtCardExpiry as fmtExpiry, registerDoneText } from './card-register-dialog'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 결제 · 계산서 정보 — 고객 카드 목록 + 계산서 이메일 (122, 2026-12-04 사용자 결정 · 시안 docs/mockups/카드_이메일_재정립_시안.html)
 //  - 매출처 상세: 지점 카드 + 이 지점 고객의 개인 카드 + 지금까지 쌓인 가려진 번호(전체 번호 없음) · 계산서 이메일
 //  - 고객(담당자) 상세: 그 고객의 개인 카드
@@ -86,14 +87,14 @@ export default function CardPanel(props: Props) {
   }
   const toggleActive = async (c: CardRow) => {
     if (!c.id) return
-    if (c.is_active && !window.confirm('이 카드를 사용 중지할까요?\n드롭다운 목록에서 빠지고 카드매출 자동 연결도 멈춥니다. 기록은 남고, 언제든 다시 사용으로 돌릴 수 있습니다.')) return
+    if (c.is_active && !(await confirmDialog('이 카드를 사용 중지할까요?\n드롭다운 목록에서 빠지고 카드매출 자동 연결도 멈춥니다. 기록은 남고, 언제든 다시 사용으로 돌릴 수 있습니다.'))) return
     const r = await post({ action: 'set_active', id: c.id, active: !c.is_active })
     if (!r.ok) { setErr(String(r.json.error ?? '실패')); return }
     load()
   }
   const removeVirtual = async (c: CardRow) => {
     if (props.mode !== 'vendor' || !c.vkey) return
-    if (!window.confirm('이 번호를 카드매출 자동 연결 목록에서 뺄까요?\n이미 이 매출처에 연결된 카드매출은 그대로 두고, 앞으로 올라오는 카드매출만 자동으로 연결하지 않습니다.')) return
+    if (!(await confirmDialog('이 번호를 카드매출 자동 연결 목록에서 뺄까요?\n이미 이 매출처에 연결된 카드매출은 그대로 두고, 앞으로 올라오는 카드매출만 자동으로 연결하지 않습니다.'))) return
     const r = await post({ action: 'remove_virtual', vendor_id: props.vendorId, vkey: c.vkey })
     if (!r.ok) { setErr(String(r.json.error ?? '실패')); return }
     load()

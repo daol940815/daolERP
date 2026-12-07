@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RosterItemCandidate, RosterRowInput } from '@/lib/delivery-roster'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 개별 배송 명단 카드 (707, 2026-11-09 사용자 확정 — 시안 docs/mockups/개별배송명단_시안.html v2.2)
 //  - 폼에는 요약(KPI · 미리보기 3행)만, 행 편집은 "명단 열기" 전용 패널(드로어 · 문제 필터 · 검색 · 50행 페이지)
 //  - 표준 양식 엑셀만 업로드(헤더 고정) · 재업로드 = 교체 · 원본 파일 보관 · 다운로드 기록
@@ -101,8 +102,8 @@ export default function RosterCard({ consultationId, orderId, applies, isNew, di
   useEffect(() => { setPage(0) }, [filter, search])
 
   const openPanel = (f: Filter = 'all') => { setFilter(f); setSearch(''); setOpen(true) }
-  const closePanel = () => {
-    if (dirtyCount && !window.confirm('저장하지 않은 수정이 있습니다. 닫으면 사라집니다. 닫을까요?')) return
+  const closePanel = async () => {
+    if (dirtyCount && !(await confirmDialog('저장하지 않은 수정이 있습니다. 닫으면 사라집니다. 닫을까요?'))) return
     setOpen(false); setApplyHint(null)
     if (dirtyCount) load()
   }
@@ -136,8 +137,8 @@ export default function RosterCard({ consultationId, orderId, applies, isNew, di
     setFilter('all'); setSearch('')
     setPage(Math.floor(rows.length / PAGE))
   }
-  const removeRow = (row: Row) => {
-    if (!window.confirm(`${row.seq}번 행(${row.recipient_name ?? '수령인 없음'})을 삭제할까요?`)) return
+  const removeRow = async (row: Row) => {
+    if (!(await confirmDialog(`${row.seq}번 행(${row.recipient_name ?? '수령인 없음'})을 삭제할까요?`))) return
     setRows(rs => rs.filter(r => r._key !== row._key))
     if (row.id) setDeleted(d => [...d, row.id as string])
   }
@@ -166,7 +167,7 @@ export default function RosterCard({ consultationId, orderId, applies, isNew, di
 
   const upload = async (file: File) => {
     if (!key) return
-    if (roster && !window.confirm(`기존 명단(${rows.length}행)을 이 파일로 교체합니다. 직접 고친 내용도 사라집니다. 계속할까요?`)) return
+    if (roster && !(await confirmDialog(`기존 명단(${rows.length}행)을 이 파일로 교체합니다. 직접 고친 내용도 사라집니다. 계속할까요?`))) return
     setBusy(true); setNotice(null)
     try {
       const fd = new FormData()
@@ -187,7 +188,7 @@ export default function RosterCard({ consultationId, orderId, applies, isNew, di
 
   const removeRoster = async () => {
     if (!roster) return
-    if (!window.confirm(`배송명단 ${rows.length}행을 전부 삭제합니다(원본 파일 포함). 계속할까요?`)) return
+    if (!(await confirmDialog(`배송명단 ${rows.length}행을 전부 삭제합니다(원본 파일 포함). 계속할까요?`))) return
     setBusy(true)
     try {
       const res = await fetch(`/api/orders-portal/rosters/${roster.id}`, { method: 'DELETE' })

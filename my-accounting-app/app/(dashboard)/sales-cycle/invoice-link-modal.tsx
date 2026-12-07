@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BillingAskDialog, saveInvoiceLinks, type BillingAsk, type InvoiceLink } from './billing-ask'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 주문 ↔ 계산서 연결 모달 (매출 사이클)
 // - 추천 조합: 금액이 정확히 맞는 조합 제시 (후보는 시스템, 확정은 사용자)
 // - 직접 연결: 미연결 주문과 미배분 계산서를 나란히 놓고 사용자가 직접 골라 연결
@@ -216,7 +217,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
   }, [orders, invoices, selOrders, selInvoices, recordAmount])
 
   const postLinks = async (links: InvoiceLink[], confirmMsg: string | null, setBillingTo?: string) => {
-    if (confirmMsg && !confirm(confirmMsg)) return
+    if (confirmMsg && !(await confirmDialog(confirmMsg))) return
     setApplying(true)
     setError(null)
     setNotice(null)

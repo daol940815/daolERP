@@ -11,6 +11,7 @@ import ReceiptMatchModal from '@/components/cash-receipts/ReceiptMatchModal'
 import type { CashReceiptPayment } from '@/types/cash-receipt'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 425: 매출 발행 건의 입금 확인 상태
 const PAY_META: Record<string, { label: string; cls: string }> = {
   unmatched: { label: '미확인', cls: 'bg-amber-100 text-amber-800' },
@@ -104,7 +105,7 @@ export default function CashReceiptsPage() {
 
   const handleBulkDelete = async () => {
     if (!selected.size) return
-    if (!window.confirm(`선택한 ${selected.size}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`)) return
+    if (!(await confirmDialog(`선택한 ${selected.size}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`))) return
     setDeleting(true)
     const res  = await fetch('/api/cash-receipts', {
       method: 'DELETE',
