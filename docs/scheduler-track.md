@@ -156,3 +156,10 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - `/api/schedule/events` POST create 가 `project_id` 를 받으면 그 프로젝트 참여자 · 마스터만 허용, 상세 GET 응답에 `project`. `CalendarView` · `EventFormModal` 에 `project` prop(선택).
 - `EVENT_COLS` 는 그대로(1601 미적용 대비).
 - 2026-12-04: 프로젝트 일정 탭 캘린더는 회사 일정을 함께 보여 준다(회계 관련 · 생일 제외, 다른 직원 휴가는 '휴가'로만). `ScheduleEvent.project` · `CalendarView` 칩 "이 프로젝트 일정만". 세부는 docs/project-track.md.
+
+## 2026-12-07 내 일정 → 내 대시보드 › 일정 탭 (내 대시보드 트랙에서 작업 — docs/my-dashboard-track.md)
+
+- `/me/schedule` 은 `/me?tab=schedule` 로 리다이렉트(?event · ?tab=events → ?view=list 보존). 일정 알림 URL `eventUrl` 도 새 주소.
+- 동료 휴가: `/api/me/schedule` 에 새 종류 `peer_leave`(승인분 · 본인 제외 · 이름 + '휴가', 종류 · 일수 · 사유 · 링크 없음, 아르바이트에게는 안 실음) — 사용자 결정(b). 칩 '동료 휴가' 기본 켜짐.
+- '내 일정만' 칩은 켜 둔 상태를 기억(CalendarView localStorage `daol:cal-mine-only:<api>`, 사용자 결정).
+- 참고: 프로젝트 일정 탭은 참여 인원의 승인 대기 휴가도 '승인 대기'로 보여 준다 — 내 일정(승인분만)과 기준이 다름. 맞출지는 미결.

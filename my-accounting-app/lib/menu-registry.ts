@@ -23,6 +23,9 @@ export interface MenuItem {
   requires?: GroupKey
   // 아르바이트(employment_type=parttime)에게 숨기고 주소 접근도 막는 항목 (2026-11-30 휴가 목록 → 연차 내역)
   noParttime?: boolean
+  // 전 직원 휴가를 보는 권한자에게만 보이는 항목 (2026-12-07, lib/leave-visibility.ts isLeaveViewer — 연차 내역).
+  // 숨기기만 한다 — 화면(/hr/leaves)이 권한 없는 직원을 내 대시보드 › 내 연차 탭으로 보내고, API 가 따로 막는다.
+  leaveViewer?: boolean
 }
 
 // 그룹 소속 영역. 'all' = 모든 영역 사이드바에 나오는 공통 그룹(내 업무 — 2026-10-01: 회계·재무·인사·총무만 보는
@@ -40,19 +43,20 @@ export interface MenuGroup {
 export const MENU: MenuGroup[] = [
   // ── 영업 · 주문 ─────────────────────────────────────
   { key: 'my', area: 'all', label: '내 업무', items: [
+    // 2026-12-07 메뉴 정리(사용자 결정, 시안 docs/mockups/내업무_메뉴정리_대시보드탭_시안.html) — 10개 → 4개(권한자 5개)
+    //  내 대시보드 = 탭 [요약 | 일정 | 근태 | 내 연차] — 옛 내 일정(/me/schedule) · 근태(/hr/attendance)는 리다이렉트
+    //  일지 = 탭 [업무일지 | 영업일지] — 옛 /me/worklog · /me/journal 은 리다이렉트
+    //  내 정보(/me/profile)는 사이드바 위 내 이름을 눌러 연다 · 도움말(/me/help)은 '이 화면 도움말' 창의 전체 목록에서 연다
+    //  (두 화면 모두 그대로 있고 메뉴에서만 빠짐 — 소속은 EXTRA_PATH_OWNERS 의 /me)
     { label: '내 대시보드', href: '/me', exact: true },
-    { label: '업무 요청', href: '/me/requests' },
-    { label: '내 일정', href: '/me/schedule' },   // 직접 등록 일정 + 회사 일정 + 내 휴가 (스케줄러 1500, 2026-11-30)   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
+    { label: '업무 요청', href: '/me/requests' },   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
     { label: '프로젝트 내역', href: '/me/projects' },   // 행사 등 주문이 아닌 일 — 원본 연결로 돈 합산 · 진행 기록 · 이전 회차 (1600, 2026-12-03)
-    { label: '내 정보', href: '/me/profile' },   // 기본 정보 / 계정(비밀번호) / 내 업무 요약 / 알림 설정 (2026-10-01 · 2026-11-03)
-    { label: '도움말', href: '/me/help' },   // 전체 도움말 목록 + 질문하기 (도움말 트랙, 2026-11-03). 화면별 패널은 AreaShell 의 HelpLauncher
     // '내 고객'(/sales-hub?mine=1) 메뉴는 2026-12-03 폐지 — 매출처 관리와 같은 화면인데 이름이 달라 헷갈림(사용자 결정).
     // 내 대시보드 '담당 지점' · '담당 고객' 카드가 매출처 관리(지점 · 고객)을 담당직원 = 나로 걸어서 연다. 옛 주소는 같은 필터로 열린다.
-    { label: '영업일지', href: '/me/journal' },
-    { label: '업무일지', href: '/me/worklog' },
-    { label: '근태', href: '/hr/attendance' },   // 출퇴근 체크 + 월별 기록 (2026-11-30 근태 · 휴가에서 휴가 분리)
-    // 연차 내역 = 휴가 목록(전 직원 휴가 + 3단계 결재 · 휴가 신청) | 연차 관리(인사 · 총무 조회 권한자만) 탭 (2026-11-30 통합)
-    { label: '연차 내역', href: '/hr/leaves', noParttime: true },
+    { label: '일지', href: '/me/logs' },
+    // 연차 내역 = 휴가 목록(전 직원 휴가 + 3단계 결재) | 연차 관리(인사 · 총무 조회 권한자만) 탭 (2026-11-30 통합).
+    // 2026-12-07: 권한자(인사 · 총무 조회 · 휴가 결재자 · 마스터)에게만 — 그 밖의 직원은 내 대시보드 › 내 연차 탭
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },
   ]},
   { key: 'customers', area: 'sales', label: '거래처 관리', items: [
     // 고객 관리(거래처 담당자, /sales-hub/contacts)는 매출처 관리 안의 [지점 기준|고객 기준] 토글로 진입
@@ -122,7 +126,7 @@ export const MENU: MenuGroup[] = [
   { key: 'hr', area: 'hr', label: '인사 · 총무', items: [
     { label: '계정 관리', href: '/employees' },   // 2026-12-01 '직원 · 계정 · 권한'에서 이름 변경
     { label: '근태 현황', href: '/hr/admin' },
-    { label: '연차 내역', href: '/hr/leaves', noParttime: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
     { label: '스케줄', href: '/hr/schedule' },
   ]},
 

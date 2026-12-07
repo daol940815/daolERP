@@ -72,7 +72,7 @@ export default function TeamWorklogClient() {
           <h1 className="text-2xl font-bold text-slate-900">팀 업무 현황</h1>
           <p className="mt-0.5 text-sm text-slate-700">직원별 업무 건수 집계입니다. 이름을 누르면 해당 직원 업무일지로 이동합니다.</p>
         </div>
-        <Link href="/me/worklog"
+        <Link href="/me/logs"
           className={btnCls('secondary', 'md')}>
           내 업무일지
         </Link>
@@ -125,7 +125,7 @@ export default function TeamWorklogClient() {
                 {data.rows.map(r => (
                   <tr key={r.employee_id} className={`border-t border-slate-200 hover:bg-slate-50 ${r.total === 0 ? 'text-slate-500' : ''}`}>
                     <td className="px-3.5 py-2.5">
-                      <Link href={`/me/worklog?employee=${r.employee_id}`} className="text-slate-900 hover:underline font-medium">
+                      <Link href={`/me/logs?employee=${r.employee_id}`} className="text-slate-900 hover:underline font-medium">
                         {r.name}
                       </Link>
                       {r.position && <span className="text-xs text-slate-500 ml-1.5">{r.position}</span>}

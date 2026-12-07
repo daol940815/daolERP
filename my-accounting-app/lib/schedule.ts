@@ -14,6 +14,7 @@ export type ScheduleKind =
   | 'holiday'        // 공휴일·회사 휴무 (배경)
   | 'leave'          // 승인된 휴가
   | 'leave_pending'  // 승인 대기 휴가 (흐리게 — 겹침 확인용)
+  | 'peer_leave'     // 동료 휴가 — 내 일정 캘린더에서 이름 + '휴가'만(종류 · 일수 · 사유 없음, 승인분만, 2026-12-07 사용자 결정)
   | 'parttime'       // 아르바이트 근무기간
   | 'loan'           // 대출 원리금 상환일
   | 'birthday'       // 직원 생일 (employees.birth_date, 203) — 월·일만, 연도 비노출
@@ -23,7 +24,7 @@ export type ScheduleKind =
   | 'visit' | 'education'
 
 export const KIND_LABEL: Record<ScheduleKind, string> = {
-  holiday: '공휴일', leave: '휴가', leave_pending: '휴가(대기)',
+  holiday: '공휴일', leave: '휴가', leave_pending: '휴가(대기)', peer_leave: '동료 휴가',
   parttime: '아르바이트', loan: '대출 상환', birthday: '생일',
   payroll: '급여·지급', tax: '세무 마감', company: '회사 행사', meeting: '회의', other: '기타',
   visit: '외근·방문', education: '교육',
@@ -59,7 +60,7 @@ export const SOURCE_HREF: Partial<Record<ScheduleKind, string>> = {
   meeting: '/hr/schedule?tab=rules', other: '/hr/schedule?tab=rules',
 }
 export const SOURCE_LABEL: Record<string, string> = {
-  '/hr/leaves': '연차 내역', '/hr/attendance?tab=leave': '연차 내역', '/hr/attendance': '근태', '/employees': '계정 관리', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
+  '/hr/leaves': '연차 내역', '/me?tab=leave': '내 연차', '/me?tab=attendance': '근태', '/hr/attendance?tab=leave': '연차 내역', '/hr/attendance': '근태', '/employees': '계정 관리', '/loans': '대출 관리', '/hr/schedule?tab=rules': '스케줄 관리 탭',
 }
 
 /** 기간형 일정을 실제로 그릴 구간들 — workDaysOnly 면 주말·공휴일에서 끊는다 */

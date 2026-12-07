@@ -44,11 +44,11 @@
 
 1. (해결 2026-11-19) 300 마이그레이션 — 사용자 실행 완료 확인.
 2. (해결 2026-11-19) 내 주문 판정 — 아래 결정 기록 참고.
-4. (검토 중, 2026-12-07) **내 업무 메뉴 정리 · 대시보드 탭** — 사용자 제안: 내 일정 · 내 정보 · 근태를 대시보드 탭으로. 세션 피드백(사용자 답 대기):
+4. (구현 2026-12-07 — 아래 결정 기록) **내 업무 메뉴 정리 · 대시보드 탭** — 사용자 제안: 내 일정 · 내 정보 · 근태를 대시보드 탭으로. 세션 피드백(사용자 답 대기):
    대시보드 [요약 | 일정 | 근태 | 내 연차], 내 정보는 사이드바 하단 이름 클릭(탭 안의 탭 5개 회피, '내 업무 요약' 탭은 대시보드와 중복),
    도움말 메뉴 삭제(도움말 패널에 전체 목록 링크 있음), 영업일지 + 업무일지 → '일지' [업무일지 | 영업일지], 업무 요청 · 프로젝트 내역은 유지.
    옛 주소는 리다이렉트 스텁. 시안(HTML) → 확인 → 구현.
-5. (검토 중, 2026-12-07) **연차 내역 공개 범위** — 사용자 제안: 연차 내역은 권한자만, 일반 직원은 대시보드 '내 연차' 탭에서 신청 · 본인 내역만(형평성 — 보상 연차 의문 방지).
+5. (구현 2026-12-07 — 아래 결정 기록) **연차 내역 공개 범위** — 사용자 제안: 연차 내역은 권한자만, 일반 직원은 대시보드 '내 연차' 탭에서 신청 · 본인 내역만(형평성 — 보상 연차 의문 방지).
    현재 상태(코드 확인): 일반 직원도 휴가 목록에서 전 직원의 이름 · 기간 · 종류 · 일수 · 상태를 본다. 사유 · 잔여 · 부여(보상) 내역은 이미 숨김 — 그러나 사용 일수 합으로 추정 가능.
    세션 피드백: 권한자 = 인사 · 총무 조회 권한 + 휴가 결재 단계 지정자(`leave_approve_level`) + 마스터(결재자를 빼면 결재가 막힘).
    API `GET /api/attendance/leaves?scope=all` 을 서버에서 같은 기준으로 막아야 함(지금은 아르바이트만 막음). 메뉴는 항목 권한 조건 추가.
@@ -88,3 +88,18 @@
   시안: docs/mockups/내업무_메뉴정리_대시보드탭_시안.html — 대시보드 [요약 | 일정 | 근태 | 내 연차], 일지 [업무일지 | 영업일지], 내 정보 = 사이드바 하단 이름,
   도움말 메뉴 삭제, 옛 주소 리다이렉트. 사용자 확인 대기(시안 확인 질문 3개: 내 일정만 기억 · 동료 휴가 칩 기본값 · 내 업무 요약 탭 삭제).
 - 2026-12-07 검토: 캘린더 '내 일정만' 버튼은 이미 있음(`components/schedule/CalendarView.tsx` mineOnly — 내가 등록 · 관련 인원 일정 + 내 휴가 + 공휴일). 매번 꺼진 채 열림.
+- 2026-12-07 (사용자 답): '내 일정만' 기억 = 예 · '동료 휴가' 칩 기본 = 켜짐 · 내 정보 '내 업무 요약' 탭 = 유지.
+- 2026-12-07 **구현**(DB 변경 없음):
+  - 메뉴(`lib/menu-registry.ts`): 내 업무 = 내 대시보드 · 업무 요청 · 프로젝트 내역 · 일지 · 연차 내역(`leaveViewer: true` — 권한자만, `lib/area-shell.ts` groupsFor 가 거름).
+  - `/me` = 서버 page.tsx 탭 [요약 | 일정 | 근태 | 내 연차]. 요약 = `dashboard-summary.tsx`(옛 page.tsx), 일정 = CalendarView · EventsList(캘린더 | 목록 `?view=list`, `?event=`),
+    근태 = `app/(hr)/hr/attendance/attendance-client.tsx`, 내 연차 = `my-leave-tab.tsx`(휴가 신청 창 + 휴가 목록 부품 `list-tab.tsx` selfOnly + 내 부여 내역 — `/api/attendance/my-balance` grants 추가). 아르바이트는 내 연차 탭 없음.
+  - `/me/logs` = 탭 [업무일지 | 영업일지](`logs/worklog-tab.tsx` · `logs/journal-tab.tsx` — 옛 page 파일을 옮김). 영업일지 탭은 영업팀 또는 영업일지 기록이 있는 직원(주소로는 언제든).
+  - 리다이렉트: `/me/schedule`(→ `/me?tab=schedule`, ?event · ?tab=events→view=list 보존) · `/hr/attendance`(→ `?tab=attendance`, ?tab=leave → 내 연차) · `/me/worklog`(쿼리 보존) · `/me/journal` · `/hr` · `/orders/attendance`.
+    `/hr/leaves` 는 권한 없는 직원을 `/me?tab=leave` 로. 일정 알림 URL(`eventUrl`) · 휴가 결과 알림 · 내 일정 내 휴가 링크 · 팀 업무 현황 · 내 정보 링크를 새 주소로.
+  - 권한: `lib/leave-visibility.ts` `isLeaveViewer` = 마스터 · 인사 · 총무 조회(또는 isHrAdmin) · `leave_approve_level` 지정(`CurrentUser.leaveApproveLevel` 추가), 아르바이트 제외.
+    `GET /api/attendance/leaves?scope=all` 이 같은 기준으로 403. 화면 · 메뉴 · API 모두 이 함수 하나.
+  - 동료 휴가: `/api/me/schedule` 에 `peer_leave`(승인분 · 본인 제외 · 이름 + '휴가', 링크 · 비고 없음, 아르바이트 제외). 캘린더 칩 '동료 휴가'(기본 켜짐).
+  - '내 일정만' 기억: CalendarView localStorage `daol:cal-mine-only:<api>`(내 일정 · 스케줄 · 프로젝트 따로).
+  - 내 정보: 사이드바 **위쪽** 기존 이름 줄을 링크로 바꿈(시안은 아래쪽이었으나 이름이 이미 위에 있어 그 자리를 씀 — 사용자에게 보고).
+  - 도움말: `/me` 항목 갱신, `/hr/attendance` · `/me/schedule` 항목을 `/me?tab=attendance` · `/me?tab=schedule` 로, `/me?tab=leave` 항목 신설, `/hr/leaves` 대상 문구, HELP_PENDING `/me/logs`.
+  - 확인 못 한 것: 실제 화면(로컬에 Supabase 키 없음) — 배포 후 사용자 확인 필요. 프로젝트 일정 탭(`/api/me/projects/[id]/schedule`)은 참여 인원의 승인 대기 휴가도 '휴가 (승인 대기)'로 보여 줌(스케줄러 트랙 기존 결정, 이번에 손대지 않음).

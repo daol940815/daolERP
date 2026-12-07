@@ -22,6 +22,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 전 직원이 본다. 처리 버튼은 서버가 행마다 내려주는 actions 대로만 보인다(실제 차단은 API).
 // 사유는 본인 · 결재 권한자 · 인사·총무 수정 권한자에게만 내려온다.
 // 시안: docs/mockups/휴가목록_3단계결재_시안.html
+// selfOnly(2026-12-07): 내 대시보드 › 내 연차 탭 — 본인 휴가만(API scope=self). 결재 · 팀 · 이름 검색 · 결재선 안내를 숨긴다.
+// 전 직원 목록(scope=all)은 연차 내역 권한자만(lib/leave-visibility.ts — API 가 막는다).
 
 type Row = AttendanceLeave & {
   employee: { name: string; team: string | null } | null
@@ -68,7 +70,7 @@ const STATUS_BADGE: Record<string, string> = {
 
 type MyBal = { granted: number; base: number; comp: number; used: number; remainBase: number; remainComp: number; over: number }
 
-export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey: number; initialKpi: 'mine' | null; onFlash: (m: string) => void }) {
+export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = false }: { reloadKey: number; initialKpi: 'mine' | null; onFlash: (m: string) => void; selfOnly?: boolean }) {
   const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const init = defaultRange('analysis')     // 당년
   const [from, setFrom] = useState(init.from)
@@ -86,12 +88,12 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
   const flash = onFlash
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/attendance/leaves?scope=all&from=${from}&to=${to}`)
+    const res = await fetch(`/api/attendance/leaves?scope=${selfOnly ? 'self' : 'all'}&from=${from}&to=${to}`)
     const json = await res.json().catch(() => ({}))
     setLoading(false)
     if (!res.ok) { setError(json.error ?? '조회 실패'); return }
     setError(null); setData(json)
-  }, [from, to])
+  }, [from, to, selfOnly])
   useEffect(() => { setLoading(true); load() }, [load, reloadKey])
   useEffect(() => {
     fetch('/api/attendance/my-balance').then(r => r.json().then(j => ({ ok: r.ok, j })))
@@ -193,7 +195,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
   }
 
   const myPending = rows.filter(r => r.employee_id === me && r.status === 'requested').length
-  const missingLevels = data?.stepsReady ? STEPS.filter(l => !roster[l].length) : []
+  const missingLevels = data?.stepsReady && !selfOnly ? STEPS.filter(l => !roster[l].length) : []
 
   const KpiCard = ({ k, label, tone }: { k: Kpi; label: string; tone: string }) => (
     <button onClick={() => setKpi(kpi === k ? null : k)}
@@ -208,10 +210,10 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
 
   return (
     <div>
-      <p className="text-sm text-slate-600 mt-3">
+      {!selfOnly && <p className="text-sm text-slate-600 mt-3">
         전 직원의 휴가 신청과 결재 진행을 한 목록에서 봅니다. 내 차례인 건은 노란 줄로 표시되고 그 줄에서 바로 처리합니다.
         휴가 신청은 오른쪽 위 [+ 휴가 신청]에서 합니다.
-      </p>
+      </p>}
       {myBal && (
         <div className="mt-3 flex items-center gap-5 flex-wrap bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5">
           <div>
@@ -245,14 +247,14 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
         </div>
       )}
 
-      <div className={`grid grid-cols-2 gap-2 mt-4 ${['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][Number(approver) + Number(!!data?.can_edit)]}`}>
-        {approver && <KpiCard k="turn" label="내 차례" tone="text-amber-600" />}
-        <KpiCard k="mine" label="내 신청" tone="text-slate-900" />
+      <div className={`grid grid-cols-2 gap-2 mt-4 ${selfOnly ? 'lg:grid-cols-4' : ['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][Number(approver) + Number(!!data?.can_edit)]}`}>
+        {approver && !selfOnly && <KpiCard k="turn" label="내 차례" tone="text-amber-600" />}
+        {!selfOnly && <KpiCard k="mine" label="내 신청" tone="text-slate-900" />}
         <KpiCard k="requested" label="진행 중" tone="text-slate-900" />
         <KpiCard k="approved" label="승인" tone="text-green-700" />
         <KpiCard k="rejected" label="반려" tone="text-red-600" />
         <KpiCard k="canceled" label="취소" tone="text-slate-600" />
-        {data?.can_edit && <KpiCard k="cancelreq" label="취소 요청" tone="text-amber-600" />}
+        {data?.can_edit && !selfOnly && <KpiCard k="cancelreq" label="취소 요청" tone="text-amber-600" />}
       </div>
 
       <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} className="mt-3" />
@@ -260,12 +262,12 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
         <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="border border-slate-400 rounded-lg px-2 py-1 text-sm" />
         <span className="text-slate-500 text-sm">~</span>
         <input type="date" value={to} onChange={e => setTo(e.target.value)} className="border border-slate-400 rounded-lg px-2 py-1 text-sm" />
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="이름 · 사유 검색"
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder={selfOnly ? '사유 검색' : '이름 · 사유 검색'}
           className="border border-slate-400 rounded-lg px-2.5 py-1 text-sm w-44" />
         <div className="flex gap-1 flex-wrap">
           {TYPE_CHIPS.map(([k, label]) => <Chip key={k} on={typeChip === k} onClick={() => setTypeChip(k)}>{label}</Chip>)}
         </div>
-        {teams.length > 1 && (
+        {teams.length > 1 && !selfOnly && (
           <div className="flex gap-1 flex-wrap">
             <Chip on={team === 'all'} onClick={() => setTeam('all')}>전체 팀</Chip>
             {teams.map(t => <Chip key={t} on={team === t} onClick={() => setTeam(t)}>{t}</Chip>)}
@@ -334,7 +336,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
                           className="text-xs px-2.5 py-1 border border-violet-300 bg-violet-50 text-violet-700 rounded mr-1 hover:bg-violet-100 disabled:opacity-50">3차 전결</button>}
                         {a.reject && <button onClick={() => reject(r)} disabled={busy}
                           className={btnCls('danger', 'sm', 'mr-1')}>반려</button>}
-                        {mine && r.status === 'requested' && <span className="text-xs text-slate-500 mr-1.5">본인 건 결재 불가</span>}
+                        {mine && r.status === 'requested' && !selfOnly && <span className="text-xs text-slate-500 mr-1.5">본인 건 결재 불가</span>}
                         {a.cancel && <button onClick={() => cancel(r)} disabled={busy}
                           className="text-xs px-2.5 py-1 border border-slate-400 rounded hover:bg-slate-50 disabled:opacity-50">신청 취소</button>}
                         {a.cancel_approved && <button onClick={() => cancelApproved(r)} disabled={busy}

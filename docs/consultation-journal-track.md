@@ -655,3 +655,8 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 - 계산서 이메일 · 사업자등록번호는 지점 · 고객을 고르면 기본값이 자동으로 들어감(지점 → 청구처 → 고객 이메일). 비어 있거나 직전 자동 값일 때만 채움.
 - 출력 양식의 결제정보 칸 = 카드 한 줄(가려진 번호). '평문 포함'은 카드 정보 보기가 전체인 계정만 전체 번호 · 유효기간(열람 기록 남음).
 - 화면 부품 `components/customer-cards/card-picker.tsx`, API `/api/orders-portal/cards`. 상세는 `docs/customer-management-track.md` "카드번호 · 이메일 재정립".
+
+## 2026-12-07 업무일지 · 영업일지 → 일지 화면 (내 대시보드 트랙에서 작업 — docs/my-dashboard-track.md)
+
+- 내 업무 메뉴 정리(사용자 결정): `/me/logs` 탭 [업무일지 | 영업일지]. 화면 파일은 `app/(orders)/me/logs/worklog-tab.tsx` · `journal-tab.tsx` 로 옮김(내용 그대로, 제목 줄만 탭으로).
+- 옛 `/me/worklog`(쿼리 보존 — 팀 업무 현황 ?employee=) · `/me/journal` 은 리다이렉트. 영업일지 탭은 영업팀 또는 기록이 있는 직원에게만 보임.

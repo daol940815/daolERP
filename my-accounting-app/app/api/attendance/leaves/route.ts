@@ -12,6 +12,7 @@ import {
 import { levelPeople, loadApprovalCtx, loadSteps, turnPeople } from '@/lib/leave-approval.server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { computeBalance } from '@/lib/leave-balance'
+import { isLeaveViewer } from '@/lib/leave-visibility'
 import { loadBalanceData } from '@/lib/leave-balance.server'
 import { sendPush, approverIds } from '@/lib/push-server'
 
@@ -74,6 +75,10 @@ export async function GET(req: NextRequest) {
   // 아르바이트는 전 직원 휴가 목록을 보지 않는다 (2026-11-30 사용자 결정 — 연차 내역 메뉴 · 화면도 막음)
   if (scope === 'all' && me.employmentType === 'parttime') {
     return NextResponse.json({ error: '아르바이트는 휴가 목록을 볼 수 없습니다.' }, { status: 403 })
+  }
+  // 전 직원 휴가는 권한자만 (2026-12-07 사용자 결정 — 형평성: 일반 직원끼리 서로의 휴가 사용을 보지 않는다, lib/leave-visibility.ts)
+  if (scope === 'all' && !isLeaveViewer(me)) {
+    return NextResponse.json({ error: '전 직원 휴가 목록은 인사 · 총무 조회 권한자와 휴가 결재자만 볼 수 있습니다. 내 휴가는 내 대시보드 › 내 연차 탭에서 봅니다.' }, { status: 403 })
   }
   const status = sp.get('status')
   const from = DATE_RE.test(sp.get('from') ?? '') ? sp.get('from') : null

@@ -394,3 +394,11 @@ ALTER TABLE vendors
 고객 카드번호를 계정마다 3단계(비공개 · 가려진 번호 · 전체)로 보여 주기 위한 칸. `employees.card_view`(NULL = 기본 규칙: 마스터 · 결제정보 열람 = 전체, 아르바이트 = 비공개, 그 외 = 가려진 번호 — `lib/user-role.ts` `defaultCardView`).
 `/api/employees` GET이 `cardViewReady`와 함께 내려주고, `set_permissions`가 `card_view`를 따로 저장(122 미적용이어도 나머지 권한 저장은 됨 — 휴가 결재 단계와 같은 방식), 권한 변경 기록에 포함.
 화면 `permission-panel.tsx`에 줄 하나 추가. 상세는 `docs/customer-management-track.md` "카드번호 · 이메일 재정립".
+
+## 2026-12-07 근태 · 연차 위치 이동 · 전 직원 휴가 공개 범위 (내 대시보드 트랙에서 작업 — docs/my-dashboard-track.md)
+
+- 사용자 결정: 전 직원 휴가 목록(연차 내역)은 권한자만 — 형평성(보상 연차 등) 의문 방지. 권한자 = 마스터 · 인사 · 총무 조회 · 휴가 결재 단계 지정자(`lib/leave-visibility.ts` `isLeaveViewer`).
+  `GET /api/attendance/leaves?scope=all` 403, 메뉴 `leaveViewer`, `/hr/leaves` 는 권한 없는 직원을 내 대시보드 › 내 연차 탭으로.
+- 일반 직원의 휴가 신청 · 본인 휴가 · 부여 내역 = 내 대시보드 › 내 연차 탭(`app/(orders)/me/my-leave-tab.tsx`). 휴가 목록 부품 `list-tab.tsx` 에 `selfOnly` 추가(scope=self, 결재 · 팀 · 이름 검색 숨김).
+  `/api/attendance/my-balance` 에 본인 유효 부여 내역 `grants` 추가.
+- 근태(출퇴근 + 월별 기록)는 내 대시보드 › 근태 탭(`/me?tab=attendance`). `/hr/attendance` 는 리다이렉트, 부품 `attendance-client.tsx` 는 그대로 이 폴더.

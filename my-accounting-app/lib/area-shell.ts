@@ -1,6 +1,7 @@
 // 영역 판정 서버 헬퍼 — 레이아웃(AreaShell)·업무 선택 화면이 공유한다.
 import type { CurrentUser } from '@/lib/user-role'
 import { AREAS, areaByKey, areasFor, can, canApprove, type AreaKey } from '@/lib/permissions'
+import { isLeaveViewer } from '@/lib/leave-visibility'
 import { MENU, ownersOfPath, parttimeBlockedPath, type MenuGroup, type MenuGroupKey } from '@/lib/menu-registry'
 
 export const AREA_COOKIE = 'daol-area'
@@ -45,7 +46,7 @@ export function pickArea(me: CurrentUser, pathname: string, cookieArea: string |
 export function groupsFor(me: CurrentUser, area: AreaKey): MenuGroup[] {
   return MENU
     .filter(g => (g.area === area || g.area === 'all') && groupAccessible(me, g.key))
-    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime')) }))
+    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me))) }))
     .filter(g => g.items.length > 0)
 }
 
