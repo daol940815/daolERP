@@ -9,6 +9,6 @@ export const dynamic = 'force-dynamic'
 export default async function TeamWorklogPage() {
   const me = await getCurrentUser()
   if (!me) redirect('/login')
-  if (!isManagerLike(me)) redirect('/me/worklog')
+  if (!isManagerLike(me)) redirect('/me/logs')
   return <TeamWorklogClient />
 }

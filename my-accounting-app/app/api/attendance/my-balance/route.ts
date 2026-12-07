@@ -17,5 +17,9 @@ export async function GET() {
   if (!d.ready) return NextResponse.json({ ready: false, year })
   const managed = d.grants.some(g => g.status === 'active')
   const balance = computeBalance({ year, grants: d.grants, leaves: d.leaves, holidays: d.holidays })
-  return NextResponse.json({ ready: true, year, managed, balance })
+  // 본인 부여 내역(유효분) — 내 대시보드 › 내 연차 탭 (2026-12-07). 본인 것만이라 사유까지 싣는다
+  const grants = d.grants.filter(g => g.status === 'active')
+    .map(g => ({ id: g.id, kind: g.kind, days: g.days, grant_date: g.grant_date, reason: g.reason }))
+    .sort((a, b) => a.grant_date.localeCompare(b.grant_date))
+  return NextResponse.json({ ready: true, year, managed, balance, grants })
 }

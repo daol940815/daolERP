@@ -28,6 +28,7 @@ export interface CurrentUser extends PermSubject {
   employeeName: string | null
   team: string | null
   employmentType: 'regular' | 'parttime'
+  leaveApproveLevel: number | null   // 휴가 결재 단계(204) — 연차 내역(전 직원 휴가) 열람 판정용 (lib/leave-visibility.ts, 2026-12-07)
   workEnd: string | null
   canViewSalary: boolean
   canViewPaymentInfo: boolean
@@ -44,7 +45,7 @@ export function defaultCardView(stored: unknown, f: { master: boolean; payment: 
 
 const adminFallback = (userId: string, email: string | null): CurrentUser => ({
   userId, email, role: 'admin', employeeId: null, employeeName: null,
-  team: null, employmentType: 'regular', workEnd: null,
+  team: null, employmentType: 'regular', leaveApproveLevel: null, workEnd: null,
   isMaster: false, permissions: {}, canApprove: false, canViewSalary: false, canViewPaymentInfo: false, cardView: 'full',
 })
 
@@ -84,6 +85,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       employeeName: emp.name as string,
       team: (emp.team as string | null) ?? null,
       employmentType: emp.employment_type === 'parttime' ? 'parttime' : 'regular',
+      leaveApproveLevel: typeof emp.leave_approve_level === 'number' ? emp.leave_approve_level : null,
       workEnd,
       isMaster: emp.is_master === true && !expired,
       permissions: (emp.permissions as Permissions | null) ?? {},

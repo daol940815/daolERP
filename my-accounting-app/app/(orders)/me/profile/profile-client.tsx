@@ -270,7 +270,7 @@ function WorkTab({ p }: { p: Profile }) {
         {kpi(`${p.month.slice(5)}월 업무일지`, p.worklogCount === null ? '-' : `${p.worklogCount}건`, p.worklogs[0] ? `마지막 ${p.worklogs[0].work_date}` : undefined)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="휴가" right={<Link href="/hr/leaves?kpi=mine" className="text-blue-600 hover:underline">연차 내역 →</Link>}>
+        <Card title="휴가" right={<Link href="/me?tab=leave" className="text-blue-600 hover:underline">내 연차 →</Link>}>
           {p.leaves.length === 0 ? <Empty t="휴가 신청 기록이 없습니다." /> : (
             <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-1.5 font-medium">구분</th><th className="py-1.5 font-medium">기간</th><th className="py-1.5 font-medium">상태</th></tr></thead>
               <tbody>{p.leaves.map(l => (
@@ -307,7 +307,7 @@ function WorkTab({ p }: { p: Profile }) {
             </ul>
           )}
         </Card>
-        <Card title="최근 업무일지" right={<Link href="/me/worklog" className="text-blue-600 hover:underline">업무일지 →</Link>}>
+        <Card title="최근 업무일지" right={<Link href="/me/logs" className="text-blue-600 hover:underline">업무일지 →</Link>}>
           {p.worklogCount === null ? <Empty t="업무일지 기능 준비 전입니다." /> : p.worklogs.length === 0 ? <Empty t="이번 달 업무일지가 없습니다." /> : (
             <ul className="text-sm divide-y divide-slate-200">
               {p.worklogs.map(w => (
@@ -317,7 +317,7 @@ function WorkTab({ p }: { p: Profile }) {
           )}
         </Card>
         {p.journal.length > 0 && (
-          <Card title="최근 영업일지" right={<Link href="/me/journal" className="text-blue-600 hover:underline">영업일지 →</Link>}>
+          <Card title="최근 영업일지" right={<Link href="/me/logs?tab=journal" className="text-blue-600 hover:underline">영업일지 →</Link>}>
             <ul className="text-sm divide-y divide-slate-200">
               {p.journal.map(j => (
                 <li key={j.id} className="py-1.5 flex gap-3"><span className="text-xs text-slate-500 tabular-nums shrink-0 pt-0.5">{j.activity_date.slice(5)}</span>

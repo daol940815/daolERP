@@ -307,7 +307,11 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
     <aside className="w-64 bg-slate-900 flex flex-col shrink-0">
       <div className="px-6 py-5 border-b border-slate-700">
         <h1 className="text-white font-bold text-lg tracking-tight">{areaLabel}</h1>
-        <p className="text-slate-400 text-xs mt-0.5">{userName}{userSub ? ` · ${userSub}` : ''}</p>
+        {/* 내 이름 → 내 정보 (2026-12-07 — 내 업무 메뉴에서 '내 정보'를 빼고 이리로 옮김) */}
+        <Link href="/me/profile" title="내 정보 · 비밀번호 · 알림 · 화면 설정"
+          className={`inline-flex items-center gap-1 text-xs mt-0.5 rounded hover:text-white hover:underline ${pathname.startsWith('/me/profile') ? 'text-white' : 'text-slate-400'}`}>
+          {userName}{userSub ? ` · ${userSub}` : ''}<span aria-hidden>›</span>
+        </Link>
       </div>
       {/* 출근·퇴근 체크 — 어느 영역에서든 같은 자리 (2026-10-01). 비대상 직원에게는 비표시 */}
       <CheckWidget wrap="pt-3 border-b border-slate-800" />

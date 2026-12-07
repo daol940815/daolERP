@@ -37,6 +37,7 @@ interface Res {
 const COLOR: Record<ScheduleKind, string> = {
   leave: 'bg-red-100 text-red-700',
   leave_pending: 'bg-red-50 text-red-400 border border-dashed border-red-200',
+  peer_leave: 'bg-slate-100 text-slate-700 border border-dashed border-slate-400',
   parttime: 'bg-violet-100 text-violet-700',
   loan: 'bg-amber-100 text-amber-700',
   payroll: 'bg-yellow-100 text-yellow-800',
@@ -50,7 +51,7 @@ const COLOR: Record<ScheduleKind, string> = {
   holiday: 'bg-rose-100 text-rose-600',
 }
 const DOT: Record<ScheduleKind, string> = {
-  leave: 'bg-red-500', leave_pending: 'bg-red-200', parttime: 'bg-violet-500',
+  leave: 'bg-red-500', leave_pending: 'bg-red-200', peer_leave: 'bg-slate-400', parttime: 'bg-violet-500',
   loan: 'bg-amber-500', payroll: 'bg-yellow-500', tax: 'bg-sky-500',
   company: 'bg-emerald-500', meeting: 'bg-orange-500', other: 'bg-slate-400',
   visit: 'bg-teal-500', education: 'bg-indigo-500',
@@ -59,7 +60,7 @@ const DOT: Record<ScheduleKind, string> = {
 // 자금 항목 — 회계 권한이 없으면 서버가 아예 안 보내므로 칩도 숨긴다
 const MONEY_KINDS: ScheduleKind[] = ['loan', 'tax']
 const ALL_KINDS: ScheduleKind[] = [
-  'leave', 'leave_pending', 'birthday', 'meeting', 'visit', 'education', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
+  'leave', 'leave_pending', 'peer_leave', 'birthday', 'meeting', 'visit', 'education', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
 ]
 const CANCEL_CLS = 'bg-slate-100 text-slate-500 line-through'
 const won = (n: number) => n.toLocaleString('ko-KR')
@@ -80,7 +81,15 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
   const [view, setView] = useState<'month' | 'timeline'>('month')
   const [pickDate, setPickDate] = useState<string | null>(null)
   const [showCancelled, setShowCancelled] = useState(false)
-  const [mineOnly, setMineOnly] = useState(false)
+  // '내 일정만'은 켜 두면 다음에도 켜진 채로 연다 (2026-12-07 사용자 결정 — 이 브라우저에만 기억, 화면 종류별로 따로)
+  const mineKey = `daol:cal-mine-only:${api.startsWith('/api/me/projects/') ? 'project' : api}`
+  const [mineOnly, setMineOnlyState] = useState(false)
+  useEffect(() => { try { setMineOnlyState(localStorage.getItem(mineKey) === '1') } catch { /* 저장소를 못 쓰면 기본값 */ } }, [mineKey])
+  const setMineOnly = (f: (v: boolean) => boolean) => setMineOnlyState(v => {
+    const nv = f(v)
+    try { localStorage.setItem(mineKey, nv ? '1' : '0') } catch { /* 무시 */ }
+    return nv
+  })
   const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 일정 탭 — 이 프로젝트 일정만
   const [detailId, setDetailId] = useState<string | null>(initialEventId ?? null)
   const [form, setForm] = useState<{ initial?: EventView | null; date?: string | null } | null>(null)

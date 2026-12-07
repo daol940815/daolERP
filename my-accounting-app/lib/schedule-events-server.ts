@@ -78,7 +78,7 @@ export const eventLine = (e: Pick<EventRow, 'start_date' | 'end_date' | 'all_day
 export const eventHead = (e: Pick<EventRow, 'all_day' | 'start_time' | 'title'>) =>
   `${e.all_day || !e.start_time ? '' : `${hhmm(e.start_time)} `}${e.title}`
 
-export const eventUrl = (id: string) => `/me/schedule?event=${id}`
+export const eventUrl = (id: string) => `/me?tab=schedule&event=${id}`   // 내 대시보드 › 일정 탭 (2026-12-07, 옛 /me/schedule 도 넘어옴)
 
 /**
  * 알림 보내고 기록 — 일정마다 · 사람마다 따로(묶지 않음, 2026-11-30 사용자 결정 C).
