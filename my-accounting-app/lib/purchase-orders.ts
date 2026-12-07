@@ -395,6 +395,7 @@ export async function sendPoMail(opts: {
   subject: string
   body: string
   attachments: { filename: string; content: Buffer }[]
+  cc?: string | null   // 추가 참조(거래명세서 발송, 2026-12-07) — 백업 CC(PO_CC_EMAIL)와 함께 보낸다
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!smtpReady()) {
     return { ok: false, error: 'SMTP 환경변수(NAVER_SMTP_USER/NAVER_SMTP_PASS)가 설정되지 않았습니다. Vercel 환경변수 등록 후 사용 가능합니다.' }
@@ -411,7 +412,7 @@ export async function sendPoMail(opts: {
     await transporter.sendMail({
       from,
       to: opts.to,
-      cc: process.env.PO_CC_EMAIL || undefined,   // 백업 CC — 보낸메일함 미보존 보완
+      cc: [opts.cc, process.env.PO_CC_EMAIL].map(v => (v ?? '').trim()).filter(Boolean).join(', ') || undefined,   // 백업 CC — 보낸메일함 미보존 보완
       subject: opts.subject,
       text: opts.body,
       attachments: opts.attachments,
