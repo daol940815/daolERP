@@ -157,9 +157,9 @@ export default function PaymentRequestFields({ value, onChange }: { value: PayRe
                       <td className="px-3 py-2">{stage(o.brief.stage)}</td>
                       <td className="px-3 py-1.5 text-right">
                         <input value={num(o.amount) ? won(num(o.amount)) : ''} onChange={e => setAmount(o.brief.id, e.target.value)} inputMode="numeric"
-                          className={fieldBox({ size: 'sm', noWidth: true, invalid: over || num(o.amount) <= 0, extra: 'w-32 text-right tabular-nums' })} />
+                          className={fieldBox({ size: 'sm', noWidth: true, invalid: over || num(o.amount) <= 0, extra: 'w-28 text-right tabular-nums' })} />
                       </td>
-                      <td className="px-3 py-2 text-right"><button type="button" onClick={() => remove(o.brief.id)} className="text-xs text-slate-600 underline hover:text-slate-900">빼기</button></td>
+                      <td className="px-2 py-2 text-right whitespace-nowrap"><button type="button" onClick={() => remove(o.brief.id)} className="text-xs text-slate-600 underline hover:text-slate-900">빼기</button></td>
                     </tr>
                   )
                 })}

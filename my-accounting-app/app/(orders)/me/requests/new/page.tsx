@@ -220,8 +220,10 @@ function NewRequestForm() {
           </Link>
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-[3fr_2fr] mt-4">
-        <form onSubmit={submit} className="bg-white border border-slate-300 rounded-xl p-5 space-y-4">
+      {/* 폭 고정(2026-12-07 사용자 승인): 왼쪽 7 · 오른쪽 3. minmax(0, …)이라 안의 내용(결제 진행 요청의 주문 표 등)이 넓어도 카드 폭이 변하지 않는다 —
+          유형을 바꿔도 늘었다 줄었다 하지 않고, 넘치는 표는 그 표 안에서만 가로 스크롤. 좁은 화면(xl 미만)은 한 칸으로 쌓는다. */}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] mt-4">
+        <form onSubmit={submit} className="min-w-0 bg-white border border-slate-300 rounded-xl p-5 space-y-4">
           {error && <div className="px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
 
           {/* 담당자 — 검색 + 칩 + 팀 버튼 */}
@@ -333,7 +335,7 @@ function NewRequestForm() {
         </form>
 
         {/* 선택한 담당자가 맡고 있는 업무 */}
-        <div className="bg-slate-50 border border-dashed border-slate-400 rounded-xl p-5 text-sm self-start">
+        <div className="min-w-0 bg-slate-50 border border-dashed border-slate-400 rounded-xl p-5 text-sm self-start">
           {assignees.length === 0 ? (
             <p className="text-slate-500">담당자를 선택하면 그 사람이 지금 맡고 있는 업무가 여기에 보입니다.</p>
           ) : (
