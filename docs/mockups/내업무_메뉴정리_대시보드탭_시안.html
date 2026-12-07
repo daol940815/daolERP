@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 내 업무 메뉴 정리 · 대시보드 탭</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .shell { display: grid; grid-template-columns: 200px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; display: flex; flex-direction: column; min-height: 420px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; letter-spacing: .05em; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side a.new { outline: 1px dashed #f59e0b; }
+  .side a.gone { text-decoration: line-through; color: #475569; }
+  .side .cnt { float: right; font-size: 10px; background: #f59e0b; color: #fff; border-radius: 999px; padding: 0 6px; font-weight: 700; }
+  .side .bottom { margin-top: auto; border-top: 1px solid #334155; padding-top: 8px; }
+  .side .me { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; color: #e2e8f0; outline: 1px dashed #f59e0b; }
+  .side .me i { width: 22px; height: 22px; border-radius: 999px; background: #475569; display: inline-block; }
+  .side .me small { display: block; font-size: 10.5px; color: #94a3b8; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; }
+  .card h3 { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+  .card p, .card li { font-size: 12.5px; color: #334155; line-height: 1.7; }
+  .card ul { padding-left: 16px; }
+  .main { padding: 16px 18px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12px; color: #64748b; margin: 3px 0 10px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin: 10px 0 12px; }
+  .tab { padding: 7px 14px; font-size: 13px; color: #475569; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: #0f172a; font-weight: 700; border-color: #0f172a; }
+  .tab.new { background: #fffbeb; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; }
+  .kpi .l { font-size: 12px; color: #475569; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi .s { font-size: 12px; color: #64748b; }
+  .btn { display: inline-block; font-size: 12.5px; padding: 6px 12px; border-radius: 8px; border: 1px solid #94a3b8; background: #fff; }
+  .btn.pri { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .hrow { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { background: #e2e8f0; font-weight: 700; text-align: left; padding: 6px 8px; border-bottom: 1px solid #cbd5e1; }
+  td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+  .b { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; }
+  .b.ok { background: #d1fae5; color: #047857; }
+  .b.wait { background: #fef3c7; color: #b45309; }
+  .b.no { background: #e2e8f0; color: #475569; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { font-size: 12px; padding: 3px 10px; border: 1px solid #94a3b8; border-radius: 999px; background: #fff; display: inline-flex; align-items: center; gap: 5px; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .chip.new { outline: 2px dashed #f59e0b; outline-offset: 1px; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .cal { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+  .cal div { min-height: 78px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 4px 6px; font-size: 11.5px; }
+  .cal .d { color: #475569; font-weight: 600; margin-bottom: 3px; display: block; }
+  .ev { display: block; border-radius: 4px; padding: 1px 5px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev.mine { background: #dcfce7; color: #166534; }
+  .ev.meet { background: #dbeafe; color: #1e40af; }
+  .ev.peer { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
+  .ev.co { background: #fae8ff; color: #86198f; }
+  .seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+  .seg span { padding: 4px 12px; font-size: 12px; color: #475569; border-right: 1px solid #cbd5e1; }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: #0f172a; color: #fff; }
+  .red { color: #dc2626; }
+  .mt { margin-top: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 — 내 업무 메뉴 정리 · 대시보드 탭 · 연차 공개 범위 (2026-12-07)</b><br>
+  사용자 결정: (1) 연차 내역 권한자에 휴가 결재자 포함 (2) 동료 휴가는 내 일정 캘린더에 '이름 + 휴가'만 (3) 메뉴 정리안 함께 진행.<br>
+  점선 주황 테두리 = 새로 생기거나 옮겨지는 곳. 숫자 · 이름은 가상 데이터입니다. DB 변경 없음.
+</div>
+
+<h2>1. 사이드바 '내 업무' — 전 · 후 <small>일반 직원 10개 → 4개, 권한자 5개</small></h2>
+<div class="row">
+  <div class="shell" style="grid-template-columns: 1fr;">
+    <div class="side">
+      <div class="t">지금</div>
+      <div class="g">내 업무</div>
+      <a>내 대시보드</a><a>업무 요청 <span class="cnt">3</span></a><a class="gone">내 일정</a><a>프로젝트 내역</a>
+      <a class="gone">내 정보</a><a class="gone">도움말</a><a class="gone">영업일지</a><a class="gone">업무일지</a><a class="gone">근태</a><a class="gone">연차 내역</a>
+      <div class="bottom"><a>이 화면 도움말 (F1)</a><a>로그아웃</a></div>
+    </div>
+  </div>
+  <div class="shell" style="grid-template-columns: 1fr;">
+    <div class="side">
+      <div class="t">바뀐 뒤 — 일반 직원</div>
+      <div class="g">내 업무</div>
+      <a class="on new">내 대시보드</a><a>업무 요청 <span class="cnt">3</span></a><a>프로젝트 내역</a><a class="new">일지</a>
+      <div class="bottom">
+        <a>이 화면 도움말 (F1)</a>
+        <div class="me"><i></i><div>김주연<small>내 정보 · 화면 설정</small></div></div>
+        <a>로그아웃</a>
+      </div>
+    </div>
+  </div>
+  <div class="shell" style="grid-template-columns: 1fr;">
+    <div class="side">
+      <div class="t">바뀐 뒤 — 권한자</div>
+      <div class="g">내 업무</div>
+      <a class="on">내 대시보드</a><a>업무 요청 <span class="cnt">3</span></a><a>프로젝트 내역</a><a>일지</a><a class="new">연차 내역</a>
+      <div class="bottom">
+        <a>이 화면 도움말 (F1)</a>
+        <div class="me"><i></i><div>오철준<small>내 정보 · 화면 설정</small></div></div>
+        <a>로그아웃</a>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="note mt">
+  <b>권한자</b> = 인사 · 총무 조회 권한 · 휴가 결재 단계(1~3차) 지정 직원 · 마스터 계정. 권한자만 '연차 내역'(전 직원 휴가 목록 · 결재)이 보이고, 서버도 같은 기준으로 막습니다.
+  연차 관리 탭(부여 · 보상 내역)은 지금처럼 인사 · 총무만.<br>
+  <b>도움말</b> 메뉴는 없애고 사이드바 아래 "이 화면 도움말" 창의 "전체 도움말 목록"으로 들어갑니다(이미 있음). <b>내 정보</b>는 사이드바 아래 내 이름을 누르면 열립니다.
+  <b>일지</b> = [업무일지 | 영업일지] 탭(영업일지 탭은 기록이 있거나 영업팀인 직원에게만).
+</div>
+
+<h2>2. 내 대시보드 — 탭 [요약 | 일정 | 근태 | 내 연차] <small>요약이 기본, 다른 탭은 누를 때만 불러옴</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div><div class="g">내 업무</div>
+    <a class="on">내 대시보드</a><a>업무 요청</a><a>프로젝트 내역</a><a>일지</a>
+  </div>
+  <div class="main">
+    <h1>내 대시보드</h1>
+    <div class="sub">김주연 · 2026-12</div>
+    <div class="tabs"><span class="tab">요약</span><span class="tab new">일정</span><span class="tab new">근태</span><span class="tab on new">내 연차</span></div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="l">2026년 남은 연차</div><div class="v">6.5일</div><div class="s">기본 4.5 · 보상 2</div></div>
+      <div class="kpi"><div class="l">부여</div><div class="v">17일</div><div class="s">기본 15 · 보상 2</div></div>
+      <div class="kpi"><div class="l">사용</div><div class="v">10.5일</div><div class="s">승인된 연차 · 반차 · 병가</div></div>
+      <div class="kpi"><div class="l">승인 대기</div><div class="v">2일</div><div class="s">승인되면 남는 4.5일</div></div>
+    </div>
+
+    <div class="hrow"><b style="font-size:13px">내 신청</b><span class="btn pri">+ 휴가 신청</span></div>
+    <table>
+      <tr><th>기간</th><th>종류</th><th>일수</th><th>상태</th><th>결재 진행</th><th></th></tr>
+      <tr><td>12-22 ~ 12-23</td><td>연차</td><td>2</td><td><span class="b wait">승인 대기</span></td><td>1차 승인 → 2차 대기</td><td><span class="btn">신청 취소</span></td></tr>
+      <tr><td>11-14</td><td>오후 반차</td><td>0.5</td><td><span class="b ok">승인</span></td><td>3차 완료</td><td><span class="btn">취소 요청</span></td></tr>
+      <tr><td>10-02</td><td>병가</td><td>1</td><td><span class="b no">반려</span></td><td>1차 반려</td><td></td></tr>
+    </table>
+
+    <div class="mt"><b style="font-size:13px">내 부여 내역</b></div>
+    <table class="mt">
+      <tr><th>날짜</th><th>구분</th><th>일수</th><th>사유</th></tr>
+      <tr><td>2026-01-01</td><td>기본</td><td>15</td><td>2026년 기본 연차</td></tr>
+      <tr><td>2026-09-15</td><td>보상</td><td>2</td><td>추석 연휴 근무</td></tr>
+    </table>
+  </div>
+</div>
+<div class="note mt">
+  <b>내 연차</b> = 지금 연차 내역 화면의 휴가 신청 창 · 내 신청 줄 · 취소 / 취소 요청을 그대로 가져와 <b>본인 것만</b> 보여 줍니다. 계산은 연차 관리와 같은 코드.
+  아르바이트는 연차 대상이 아니므로 이 탭이 없고 지금처럼 근태 탭에서 신청합니다. 권한자도 이 탭을 똑같이 씁니다.<br>
+  <b>근태</b> 탭 = 지금 '근태' 화면(출퇴근 + 월별 기록) 그대로. <b>요약</b> 탭 = 지금 대시보드 그대로(남은 연차 카드를 누르면 내 연차 탭으로).
+</div>
+
+<h2>3. 일정 탭 — 동료 휴가 '이름 + 휴가' · 내 일정만</h2>
+<div class="card">
+  <div class="hrow"><span class="seg"><span class="on">캘린더</span><span>목록</span></span><span class="btn pri">+ 일정 등록</span></div>
+  <div class="chips">
+    <span class="chip"><span class="dot" style="background:#16a34a"></span>내 휴가</span>
+    <span class="chip"><span class="dot" style="background:#2563eb"></span>회의 · 외근</span>
+    <span class="chip"><span class="dot" style="background:#c026d3"></span>회사 일정</span>
+    <span class="chip new"><span class="dot" style="background:#94a3b8"></span>동료 휴가</span>
+    <span class="chip">내 일정만</span>
+  </div>
+  <div class="cal">
+    <div><span class="d">12-21 (월)</span><span class="ev meet">10:00 주간 회의</span><span class="ev peer">홍창의 휴가</span></div>
+    <div><span class="d">12-22 (화)</span><span class="ev mine">내 연차 (승인 대기)</span><span class="ev peer">홍창의 휴가</span></div>
+    <div><span class="d">12-23 (수)</span><span class="ev mine">내 연차 (승인 대기)</span></div>
+    <div><span class="d">12-24 (목)</span><span class="ev peer">김보현 휴가</span><span class="ev peer">한정호 휴가</span></div>
+    <div><span class="d">12-25 (금)</span><span class="ev co">성탄절</span></div>
+  </div>
+</div>
+<div class="note mt">
+  <b>동료 휴가</b>: 승인된 휴가만, 이름 + '휴가'만 보입니다 — 연차 · 반차 · 병가 · 보상 구분, 일수, 사유, 결재 진행은 보이지 않고 눌러도 상세가 열리지 않습니다.
+  반차도 하루 칸에 '휴가'로만. 승인 대기 · 반려된 동료 신청은 보이지 않습니다. 아르바이트에게는 동료 휴가를 보이지 않습니다(지금 규칙 유지).<br>
+  <b>내 일정만</b>: 이미 있는 버튼입니다(내가 등록했거나 관련 인원인 일정 + 내 휴가 + 공휴일만). 동료 휴가가 들어오면 이 버튼을 켜면 동료 휴가도 사라집니다.
+  '동료 휴가' 칩만 따로 꺼도 됩니다.
+</div>
+
+<h2>4. 일지 — [업무일지 | 영업일지]</h2>
+<div class="card">
+  <div class="tabs" style="margin-top:0"><span class="tab on">업무일지</span><span class="tab">영업일지</span></div>
+  <p>두 화면 내용은 지금 그대로입니다. 팀 업무 현황(팀 관리)은 그대로 둡니다.</p>
+</div>
+
+<h2>5. 옛 주소 — 링크가 깨지지 않게 넘겨 줌</h2>
+<div class="card">
+  <table>
+    <tr><th>옛 주소</th><th>넘어가는 곳</th></tr>
+    <tr><td>/me/schedule (?event= 포함 — PC 알림 링크)</td><td>/me?tab=schedule (일정 상세 창 그대로 열림)</td></tr>
+    <tr><td>/hr/attendance</td><td>/me?tab=attendance (아르바이트도 같음)</td></tr>
+    <tr><td>/hr/leaves?kpi=mine, 연차 내역 (권한 없는 직원)</td><td>/me?tab=leave</td></tr>
+    <tr><td>/me/worklog · /me/journal</td><td>/me/logs?tab=work · ?tab=journal</td></tr>
+    <tr><td>/me/profile</td><td>그대로 유지(메뉴에서만 빠지고 이름 클릭으로 열림)</td></tr>
+    <tr><td>/me/help</td><td>그대로 유지(도움말 창에서 열림)</td></tr>
+  </table>
+</div>
+
+<div class="note ask mt">
+  <b>확인할 것</b><br>
+  1. '내 일정만'을 켜 두면 다음에 열 때도 켜진 채로 기억할까요? (지금은 매번 꺼진 채 열림 — 이 PC 브라우저에만 기억)<br>
+  2. 동료 휴가 칩은 처음에 켜진 상태로 둘까요, 꺼진 상태로 둘까요? (시안은 켜짐)<br>
+  3. 내 정보의 '내 업무 요약' 탭은 대시보드 요약과 겹치니 없앨까요?
+</div>
+
+</div>
+</body>
+</html>
