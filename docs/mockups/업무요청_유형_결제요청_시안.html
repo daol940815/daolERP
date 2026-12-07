@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 업무 요청 유형 · 결제 진행 요청</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --ink3:#64748b; --line:#94a3b8; --rule:#cbd5e1; --head:#e2e8f0; --soft:#f1f5f9; --page:#f8fafc; --navy:#0f172a;
+    --red:#b91c1c; --redbg:#fee2e2; --amber:#92400e; --amberbg:#fef3c7; --green:#047857; --greenbg:#d1fae5; --blue:#1d4ed8; --bluebg:#dbeafe; --pick:#eff6ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e5e7eb;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+  .wrap{max-width:1240px;margin:0 auto;padding:24px}
+  h1{font-size:24px;margin:0 0 4px}
+  h2{font-size:18px;margin:40px 0 6px;padding-top:14px;border-top:3px solid var(--navy)}
+  h2 .no{display:inline-block;background:var(--navy);color:#fff;font-size:12px;border-radius:6px;padding:2px 8px;margin-right:8px;vertical-align:2px}
+  h2 .q{display:inline-block;background:var(--amberbg);color:var(--amber);font-size:12px;border-radius:6px;padding:2px 8px;margin-left:8px;vertical-align:2px;font-weight:700}
+  .lead{color:var(--ink2);margin:0 0 6px}
+  .note{color:var(--ink2);font-size:13px;margin:4px 0 12px}
+  .rulebox{background:#fff;border:1px solid var(--rule);border-left:4px solid var(--navy);border-radius:8px;padding:10px 14px;font-size:13px;margin:10px 0 14px}
+  .rulebox.warn{border-left-color:#d97706;background:#fffbeb}
+  .rulebox ul{margin:4px 0 0;padding-left:18px} .rulebox li{margin:3px 0}
+  .frame{background:var(--page);border:1px solid #9ca3af;border-radius:8px;padding:16px;overflow:auto}
+  .card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:16px}
+  .grid2{display:grid;grid-template-columns:3fr 2fr;gap:14px}
+  .grid2e{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .row{margin-bottom:12px}
+  .lbl{display:block;font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:4px}
+  .lbl .req{color:var(--red)} .lbl .sub{font-weight:400;color:var(--ink3)}
+  .in{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:14px inherit;font-family:inherit;color:var(--ink);background:#fff;width:100%}
+  textarea.in{height:auto;min-height:74px;padding:8px 10px;resize:vertical}
+  .in.pick{background:var(--pick)} .in.auto{background:var(--soft);color:var(--ink2)}
+  .btn{display:inline-flex;align-items:center;gap:4px;height:36px;padding:0 14px;border-radius:8px;font:600 14px inherit;font-family:inherit;border:1px solid transparent;cursor:pointer;white-space:nowrap}
+  .btn.pri{background:var(--navy);color:#fff} .btn.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn.txt{background:none;color:var(--blue);padding:0 4px;text-decoration:underline;height:auto}
+  .btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:6px}
+  .btn.dis{opacity:.45;cursor:not-allowed}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{background:var(--head);color:var(--ink2);font-weight:700;text-align:left;padding:8px 10px;font-size:12px;white-space:nowrap}
+  td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:middle}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  .muted{color:var(--ink3)} .small{font-size:12px;color:var(--ink2)}
+  .badge{display:inline-block;padding:2px 8px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+  .b-red{background:var(--redbg);color:var(--red)} .b-amber{background:var(--amberbg);color:var(--amber)} .b-green{background:var(--greenbg);color:var(--green)}
+  .b-blue{background:var(--bluebg);color:var(--blue)} .b-gray{background:var(--soft);color:var(--ink2)} .b-urgent{background:#dc2626;color:#fff}
+  /* 요청 유형 표시 — 진한 테두리 사각 라벨 (태그는 알약, 상태는 칠한 배지와 구분) */
+  .kind{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--navy);color:var(--navy);background:#fff;border-radius:5px;padding:1px 7px;font-size:12px;font-weight:700;white-space:nowrap}
+  .kind.pay{border-color:#b45309;color:#92400e} .kind.gen{border-color:var(--line);color:var(--ink2)} .kind.ord{border-color:#0369a1;color:#075985}
+  .tg{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--rule);background:#fff;color:var(--ink2);border-radius:999px;padding:1px 9px 1px 7px;font-size:12px;font-weight:600;white-space:nowrap}
+  .tg i{width:7px;height:7px;border-radius:50%;display:inline-block;background:#d97706}
+  .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;color:var(--ink2);border-radius:999px;padding:3px 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+  .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)} .chip .n{font-weight:400;color:var(--ink3)} .chip.on .n{color:#cbd5e1}
+  .chip.link{border-style:dashed;color:var(--blue)}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+  .tabs span{padding:8px 14px;font-size:14px;color:var(--ink3)} .tabs span.on{color:var(--ink);font-weight:700;border-bottom:2px solid var(--navy);margin-bottom:-1px}
+  .kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .kopt{border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;background:#fff}
+  .kopt.on{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy);background:var(--soft)}
+  .kopt b{display:block;font-size:14px;margin-bottom:3px} .kopt span{font-size:12px;color:var(--ink2);line-height:1.5;display:block}
+  .kopt.go{border-style:dashed}
+  .ordcard{border:1px solid var(--rule);border-radius:10px;background:#fff}
+  .ordcard .hd{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--soft);border-radius:10px 10px 0 0}
+  .ordcard .bd{padding:10px 14px}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px} .kv dt{color:var(--ink3)} .kv dd{margin:0;font-weight:600}
+  .ordno{color:var(--blue);font-weight:700;text-decoration:underline;cursor:pointer}
+  .sum{display:flex;gap:18px;flex-wrap:wrap;padding:8px 12px;background:var(--soft);border-radius:8px;font-size:13px;margin-top:8px}
+  .sum b{font-variant-numeric:tabular-nums}
+  .hits{border:1px solid var(--rule);border-radius:8px;margin-top:4px;background:#fff;box-shadow:0 6px 18px rgba(15,23,42,.12)}
+  .hits div{padding:7px 10px;border-bottom:1px solid var(--soft);font-size:13px;display:flex;gap:10px;align-items:center;cursor:pointer}
+  .hits div:hover{background:var(--pick)}
+  .errbox{background:var(--redbg);border:1px solid #fca5a5;color:var(--red);border-radius:8px;padding:8px 12px;font-size:13px;margin-top:6px;display:none}
+  .okbox{background:var(--greenbg);border:1px solid #6ee7b7;color:var(--green);border-radius:8px;padding:8px 12px;font-size:13px}
+  .ev{border-left:2px solid var(--rule);padding-left:12px} .ev div{font-size:13px;padding:5px 0} .ev span{color:var(--ink3);font-size:12px;margin-right:6px}
+  pre{background:var(--navy);color:#e2e8f0;border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.6;overflow-x:auto;margin:0}
+  .hidden{display:none}
+  @media (max-width:900px){.grid2,.grid2e,.kinds{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>시안 — 업무 요청 유형 · 결제 진행 요청</h1>
+  <p class="lead">업무 요청에 "유형"을 두어, 결제처럼 주문과 연결되는 일은 정해진 입력칸으로 요청하고 받은 사람이 바로 그 주문으로 들어가게 한다. 2026-12-07</p>
+
+  <div class="rulebox">
+    <b>사용자 결정 (2026-12-07 "권장안대로")</b>
+    <ul>
+      <li>유형은 탭이 아니라 <b>요청의 속성</b> — 새 요청에서 먼저 고르고, 목록은 칩으로 거른다. 받은 · 보낸 · 전체 탭은 그대로.</li>
+      <li><b>주문 진행 요청은 새로 만들지 않는다</b> — 상담일지 기반의 기존 화면(주문 진행 요청)으로 연결만 한다.</li>
+      <li><b>카드번호는 요청에 적지 않는다</b> — 제목 · 내용 · 메모에 카드번호 모양이 있으면 저장을 막는다.</li>
+      <li>1차 범위: <b>일반 · 결제 진행</b>. 계산서 발행 · 수금 독촉 요청은 2차 후보.</li>
+    </ul>
+  </div>
+  <div class="rulebox warn">
+    <b>권장안에서 달라진 점 — 확인 부탁</b>
+    <ul>
+      <li>지난 검토 뒤(12-04) <b>고객 카드 목록</b>이 생겼습니다(번호는 암호화 저장, 계정별 보기 단계). 그래서 결제 카드는 "뒤 4자리 입력" 대신 <b>등록된 카드를 골라 연결</b>합니다.
+        요청에는 "어느 카드인지"만 남고, 번호는 카드 정보 전체 보기 권한자만 열람 기록을 남기고 봅니다.</li>
+      <li><b>자동 처리 보고</b>(4번 질문)는 권장안이 없었습니다. 시안은 "요청 금액만큼 결제 기록이 저장되면 자동으로 처리 보고, 완료 확정은 요청자"로 그렸습니다(5번 화면).</li>
+    </ul>
+  </div>
+
+  <h2><span class="no">1</span>새 요청 — 유형부터 고른다</h2>
+  <p class="note">유형에 따라 아래 입력칸이 바뀐다. 눌러 보면 2번(결제 진행)과 일반 양식이 바뀝니다.</p>
+  <div class="frame">
+    <div class="kinds" id="kinds">
+      <div class="kopt" data-k="gen"><b>일반 요청</b><span>지금과 같은 양식 — 제목 · 내용 · 담당자 · 마감 · 태그.</span></div>
+      <div class="kopt on" data-k="pay"><b>결제 진행 요청</b><span>주문을 골라 결제를 부탁한다. 받은 사람은 그 주문으로 바로 들어가 결제 기록을 남긴다.</span></div>
+      <div class="kopt go" data-k="ord"><b>주문 진행 요청 →</b><span>상담일지에서 보냅니다. 누르면 상담일지 목록으로 이동(기존 기능 그대로).</span></div>
+    </div>
+  </div>
+
+  <h2><span class="no">2</span>결제 진행 요청 작성</h2>
+  <p class="note">입력 칸 바탕: 흰색 = 직접 입력 · 옅은 파랑 = 목록에서 선택 · 회색 = 자동. 주문번호는 손으로 치지 않고 검색해서 고른다(오타로 연결이 끊기지 않게).</p>
+  <div class="frame">
+    <div class="grid2" id="form-pay">
+      <div class="card">
+        <div class="row">
+          <label class="lbl">주문 <span class="req">*</span> <span class="sub">— 은행 · 지점 · 주문번호 · 고객명으로 검색, 여러 건 합산 가능</span></label>
+          <input class="in pick" id="ordq" placeholder="예: 하나은행 서초, 2612-0031" value="하나은행 서초">
+          <div class="hits" id="hits">
+            <div data-o="b"><span class="ordno">2612-0044</span>하나은행 서초지점 · 김수영 과장님<span class="muted">12-03</span><span class="badge b-red" style="margin-left:auto">미결제</span><b class="num">880,000</b></div>
+            <div data-o="c"><span class="ordno">2611-0218</span>하나은행 서초지점 · 김수영 과장님<span class="muted">11-21</span><span class="badge b-green" style="margin-left:auto">완료</span><b class="num">0</b></div>
+          </div>
+          <table style="margin-top:10px" id="picked">
+            <thead><tr><th>주문번호</th><th>주문처</th><th class="num">청구 금액</th><th class="num">미수 잔액</th><th>결제 상태</th><th></th></tr></thead>
+            <tbody>
+              <tr><td><span class="ordno">2612-0031</span></td><td>하나은행 서초지점 · 김수영 과장님</td><td class="num">1,320,000</td><td class="num"><b>1,320,000</b></td><td><span class="badge b-red">미결제</span></td><td><span class="btn txt sm">빼기</span></td></tr>
+            </tbody>
+          </table>
+          <div class="sum">선택 <b id="cnt">1</b>건<span>청구 합계 <b id="tot">1,320,000</b>원</span><span>미수 잔액 <b id="bal">1,320,000</b>원</span></div>
+        </div>
+        <div class="grid2e">
+          <div class="row"><label class="lbl">결제 방식 <span class="req">*</span></label>
+            <select class="in pick" id="method"><option value="manual">카드 · 수기 결제</option><option value="terminal">카드 · 단말기</option><option value="transfer">계좌이체 확인</option><option value="invoice">계산서 발행</option></select></div>
+          <div class="row" id="vatrow"><label class="lbl">과세 구분 <span class="req">*</span></label>
+            <select class="in pick"><option>과세</option><option>면세</option></select></div>
+        </div>
+        <div class="grid2e">
+          <div class="row"><label class="lbl">요청 금액 <span class="req">*</span> <span class="sub">— 기본값 = 미수 잔액</span></label>
+            <input class="in" id="amt" value="1,320,000" style="text-align:right">
+            <p class="small" style="margin:4px 0 0">미수 잔액보다 크게는 요청할 수 없습니다. 일부만 요청하면 "일부 결제"로 표시됩니다.</p></div>
+          <div class="row" id="cardrow"><label class="lbl">결제 카드 <span class="req" id="cardreq">*</span> <span class="sub">— 고객 카드 목록에서 선택</span></label>
+            <select class="in pick"><option>지점 카드 · 서초지점 법인 (5412-34**-****-1234)</option><option>고객 카드 · 김수영 과장님 개인 (9410-12**-****-7788)</option><option>새 카드 입력 …</option><option>카드 미정 — 결제할 때 고객에게 받음</option></select>
+            <p class="small" style="margin:4px 0 0">주문서에 고른 카드가 있으면 자동으로 채웁니다. 번호는 여기 저장하지 않고 "어느 카드인지"만 연결합니다.</p></div>
+        </div>
+        <div class="grid2e">
+          <div class="row"><label class="lbl">담당자 <span class="req">*</span></label><input class="in pick" value="김주연 대리 (영업지원팀)"></div>
+          <div class="row"><label class="lbl">마감 일시 <span class="req">*</span></label><input class="in" value="2026-12-07 18:00"></div>
+        </div>
+        <div class="row"><label class="lbl">메모 <span class="sub">— 선택. 할부 · 통화 가능 시간 등</span></label>
+          <textarea class="in" id="memo" placeholder="예: 일시불. 오후 3시 이후 통화 가능">일시불로 부탁드립니다. 영수증은 계산서 이메일로.</textarea>
+          <div class="errbox" id="carderr">카드번호로 보이는 숫자가 있습니다. 카드번호는 요청에 적을 수 없습니다 — "결제 카드"에서 등록된 카드를 고르거나 새 카드로 등록하세요. (이 상태로는 저장되지 않습니다)</div>
+          <p class="small" style="margin:4px 0 0">시연: 메모에 <code>5412 3456 7890 1232</code> 같은 번호를 넣어 보세요(전화번호 · 주문번호는 걸리지 않습니다).</p></div>
+        <div class="row" style="display:flex;align-items:center;gap:8px">
+          <span class="lbl" style="margin:0">업무 계열</span><span class="tg"><i></i>수금 · 계산서</span><span class="small muted">결제 진행 요청은 자동 선택 (바꿀 수 있음)</span>
+          <span style="margin-left:auto;display:flex;gap:8px"><span class="btn sec">취소</span><span class="btn pri">요청 보내기</span></span>
+        </div>
+      </div>
+      <div class="card small" style="line-height:1.85;align-self:start">
+        <b style="font-size:14px;color:var(--ink)">동작</b><br>
+        · 제목은 자동으로 만든다 — "결제 진행 — 하나은행 서초지점 2612-0031 · 1,320,000원". 고칠 수 있다.<br>
+        · <b>결제 방식에 따라 칸이 바뀐다</b>: 수기 결제 = 카드 필수 / 단말기 = 카드 선택 사항 / 계좌이체 · 계산서 = 카드 칸 없음, 계좌이체는 과세 구분 없음.<br>
+        · 주문 여러 건을 고르면 합산 결제 요청(결제 기록도 1건에 주문 여러 건 가능).<br>
+        · 이미 완료된 주문 · 취소된 주문은 검색에 나오지만 고를 수 없다(미수 잔액 0).<br>
+        · 같은 주문에 열린 결제 요청이 이미 있으면 "이미 요청됨 — 김보현 → 김주연(진행 중)" 경고 후 보낼지 묻는다.<br>
+        · 비공개 체크 · 긴급 · 담당자 여러 명(선착 · 공동) · 첨부 파일은 일반 요청과 같다.
+      </div>
+    </div>
+    <div class="card hidden" id="form-gen">
+      <b>일반 요청</b> — 지금의 새 요청 화면 그대로(담당자 · 진행 방식 · 제목 · 업무 계열 · 내용 · 마감 · 긴급 · 비공개 · 링크 · 첨부).
+      <div class="row" style="margin-top:10px"><label class="lbl">내용</label><textarea class="in" id="memo2" placeholder="카드번호 모양을 넣으면 일반 요청에서도 막힙니다"></textarea>
+        <div class="errbox" id="carderr2">카드번호로 보이는 숫자가 있습니다. 카드번호는 요청에 적을 수 없습니다 — 결제가 필요하면 "결제 진행 요청"으로 보내고 카드는 고객 카드 목록에서 고르세요.</div></div>
+    </div>
+  </div>
+
+  <h2><span class="no">3</span>목록 — 유형 칩과 유형 표시</h2>
+  <p class="note">받은 · 보낸 · 전체 탭과 요약 카드는 그대로. 필터 줄에 유형 칩이 생기고, 행에는 유형 라벨(사각 테두리)이 붙는다. 결제 요청 행은 주문 · 금액 · 결제 상태를 바로 보여 준다.</p>
+  <div class="frame">
+    <div class="tabs"><span class="on">내가 받은</span><span>내가 보낸</span><span>전체 (공용)</span></div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <span class="small" style="margin-right:2px">요청 유형</span>
+      <span class="chip">전체 <span class="n">9</span></span><span class="chip">일반 <span class="n">6</span></span><span class="chip on">결제 진행 <span class="n">3</span></span>
+      <span class="chip link">주문 진행 요청 2건 →</span>
+      <span class="small muted" style="margin-left:6px">주문 진행은 기존 화면으로 이동 (건수만 여기 표시)</span>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead><tr><th>유형</th><th>요청</th><th>요청자</th><th>요청일</th><th>마감</th><th>상태</th><th>결제</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><span class="kind pay">결제 진행</span></td>
+            <td><div style="margin-bottom:2px"><span class="tg"><i></i>수금 · 계산서</span> <span class="badge b-urgent">긴급</span></div><b>하나은행 서초지점 <span class="ordno">2612-0031</span></b><div class="small">카드 · 수기 · 과세 · 1,320,000원 · 일시불로 부탁드립니다</div></td>
+            <td>김보현</td><td class="small">12-07 10:12</td><td>12-07 18:00</td><td><span class="badge b-gray">미확인</span></td><td><span class="badge b-red">미결제</span></td>
+            <td style="white-space:nowrap"><span class="btn sec sm">수락</span></td></tr>
+          <tr><td><span class="kind pay">결제 진행</span></td>
+            <td><div style="margin-bottom:2px"><span class="tg"><i></i>수금 · 계산서</span></div><b>국민은행 반포지점 <span class="ordno">2612-0019</span> 외 1건</b><div class="small">계산서 발행 · 과세 · 2,640,000원</div></td>
+            <td>한정호</td><td class="small">12-05 15:40</td><td>12-08 12:00</td><td><span class="badge b-blue">진행 중</span></td><td><span class="badge b-amber">일부 결제</span></td>
+            <td style="white-space:nowrap"><span class="btn sec sm">처리 보고</span></td></tr>
+          <tr><td><span class="kind pay">결제 진행</span></td>
+            <td><div style="margin-bottom:2px"><span class="tg"><i></i>수금 · 계산서</span></div><b>신한은행 방배지점 <span class="ordno">2612-0007</span></b><div class="small">카드 · 단말기 · 면세 · 440,000원 · 결제 기록 입력됨(승인 끝 4821)</div></td>
+            <td>김보현</td><td class="small">12-04 09:05</td><td>12-04 18:00</td><td><span class="badge b-amber">완료 확정 대기</span></td><td><span class="badge b-amber">매칭 대기</span></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small" style="margin:8px 0 0">주문번호는 눌러도 목록을 떠나지 않는 미리보기 창(기존 주문번호 링크와 같은 동작), 행을 누르면 요청 상세. "결제" 칸은 그 주문의 <b>지금</b> 결제 상태(요청 시점이 아님).</p>
+  </div>
+
+  <h2><span class="no">4</span>받은 사람 화면 — 주문으로 바로 들어간다</h2>
+  <p class="note">요청 상세 맨 위에 주문 요약 카드. "주문 열기"는 주문 상세로, "결제 기록 입력"은 요청 내용이 미리 채워진 결제 기록 입력 창을 연다.</p>
+  <div class="frame">
+    <div class="grid2">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <span class="kind pay">결제 진행</span><span class="badge b-urgent">긴급</span>
+          <b style="font-size:18px">결제 진행 — 하나은행 서초지점 2612-0031 · 1,320,000원</b>
+          <span class="badge b-blue" style="margin-left:auto">진행 중</span>
+        </div>
+        <div class="ordcard">
+          <div class="hd"><b>연결된 주문</b><span class="small muted">1건</span>
+            <span style="margin-left:auto;display:flex;gap:6px"><span class="btn sec sm">주문 열기 →</span><span class="btn pri sm">결제 기록 입력</span></span></div>
+          <div class="bd">
+            <table>
+              <thead><tr><th>주문번호</th><th>주문처 · 고객</th><th>주문일</th><th class="num">청구 금액</th><th class="num">미수 잔액</th><th>결제 상태</th></tr></thead>
+              <tbody><tr><td><span class="ordno">2612-0031</span></td><td>하나은행 서초지점 · 김수영 과장님</td><td>12-02</td><td class="num">1,320,000</td><td class="num"><b>1,320,000</b></td><td><span class="badge b-red">미결제</span></td></tr></tbody>
+            </table>
+            <dl class="kv" style="margin:12px 0 0">
+              <dt>요청 내용</dt><dd>카드 · 수기 결제 · 과세 · <span style="font-variant-numeric:tabular-nums">1,320,000원</span></dd>
+              <dt>결제 카드</dt><dd>지점 카드 · 서초지점 법인 <span style="font-variant-numeric:tabular-nums">5412-34**-****-1234</span>
+                <span class="btn sec sm" style="margin-left:6px" title="카드 정보 전체 보기 권한자만 · 열람 기록이 남습니다">번호 보기</span></dd>
+              <dt>계산서 이메일</dt><dd>seocho@hanabank.example <span class="small muted">(주문서 값)</span></dd>
+              <dt>메모</dt><dd style="font-weight:400">일시불로 부탁드립니다. 영수증은 계산서 이메일로.</dd>
+            </dl>
+          </div>
+        </div>
+        <div class="rulebox" style="margin-top:12px">
+          <b>번호 보기</b> — 계정의 카드 정보 보기 단계에 따른다. 전체 보기 권한자는 누르면 번호 · 유효기간이 잠깐 보이고 <b>열람 기록</b>이 남는다. 가려진 번호까지만 볼 수 있는 계정은 버튼이 "권한 없음"으로 흐리게 보이고,
+          번호 비공개 계정(아르바이트 기본)은 카드 이름만 보인다. 요청 · 알림 · PC 알림 어디에도 번호는 실리지 않는다.
+        </div>
+      </div>
+      <div class="card" style="align-self:start">
+        <b>결제 기록 입력 <span class="small muted">(요청에서 미리 채움)</span></b>
+        <div class="row" style="margin-top:10px"><label class="lbl">결제 수단 · 방식 · 과세</label><input class="in auto" value="카드결제 · 수기 · 과세"></div>
+        <div class="grid2e">
+          <div class="row"><label class="lbl">결제일 <span class="req">*</span></label><input class="in" value="2026-12-07"></div>
+          <div class="row"><label class="lbl">금액 <span class="req">*</span></label><input class="in" value="1,320,000" style="text-align:right"></div>
+        </div>
+        <div class="row"><label class="lbl">결제 카드 <span class="req">*</span></label><input class="in pick" value="지점 카드 · 서초지점 법인 (…1234)"></div>
+        <div class="row"><label class="lbl">승인번호 <span class="req">*</span></label><input class="in" placeholder="카드 결제 후 받은 승인번호"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn sec">취소</span><span class="btn pri">기록 저장</span></div>
+        <p class="small" style="margin:10px 0 0">주문 상세의 결제 기록 입력 창과 같은 창입니다(새로 만들지 않음). 저장하면 이 요청에 연결됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="no">5</span>결제 기록이 저장되면 — 요청에 연결 · 자동 처리 보고<span class="q">확인 필요</span></h2>
+  <p class="note">담당자가 결제 기록을 저장한 것이 곧 "처리했다"는 뜻이므로 따로 보고 버튼을 누르지 않게 한다. 완료 확정은 지금처럼 요청자가 한다.</p>
+  <div class="frame">
+    <div class="grid2e">
+      <div class="card">
+        <div class="okbox"><b>결제 기록 입력됨</b> — 12-07 14:22 김주연 · 카드 수기 · 과세 · 1,320,000원 · 승인 끝 4821 <span class="btn txt sm">기록 보기</span></div>
+        <div style="margin-top:12px"><span class="lbl">진행 메모 · 이력</span>
+          <div class="ev">
+            <div><span>12-07 14:22</span>김주연 — <b>처리 완료 보고 (자동)</b>: 결제 기록 저장 · 요청 금액 전액</div>
+            <div><span>12-07 11:02</span>김주연 — 수락</div>
+            <div><span>12-07 10:12</span>김보현 — 요청 생성 (결제 진행 · 주문 1건)</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span class="badge b-amber">완료 확정 대기</span><span class="small">요청자 김보현에게 알림 — "결제 진행 처리 보고"</span><span class="btn pri sm" style="margin-left:auto">완료 확정</span></div>
+      </div>
+      <div class="card small" style="line-height:1.85">
+        <b style="font-size:14px;color:var(--ink)">규칙</b><br>
+        · 연결 기준: 요청을 받은 담당자가, 요청에 묶인 주문에, 요청을 받은 뒤 저장한 결제 기록.<br>
+        · <b>기록 합계가 요청 금액 이상</b>이면 자동 처리 보고. <b>모자라면</b> 보고하지 않고 "일부 결제 기록됨 — 880,000 / 1,320,000원"만 표시한다.<br>
+        · 결제 기록을 삭제 · 취소하면 연결 표시가 빠지고, 요청은 요청자가 완료 확정 전이면 "진행 중"으로 돌아간다.<br>
+        · 계좌이체 확인 요청은 입금을 매칭하거나 결제 기록을 남기면 같은 방식으로 연결.<br>
+        · 미수는 여전히 2차 결제 확인(원본 매칭)에서만 줄어든다 — 요청 완료와 미수 차감은 별개.<br>
+        · <b>대안</b>: 자동 보고 없이 "결제 기록이 입력됐습니다 — 처리 보고할까요?" 버튼만 띄우기.
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="no">6</span>카드번호 차단</h2>
+  <div class="frame">
+    <div class="rulebox" style="margin:0">
+      <ul>
+        <li>대상: 업무 요청의 제목 · 내용 · 진행 메모 · 처리 보고 메모 · 반려 사유(일반 요청 포함). 화면에서 바로 경고하고, 서버에서도 한 번 더 막는다.</li>
+        <li>판정: 공백 · 하이픈을 뺀 숫자 13~19자리가 카드번호 검증식(룬 검사)을 통과할 때만. 전화번호 · 주문번호 · 사업자번호 · 계좌번호는 대부분 걸리지 않는다.</li>
+        <li>가려진 번호(<code>5412-34**-****-1234</code>)와 뒤 4자리는 막지 않는다.</li>
+        <li>기존 요청 54여 건에 카드번호가 이미 적혀 있는지는 조회 SQL로 먼저 확인(조회만). 있으면 가릴지 따로 승인받는다.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2><span class="no">7</span>알림 · 경영 현황</h2>
+  <div class="frame">
+    <div class="grid2e">
+      <div class="card small" style="line-height:1.85">
+        <b style="font-size:14px;color:var(--ink)">알림</b><br>
+        · 사이드바 알림 · 토스트 · PC 알림 제목 앞에 유형: "<b>[결제 진행]</b> 하나은행 서초지점 2612-0031 · 1,320,000원".<br>
+        · 알림 칸은 지금 기준 그대로(개인 · 공용 · 내 요청). 결제 진행도 업무 요청이므로 주문 칸이 아니라 이쪽에 센다.<br>
+        · 비공개 요청은 지금처럼 PC 알림에 내용을 싣지 않는다. 카드 이름 · 번호는 어떤 알림에도 싣지 않는다.
+      </div>
+      <div class="card small" style="line-height:1.85">
+        <b style="font-size:14px;color:var(--ink)">경영 현황 · 주문 쪽 표시</b><br>
+        · 업무 요청 현황에 유형별 줄(일반 · 결제 진행): 이달 생성 · 진행 중 · 마감 지남 · 평균 처리.<br>
+        · 주문 상세 결제 칸에 "결제 진행 요청 중 — 김주연(진행 중)" 한 줄. 누르면 그 요청으로. 같은 주문에 요청이 겹치지 않게 보이는 용도.<br>
+        · 결제 확인 화면은 바꾸지 않는다.
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="no">8</span>DB 안 (906, 시안 확정 후 작성)</h2>
+  <div class="frame">
+<pre>-- 유형: 일반(general) · 결제 진행(payment). 기존 요청은 전부 general.
+ALTER TABLE work_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'general';
+-- 유형별 입력값(결제: 방식 · 과세 구분 · 요청 금액) — 유형마다 칸이 달라 JSONB 한 칸
+ALTER TABLE work_requests ADD COLUMN payload JSONB;
+-- 결제 카드: 번호를 옮겨 적지 않고 고객 카드 목록의 카드에 연결
+ALTER TABLE work_requests ADD COLUMN card_id UUID REFERENCES customer_cards(id) ON DELETE SET NULL;
+-- 요청이 가리키는 원본(주문 · 이후 계산서 · 거래처 …) — 유형이 늘어도 이 표 하나로 드릴다운
+work_request_refs ( request_id → work_requests, ref_type TEXT('order' …), ref_id UUID, amount BIGINT NULL, PRIMARY KEY (request_id, ref_type, ref_id) )
+-- 결제 기록 ↔ 요청 연결은 저장하지 않고 조회 때 계산(주문 · 담당자 · 시각으로) — 원본을 따라가므로 삭제 · 취소가 자동 반영</pre>
+    <p class="small" style="margin:10px 0 0">주문은 수정하지 않는다(연결 정보만 추가). 906 미적용 환경에서는 유형 선택이 보이지 않고 지금처럼 일반 요청만 동작하게 만든다.</p>
+  </div>
+
+  <h2><span class="no">9</span>확인 부탁드리는 것</h2>
+  <div class="frame">
+    <div class="rulebox" style="margin:0">
+      <ul>
+        <li><b>결제 카드를 고객 카드 목록에서 고르는 방식</b>으로 가도 되는지(뒤 4자리 입력 대신).</li>
+        <li><b>자동 처리 보고</b>(5번) — 요청 금액만큼 기록되면 자동 보고 / 대안: 보고할지 묻는 버튼만.</li>
+        <li>결제 방식 네 가지(카드 수기 · 카드 단말기 · 계좌이체 확인 · 계산서 발행)가 실제 요청과 맞는지. 계산서 발행은 2차 "계산서 발행 요청" 유형으로 뺄 수도 있음.</li>
+        <li>요청 금액을 미수 잔액보다 크게 못 하게 막아도 되는지(선결제를 받는 경우 등 예외가 있는지).</li>
+        <li>결제 요청을 기본 <b>공개</b>로 둘지 — 공용 목록에 주문처 · 금액이 보인다(카드 정보는 안 보임).</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 유형 선택 시연
+  document.querySelectorAll('#kinds .kopt').forEach(el => el.onclick = () => {
+    if (el.dataset.k === 'ord') { alert('상담일지 목록으로 이동합니다 (기존 주문 진행 요청 기능)'); return }
+    document.querySelectorAll('#kinds .kopt').forEach(x => x.classList.toggle('on', x === el))
+    document.getElementById('form-pay').classList.toggle('hidden', el.dataset.k !== 'pay')
+    document.getElementById('form-gen').classList.toggle('hidden', el.dataset.k !== 'gen')
+  })
+  // 주문 추가 시연
+  const rows = { b: ['2612-0044', '하나은행 서초지점 · 김수영 과장님', 880000] }
+  let total = 1320000, count = 1
+  const fmt = n => n.toLocaleString('ko-KR')
+  document.querySelectorAll('#hits div').forEach(el => el.onclick = () => {
+    const r = rows[el.dataset.o]
+    if (!r) { alert('미수 잔액이 없는 주문은 고를 수 없습니다.'); return }
+    if (el.dataset.used) return
+    el.dataset.used = '1'; el.style.opacity = '.4'
+    document.querySelector('#picked tbody').insertAdjacentHTML('beforeend', `<tr><td><span class="ordno">${r[0]}</span></td><td>${r[1]}</td><td class="num">${fmt(r[2])}</td><td class="num"><b>${fmt(r[2])}</b></td><td><span class="badge b-red">미결제</span></td><td><span class="btn txt sm">빼기</span></td></tr>`)
+    total += r[2]; count++
+    document.getElementById('cnt').textContent = count
+    document.getElementById('tot').textContent = fmt(total); document.getElementById('bal').textContent = fmt(total); document.getElementById('amt').value = fmt(total)
+  })
+  // 결제 방식에 따라 칸 바뀜
+  const method = document.getElementById('method')
+  method.onchange = () => {
+    const m = method.value
+    document.getElementById('cardrow').style.visibility = m === 'manual' || m === 'terminal' ? 'visible' : 'hidden'
+    document.getElementById('cardreq').style.display = m === 'manual' ? 'inline' : 'none'
+    document.getElementById('vatrow').style.visibility = m === 'transfer' ? 'hidden' : 'visible'
+  }
+  // 카드번호 모양 차단 (숫자 13~19자리 + 룬 검사)
+  const luhn = d => { let s = 0, alt = false; for (let i = d.length - 1; i >= 0; i--) { let n = +d[i]; if (alt) { n *= 2; if (n > 9) n -= 9 } s += n; alt = !alt } return s % 10 === 0 }
+  const hasCard = t => (t.match(/\d(?:[ -]?\d){12,18}/g) || []).some(m => { const d = m.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && luhn(d) })
+  const watch = (id, err) => { const el = document.getElementById(id); el.oninput = () => { document.getElementById(err).style.display = hasCard(el.value) ? 'block' : 'none' } }
+  watch('memo', 'carderr'); watch('memo2', 'carderr2')
+</script>
+</body>
+</html>
