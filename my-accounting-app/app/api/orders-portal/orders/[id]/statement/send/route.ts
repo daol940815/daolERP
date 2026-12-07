@@ -50,7 +50,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     files.push({ filename: a.file_name as string, content: Buffer.from(await blob.arrayBuffer()) })
   }
 
-  const sent = await sendPoMail({ to: to.join(', '), cc: cc.join(', ') || null, subject, body: body.body ?? '', attachments: files })
+  const sent = await sendPoMail({ to: to.join(', '), cc: cc.join(', ') || null, subject, body: body.body ?? '', attachments: files, account: 'sales' })   // 매출처 메일 = daol45 (2026-12-07)
   if (!sent.ok) return NextResponse.json({ error: sent.error }, { status: 502 })
 
   // 기록 — 메일은 이미 나갔으므로 기록 실패는 안내만

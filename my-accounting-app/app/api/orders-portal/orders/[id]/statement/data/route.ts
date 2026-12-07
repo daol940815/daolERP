@@ -5,7 +5,7 @@ import { can } from '@/lib/permissions'
 import { loadStatementBase } from '@/lib/statement-base'
 import { cleanLines, MAX_LINES, type StatementLine } from '@/lib/statement-adjust'
 import { isMissing520, loadDraft, STATEMENT_520_HINT } from '@/lib/statement-server'
-import { smtpReady } from '@/lib/purchase-orders'
+import { mailFromOf, smtpReady } from '@/lib/purchase-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +33,20 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     }
     sends = (data ?? []).map(s => ({ ...s, sent_by_name: s.sent_by ? names.get(s.sent_by as string) ?? null : null }))
   }
+  // 면세 품명 추천(나안, 2026-12-07) — 최근 발송 이력(모든 주문)에서 면세로 보낸 품명, 많이 쓴 순
+  let exemptNames: { name: string; count: number }[] = []
+  if (!draft.pending) {
+    const { data: recent } = await admin.from('erp_trade_statement_sends')
+      .select('lines').order('sent_at', { ascending: false }).limit(300)
+    const cnt = new Map<string, number>()
+    for (const r of recent ?? []) {
+      for (const l of ((r.lines ?? []) as { item_name?: string; tax?: string }[])) {
+        const n = String(l.item_name ?? '').trim()
+        if (n && l.tax === 'exempt') cnt.set(n, (cnt.get(n) ?? 0) + 1)
+      }
+    }
+    exemptNames = Array.from(cnt, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko')).slice(0, 30)
+  }
   return NextResponse.json({
     order: {
       id: o.id, order_no: o.order_no, order_date: o.order_date, bank_name: o.bank_name, branch_name: o.branch_name,
@@ -43,8 +57,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     draft_lines: draft.lines,
     draft_updated_at: draft.updated_at,
     sends,
+    exempt_names: exemptNames,
     can_edit: can(me, 'orders', 'edit') && !o.canceled_at,
-    smtp_ready: smtpReady(),
+    smtp_ready: smtpReady('sales'),
+    mail_from: mailFromOf('sales'),   // 매출처 메일 계정(daol45) — 없으면 발송 막고 내려받기만
     me_name: me.employeeName,
     migration_pending: draft.pending,
     migration_hint: draft.pending ? STATEMENT_520_HINT : null,
