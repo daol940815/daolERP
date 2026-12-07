@@ -352,7 +352,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
               <div className="col-span-2 lg:col-span-4">
                 <label className={labelCls}>결제 카드{!editId && <span className="text-red-600"> *</span>} <span className="font-normal text-slate-500">등록된 카드를 고르거나 &quot;새 카드 입력 …&quot;으로 카드번호 전체 · 유효기간을 입력합니다(고객 카드 목록에 암호화 저장 — 결제 기록에는 연결만). 고르면 뒤 4자리가 자동으로 들어갑니다</span></label>
                 {canPickCard
-                  ? <CardPicker vendorId={vendorId ?? null} contactId={contactId ?? null} value={cardId} onChange={setCardId} from="payrecord" allowReveal
+                  ? <CardPicker vendorId={vendorId ?? null} contactId={contactId ?? null} value={cardId} onChange={setCardId} from="payrecord" autoReveal
                       onPicked={c => { setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null); setCardHasNumber(c ? c.has_number : true) }} />
                   : <div className="text-xs text-amber-700">이 주문에 매출처 · 고객이 연결돼 있지 않아 카드를 등록할 수 없습니다 — 주문에 매출처를 먼저 연결하세요.</div>}
                 {!cardId && !editId && (
