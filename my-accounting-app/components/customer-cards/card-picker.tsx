@@ -32,7 +32,7 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
   from: 'consult' | 'order' | 'payrecord'
   disabled?: boolean
   onPicked?: (card: FormCard | null) => void      // 지금 선택된 카드(목록을 불러온 뒤 · 선택이 바뀔 때) — 뒤 4자리 자동 입력 등에 쓴다
-  allowReveal?: boolean                           // 수기결제용 "번호 보기" 버튼 — 결제 기록에서 결제 방식이 수기일 때만 켠다(보기 단계가 전체인 계정에만 보인다, 30초 · 열람 기록)
+  allowReveal?: boolean                           // "결제진행용 번호 보기" 버튼 — 결제 기록 카드 칸에서 켠다(단말기 · 수기 모두 — 단말기도 번호를 입력해 결제하는 경우가 많다, 2026-12-07) (보기 단계가 전체인 계정에만 보인다, 30초 · 열람 기록)
   onDefaults?: (d: CardDefaults & { vendorId: string | null; contactId: string | null }) => void
   className?: string
 }) {
@@ -112,7 +112,7 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
       {data?.view === 'none' && cards.length > 0 && <div className="mt-1 text-xs text-slate-500">이 계정은 카드번호가 보이지 않습니다 — 이름으로 고릅니다.</div>}
       {allowReveal && data?.view === 'full' && value && cards.find(c => c.id === value)?.has_number && (
         <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
-          <button type="button" onClick={reveal} className="px-2 py-0.5 border border-slate-400 rounded hover:bg-slate-50 text-slate-800">{shown ? '번호 가리기' : '수기결제용 번호 보기'}</button>
+          <button type="button" onClick={reveal} className="px-2 py-0.5 border border-slate-400 rounded hover:bg-slate-50 text-slate-800">{shown ? '번호 가리기' : '결제진행용 번호 보기'}</button>
           {shown ? <span className="font-mono text-slate-900">{shown.number}{shown.expiry ? ` · ${shown.expiry}` : ''}</span> : <span className="text-slate-500">열람 기록이 남습니다 · 30초 뒤 다시 가려집니다</span>}
         </div>
       )}
