@@ -81,8 +81,8 @@ export default function DisplayTab() {
 
       {/* 입력 표 색감 (2026-12-07) — 미리보기는 그 안(data-grid)의 변수로 그려 실제 표와 같은 색이다 */}
       <div className={card}>
-        <h2 className="text-sm font-bold text-slate-900">입력 표 색감</h2>
-        <p className="text-xs text-slate-600 mt-1">상담 품목 표와 주문 상품 표의 색입니다(묶음 띠 · 머리줄 · 칸 테두리 · 자동 계산 칸). 빨강(할인 · 품절) · 노랑(단가 변경) 칸은 어느 색감에서나 같습니다.</p>
+        <h2 className="text-sm font-bold text-slate-900">표 색감</h2>
+        <p className="text-xs text-slate-600 mt-1">상담 품목 · 주문 상품 표의 색(묶음 띠 · 머리줄 · 칸 테두리 · 자동 계산 칸)과, 다른 조회 표의 머리줄 색이 함께 바뀝니다. 빨강(할인 · 품절) · 노랑(단가 변경) 칸은 어느 색감에서나 같습니다.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
           {GRID_STYLES.map(g => (
             <button key={g} disabled={busy} onClick={() => save({ ...prefs, grid: g })}

@@ -179,11 +179,11 @@ export default function MonthlyPLPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
-                <th className="py-2.5 px-3 font-medium sticky left-0 bg-white">항목</th>
+                <th className="py-2.5 px-3 font-medium sticky left-0">항목</th>
                 {result.months.map(m => (
                   <th key={m} className="py-2.5 px-3 font-medium text-right whitespace-nowrap">{formatMonth(m)}</th>
                 ))}
-                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap border-l border-slate-300 text-slate-600">합계</th>
+                <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap border-l border-slate-300">합계</th>
               </tr>
             </thead>
             <tbody>
@@ -270,7 +270,7 @@ export default function MonthlyPLPage() {
                     <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
                       <th className="py-2.5 px-3 font-medium">항목</th>
                       {result.months.map(m => <th key={m} className="py-2.5 px-3 font-medium text-right whitespace-nowrap">{formatMonth(m)}</th>)}
-                      <th className="py-2.5 px-3 font-semibold text-right border-l border-slate-300 text-slate-600">합계</th>
+                      <th className="py-2.5 px-3 font-semibold text-right border-l border-slate-300">합계</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -311,7 +311,7 @@ export default function MonthlyPLPage() {
                   <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
                     <th className="py-2.5 px-3 font-medium">항목</th>
                     {result.months.map(m => <th key={m} className="py-2.5 px-3 font-medium text-right whitespace-nowrap">{formatMonth(m)}</th>)}
-                    <th className="py-2.5 px-3 font-semibold text-right border-l border-slate-300 text-slate-600">합계</th>
+                    <th className="py-2.5 px-3 font-semibold text-right border-l border-slate-300">합계</th>
                   </tr>
                 </thead>
                 <tbody>

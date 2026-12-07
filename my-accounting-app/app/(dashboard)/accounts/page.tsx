@@ -456,12 +456,12 @@ export default function AccountsPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-300">
-                        <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-600 w-20">코드</th>
-                        <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-600 w-36">계정명</th>
-                        <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-600">자동 분류 키워드</th>
-                        <th className="text-center px-4 py-2.5 text-xs font-medium text-slate-600 w-16">입금시</th>
-                        <th className="text-center px-4 py-2.5 text-xs font-medium text-slate-600 w-16">출금시</th>
-                        <th className="text-center px-4 py-2.5 text-xs font-medium text-slate-600 w-20">활성</th>
+                        <th className="text-left px-4 py-2.5 text-xs font-medium w-20">코드</th>
+                        <th className="text-left px-4 py-2.5 text-xs font-medium w-36">계정명</th>
+                        <th className="text-left px-4 py-2.5 text-xs font-medium">자동 분류 키워드</th>
+                        <th className="text-center px-4 py-2.5 text-xs font-medium w-16">입금시</th>
+                        <th className="text-center px-4 py-2.5 text-xs font-medium w-16">출금시</th>
+                        <th className="text-center px-4 py-2.5 text-xs font-medium w-20">활성</th>
                         <th className="w-10" />
                       </tr>
                     </thead>

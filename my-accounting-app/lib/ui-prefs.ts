@@ -10,7 +10,7 @@
 export type FontScale = 'sm' | 'md' | 'lg'
 export type UiTheme = 'default' | 'navy' | 'green' | 'warm'
 // 입력 표 색감 (2026-12-07 사용자 결정 — 색감 비교 시안 6종을 직원이 고른다. docs/mockups/상담품목_색감비교_시안.html)
-//  상담 품목 · 주문 상품 표(components/ui/cell-grid.tsx)의 묶음 띠 · 머리줄 · 칸 테두리 · 계산 칸 색. 값은 globals.css [data-grid].
+//  상담 품목 · 주문 상품 표(components/ui/cell-grid.tsx)의 묶음 띠 · 머리줄 · 칸 테두리 · 계산 칸 색 + 조회 표 머리줄 색(--th-*). 값은 globals.css [data-grid].
 export type GridStyle = 'vivid' | 'deep' | 'contrast' | 'muted' | 'excel' | 'pastel'
 export interface UiPrefs { fontScale: FontScale; theme: UiTheme; grid: GridStyle }
 
