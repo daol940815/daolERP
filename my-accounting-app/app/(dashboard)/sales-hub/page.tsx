@@ -11,7 +11,7 @@ import CustomerKpiTiles, { matchCategory, OTYPE_META } from './_components/Custo
 import type { KpiCategory, KpiFlags, VendorFlag } from './_components/CustomerKpiTiles'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 // 매출처 관리 허브 — 목록(A)
 // 기간 매출·수금·미수·담당·상태를 매출처 단위로 요약하고, 행 클릭 시 360° 상세로 드릴다운.
 
@@ -409,7 +409,7 @@ export default function SalesHubPage() {
                   return
                 }
                 if (!res.ok) { setAddForm(f => ({ ...f, busy: false, msg: json.error ?? '등록 실패' })); return }
-                if (json.billing_warning) alert(`매출처는 등록되었습니다. 다만 청구처 지정은 실패했습니다: ${json.billing_warning}`)
+                if (json.billing_warning) await alertDialog(`매출처는 등록되었습니다. 다만 청구처 지정은 실패했습니다: ${json.billing_warning}`)
                 setAddForm(ADD_EMPTY)
                 setGroupNames([])
                 load(from, to)
@@ -622,7 +622,7 @@ export default function SalesHubPage() {
                                 })
                                 if (r2.ok) load(from, to)
                               }
-                            } else alert(json.error ?? '삭제 실패')
+                            } else await alertDialog(json.error ?? '삭제 실패')
                           }}
                             className={btnCls('danger', 'sm')}>삭제</button>
                         )}

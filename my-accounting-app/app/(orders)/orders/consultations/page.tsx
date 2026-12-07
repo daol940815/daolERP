@@ -15,6 +15,7 @@ import {
 } from '@/lib/consult-search-fields'
 import { StaffPickList, useWorkload } from './request-flow'
 import { PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, type PayStage } from '@/lib/pay-state'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 // 상담일지 목록 — 기본 본인 작성분, manager/admin은 전체 보기 전환 가능.
 // 품목 행 단위 표시 (실무자 피드백 7, 2안): 상품 1개 = 1줄, 부자재·배송비 행 제외.
 // 같은 상담의 줄들은 하나의 상담일지로 인식 — 행 클릭 = 상세, 전환도 상담 단위.
@@ -185,7 +186,7 @@ export default function ConsultationsPage() {
     })
     const ids = new Set(parsed.map(p => p.id))
     if (ids.size > 1) {
-      alert('같은 상담일지의 품목만 함께 복사할 수 있습니다. 한 상담의 줄만 선택해주세요.')
+      alertDialog('같은 상담일지의 품목만 함께 복사할 수 있습니다. 한 상담의 줄만 선택해주세요.')
       return
     }
     const id = parsed[0].id
@@ -328,7 +329,7 @@ export default function ConsultationsPage() {
                   onClick={() => {
                     // 아르바이트는 마스터 미연결 상담 접근 불가 ((b) 정책 — API도 403)
                     if (isParttime && !r.master_linked) {
-                      alert('아르바이트 계정은 마스터 미연결 상담을 열 수 없습니다. 담당 직원에게 요청해주세요.')
+                      alertDialog('아르바이트 계정은 마스터 미연결 상담을 열 수 없습니다. 담당 직원에게 요청해주세요.')
                       return
                     }
                     router.push(`/orders/consultations/${r.id}`)

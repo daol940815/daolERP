@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 interface Member { id: string; name: string; count?: number; amount?: number; type?: string; biz_number?: string | null }
 interface Group { members: Member[] }
 interface Dups { alias_customer: Group[]; alias_purchase: Group[]; vendors: Group[] }
@@ -51,7 +51,7 @@ export default function VendorDedupPage() {
         const r = await fetch(`/api/vendor-hub/merge?from=${m.id}&into=${into}`)
         const pv = await r.json().catch(() => ({}))
         if (!r.ok) { setMsg(`'${m.name}' 미리보기 실패: ${pv.error ?? ''}`); return }
-        if (pv.blockers?.length) { alert(`'${m.name}'은(는) 합칠 수 없습니다:\n${pv.blockers.join('\n')}`); return }
+        if (pv.blockers?.length) { await alertDialog(`'${m.name}'은(는) 합칠 수 없습니다:\n${pv.blockers.join('\n')}`); return }
         const moved = (pv.counts as { label: string; from: number }[]).filter(c => c.from > 0).map(c => `${c.label} ${c.from}`).join(' · ')
         lines.push(`· ${m.name}: ${moved || '옮길 연결 없음'}`)
         for (const w of (pv.warnings as string[])) lines.push(`  주의 — ${w}`)

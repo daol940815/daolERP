@@ -31,6 +31,7 @@ import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
 import { cartonShipping } from './form-shared'
 
+import { alertDialog } from '@/components/ui/confirm-dialog'
 // 선매입 재고 안내 (1400) — /api/stock/available 응답
 type StockAvail = Record<string, { qty: number; lots: { date: string; order_no: string | null; remaining: number; unit_cost: number }[] }>
 const mmdd = (d: string) => d.slice(5).replace('-', '/')
@@ -740,7 +741,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error ?? '저장 실패')
-        if (json.warning) window.alert(json.warning)
+        if (json.warning) await alertDialog(json.warning)
         if (andContinue && !reissueId) {
           setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
           setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId(''); setProjectMode(false)
@@ -755,7 +756,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         })
         const json = await res.json()
         if (!res.ok) throw new Error(json.error ?? '수정 실패')
-        if (json.warning) window.alert(json.warning)
+        if (json.warning) await alertDialog(json.warning)
         router.push(`/orders/${orderId}`)
       }
     } catch (e) {

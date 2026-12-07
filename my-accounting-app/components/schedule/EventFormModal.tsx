@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button, Field, Input, Select, Textarea, labelCls } from '@/components/ui/kit'
 import { requestNotifRefresh } from '@/lib/use-notif-refresh'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 import {
   EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, SLOT_LABEL, hhmm, reminderSlots,
   type EventCategory, type EventView, type EventVisibility,
@@ -85,7 +86,7 @@ export default function EventFormModal({ initial, date, myId, project, onClose, 
     const j = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setErr(j.error ?? '저장 실패'); return }
-    if (j.warning) window.alert(j.warning)
+    if (j.warning) await alertDialog(j.warning)
     requestNotifRefresh()
     onSaved(j.id ?? initial?.id)
   }
