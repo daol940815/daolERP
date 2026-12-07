@@ -427,6 +427,31 @@
 - DB 안(906, 미작성): `work_requests.kind`(general · payment) · `payload` JSONB(방식 · 과세 구분 · 금액) · `card_id` → customer_cards ·
   `work_request_refs`(요청 ↔ 원본, ref_type order …). 결제 기록 ↔ 요청 연결은 저장하지 않고 조회 때 계산(주문 · 담당자 · 시각).
 
+### 요청 유형 · 결제 진행 요청 구현 (2026-12-07 사용자 확정 → 구현 · 배포, **906 실행 대기**)
+- 확정(시안 확인 5건): ① 결제 카드 = 고객 카드 목록에서 고르거나 새 카드 등록 ② 자동 처리 보고 ③ 결제 방식 네 가지 그대로(카드 수기 · 카드 단말기 · 계좌이체 확인 · 계산서 발행)
+  ④ 요청 금액은 미수 잔액보다 크게 못 넣음 ⑤ 결제 요청은 기본 공개(주문처 · 금액은 보이고 카드 정보는 안 보임).
+- **906_work_request_kind.sql**: `work_requests.kind`(general · payment, CHECK) · `payload` JSONB({ method, vat_kind, amount }) · `card_id` → customer_cards(SET NULL) ·
+  `work_request_refs`(request_id · ref_type 'order' · ref_id · amount, PK). 검증: 새 칸 3 · 연결표 1 · 유형 제약 1 · 일반 요청수 = 전체. 로컬 PostgreSQL에서 2회 실행 · 연쇄 삭제 · 제약 확인.
+- 906 미적용 환경 보호: `selectRows`가 유형 포함 → 태그 포함 → 기본 순으로 되돌린다(`kindReady`). 미적용이면 유형 선택 · 유형 칩이 보이지 않고 일반 요청만 동작.
+- 요청 금액 상한은 **미결제 금액**(미수 잔액 − 확인 대기 결제 기록, `unpaidOfOrders`)으로 구현 — 결제 기록 상한과 같은 값이라 "요청은 했는데 기록이 안 되는" 경우가 없다.
+  미수 잔액과 다를 때(이미 기록된 금액이 있을 때)는 화면에 "기록됨 N원"을 함께 보인다.
+- 코드: `lib/work-request-payment.ts`(서버 — 주문 검색 · 요약 `loadOrderBriefMap` · 검증 `validatePaymentRequest` · 연결 기록 `loadPayLinks` · `syncPaymentRequests`) ·
+  `lib/card-number-guard.ts`(화면 · 서버 공용, 13~19자리 + 룬 검사) · `lib/work-requests.ts`(WrKind · PayReqPayload · WrOrderBrief · WrPayLink) ·
+  화면 부품 `components/work-requests/payment-request-form.tsx`(작성) · `payment-request-panel.tsx`(받은 사람).
+- API: `POST /api/work-requests` kind 'payment' + payment{ method, vat_kind, orders[{ id, amount }], card_id } (주문 조회 권한 필요) · 목록 응답 `kinds_ready` · `orders`(요청 id → 주문 요약) ·
+  상세 응답 `payment`(주문 요약 · 카드 한 줄 · 연결 기록) · `GET /api/work-requests/orders?q= | ids= | open=`(주문 조회 권한).
+- **자동 처리 보고**: 결제 기록 저장 · 수정 · 삭제 · 취소 API(`/api/orders-portal/orders/[id]/pay-records` — 결제처리 트랙 파일에 `syncRequests` 호출 4줄 추가)가 끝난 뒤
+  열려 있는 결제 진행 요청을 다시 맞춘다. 연결 기준 = 요청의 살아 있는 담당자가 요청 생성 뒤 그 주문에 저장한 기록(취소 줄은 `netRecordLinks`로 뺌).
+  합계 ≥ 요청 금액이면 기록을 저장한 담당자의 몫을 처리 보고(이력 메모 "(자동) …", 요청자에게 PC 알림), 완료 확정은 요청자.
+  합계가 모자라지면 마지막 보고가 자동 보고였던 요청만 진행 중으로 되돌린다(사람이 직접 보고한 것은 건드리지 않음). 실패해도 결제 기록 처리는 유지.
+  **한계**: 계좌이체를 결제 기록 없이 결제 확인 화면에서 바로 매칭한 경우는 연결되지 않는다 — 담당자가 직접 처리 보고.
+- 화면: 새 요청(유형 카드 3개 — 일반 · 결제 진행 · 주문 진행 요청은 상담일지로 이동, `?kind=payment&order=`) · 목록(유형 칩 `?type=` · 유형 라벨 · 주문번호 미리보기 · 지금의 결제 상태) ·
+  상세(연결된 주문 카드 — 주문 열기 · 결제 기록 입력 `?payreq=` · 카드 번호 보기(전체 보기 계정만, 열람 기록 screen 'request') · 연결된 결제 기록) ·
+  주문 상세 결제 기록 줄("결제 진행 요청" 버튼 · "결제 진행 요청 중 — …" 표시 · 요청에서 온 값 미리 채움) · 경영 현황(요청 유형 줄).
+- 카드번호 차단: 새 요청(제목 · 내용 · 링크) · 수정 · 진행 메모 · 처리 보고 메모 · 반려 사유. 화면 경고 + 서버 거부.
+- 남은 것: ① **906 실행**(사용자) → 검증 회신 ② 기존 요청에 카드번호가 적혀 있는지 조회(`supabase/checks/work_request_card_number_check.sql`, 조회만) → 있으면 가릴지 승인
+  ③ 2차 유형 후보: 계산서 발행 요청 · 수금 독촉 요청 ④ 알림 제목 유형 접두는 넣지 않음(결제 진행 요청은 자동 제목이 "결제 진행 — …"로 시작).
+
 ## 다음 단계
 
 1. 09:00 오늘 마감 크론 첫 실행 확인(2026-11-04). 2. 3·4 배포 확인(선착 수락 → 나머지 해제, 공동 전원 보고 → 처리 보고).

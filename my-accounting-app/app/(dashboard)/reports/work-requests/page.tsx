@@ -71,6 +71,19 @@ export default function WorkRequestsOverviewPage() {
         {kpi('평균 처리', s.avg_hours_to_report === null ? '-' : s.avg_hours_to_report < 48 ? `${s.avg_hours_to_report}시간` : `${(s.avg_hours_to_report / 24).toFixed(1)}일`, listHref(), '요청 → 처리 보고 (이달 보고분)')}
       </div>
 
+      {data.rows.some(r => r.kind === 'payment') && (() => {
+        // 요청 유형별 (906) — 이달 생성분 + 지금 열린 건 기준. 누르면 그 유형의 목록으로
+        const now = Date.now()
+        const line = (k: 'general' | 'payment', label: string) => {
+          const rs = data.rows.filter(r => (r.kind === 'payment') === (k === 'payment'))
+          const open = rs.filter(r => ['requested', 'accepted', 'in_progress', 'done_reported'].includes(r.status))
+          const late = open.filter(r => r.status !== 'done_reported' && new Date(r.due_at).getTime() < now)
+          return <Link key={k} href={listHref({ type: k })} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm">
+            <b>{label}</b> <span className="tabular-nums">{rs.length}</span>건 <span className="text-slate-600">· 진행 중 {open.length}{late.length ? <span className="text-red-700 font-semibold"> · 마감 지남 {late.length}</span> : null}</span>
+          </Link>
+        }
+        return <div className="flex items-center gap-2 flex-wrap mb-4"><span className="text-xs font-bold text-slate-700">요청 유형</span>{line('general', '일반')}{line('payment', '결제 진행')}</div>
+      })()}
       {data.tags && data.tags.length > 0 && data.by_tag && (
         <div className="bg-white border border-slate-300 rounded-xl p-4 mb-4 overflow-x-auto">
           <h2 className="text-sm font-bold text-slate-900 mb-2">업무 계열별 <span className="text-xs text-slate-500 font-normal">숫자를 누르면 그 계열의 목록</span></h2>

@@ -1,6 +1,8 @@
 'use client'
 
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { WR_STATUS_LABEL, payReqRecordMethod, type PayReqPayload, type WrRef, type WrStatus } from '@/lib/work-requests'
 import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/payments/ReasonPicker'
 import { CARD_ENTRIES, CARD_ENTRY_LABEL, REC_VATS, REC_VAT_LABEL, kindLabel, type CardEntry, type RecVat } from '@/lib/payment-kind'
 
@@ -14,6 +16,8 @@ import CardPicker from '@/components/customer-cards/card-picker'
 // 취소(1305, 2026-11-18): 실제로 실행한 결제를 되돌린 것 — 삭제와 다르다. 원 기록 아래에 취소 줄로 남기고(부분 취소 가능), 회계가 원본과 매칭한다.
 //   취소 · 삭제는 사유 필수, 수정은 금액 · 수단 · 승인번호 · 주문 배분 · 구분을 바꿀 때 필수. 사유는 상태에 마우스를 올리면 보인다.
 // 이 화면에서 통장 · 카드 원본 화면으로 가는 링크는 두지 않는다(주문 화면 → 회계 이동 불가 원칙).
+// 결제 진행 요청(906, 2026-12-07): 주소에 ?payreq=<업무 요청 id> 로 들어오면 그 요청 내용(수단 · 방식 · 과세 구분 · 금액 · 카드)을 미리 채워 입력 칸을 연다.
+//   이 주문에 열려 있는 결제 진행 요청을 한 줄로 보여 주고, 여기서 새 결제 진행 요청을 보낼 수도 있다. 기록을 저장하면 서버가 요청에 연결한다.
 
 export type PayMethod = 'card' | 'transfer' | 'invoice'
 export interface PayRecord {
@@ -97,12 +101,18 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     .reduce((s, r) => s + Math.max(0, (r.orders.find(o => o.order_id === orderId)?.amount ?? 0) - canceledOf(r, orderId)), 0)
   const unpaidHere = Math.max(0, outstanding - pendingHere)
 
-  const openForm = async (rec?: PayRecord) => {
+  // 결제 진행 요청에서 넘어온 값 (906) — pre 가 있으면 새 기록 칸을 그 값으로 채운다
+  const [fromReq, setFromReq] = useState<{ id: string; title: string } | null>(null)
+  const [openReqs, setOpenReqs] = useState<{ id: string; title: string; status: string; requester: string | null; assignees: string[] }[]>([])
+  const formRef = useRef<HTMLDivElement>(null)
+
+  const openForm = async (rec?: PayRecord, pre?: { payload: PayReqPayload; refs: WrRef[]; cardId: string | null }) => {
     setErr(null); setEditId(rec?.id ?? null); setReason(null); setAct(null)
-    setMethod(rec?.method ?? 'card'); setPayDate(rec?.pay_date ?? today())
+    if (!pre) setFromReq(null)
+    setMethod(rec?.method ?? (pre ? payReqRecordMethod(pre.payload.method).method : 'card')); setPayDate(rec?.pay_date ?? today())
     setApproval(rec?.approval_number ?? ''); setLast4(rec?.card_last4 ?? '')
-    setCardId(rec ? rec.card_id ?? null : orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false)
-    setEntry(rec?.card_entry ?? null); setVat(rec?.vat_kind ?? null)
+    setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false)
+    setEntry(rec?.card_entry ?? (pre ? payReqRecordMethod(pre.payload.method).entry : null)); setVat(rec?.vat_kind ?? pre?.payload.vat_kind ?? null)
     setDepositor(rec?.depositor_name ?? ''); setDueDate(rec?.due_date ?? ''); setMemo(rec?.memo ?? '')
     setOpen(true)
     const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records${rec ? `?exclude=${rec.id}` : ''}`)
@@ -113,11 +123,47 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     if (rec) {
       setAlloc(Object.fromEntries(rec.orders.map(o => [o.order_id, String(o.amount)])))
       setShowOthers(rec.orders.length > 1)
+    } else if (pre) {
+      // 요청에 묶인 주문 중 함께 기록할 수 있는 것만, 요청 금액과 미결제 금액 중 작은 쪽으로
+      const next: Record<string, string> = {}
+      for (const ref of pre.refs) {
+        const c = list.find(x => x.order_id === ref.ref_id)
+        if (c && c.unpaid > 0) next[c.order_id] = String(Math.min(c.unpaid, ref.amount ?? c.unpaid))
+      }
+      if (!(orderId in next)) { const me = list.find(c => c.order_id === orderId); next[orderId] = String(me?.unpaid ?? 0) }
+      setAlloc(next); setShowOthers(Object.keys(next).length > 1)
     } else {
       const me = list.find(c => c.order_id === orderId)
       setAlloc({ [orderId]: String(me?.unpaid ?? 0) }); setShowOthers(false)
     }
   }
+
+  // 이 주문에 열려 있는 결제 진행 요청 (906 미적용 · 권한 없음이면 조용히 비움)
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/work-requests/orders?open=${orderId}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+      .then(j => { if (alive && j?.requests) setOpenReqs(j.requests) }).catch(() => null)
+    return () => { alive = false }
+  }, [orderId, data.records.length])
+
+  // ?payreq=<업무 요청 id> — 요청에서 "결제 기록 입력"으로 들어온 경우 한 번만 미리 채워 연다
+  const prefilled = useRef(false)
+  useEffect(() => {
+    if (prefilled.current || !data.available || !data.can_record) return
+    const reqId = new URLSearchParams(window.location.search).get('payreq')
+    if (!reqId) return
+    prefilled.current = true
+    ;(async () => {
+      const res = await fetch(`/api/work-requests/${reqId}`, { cache: 'no-store' })
+      const j = await res.json().catch(() => null)
+      const row = j?.row as { id: string; title: string; kind?: string; payload?: PayReqPayload | null; refs?: WrRef[]; card_id?: string | null } | undefined
+      if (!res.ok || !row || row.kind !== 'payment' || !row.payload) return
+      setFromReq({ id: row.id, title: row.title })
+      await openForm(undefined, { payload: row.payload, refs: row.refs ?? [], cardId: row.card_id ?? null })
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.available, data.can_record])
 
   const total = Object.values(alloc).reduce((s, v) => s + num(v), 0)
   const picked = cands.filter(c => c.order_id in alloc)
@@ -224,16 +270,34 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
           </span>
         )}
         {data.can_record && !open && (
-          <button onClick={() => openForm()} disabled={unpaidHere <= 0}
-            title={unpaidHere <= 0 ? '미결제 금액이 없습니다 (수금 완료이거나 이미 전액 기록됨)' : undefined}
-            className="ml-auto text-xs px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">
-            결제 기록 추가
-          </button>
+          <span className="ml-auto flex items-center gap-1.5">
+            {unpaidHere > 0 && <Link href={`/me/requests/new?kind=payment&order=${orderId}`} className="text-xs px-2.5 py-1 rounded-lg border border-slate-400 bg-white text-slate-800 hover:bg-slate-50"
+              title="다른 직원에게 이 주문의 결제를 부탁합니다(업무 요청)">결제 진행 요청</Link>}
+            <button onClick={() => openForm()} disabled={unpaidHere <= 0}
+              title={unpaidHere <= 0 ? '미결제 금액이 없습니다 (수금 완료이거나 이미 전액 기록됨)' : undefined}
+              className="text-xs px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">
+              결제 기록 추가
+            </button>
+          </span>
         )}
       </div>
 
+      {openReqs.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {openReqs.map(q => (
+            <Link key={q.id} href={`/me/requests/${q.id}`} className="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100"
+              title={q.title}>결제 진행 요청 중 — {q.requester ?? ''} → {q.assignees.join(' · ') || '담당자'} ({WR_STATUS_LABEL[q.status as WrStatus] ?? q.status})</Link>
+          ))}
+        </div>
+      )}
+
       {open && (
-        <div className="mb-3 p-3 rounded-xl border border-slate-400 bg-slate-50">
+        <div ref={formRef} className="mb-3 p-3 rounded-xl border border-slate-400 bg-slate-50">
+          {fromReq && !editId && (
+            <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
+              결제 진행 요청에서 미리 채웠습니다 — <Link href={`/me/requests/${fromReq.id}`} className="underline">{fromReq.title}</Link>. 승인번호 등 나머지를 적고 저장하면 요청에 연결됩니다.
+            </div>
+          )}
           <div className="flex gap-1 flex-wrap mb-3">
             {METHODS.map(m => (
               <button key={m.key} type="button" onClick={() => { if (m.key !== method) setApproval(''); setMethod(m.key) }}

@@ -6,6 +6,7 @@
 //  useMemoPrompt: 처리 완료 보고 결과 메모 · 반려 사유처럼 버튼을 누르면 묻는 입력 — 브라우저 기본 입력창(한 줄)을 대신한다.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { hasCardNumber, CARD_NUMBER_BLOCK_MSG } from '@/lib/card-number-guard'
 
 import { btnCls } from '@/components/ui/kit'
 export const MEMO_KEY_HINT = 'Enter 저장 · Shift+Enter 줄바꿈'
@@ -45,7 +46,8 @@ export function useMemoPrompt() {
   const resolver = useRef<((v: string | null) => void) | null>(null)
   const open = useCallback((a: Ask) => new Promise<string | null>(res => { resolver.current = res; setText(''); setAsk(a) }), [])
   const close = useCallback((v: string | null) => { resolver.current?.(v); resolver.current = null; setAsk(null) }, [])
-  const ok = () => { const v = text.trim(); if (ask?.required && !v) return; close(v) }
+  const blocked = hasCardNumber(text)   // 카드번호는 요청에 적을 수 없다 (906) — 서버도 같은 검사를 한다
+  const ok = () => { const v = text.trim(); if ((ask?.required && !v) || blocked) return; close(v) }
   useEffect(() => {
     if (!ask) return
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(null) }
@@ -60,10 +62,11 @@ export function useMemoPrompt() {
         <div className="mt-3">
           <MemoTextarea value={text} onChange={setText} onSubmit={ok} autoFocus minRows={4} placeholder={ask.placeholder} />
         </div>
+        {blocked && <p className="mt-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{CARD_NUMBER_BLOCK_MSG}</p>}
         <div className="flex items-center gap-2 mt-3">
           <span className="text-xs text-slate-500">{MEMO_KEY_HINT}</span>
           <button onClick={() => close(null)} className={btnCls('secondary', 'md', 'ml-auto')}>취소</button>
-          <button onClick={ok} disabled={!!ask.required && !text.trim()}
+          <button onClick={ok} disabled={(!!ask.required && !text.trim()) || blocked}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium text-white disabled:opacity-40 ${ask.danger ? 'bg-red-600 hover:bg-red-700' : 'bg-slate-900 hover:bg-slate-700'}`}>{ask.confirmLabel ?? '확인'}</button>
         </div>
       </div>

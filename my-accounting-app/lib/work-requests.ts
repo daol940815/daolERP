@@ -85,6 +85,10 @@ export interface WrRow {
   assignee: WrPerson | null    // 단일·선착 수락자 (공동은 null)
   assignees: WrAssignee[]      // 902 — 담당자 전원(해제·반려 포함)
   tag_ids: string[]            // 904 — 업무 계열 태그 id (미적용 · 미분류면 빈 배열)
+  kind: WrKind                 // 906 — 요청 유형 (미적용이면 general)
+  payload: PayReqPayload | null   // 906 — 유형별 입력값 (결제 진행)
+  card_id: string | null       // 906 — 결제 카드(고객 카드 목록 연결, 번호는 요청에 없다)
+  refs: WrRef[]                // 906 — 가리키는 원본(주문 …)과 그 몫의 요청 금액
 }
 
 // 목록 범위 — 전체(공용) / 내가 받은 / 내가 보낸 (2026-11-02 사용자 결정: 목록 공용 전환 + 내 업무 버튼)
@@ -250,3 +254,40 @@ export function cleanTagIds(input: unknown, allowed: Set<string>): { ids: string
   if (ids.some(id => !allowed.has(id))) return { ids, error: '고를 수 없는 태그가 있습니다. 화면을 새로 고친 뒤 다시 시도하세요.' }
   return { ids, error: null }
 }
+
+// ── 요청 유형 (906, 2026-12-07) ──
+//  유형 = 요청의 속성: 입력 양식 · 받은 사람 화면 · 완료 연결이 달라진다. 태그(업무 계열)와는 별개.
+//  일반(general) · 결제 진행(payment). 주문 진행 요청은 상담일지(705) 기능이라 여기 유형이 아니다 — 화면에서 기존 화면으로 연결만 한다.
+export type WrKind = 'general' | 'payment'
+export const WR_KINDS: WrKind[] = ['general', 'payment']
+export const WR_KIND_LABEL: Record<WrKind, string> = { general: '일반', payment: '결제 진행' }
+export const WR_KIND_CLS: Record<WrKind, string> = { general: 'border-slate-400 text-slate-700', payment: 'border-amber-700 text-amber-800' }
+export const WR_ORDER_REQUESTS_HREF = '/orders/requests'   // 주문 진행 요청(기존 화면)
+export interface WrRef { ref_type: 'order'; ref_id: string; amount: number | null }
+// 결제 진행 요청의 입력값 — 결제 기록(1300)의 수단 · 방식 · 과세 구분과 같은 정보
+export type PayReqMethod = 'card_manual' | 'card_terminal' | 'transfer' | 'invoice'
+export const PAY_REQ_METHODS: PayReqMethod[] = ['card_manual', 'card_terminal', 'transfer', 'invoice']
+export const PAY_REQ_METHOD_LABEL: Record<PayReqMethod, string> = { card_manual: '카드 · 수기 결제', card_terminal: '카드 · 단말기', transfer: '계좌이체 확인', invoice: '계산서 발행' }
+export type PayReqVat = 'taxable' | 'exempt'
+export const PAY_REQ_VAT_LABEL: Record<PayReqVat, string> = { taxable: '과세', exempt: '면세' }
+export interface PayReqPayload { method: PayReqMethod; vat_kind: PayReqVat | null; amount: number }
+export const payReqIsCard = (m: PayReqMethod) => m === 'card_manual' || m === 'card_terminal'
+export const payReqNeedsCard = (m: PayReqMethod) => m === 'card_manual'      // 수기 결제는 카드 필수, 단말기는 선택
+export const payReqNeedsVat = (m: PayReqMethod) => m !== 'transfer'          // 계좌이체 자체에는 과세 구분이 없다
+// 결제 기록 입력 창에 미리 채울 값 (결제 기록의 수단 · 카드 방식)
+export const payReqRecordMethod = (m: PayReqMethod): { method: 'card' | 'transfer' | 'invoice'; entry: 'manual' | 'terminal' | null } =>
+  m === 'card_manual' ? { method: 'card', entry: 'manual' } : m === 'card_terminal' ? { method: 'card', entry: 'terminal' } : { method: m, entry: null }
+export const payReqLine = (p: PayReqPayload) => [PAY_REQ_METHOD_LABEL[p.method], p.vat_kind ? PAY_REQ_VAT_LABEL[p.vat_kind] : null, `${p.amount.toLocaleString('ko-KR')}원`].filter(Boolean).join(' · ')
+// 요청 화면에 보이는 주문 요약 — 금액 · 결제 상태는 조회 시점 기준(요청 시점이 아님)
+export interface WrOrderBrief {
+  id: string; order_no: string | null; order_date: string | null; where: string; contact: string | null
+  vendor_id: string | null; contact_id: string | null; card_id: string | null; canceled: boolean
+  billable: number      // 청구 금액(받을 돈)
+  outstanding: number   // 미수 잔액
+  pending: number       // 확인 대기 결제 기록 합
+  unpaid: number        // 미결제 금액 = 미수 잔액 − 확인 대기 기록 (결제 기록 · 결제 요청의 상한)
+  stage: string | null  // lib/pay-state.ts PayStage
+  requested: number | null   // 이 요청에서 이 주문 몫의 요청 금액
+}
+// 요청에 연결된 결제 기록(조회 때 계산) — 담당자가 요청을 받은 뒤 그 주문에 저장한 기록
+export interface WrPayLink { record_id: string; method: string; kind: string | null; pay_date: string; amount: number; clue: string; by: string | null; at: string; confirmed: boolean; order_id: string }
