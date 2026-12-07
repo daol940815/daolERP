@@ -22,6 +22,8 @@ const rules = [
 // 브라우저 기본 입력 창 금지 (2026-12-07) — 글자 크기 · 테마가 안 먹고 모양이 다르다. components/ui/ask-dialog.tsx 의 useAskDialog 를 쓸 것
 // 브라우저 기본 확인 창도 금지 (2026-12-07) — components/ui/confirm-dialog.tsx 의 confirmDialog 를 쓸 것
 const confirmRe = /\bwindow\.confirm\s*\(/g
+// 브라우저 기본 알림 창도 금지 (2026-12-07) — alertDialog (같은 파일)
+const alertRe = /\bwindow\.alert\s*\(|(?<![.\w])alert\s*\(/g
 const promptRe = /\bwindow\.prompt\s*\(|(?<![.\w])prompt\s*\(/g
 const softRules = [
   { re: /\b(?:text|bg|border|ring|divide|from|via|to|placeholder)-gray-\d{2,3}\b/g, msg: 'gray 회색' },
@@ -39,6 +41,8 @@ for (const f of files) {
     promptRe.lastIndex = 0
     if (f.endsWith('.tsx') && confirmRe.test(line)) errors.push(`${relative(root, f)}:${i + 1}  window.confirm  — 화면 안의 창으로 (await confirmDialog(…), components/ui/confirm-dialog.tsx)`)
     confirmRe.lastIndex = 0
+    if (f.endsWith('.tsx') && alertRe.test(line)) errors.push(`${relative(root, f)}:${i + 1}  alert  — 화면 안의 창으로 (alertDialog(…), components/ui/confirm-dialog.tsx)`)
+    alertRe.lastIndex = 0
     for (const r of rules) for (const m of line.matchAll(r.re)) errors.push(`${relative(root, f)}:${i + 1}  ${m[0]}  — ${r.msg}`)
     if (f.endsWith('.tsx')) inlineHex += (line.match(/['"]#[0-9a-fA-F]{6}['"]/g) ?? []).length
   })

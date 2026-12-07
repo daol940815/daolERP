@@ -23,6 +23,7 @@ import { deviceLabelFrom } from '@/lib/push'
 import AttachmentBox from '@/components/attachments/AttachmentBox'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 // 질문 · 권한 요청의 기본 마감: 익일 18:00 (KST) — 2026-11-03 결정 ⑤
 function questionDueLocal(now = new Date()): string {
   const k = kstParts(new Date(now.getTime() + 86400_000))
@@ -189,7 +190,7 @@ function NewRequestForm() {
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(json.error ?? '요청 실패'); return }
-    if (json.warning) window.alert(json.warning)
+    if (json.warning) await alertDialog(json.warning)
     router.push(`/me/requests/${json.id}`)
   }
 

@@ -13,7 +13,7 @@ import InvoiceLinkModal from '../sales-cycle/invoice-link-modal'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
 
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 const DIRECTION_META: Record<string, { label: string; sub: string; color: string }> = {
   sales:    { label: '매출 세금계산서', sub: '받을 돈 (입금 확인)', color: 'text-blue-700' },
   purchase: { label: '매입 세금계산서', sub: '줄 돈 (출금 확인)',   color: 'text-orange-700' },
@@ -223,7 +223,7 @@ function MatchPickerModal({
       setCurrentInvoice(json.data)
       onMatched(json.data)
     }
-    if (!res.ok && json.error) alert(json.error)
+    if (!res.ok && json.error) await alertDialog(json.error)
   }
 
   const handleSaveAlias = async () => {
@@ -870,7 +870,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   // 매출 일괄분류: 미분류 매출 세금계산서를 상품매출(4001)로 일괄 지정 + 자동 분개
   const handleBulkClassifySales = async () => {
     const unclassified = invoices.filter(i => !i.confirmed_account_id).length
-    if (unclassified === 0) { alert('미분류 매출 세금계산서가 없습니다.'); return }
+    if (unclassified === 0) { await alertDialog('미분류 매출 세금계산서가 없습니다.'); return }
     if (!(await confirmDialog(`미분류 매출 세금계산서를 모두 '상품매출' 계정으로 분류하고 분개합니다.\n(과세·면세 포함, 현재 화면 외 전체 매출 대상)\n진행할까요?`))) return
     setBulkBusy(true)
     try {
@@ -880,8 +880,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
         body: JSON.stringify({ direction: 'sales', accountId: '4f31d98f-e220-4911-9d7c-fba09ceb818e' }),
       })
       const json = await res.json()
-      if (!res.ok) { alert(`일괄분류 실패: ${json.error ?? '오류'}`); return }
-      alert(`매출 ${json.classified}건 분류·분개 완료 (오류 ${json.errors?.length ?? 0}건)`)
+      if (!res.ok) { await alertDialog(`일괄분류 실패: ${json.error ?? '오류'}`); return }
+      await alertDialog(`매출 ${json.classified}건 분류·분개 완료 (오류 ${json.errors?.length ?? 0}건)`)
       load()
     } finally {
       setBulkBusy(false)

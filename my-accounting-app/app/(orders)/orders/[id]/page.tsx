@@ -20,6 +20,7 @@ import { useReasonDialog } from '@/components/payments/ReasonDialog'
 import { STOCK_ROLE_LABEL, marginCostOf, stockCostPending } from '@/lib/stock-cost'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 // 주문 상세 (2단계) — 업로드·직접입력 공통 조회.
 // direct 주문 (2026-08-25 취소·재등록 확정): 당일(본인)·관리자는 직접 수정(변경 로그),
 // 익일 이후는 취소·재등록. 삭제는 취소 처리로 통일 — 승인 절차 없음, 이력 보존.
@@ -160,7 +161,7 @@ export default function OrderDetailPage() {
     if (!reason) return
     const res = await fetch(`/api/sales-cycle/invoice-candidates?linkId=${linkId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })
     const json = await res.json().catch(() => ({}))
-    if (!res.ok) { alert(json.error ?? '연결 해제 실패'); return }
+    if (!res.ok) { await alertDialog(json.error ?? '연결 해제 실패'); return }
     load()
   }
 
@@ -184,7 +185,7 @@ export default function OrderDetailPage() {
     if (!reason) return
     const res = await fetch(`/api/erp-matching?id=${matchId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })
     const json = await res.json().catch(() => ({}))
-    if (!res.ok) { window.alert(json.error ?? '매칭 해제 실패'); return }
+    if (!res.ok) { await alertDialog(json.error ?? '매칭 해제 실패'); return }
     load()
   }
   const releasePrepay = async (matchId: string, amount: number) => {
@@ -192,7 +193,7 @@ export default function OrderDetailPage() {
     if (!reason) return
     const res = await fetch(`/api/orders-portal/orders/${id}/prepay?match_id=${matchId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })
     const json = await res.json().catch(() => ({}))
-    if (!res.ok) { window.alert(json.error ?? '해제 실패'); return }
+    if (!res.ok) { await alertDialog(json.error ?? '해제 실패'); return }
     load()
   }
 
@@ -209,7 +210,7 @@ export default function OrderDetailPage() {
     if (!res.ok) { setError(json.error); return }
     setAskingCancel(false); setCancelReason(''); setCancelPick(null)
     // 상담에서 전환한 주문이 모두 취소되면 상담이 진행중으로 돌아간다 (2026-12-02)
-    if (json.consult_reopened) window.alert('이 주문의 상담일지가 진행중으로 돌아갔습니다. 상담일지에서 종결 · 수정 · 다시 전환할 수 있습니다. 주문 진행 요청이 있던 상담은 진행자의 \'나에게 요청됨\'에 다시 올라갑니다.')
+    if (json.consult_reopened) await alertDialog('이 주문의 상담일지가 진행중으로 돌아갔습니다. 상담일지에서 종결 · 수정 · 다시 전환할 수 있습니다. 주문 진행 요청이 있던 상담은 진행자의 \'나에게 요청됨\'에 다시 올라갑니다.')
     load()
   }
 

@@ -26,6 +26,7 @@ import { BankBranchHits, type RegisteredBranch } from '../bank-branch-hits'
 import ReasonPicker from '@/components/ui/ReasonPicker'
 import { CONSULT_CLOSE_REASONS, CONSULT_DELETE_REASONS, composeReason } from '@/lib/cancel-reasons'
 import { normTel } from '@/lib/contact-phone-sync'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 import {
   CustomerHitList, FillBanner, PhoneSearchInput, SimilarHint, asgPlace, bannerBtn, bannerBtnPri, isPhoneLike, useCustomerSearch,
   type CustomerAsg, type CustomerHit,
@@ -153,7 +154,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     const json = await res.json().catch(() => ({}))
     setUnableBusy(false)
     if (!res.ok) { setError(json.error ?? '처리 불가 회신 실패'); return }
-    window.alert('처리 불가 회신을 보냈습니다. 요청이 요청자에게 되돌아갔습니다.')
+    await alertDialog('처리 불가 회신을 보냈습니다. 요청이 요청자에게 되돌아갔습니다.')
     router.push('/orders/requests')
   }
 
@@ -647,8 +648,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   }
 
   const registerVendor = async () => {
-    if (!vendorId && !regGroupName.trim()) { alert('업체명을 입력해주세요.'); return }
-    if (regContactName.trim() && !regStaff) { alert('다올 담당(자사 영업 직원)을 선택해주세요. 은행 · 지점 · 고객마다 담당이 기입되어야 합니다.'); return }
+    if (!vendorId && !regGroupName.trim()) { await alertDialog('업체명을 입력해주세요.'); return }
+    if (regContactName.trim() && !regStaff) { await alertDialog('다올 담당(자사 영업 직원)을 선택해주세요. 은행 · 지점 · 고객마다 담당이 기입되어야 합니다.'); return }
     setRegBusy(true)
     try {
       const res = await fetch('/api/orders-portal/masters', {
@@ -684,7 +685,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         json.contact_id ? (json.contact_reused ? '기존 담당자에 연결했습니다' : '담당자를 등록했습니다') : '',
       ].filter(Boolean).join(' · ') + ' — 매출처 목록에 반영됩니다.')
     } catch (e) {
-      alert(e instanceof Error ? e.message : '등록 실패')
+      await alertDialog(e instanceof Error ? e.message : '등록 실패')
     }
     setRegBusy(false)
   }
@@ -763,7 +764,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       if (!res.ok) throw new Error(json.error ?? '저장 실패')
       const id = isEdit ? consultId : json.id
       // 상담은 저장됐지만 주문 진행 요청이 막힌 경우 (아르바이트 · 마스터 미연결 등)
-      if (json.request_error) window.alert(`상담은 저장됐지만 주문 진행 요청은 하지 못했습니다.\n${json.request_error}`)
+      if (json.request_error) await alertDialog(`상담은 저장됐지만 주문 진행 요청은 하지 못했습니다.\n${json.request_error}`)
       if (convertAfter) {
         router.push(`/orders/new?consult=${id}`)
         return

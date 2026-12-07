@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { contactLabel } from '@/lib/contact-label'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 // 내 영업일지 — 본인 활동 기록 목록 + 작성.
 // 기록은 인물(contacts) 기준(105 트랙과 동일 테이블) — 담당자가 거래처를
 // 옮겨도 이력이 인물을 따라간다. 여기서는 본인(employee_id) 기록만 다룬다.
@@ -71,8 +71,8 @@ export default function MyJournalPage() {
   }, [contactQ, picked])
 
   const submit = async () => {
-    if (!picked) { alert('인물을 검색해 선택해주세요.'); return }
-    if (!content.trim()) { alert('내용을 입력해주세요.'); return }
+    if (!picked) { await alertDialog('인물을 검색해 선택해주세요.'); return }
+    if (!content.trim()) { await alertDialog('내용을 입력해주세요.'); return }
     setSaving(true)
     const res = await fetch('/api/me/journal', {
       method: 'POST',
@@ -87,7 +87,7 @@ export default function MyJournalPage() {
       }),
     })
     setSaving(false)
-    if (!res.ok) { alert((await res.json().catch(() => ({}))).error ?? '저장 실패'); return }
+    if (!res.ok) { await alertDialog((await res.json().catch(() => ({}))).error ?? '저장 실패'); return }
     setPicked(null); setContactQ(''); setContent(''); setNextAction(''); setActivityDate('')
     setOpen(false)
     load()
@@ -96,7 +96,7 @@ export default function MyJournalPage() {
   const remove = async (id: string) => {
     if (!(await confirmDialog('이 기록을 삭제할까요?'))) return
     const res = await fetch(`/api/me/journal?id=${id}`, { method: 'DELETE' })
-    if (!res.ok) { alert((await res.json().catch(() => ({}))).error ?? '삭제 실패'); return }
+    if (!res.ok) { await alertDialog((await res.json().catch(() => ({}))).error ?? '삭제 실패'); return }
     load()
   }
 
