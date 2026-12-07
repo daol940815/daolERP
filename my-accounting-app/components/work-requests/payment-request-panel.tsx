@@ -2,10 +2,10 @@
 
 // 결제 진행 요청 — 받은 사람 화면의 주문 요약 카드 (906, 2026-12-07 — 시안 docs/mockups/업무요청_유형_결제요청_시안.html 4 · 5번)
 //  주문으로 바로 들어가고("주문 열기"), "결제 기록 입력"은 요청 내용이 미리 채워진 결제 기록 입력 칸을 연다(주문 상세 ?payreq=).
-//  금액 · 결제 상태는 지금 기준. 결제 카드는 어느 카드인지만 — 번호는 카드 정보 전체 보기 계정만, 열람 기록을 남기고 30초 동안 보인다.
+//  금액 · 결제 상태는 지금 기준. 결제 카드는 어느 카드인지만 보인다(보기 단계에 맞는 가려진 번호 · 이름).
+//  전체 번호는 여기서 보여 주지 않는다 — 전체 번호가 보이는 곳은 3곳뿐(1315, 2026-12-07 사용자 결정)이고, 수기 결제는 결제 기록 입력 칸의 [번호 보기]를 쓴다.
 //  연결된 결제 기록 = 담당자가 요청을 받은 뒤 이 주문에 저장한 기록. 요청 금액만큼 기록되면 서버가 자동으로 처리 보고한다.
 
-import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { btnCls, tbl } from '@/components/ui/kit'
 import { OrderNoLink } from '@/components/payments/OrderPreview'
@@ -14,7 +14,7 @@ import { OPEN_STATUSES, fmtDT, payReqLine, type WrOrderBrief, type WrPayLink, ty
 
 export interface PaymentPanelData {
   orders: WrOrderBrief[]
-  card: { id: string; line: string; has_number: boolean; can_reveal: boolean } | null
+  card: { id: string; line: string; has_number: boolean } | null
   card_view: 'none' | 'masked' | 'full'
   links: WrPayLink[]
   linked_total: number
@@ -23,21 +23,6 @@ const won = (n: number) => n.toLocaleString('ko-KR')
 const METHOD: Record<string, string> = { card: '카드결제', transfer: '계좌이체', invoice: '계산서 발행' }
 
 export default function PaymentRequestPanel({ row, data, canRecord }: { row: WrRow; data: PaymentPanelData; canRecord: boolean }) {
-  const [shown, setShown] = useState<{ number: string | null; expiry: string | null } | null>(null)
-  const [revealErr, setRevealErr] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
-  const reveal = async () => {
-    if (!data.card) return
-    if (shown) { setShown(null); return }
-    const res = await fetch(`/api/orders-portal/cards?reveal=${data.card.id}&screen=request`, { cache: 'no-store' })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) { setRevealErr(json.error ?? '번호 보기 실패'); return }
-    setRevealErr(null); setShown({ number: json.number ?? null, expiry: json.expiry ?? null })
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setShown(null), 30_000)
-  }
-
   const p = row.payload
   if (!p) return null
   const open = OPEN_STATUSES.includes(row.status)
@@ -89,11 +74,7 @@ export default function PaymentRequestPanel({ row, data, canRecord }: { row: WrR
             {data.card ? (
               <span className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold">{data.card.line}</span>
-                {data.card.can_reveal
-                  ? <button type="button" onClick={reveal} className={btnCls('secondary', 'sm')} title="열람 기록이 남습니다 · 30초 뒤 다시 가려집니다">{shown ? '번호 가리기' : '번호 보기'}</button>
-                  : data.card.has_number && <span className="text-xs text-slate-500">전체 번호는 카드 정보 보기가 전체인 계정만 볼 수 있습니다</span>}
-                {shown && <span className="font-mono text-slate-900">{shown.number}{shown.expiry ? ` · ${shown.expiry}` : ''}</span>}
-                {revealErr && <span className="text-xs text-red-700">{revealErr}</span>}
+                {p.method === 'card_manual' && <span className="text-xs text-slate-500">전체 번호는 결제 기록 입력을 눌러 결제 방식 수기의 [번호 보기]에서 봅니다(전체 보기 계정 · 열람 기록)</span>}
               </span>
             ) : <span className="text-slate-600">고르지 않음 — 결제할 때 고객에게 받거나 결제 기록에서 고릅니다</span>}
           </dd>

@@ -56,7 +56,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     ])
     payment = {
       orders: briefsForRefs(row.refs, map),
-      card: card ? { id: card.id, line: cardLine(card), has_number: card.has_number, can_reveal: me.cardView === 'full' && card.has_number } : null,
+      card: card ? { id: card.id, line: cardLine(card), has_number: card.has_number } : null,   // 전체 번호는 싣지 않는다 — 보이는 곳은 결제 기록 수기결제 [번호 보기] 등 3곳뿐(1315)
       card_view: me.cardView, links: links.links, linked_total: links.total,
     }
   }
