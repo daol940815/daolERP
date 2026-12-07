@@ -5,6 +5,8 @@
 // 마감은 필수(기본 당일 18:00), 긴급·비공개 체크. 본인에게 요청 가능.
 // ?from=<id> 로 들어오면(반려 건 다시 요청) 그 요청의 내용·담당자·방식·태그를 미리 채운다.
 // 첨부 파일(1200, 2026-11-11): 작성 중 올린 파일은 draft_key 로 묶였다가 요청 저장 시 연결. 저장하지 않으면 하루 뒤 정리.
+// 요청 유형(906, 2026-12-07): 일반 · 결제 진행 · (주문 진행 요청 = 상담일지 기능으로 이동). 결제 진행은 주문을 골라 보내고 제목 · 태그(수금 · 계산서)를 자동으로 채운다.
+//   ?kind=payment&order=<주문 id> 로 들어오면(주문 상세의 '결제 진행 요청') 그 주문을 미리 고른다. 제목 · 내용에 카드번호 모양이 있으면 보내지 않는다.
 // 업무 계열 태그(904, 2026-11-10): 1개 이상 · 최대 3개. 제목 · 내용 키워드로 추천(점선)만 하고 확정은 사용자. 질문하기 · 권한 요청은 ERP 문의 자동.
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -12,6 +14,9 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { defaultDueLocal, localToIso, isoToLocal, fmtDue, kstParts, WR_MODE_DESC, WR_ASG_LABEL, WR_ASG_CLS, WR_TAG_MAX, WR_TAG_ERP_CODE, recommendTagIds, type WrRow, type WrMode, type WrStatus, type WrAsgStatus, type WrTag } from '@/lib/work-requests'
 import { TagPicker } from '@/components/work-requests/tag-chip'
+import PaymentRequestFields, { emptyPayReq, payReqBody, payReqProblem, payReqTitle, type PayReqDraft } from '@/components/work-requests/payment-request-form'
+import { hasCardNumber, CARD_NUMBER_BLOCK_MSG } from '@/lib/card-number-guard'
+import type { WrKind, WrOrderBrief } from '@/lib/work-requests'
 import { HELP_QUESTION_PREFIX, HELP_PERMISSION_PREFIX } from '@/lib/help-registry'
 import { GROUP_LABELS, type GroupKey } from '@/lib/permissions'
 import { deviceLabelFrom } from '@/lib/push'
@@ -55,7 +60,36 @@ function NewRequestForm() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const [kind, setKind] = useState<WrKind>(() => sp.get('kind') === 'payment' && !sp.get('question') ? 'payment' : 'general')
+  const [payOk, setPayOk] = useState(false)          // 결제 진행 요청을 쓸 수 있는가 (906 적용 + 주문 조회 권한)
+  const [pay, setPay] = useState<PayReqDraft>(() => emptyPayReq())
+  const [titleTouched, setTitleTouched] = useState(false)
   const [draftKey] = useState(() => crypto.randomUUID())   // 작성 중 올린 첨부를 묶는 키 — 저장할 때 서버가 이 요청에 연결 (1200)
+
+  // 결제 진행 요청 가능 여부 + 주문 상세에서 넘어온 주문 미리 고르기
+  useEffect(() => {
+    fetch('/api/work-requests/orders?open=', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(async j => {
+      const ok = !!j?.ready
+      setPayOk(ok)
+      if (!ok) { setKind('general'); return }
+      const orderId = sp.get('order')
+      if (sp.get('kind') === 'payment' && orderId) {
+        const res = await fetch(`/api/work-requests/orders?ids=${orderId}`, { cache: 'no-store' })
+        const b = ((await res.json().catch(() => ({}))).orders ?? [])[0] as WrOrderBrief | undefined
+        if (b && b.unpaid > 0) setPay(d => d.orders.length ? d : { ...d, orders: [{ brief: b, amount: String(b.unpaid) }], cardId: b.card_id ?? null })
+      }
+    }).catch(() => setKind('general'))
+  }, [sp])
+  // 결제 진행: 제목을 자동으로 만들고(손으로 고치면 그대로 둔다), 태그가 비어 있으면 수금 · 계산서를 고른다
+  useEffect(() => {
+    if (kind !== 'payment') return
+    if (!titleTouched) setTitle(payReqTitle(pay))
+  }, [kind, pay, titleTouched])
+  useEffect(() => {
+    if (kind !== 'payment') return
+    const collect = tags.find(t => t.code === 'collect' && t.active)
+    if (collect) setTagIds(ids => ids.length ? ids : [collect.id])
+  }, [kind, tags])
 
   useEffect(() => {
     // 태그 마스터 (904 미적용이면 빈 목록 — 태그 줄을 숨긴다)
@@ -97,6 +131,15 @@ function NewRequestForm() {
         setAssignees(ids); if (r.assign_mode !== 'single') setMode(r.assign_mode)
         setTitle(r.title); setContent(r.content ?? ''); setLink(r.link ?? ''); setUrgent(r.is_urgent); setIsPrivate(!!r.is_private)
         if (new Date(r.due_at) > new Date()) setDue(isoToLocal(r.due_at))
+        // 결제 진행 요청을 다시 보내는 경우 — 주문 · 방식 · 카드를 다시 채운다(금액은 지금의 미결제 금액과 이전 요청 금액 중 작은 쪽)
+        if (r.kind === 'payment' && r.payload && r.refs?.length) {
+          setKind('payment'); setTitleTouched(true)
+          fetch(`/api/work-requests/orders?ids=${r.refs.map(x => x.ref_id).join(',')}`, { cache: 'no-store' }).then(x => x.ok ? x.json() : null).then(o => {
+            const briefs = ((o?.orders ?? []) as WrOrderBrief[]).filter(b => b.unpaid > 0)
+            setPay({ method: r.payload!.method, vat: r.payload!.vat_kind ?? '', cardId: r.card_id ?? null,
+              orders: briefs.map(b => ({ brief: b, amount: String(Math.min(b.unpaid, r.refs.find(x => x.ref_id === b.id)?.amount ?? b.unpaid)) })) })
+          }).catch(() => null)
+        }
       }).catch(() => null)
     }
   }, [sp])
@@ -130,6 +173,7 @@ function NewRequestForm() {
   const allSelected = emps.length > 0 && emps.every(e => assignees.includes(e.id))
   const hasTags = tags.some(t => t.active)
   const recommended = useMemo(() => recommendTagIds(`${title} ${content}`, tags), [title, content, tags])
+  const cardWarn = hasCardNumber(title) || hasCardNumber(content) || hasCardNumber(link)   // 카드번호는 요청에 적을 수 없다 (906)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setError(null)
@@ -137,9 +181,11 @@ function NewRequestForm() {
     if (!title.trim()) { setError('제목을 입력하세요.'); return }
     if (!due) { setError('마감 일시를 입력하세요.'); return }
     if (hasTags && !tagIds.length) { setError('업무 계열을 하나 이상 고르세요.'); return }
+    if (cardWarn) { setError(CARD_NUMBER_BLOCK_MSG); return }
+    if (kind === 'payment') { const p = payReqProblem(pay); if (p) { setError(p); return } }
     setBusy(true)
     const res = await fetch('/api/work-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assignee_ids: assignees, assign_mode: assignees.length > 1 ? mode : undefined, title: title.trim(), content, link, due_at: localToIso(due), is_urgent: urgent, is_private: isPrivate, tag_ids: tagIds, draft_key: draftKey }) })
+      body: JSON.stringify({ assignee_ids: assignees, assign_mode: assignees.length > 1 ? mode : undefined, title: title.trim(), content, link, due_at: localToIso(due), is_urgent: urgent, is_private: isPrivate, ...(kind === 'payment' ? { kind: 'payment', payment: payReqBody(pay) } : {}), tag_ids: tagIds, draft_key: draftKey }) })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(json.error ?? '요청 실패'); return }
@@ -158,6 +204,21 @@ function NewRequestForm() {
       <Link href="/me/requests" className="text-sm text-slate-600 hover:text-slate-900">← 업무 요청</Link>
       <h1 className="text-2xl font-bold text-slate-900 mt-1">{sp.get('question') ? (sp.get('perm') ? '권한 요청' : '질문하기') : '새 요청'}</h1>
       {sp.get('question') && <p className="text-sm text-slate-600 mt-1">업무 요청으로 보내집니다. 담당자가 진행 메모로 답하고 처리 보고하면 완료 확정해 주세요. 같은 질문이 반복되면 도움말에 반영됩니다.</p>}
+      {!sp.get('question') && payOk && (
+        <div className="grid gap-2 sm:grid-cols-3 mt-3">
+          {([['general', '일반 요청', '제목 · 내용 · 담당자 · 마감을 적어 보냅니다.'], ['payment', '결제 진행 요청', '주문을 골라 결제를 부탁합니다. 받은 사람은 그 주문으로 바로 들어가 결제 기록을 남깁니다.']] as [WrKind, string, string][]).map(([k, label, desc]) => (
+            <button key={k} type="button" onClick={() => { setKind(k); setError(null); if (k === 'general' && !titleTouched) setTitle('') }}
+              className={`text-left rounded-xl border px-4 py-3 ${kind === k ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-100' : 'border-slate-400 bg-white hover:bg-slate-50'}`}>
+              <span className="block text-sm font-bold text-slate-900">{label}</span>
+              <span className="block text-xs text-slate-600 mt-0.5 leading-relaxed">{desc}</span>
+            </button>
+          ))}
+          <Link href="/orders/consultations" className="text-left rounded-xl border border-dashed border-slate-400 bg-white hover:bg-slate-50 px-4 py-3">
+            <span className="block text-sm font-bold text-slate-900">주문 진행 요청 →</span>
+            <span className="block text-xs text-slate-600 mt-0.5 leading-relaxed">상담일지에서 보냅니다. 받은 · 보낸 요청은 <span className="underline">주문 진행 요청</span> 화면에서 봅니다.</span>
+          </Link>
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr] mt-4">
         <form onSubmit={submit} className="bg-white border border-slate-300 rounded-xl p-5 space-y-4">
           {error && <div className="px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
@@ -220,9 +281,10 @@ function NewRequestForm() {
             </div>
           )}
 
+          {kind === 'payment' && <PaymentRequestFields value={pay} onChange={setPay} />}
           <label className="block">
-            <span className="text-xs font-medium text-slate-700">제목 <span className="text-red-500">*</span></span>
-            <input value={title} onChange={e => setTitle(e.target.value)} required maxLength={120} placeholder="예: 이편한 김포 수금 독촉 통화" className={`${inputCls} mt-1`} />
+            <span className="text-xs font-medium text-slate-700">제목 <span className="text-red-500">*</span>{kind === 'payment' && <span className="font-normal text-slate-500"> — 주문을 고르면 자동으로 채웁니다(고칠 수 있음)</span>}</span>
+            <input value={title} onChange={e => { setTitle(e.target.value); setTitleTouched(true) }} required maxLength={120} placeholder="예: 이편한 김포 수금 독촉 통화" className={`${inputCls} mt-1`} />
           </label>
           {hasTags && (
             <div>
@@ -241,6 +303,7 @@ function NewRequestForm() {
           <label className="block">
             <span className="text-xs font-medium text-slate-700">내용</span>
             <textarea value={content} onChange={e => setContent(e.target.value)} rows={5} placeholder="무엇을 · 어디까지 · 결과를 어떻게 남길지" className={fieldBox({ area: true, extra: 'mt-1' })} />
+            {cardWarn && <span className="block mt-1 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{CARD_NUMBER_BLOCK_MSG}</span>}
           </label>
           <div className="flex gap-4 flex-wrap items-end">
             <label className="block">

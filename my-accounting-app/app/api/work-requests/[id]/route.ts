@@ -7,6 +7,9 @@ import { allowedActions, myShare, fmtDue, cleanTagIds, type WrRow, type WrEventR
 import { selectRows, canSeePrivate, normalize, hintFor, applyAggregate, loadTags, tagPrefix, replaceTagLinks, MIGRATION_HINT_904, type RawRow } from '@/lib/work-requests-server'
 import { broadcastWrChanged } from '@/lib/realtime-broadcast'
 import { sendPush } from '@/lib/push-server'
+import { cardNumberBlock } from '@/lib/card-number-guard'
+import { cardBrief, cardLine } from '@/lib/customer-cards'
+import { briefsForRefs, loadOrderBriefMap, loadPayLinks } from '@/lib/work-request-payment'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,7 +46,21 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const events: WrEventRow[] = ((ev ?? []) as unknown as RawEvent[]).map(e => ({ ...e, actor: Array.isArray(e.actor) ? e.actor[0] ?? null : e.actor }))
   const actions = allowedActions(row, meId)
   const tags = await loadTags(admin)
-  return NextResponse.json({ row, events, me: { id: meId }, actions: { ...actions, setTags: tags.length > 0 && (actions.setTags || me.isMaster) }, tags })
+  // 906 결제 진행 요청 — 주문 요약(지금 상태) · 결제 카드(보기 단계에 맞는 표기) · 연결된 결제 기록
+  let payment: unknown = null
+  if (row.kind === 'payment') {
+    const [map, card, links] = await Promise.all([
+      loadOrderBriefMap(admin, row.refs.map(x => x.ref_id)),
+      cardBrief(admin, row.card_id, me.cardView),
+      loadPayLinks(admin, row),
+    ])
+    payment = {
+      orders: briefsForRefs(row.refs, map),
+      card: card ? { id: card.id, line: cardLine(card), has_number: card.has_number } : null,   // 전체 번호는 싣지 않는다 — 보이는 곳은 결제 기록 수기결제 [번호 보기] 등 3곳뿐(1315)
+      card_view: me.cardView, links: links.links, linked_total: links.total,
+    }
+  }
+  return NextResponse.json({ row, events, me: { id: meId }, actions: { ...actions, setTags: tags.length > 0 && (actions.setTags || me.isMaster) }, tags, payment })
 }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -62,6 +79,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const ok = allowedActions(row, meId)
   const my = myShare(row, meId)
   const memo = (body.memo ?? '').trim()
+  // 카드번호는 요청에 적을 수 없다 (906, 2026-12-07) — 진행 메모 · 처리 보고 메모 · 반려 사유 · 수정하는 제목 · 내용 · 링크
+  const cardBlock = cardNumberBlock(memo, body.title, body.content, body.link)
+  if (cardBlock) return NextResponse.json({ error: cardBlock }, { status: 400 })
   const now = new Date().toISOString()
   const deny = (m: string) => NextResponse.json({ error: m }, { status: 403 })
   const bad = (m: string) => NextResponse.json({ error: m }, { status: 400 })

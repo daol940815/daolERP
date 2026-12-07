@@ -4,6 +4,7 @@
 // 내가 받은·보낸: 기본은 열린 건만, '완료·취소 포함'을 켜면 최근 90일 닫힌 건도. 정렬: 생성일시 내림차순(최근 요청이 위).
 // 전체(2026-11-02 공용 전환): 지금 열린 건 전부 + 선택한 달(기본 이달)에 생성된 건. 비공개는 당사자·승인권자만 보인다.
 // ?employee= 로 들어오면(경영 현황 드릴다운) 그 직원이 요청자·담당자인 건만.
+// 요청 유형(906, 2026-12-07): 필터 바 아래 유형 칩(전체 · 일반 · 결제 진행 + 주문 진행 요청 화면 링크). 결제 진행 행은 주문번호 · 방식 · 금액 · 지금의 결제 상태를 보여 준다.
 // 업무 계열 태그(904, 2026-11-10): 필터 바 아래 태그 칩 줄(건수 · 여러 개 = 또는) + 제목 위 태그. 기존 '질문 · 권한 요청만' 칩은 ERP 문의 태그가 대신한다.
 // 902: 담당자 열은 다수를 요약(선착 "수락자 (외 N 해제)", 공동 "N명 · 보고 k/N"), 내가 담당자인 건은 '내 몫' 상태가 따로 보인다.
 //      조작 버튼은 서버와 같은 규칙(allowedActions)으로 내 몫 기준.
@@ -17,6 +18,9 @@ import {
 } from '@/lib/work-requests'
 import { TagChip, NoTagChip, TagList } from '@/components/work-requests/tag-chip'
 import { useMemoPrompt } from '@/components/work-requests/memo-input'
+import { OrderNoLink } from '@/components/payments/OrderPreview'
+import { PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, combinePayStages, type PayStage } from '@/lib/pay-state'
+import { WR_KIND_CLS, WR_KIND_LABEL, WR_ORDER_REQUESTS_HREF, payReqLine, type WrKind, type WrOrderBrief } from '@/lib/work-requests'
 import { useNotifRefresh, requestNotifRefresh } from '@/lib/use-notif-refresh'
 import { HELP_QUESTION_PREFIX, HELP_PERMISSION_PREFIX } from '@/lib/help-registry'
 
@@ -31,6 +35,8 @@ interface Resp {
   me: { id: string; name: string | null; approver: boolean; master?: boolean } | null
   rows: WrRow[]
   tags?: WrTag[]   // 904 — 태그 마스터(숨김 포함). 미적용이면 빈 배열
+  kinds_ready?: boolean                       // 906 — 요청 유형이 적용된 환경인가
+  orders?: Record<string, WrOrderBrief[]>     // 906 — 결제 진행 요청 id → 주문 요약(지금의 미결제 · 결제 상태)
   summary: Record<string, number> | null
   month?: string
   hiddenPrivate?: number
@@ -38,9 +44,12 @@ interface Resp {
 }
 const matchTag = (r: WrRow, id: string) => id === WR_TAG_NONE ? !(r.tag_ids?.length) : !!r.tag_ids?.includes(id)
 const FILTERS: Filter[] = ['all', 'unread', 'active', 'due_today', 'overdue', 'reported', 'rejected', 'open']
+// 요청 유형(906) — 일반 · 결제 진행. 목록 칩으로 거른다 (?type=)
+type TypeF = '' | WrKind
+const typeOf = (v?: string): TypeF => v === 'general' || v === 'payment' ? v : ''
 const filterOf = (v?: string): Filter => (FILTERS as string[]).includes(v ?? '') ? v as Filter : 'all'
 
-export default function RequestsList({ scope, month: monthProp, employee, initialFilter, initialKind, initialTag }: { scope: WrScope; month?: string; employee?: string; initialFilter?: string; initialKind?: string; initialTag?: string }) {
+export default function RequestsList({ scope, month: monthProp, employee, initialFilter, initialKind, initialTag, initialType }: { scope: WrScope; month?: string; employee?: string; initialFilter?: string; initialKind?: string; initialTag?: string; initialType?: string }) {
   const router = useRouter()
   const [data, setData] = useState<Resp | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -49,6 +58,7 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
   const [filter, setFilter] = useState<Filter>(() => filterOf(initialFilter))
   // ?kind= (옛 주소 ?filter=personal|shared 도 받는다)
   const [kind, setKind] = useState<Kind>(() => kindOf(initialKind) || kindOf(initialFilter))
+  const [typeF, setTypeF] = useState<TypeF>(() => typeOf(initialType))
   const [search, setSearch] = useState('')
   const [statusF, setStatusF] = useState<'' | WrStatus>('')
   const [onlyQ, setOnlyQ] = useState(false)   // 도움말 질문 · 권한 요청만 ([질문] · [권한] 접두, 2026-11-03)
@@ -59,7 +69,8 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
     setFilter(filterOf(initialFilter))
     setKind(kindOf(initialKind) || kindOf(initialFilter))
     setTagF(initialTag ? [initialTag] : [])
-  }, [initialFilter, initialKind, initialTag])
+    setTypeF(typeOf(initialType))
+  }, [initialFilter, initialKind, initialTag, initialType])
   const [busy, setBusy] = useState<string | null>(null)
   const prompt = useMemoPrompt()   // 처리 보고 결과 메모 · 반려 사유 — 여러 줄 입력 (2026-11-18)
   const [msg, setMsg] = useState<string | null>(null)
@@ -125,7 +136,11 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
   }), [rows, filter, kind, statusF, search, scope, meId, onlyQ])
   const tags = useMemo(() => data?.tags ?? [], [data])
   const hasTags = tags.length > 0
-  const visible = useMemo(() => !hasTags || !tagF.length ? base : base.filter(r => tagF.some(id => matchTag(r, id))), [base, tagF, hasTags])
+  const kindsReady = !!data?.kinds_ready
+  const visible = useMemo(() => base
+    .filter(r => !kindsReady || !typeF || r.kind === typeF)
+    .filter(r => !hasTags || !tagF.length || tagF.some(id => matchTag(r, id))), [base, tagF, hasTags, typeF, kindsReady])
+  const typeCount = useMemo(() => ({ general: base.filter(r => r.kind !== 'payment').length, payment: base.filter(r => r.kind === 'payment').length }), [base])
   // 칩 숫자 = 다른 조건을 적용한 목록 안의 건수 (태그 조건 제외)
   const tagCount = useMemo(() => {
     const m = new Map<string, number>()
@@ -214,9 +229,19 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
           <button onClick={() => setOnlyQ(v => !v)} className={chipCls(onlyQ)}>질문 · 권한 요청만</button>
         )}
         {employee && <button onClick={clearEmployee} className="text-xs px-2.5 py-1 bg-slate-100 rounded-full text-slate-800">{empName} 관련만 보는 중 ✕</button>}
-        {(filter !== 'all' || kind || statusF || search || onlyQ || tagF.length > 0) && <button onClick={() => { setFilter('all'); setKind(''); setStatusF(''); setSearch(''); setOnlyQ(false); setTagF([]) }} className="text-xs text-slate-600 underline">필터 해제</button>}
+        {(filter !== 'all' || kind || typeF || statusF || search || onlyQ || tagF.length > 0) && <button onClick={() => { setFilter('all'); setKind(''); setTypeF(''); setStatusF(''); setSearch(''); setOnlyQ(false); setTagF([]) }} className="text-xs text-slate-600 underline">필터 해제</button>}
         <span className="ml-auto text-xs text-slate-500">{visible.length.toLocaleString()}건{scope === 'all' && data.hiddenPrivate ? ` · 비공개 ${data.hiddenPrivate}건 제외` : ''}</span>
       </div>
+      {kindsReady && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-2">
+          <span className="text-xs text-slate-600 mr-1">요청 유형</span>
+          <button onClick={() => setTypeF('')} className={chipCls(typeF === '')}>전체 <span className="font-normal tabular-nums opacity-70">{base.length}</span></button>
+          {(['general', 'payment'] as WrKind[]).map(k => (
+            <button key={k} onClick={() => setTypeF(t => t === k ? '' : k)} className={chipCls(typeF === k)}>{WR_KIND_LABEL[k]} <span className="font-normal tabular-nums opacity-70">{typeCount[k]}</span></button>
+          ))}
+          <Link href={WR_ORDER_REQUESTS_HREF} className="text-xs px-2.5 py-1 rounded-full border border-dashed border-slate-400 text-blue-700 hover:bg-slate-50" title="상담일지에서 보낸 · 받은 주문 진행 요청은 따로 모아 봅니다">주문 진행 요청 →</Link>
+        </div>
+      )}
       {hasTags && (
         <div className="flex items-center gap-1.5 flex-wrap mb-3">
           <span className="text-xs text-slate-600 mr-1">업무 계열</span>
@@ -261,6 +286,7 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
                 return (
                   <tr key={r.id} className="border-b border-slate-200 hover:bg-slate-50 cursor-pointer" onClick={() => router.push(`/me/requests/${r.id}`)}>
                     <td className="py-2 px-3 whitespace-nowrap">
+                      {r.kind === 'payment' && <span className={`text-xs px-1.5 py-px rounded border-2 bg-white font-bold mr-1 ${WR_KIND_CLS.payment}`}>{WR_KIND_LABEL.payment}</span>}
                       {r.is_urgent && <span className="text-xs px-1.5 py-0.5 rounded bg-red-600 text-white font-semibold">긴급</span>}
                       {multi && <span className={`text-xs px-1.5 py-0.5 rounded font-semibold ml-1 ${r.assign_mode === 'first' ? 'bg-sky-100 text-sky-700' : 'bg-violet-100 text-violet-700'}`} title={r.assign_mode === 'first' ? '선착 — 먼저 수락한 1명이 진행' : '공동 — 전원이 각자 진행'}>{WR_MODE_LABEL[r.assign_mode]}</span>}
                       {r.is_private && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold ml-1" title="요청자 · 담당자 · 승인권자만 볼 수 있음">비공개</span>}
@@ -268,7 +294,19 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
                     <td className="py-2 px-3 min-w-[220px] max-w-[420px]">
                       {hasTags && <TagList row={r} tags={tags} className="mb-0.5" />}
                       <p className="font-semibold text-slate-900 truncate">{r.title}</p>
-                      {r.content && <p className="text-xs text-slate-600 truncate">{r.content}</p>}
+                      {r.kind === 'payment' && r.payload ? (() => {
+                        // 결제 진행 요청 — 주문번호(미리보기) · 방식 · 금액 · 지금의 결제 상태
+                        const ob = data.orders?.[r.id] ?? []
+                        const st = combinePayStages(ob.map(o => o.stage as PayStage).filter(Boolean))
+                        return (
+                          <p className="text-xs text-slate-600 flex items-center gap-1.5 flex-wrap" onClick={e => e.stopPropagation()}>
+                            {ob.slice(0, 2).map(o => <OrderNoLink key={o.id} id={o.id} no={o.order_no} />)}
+                            {ob.length > 2 && <span>외 {ob.length - 2}건</span>}
+                            <span>{payReqLine(r.payload)}</span>
+                            {st && <span title={PAY_STAGE_HINT[st]} className={`px-1.5 py-px rounded font-bold whitespace-nowrap ${PAY_STAGE_CLS[st]}`}>{PAY_STAGE_LABEL[st]}</span>}
+                          </p>
+                        )
+                      })() : r.content && <p className="text-xs text-slate-600 truncate">{r.content}</p>}
                     </td>
                     {scope !== 'outbox' && <td className="py-2 px-3">{person(r.requester, a.isReq)}</td>}
                     {scope !== 'inbox' && (

@@ -6,6 +6,12 @@ import { createCancel } from '@/lib/payment-cancel'
 import { hasCancelCols } from '@/lib/payment-cancel-meta'
 import { resolveReason } from '@/lib/payment-reasons'
 import { createRecord, deleteRecord, loadCandidateOrders, loadRecKinds, updateRecord, validateRecordInput } from '@/lib/payment-records'
+import { syncPaymentRequests } from '@/lib/work-request-payment'
+
+// 결제 진행 요청(906, 업무요청 트랙) — 기록이 저장 · 수정 · 삭제 · 취소되면 열려 있는 결제 진행 요청을 다시 맞춘다(자동 처리 보고 · 되돌림).
+//  실패해도 결제 기록 처리는 그대로 둔다.
+const syncRequests = (admin: ReturnType<typeof createAdminClient>, editor: { employeeId: string | null; employeeName: string | null }) =>
+  syncPaymentRequests(admin, editor).catch(() => null)
 
 export const dynamic = 'force-dynamic'
 
@@ -40,6 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (cancelOf) {
     const r = await createCancel(admin, cancelOf, await req.json().catch(() => ({})), g.editor)
     if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+    await syncRequests(admin, g.editor)
     return NextResponse.json(r)
   }
   // 새 기록은 방식 · 과세 구분 필수 (1304 미적용이면 받지 않는다). 이전 기록 수정(PATCH)은 선택.
@@ -49,6 +56,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const r = await createRecord(admin, params.id, input, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
 
@@ -68,6 +76,7 @@ export async function PATCH(req: NextRequest) {
   }
   const r = await updateRecord(admin, recordId, input, g.editor, reason)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
 
@@ -85,5 +94,6 @@ export async function DELETE(req: NextRequest) {
   }
   const r = await deleteRecord(admin, recordId, g.editor, reason)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
