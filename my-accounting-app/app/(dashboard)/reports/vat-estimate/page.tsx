@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import Link from 'next/link'
 import { btnCls, chipCls, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 interface CellV { supply: number; tax: number }
 interface ReturnView {
   year: number; m1: number; m2: number; months: number[]; period_key: string
@@ -69,6 +70,7 @@ function TotCell({ c }: { c: CellV }) {
 }
 
 export default function VatEstimatePage() {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const now = new Date()
   const defaultPreset = now.getMonth() + 1 <= 6 ? 2 : 5
   const [year, setYear] = useState(now.getFullYear())
@@ -100,7 +102,8 @@ export default function VatEstimatePage() {
     const values: { supply: number; tax: number } = { ...cur }
     for (const f of meta.fields) {
       const label = f === 'supply' ? '공급가액' : '세액'
-      const raw = window.prompt(`[${meta.label}] ${label}을 입력하세요 (음수 가능):`, String(values[f] || 0))
+      const raw = await askDlg.ask({ title: meta.label, desc: '음수도 넣을 수 있습니다.', label, type: 'number', required: true, defaultValue: String(values[f] || 0),
+        validate: v => Number.isFinite(Number(v.replace(/,/g, ''))) ? null : '숫자가 올바르지 않습니다.' })
       if (raw === null) return
       const n = Math.round(Number(raw.replace(/,/g, '')))
       if (!Number.isFinite(n)) { showMsg('숫자가 올바르지 않습니다.'); return }
@@ -372,6 +375,7 @@ export default function VatEstimatePage() {
           </p>
         </>
       )}
+      {askDlg.node}
     </div>
   )
 }

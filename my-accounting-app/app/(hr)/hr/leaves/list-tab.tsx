@@ -15,6 +15,7 @@ import LeaveSteps from '@/components/hr/LeaveSteps'
 import { requestNotifRefresh, useNotifRefresh } from '@/lib/use-notif-refresh'
 
 import { btnCls, chipCls } from '@/components/ui/kit'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 // 연차 내역 › 휴가 목록 탭 (2026-11-04 — 승인 대기 · 처리 내역을 한 목록으로 통합, 3단계 결재 · 전결)
 // 2026-11-30 연차 내역으로 통합: 제목 · 휴가 신청 · 대리 등록 버튼은 leave-records.tsx(화면 틀), 이 탭 위에 내 연차 줄.
 // 전 직원이 본다. 처리 버튼은 서버가 행마다 내려주는 actions 대로만 보인다(실제 차단은 API).
@@ -67,6 +68,7 @@ const STATUS_BADGE: Record<string, string> = {
 type MyBal = { granted: number; base: number; comp: number; used: number; remainBase: number; remainComp: number; over: number }
 
 export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey: number; initialKpi: 'mine' | null; onFlash: (m: string) => void }) {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const init = defaultRange('analysis')     // 당년
   const [from, setFrom] = useState(init.from)
   const [to, setTo] = useState(init.to)
@@ -152,14 +154,13 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
     if (!window.confirm(`${who(r)}\n${text}`)) return
     post({ action: 'approve', id: r.id }, '승인했습니다.')
   }
-  const proxy = (r: Row) => {
-    const note = window.prompt(`${who(r)}\n3차 결재를 전결합니다 (3차 권한자 부재 시).\n전결 사유를 입력하세요 (필수):`)
+  const proxy = async (r: Row) => {
+    const note = await askDlg.ask({ title: '3차 전결', desc: `${who(r)}\n3차 권한자가 없을 때 대신 결재합니다.`, label: '전결 사유', required: true, multiline: true, confirmLabel: '전결 승인' })
     if (note === null) return
-    if (!note.trim()) { flash('전결 사유를 입력해야 합니다.'); return }
     post({ action: 'proxy', id: r.id, note: note.trim() }, '3차 전결로 승인했습니다.')
   }
-  const reject = (r: Row) => {
-    const note = window.prompt(`${who(r)}\n반려합니다. 반려 사유를 입력하세요 (선택):`)
+  const reject = async (r: Row) => {
+    const note = await askDlg.ask({ title: '휴가 반려', desc: who(r), label: '반려 사유 (선택)', multiline: true, danger: true, confirmLabel: '반려' })
     if (note === null) return
     post({ action: 'reject', id: r.id, note: note.trim() }, '반려했습니다.')
   }
@@ -167,29 +168,26 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
     if (!window.confirm(`${who(r)}\n이 휴가 신청을 취소할까요?`)) return
     post({ action: 'cancel', id: r.id }, '신청을 취소했습니다.')
   }
-  const cancelApproved = (r: Row) => {
-    const note = window.prompt(`${who(r)}\n승인을 취소합니다. 취소 사유를 입력하세요 (필수):`,
-      r.cancel_request_status === 'pending' && r.cancel_request_note ? `직원 취소 요청: ${r.cancel_request_note}` : '')
+  const cancelApproved = async (r: Row) => {
+    const note = await askDlg.ask({ title: '승인 취소', desc: `${who(r)}\n승인을 취소합니다. 해당 날짜는 다시 근무일로 계산됩니다.`, label: '취소 사유', required: true, multiline: true, danger: true, confirmLabel: '승인 취소',
+      defaultValue: r.cancel_request_status === 'pending' && r.cancel_request_note ? `직원 취소 요청: ${r.cancel_request_note}` : '' })
     if (note === null) return
-    if (!note.trim()) { flash('취소 사유를 입력해야 합니다.'); return }
     post({ action: 'cancel', id: r.id, note: note.trim() }, '승인을 취소했습니다. 해당 날짜는 다시 근무일로 계산됩니다.')
   }
 
   // 승인된 휴가 취소 요청 (208) — 직원은 요청 · 철회, 인사·총무는 승인 취소 또는 요청 반려
-  const requestCancel = (r: Row) => {
-    const note = window.prompt(`${who(r)}\n승인된 휴가의 취소를 인사 · 총무에 요청합니다. 취소 사유를 입력하세요 (필수):`)
+  const requestCancel = async (r: Row) => {
+    const note = await askDlg.ask({ title: '휴가 취소 요청', desc: `${who(r)}\n승인된 휴가의 취소를 인사 · 총무에 요청합니다.`, label: '취소 사유', required: true, multiline: true, confirmLabel: '취소 요청' })
     if (note === null) return
-    if (!note.trim()) { flash('취소 사유를 입력해야 합니다.'); return }
     post({ action: 'cancel_request', id: r.id, note: note.trim() }, '취소를 요청했습니다. 인사 · 총무가 확인하면 휴가가 취소됩니다.')
   }
   const withdrawCancelRequest = (r: Row) => {
     if (!window.confirm(`${who(r)}\n취소 요청을 철회할까요? 휴가는 그대로 승인 상태로 남습니다.`)) return
     post({ action: 'cancel_request_withdraw', id: r.id }, '취소 요청을 철회했습니다.')
   }
-  const rejectCancelRequest = (r: Row) => {
-    const note = window.prompt(`${who(r)}\n직원의 취소 요청을 반려합니다(휴가는 승인 상태 유지). 반려 사유를 입력하세요 (필수):`)
+  const rejectCancelRequest = async (r: Row) => {
+    const note = await askDlg.ask({ title: '취소 요청 반려', desc: `${who(r)}\n직원의 취소 요청을 반려합니다. 휴가는 승인 상태로 남습니다.`, label: '반려 사유', required: true, multiline: true, danger: true, confirmLabel: '요청 반려' })
     if (note === null) return
-    if (!note.trim()) { flash('반려 사유를 입력해야 합니다.'); return }
     post({ action: 'cancel_request_reject', id: r.id, note: note.trim() }, '취소 요청을 반려했습니다.')
   }
 
@@ -369,6 +367,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash }: { reloadKey:
         행을 누르면 단계별 결재 이력이 펼쳐집니다. 상위 결재 = 상위 단계 권한자가 하위 단계를 함께 처리 · 자동 통과 = 신청자 본인 단계 이하 ·
         신청자 전결 = 신청할 때 넘긴 단계 · 전결 = 3차 권한자 부재 시 2차 권한자가 처리.
       </p>
+      {askDlg.node}
     </div>
   )
 }

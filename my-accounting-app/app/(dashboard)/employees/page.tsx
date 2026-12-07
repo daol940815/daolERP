@@ -8,6 +8,7 @@ import ResignDialog from './resign-dialog'
 import { dDay, resignState } from '@/lib/resign'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 // 계정 관리 (2026-12-01 '직원 · 계정 · 권한'에서 이름 변경) — 인사·총무 수정 권한. 권한 편집은 마스터만
 // 직원 등록 시 로그인 계정(ID 방식)을 함께 발급한다. 목록에서 수정·삭제·비번 재설정·권한 편집.
 
@@ -50,6 +51,7 @@ const permSummary = (e: Emp) => {
 }
 
 export default function EmployeesPage() {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const [rows, setRows] = useState<Emp[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -128,9 +130,9 @@ export default function EmployeesPage() {
 
   const resetPassword = async (r: Emp) => {
     const issuing = !r.auth_user_id
-    const pw = window.prompt(issuing
-      ? `${r.name} 님의 로그인 계정(ID: ${r.login_id})을 발급합니다. 초기 비밀번호를 입력하세요:`
-      : `${r.name} 님의 새 비밀번호를 입력하세요:`)
+    const pw = await askDlg.ask(issuing
+      ? { title: '로그인 계정 발급', desc: `${r.name} 님의 로그인 계정(ID: ${r.login_id})을 발급합니다.`, label: '초기 비밀번호', required: true, confirmLabel: '발급' }
+      : { title: '비밀번호 재설정', desc: `${r.name} 님의 새 비밀번호를 정합니다. 본인에게 따로 알려 주세요.`, label: '새 비밀번호', required: true, confirmLabel: '재설정' })
     if (!pw) return
     if (await post({ action: 'set_password', id: r.id, password: pw })) {
       flash(issuing ? '로그인 계정이 발급되었습니다.' : '비밀번호가 재설정되었습니다.')
@@ -381,7 +383,7 @@ export default function EmployeesPage() {
                     {resignReady && meInfo.canEdit && r.is_active && r.resign_status && (
                       <button disabled={busy} className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50"
                         onClick={async () => {
-                          const note = window.prompt(`${r.name} 님의 퇴사 예정을 취소합니다(퇴사일 삭제 · 로그인 유지). 사유를 입력하세요:`)
+                          const note = await askDlg.ask({ title: '퇴사 예정 취소', desc: `${r.name} 님의 퇴사 예정을 취소합니다. 퇴사일이 지워지고 로그인은 그대로 유지됩니다.`, label: '사유', required: true, multiline: true, confirmLabel: '예정 취소' })
                           if (!note?.trim()) return
                           setBusy(true)
                           const res = await fetch('/api/employees/resign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel_plan', employee_id: r.id, note: note.trim() }) })
@@ -428,6 +430,7 @@ export default function EmployeesPage() {
           onSaved={() => { setPermTarget(null); flash('권한이 저장되었습니다.'); load() }}
         />
       )}
+      {askDlg.node}
     </div>
   )
 }

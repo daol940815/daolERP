@@ -7,6 +7,7 @@ import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
 import { planFromSheet, type PlanRow } from '@/lib/resign-upload'
 import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
+import { useAskDialog } from '@/components/ui/ask-dialog'
 // 퇴사 처리 창 (210, 2026-12-03 — 시안 docs/mockups/퇴사처리_시안.html)
 // ① 퇴사 정보 → ② 연차 정산(일수만) → ③ 업무 정리(담당 거래처 이관 등) → ④ 노무 체크 · 퇴사 확정. 단계마다 저장, 닫아도 이어서.
 // 확정한 기록은 읽기 전용(노무 체크만 계속). 실제 차단 · 판정은 /api/employees/resign.
@@ -28,6 +29,7 @@ const STEPS = ['퇴사 정보', '연차 정산', '업무 정리', '노무 체크
 const n1 = (v: number | null | undefined) => (v == null ? '-' : String(Math.round(v * 10) / 10))
 
 export default function ResignDialog({ employeeId, onClose, onChanged }: { employeeId: string; onClose: () => void; onChanged: (msg?: string) => void }) {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const [ctx, setCtx] = useState<Ctx | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -120,7 +122,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
     if (!window.confirm(`${e.name} 님의 퇴사를 확정할까요?\n퇴사일 ${f.resign_date} 다음 날부터 로그인이 막히고, 퇴사일 뒤 휴가는 취소됩니다. 정산 숫자는 지금 값으로 고정됩니다.`)) return
     let r = await post({ action: 'confirm', employee_id: employeeId })
     if (!r.ok && Array.isArray(r.json.left)) {
-      const note = window.prompt(`정리가 남았습니다: ${(r.json.left as string[]).join(' · ')}\n남긴 채 확정하려면 사유를 입력하세요:`)
+      const note = await askDlg.ask({ title: '정리가 남았습니다', desc: `남은 것: ${(r.json.left as string[]).join(' · ')}\n남긴 채 퇴사를 확정하려면 사유를 적어 주세요.`, label: '사유', required: true, multiline: true, danger: true, confirmLabel: '남긴 채 확정' })
       if (!note?.trim()) return
       r = await post({ action: 'confirm', employee_id: employeeId, override_note: note.trim() })
     }
@@ -155,6 +157,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
   )
 
   return (
+    <>
     <Modal size="xl" onClose={busy ? undefined : onClose} footer={footer}
       title={`퇴사 처리 — ${e.name}${e.position ? ` ${e.position}` : ''}`}
       desc={<>
@@ -397,6 +400,8 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
         </div>
       )}
     </Modal>
+    {askDlg.node}
+    </>
   )
 }
 
