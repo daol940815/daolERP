@@ -125,12 +125,25 @@ body {
    base 층이라 th 에 직접 준 Tailwind 클래스(bg-* · text-*)가 있으면 그쪽이 이긴다. 머리줄 색을 화면마다 따로 주지 말 것. */
 @layer base {
   thead th {
-    background-color: rgb(var(--slate-200));
-    color: rgb(var(--slate-700));
+    background-color: var(--th-bg);
+    color: var(--th-fg);
     font-weight: 700;
-    border-bottom: 2px solid rgb(var(--slate-400));
+    border-bottom: 2px solid var(--th-line);
   }
 }
+
+/* 조회 표 머리줄 색 — 직원별 '표 색감' 설정을 따른다 (2026-12-07 사용자 지시: 입력 표 색감을 다른 조회 표에도).
+   기본(vivid)은 이전과 같은 값. 줄 구분 · 합계 줄 · 본문 글자는 바꾸지 않는다(화면마다 클래스로 그림). 입력 표(cell-grid)는 위의 --cg-* 가 맡는다. */
+:root, [data-grid="vivid"] { --th-bg: rgb(var(--slate-200)); --th-fg: rgb(var(--slate-700)); --th-line: rgb(var(--slate-400)); }
+[data-grid="deep"]     { --th-bg: rgb(var(--slate-800)); --th-fg: #fff; --th-line: rgb(var(--slate-950)); }
+[data-grid="contrast"] { --th-bg: rgb(var(--slate-950)); --th-fg: #fff; --th-line: rgb(var(--slate-950)); }
+[data-grid="muted"]    { --th-bg: #57534e; --th-fg: #fff; --th-line: #44403c; }
+[data-grid="excel"]    { --th-bg: #e5e7eb; --th-fg: #111827; --th-line: #9ca3af; }
+[data-grid="pastel"]   { --th-bg: rgb(var(--slate-100)); --th-fg: rgb(var(--slate-600)); --th-line: rgb(var(--slate-300)); }
+/* 어두운 머리줄(진한 톤 · 고대비 · 차분한 진함): 머리줄 안의 작은 글자(정렬 화살표 · 보조 설명)가 회색 클래스를 갖고 있어도 흰 글자를 따르게 한다 */
+:is([data-grid="deep"], [data-grid="contrast"], [data-grid="muted"]) table:not(.border-separate) thead th :is(span, small, div, button, a, p) { color: inherit; }
+/* 엑셀형: 조회 표에 세로 칸 선 (입력 표 · 마지막 칸 제외) */
+[data-grid="excel"] table:not(.border-separate) :is(th, td):not(:last-child) { border-right: 1px solid #d1d5db; }
 
 @layer utilities {
   .text-balance {

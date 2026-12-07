@@ -242,7 +242,7 @@
   적용: 기초잔액 `/opening-balances`, 자금 · 계좌 `/reports/cash`, 카드 내역 `/cards`, 계산서 내역 `/tax-invoices`
   (칩 `?dir=&tax=` + 매입 분류 탭), 통장 내역 `/transactions`(분류 작업 탭, 기간 없음), 매입처 관리(결제 예외 탭,
   collections 권한), 미수금·미지급금 관리(`components/reports/aging-manage.tsx`, 경과 구간 + 허브 요약 합침).
-- **직원별 화면 설정(2026-11-05, 113)**: 글자 크기 3단계 · 색 테마 4종 + **입력 표 색감 6종**(2026-12-07 사용자 결정으로 추가 — 상담 품목 · 주문 상품 표의 묶음 띠 · 머리줄 · 칸 테두리 · 계산 칸 색, `<html data-grid>` → `globals.css` `--cg-*` 변수, `cell-grid.tsx` 는 색 이름을 직접 쓰지 않는다). 그 외 개인 UI 설정은 두지 않는다. `<html>` font-size ·
+- **직원별 화면 설정(2026-11-05, 113)**: 글자 크기 3단계 · 색 테마 4종 + **입력 표 색감 6종**(2026-12-07 사용자 결정으로 추가 — 상담 품목 · 주문 상품 표의 묶음 띠 · 머리줄 · 칸 테두리 · 계산 칸 색, `<html data-grid>` → `globals.css` `--cg-*` 변수, `cell-grid.tsx` 는 색 이름을 직접 쓰지 않는다). 같은 설정이 **조회 표 머리줄**(`thead th` 공통 규칙의 `--th-bg` · `--th-fg` · `--th-line`)도 바꾼다 — 어두운 머리줄 색감이 있으니 `<th>` 와 그 안의 글자에 회색 글자 클래스를 직접 주지 말 것. 그 외 개인 UI 설정은 두지 않는다. `<html>` font-size ·
   `data-theme`(루트 레이아웃이 쿠키 사본 `daol-ui`로 그림, 원본 `employees.ui_prefs`, 설정 화면 내 정보 › 화면 설정, `lib/ui-prefs.ts`).
   Tailwind `slate`는 테마 변수(`tailwind.config.ts` · `app/globals.css`). **새 코드 규칙**: 글자 크기는 rem/Tailwind 크기만(`text-[11px]` 금지 →
   `text-[0.6875rem]`), 기본 회색은 slate만(2026-11-25 gray 폐지), 클래스에 색 코드(`bg-[#…]`) 금지, 의미 색(red · amber · green …)은 테마 대상 아님.
