@@ -10,6 +10,7 @@ import { currentSubscription, disablePush, enablePush, pushState, type PushState
 import { fmtDT } from '@/lib/work-requests'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Resp { linked: boolean; vapidPublicKey: string; configured: boolean; approver: boolean; kinds: PushKind[]; subscriptions: PushSubRow[]; warning?: string; error?: string }
 
 export default function NotifyTab() {
@@ -41,7 +42,7 @@ export default function NotifyTab() {
     load()
   }
   const disable = async () => {
-    if (!window.confirm('이 PC(브라우저)의 알림을 끌까요? 다시 켜려면 알림 허용을 다시 누르면 됩니다.')) return
+    if (!(await confirmDialog('이 PC(브라우저)의 알림을 끌까요? 다시 켜려면 알림 허용을 다시 누르면 됩니다.'))) return
     setBusy(true); await disablePush(); setBusy(false); flash('이 PC의 알림을 껐습니다.'); load()
   }
   const test = async (ep?: string) => {
@@ -60,7 +61,7 @@ export default function NotifyTab() {
     load()
   }
   const remove = async (s: PushSubRow) => {
-    if (!window.confirm(`'${s.device_label ?? '기기'}' 구독을 삭제할까요? 그 PC에서는 다시 허용해야 알림이 옵니다.`)) return
+    if (!(await confirmDialog(`'${s.device_label ?? '기기'}' 구독을 삭제할까요? 그 PC에서는 다시 허용해야 알림이 옵니다.`))) return
     if (s.endpoint === endpoint) { await disablePush() } else {
       await fetch('/api/push/subscriptions', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: s.id }) })
     }

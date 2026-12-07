@@ -20,6 +20,7 @@ import { recentChangeMap } from '@/lib/help-registry'
 import HelpLauncher, { readSeen, HELP_SEEN_EVENT } from '@/components/help/HelpLauncher'
 import type { GroupKey, PermLevel } from '@/lib/permissions'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface CardAccountItem { id: string; card_company: string; card_number: string; alias: string | null }
 
 export interface AreaSidebarProps {
@@ -132,7 +133,7 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
     } catch { alert('네트워크 오류가 발생했습니다.') }
   }
   const handleDeleteBank = async (bankId: string, bankName: string) => {
-    if (!window.confirm(`'${bankName}' 계좌를 삭제하시겠습니까?\n거래 내역은 유지되지만 계좌 연결이 해제됩니다.`)) return
+    if (!(await confirmDialog(`'${bankName}' 계좌를 삭제하시겠습니까?\n거래 내역은 유지되지만 계좌 연결이 해제됩니다.`))) return
     const res = await fetch(`/api/bank-accounts/${bankId}`, { method: 'DELETE' })
     if (res.ok) { fetchBanks(); if (activeBankId === bankId) router.push('/transactions') }
   }

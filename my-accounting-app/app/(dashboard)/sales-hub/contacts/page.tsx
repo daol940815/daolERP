@@ -12,6 +12,7 @@ import type { ContactFlag, KpiCategory, KpiFlags } from '../_components/Customer
 
 import ContactRegisterDialog, { type RegisterPreset } from './contact-register-dialog'
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
 
@@ -615,8 +616,8 @@ export default function ContactManagerPage() {
                             ))}
                             {ev.event_type === 'name_conflict' && (ev.detail.candidates ?? []).map(c => (
                               <button key={c.contact_id} disabled={busy}
-                                onClick={() => {
-                                  if (!window.confirm(`${ev.contacts?.name ?? ''}을(를) ${c.name}${c.code ? ` (${c.code})` : ''}와 동일인으로 병합할까요?`)) return
+                                onClick={async () => {
+                                  if (!(await confirmDialog(`${ev.contacts?.name ?? ''}을(를) ${c.name}${c.code ? ` (${c.code})` : ''}와 동일인으로 병합할까요?`))) return
                                   post({ action: 'merge_review', event_id: ev.id, source_id: ev.contact_id, target_id: c.contact_id },
                                     `${c.name}와 병합 완료`)
                                 }}

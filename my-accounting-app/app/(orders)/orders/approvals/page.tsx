@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 주문 수정·취소 승인 (manager/admin)
 // 익일 이후 sales의 수정 경로 — 음수 상계 주문 방식의 대체.
 // sales 본인은 자기 요청의 진행 상태만 보인다 (API에서 분리).
@@ -59,7 +60,7 @@ export default function ApprovalsPage() {
     if (action === 'reject' && !(memos[id] ?? '').trim()) {
       setError('반려 사유를 입력해주세요.'); return
     }
-    if (action === 'approve' && !confirm('요청 내용을 주문에 반영합니다. 승인할까요?')) return
+    if (action === 'approve' && !(await confirmDialog('요청 내용을 주문에 반영합니다. 승인할까요?'))) return
     setBusy(id); setError(null)
     const res = await fetch(`/api/orders-portal/change-requests/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },

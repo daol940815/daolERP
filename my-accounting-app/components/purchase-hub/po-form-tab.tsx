@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
   FIELDS, FIELD_BY_KEY, toSheetMap,
   type FormMapping, type SheetMap, type ValueSpec, type RecognizeResult, type RecognizedSheet, type How,
@@ -124,8 +125,8 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
   const sm = mapping?.sheets[0] ?? null
   const rs: RecognizedSheet | null = open?.recognized?.sheets.find(s => s.name === sm?.name) ?? null
 
-  const openForm = (f: FormRow, force = false) => {
-    if (!force && dirty && !confirm('저장하지 않은 칸 연결이 있습니다. 버리고 다른 버전을 열까요?')) return
+  const openForm = async (f: FormRow, force = false) => {
+    if (!force && dirty && !(await confirmDialog('저장하지 않은 칸 연결이 있습니다. 버리고 다른 버전을 열까요?'))) return
     setOpenId(f.id); setMapping(clone(f.mapping?.sheets ? f.mapping : { version: 1, sheets: [] }))
     setMemo(f.memo ?? ''); setDirty(false); setEdited(new Set()); setTestWarnings(null)
   }
@@ -198,13 +199,13 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
     if (!open) return
     if (dirty && !(await save())) return
     const cur = forms.find(f => f.status === 'active')
-    if (!confirm(`버전 ${open.version}을 사용 시작할까요?${cur ? ` 지금 사용 중인 버전 ${cur.version}은 보관으로 바뀝니다.` : ''}`)) return
+    if (!(await confirmDialog(`버전 ${open.version}을 사용 시작할까요?${cur ? ` 지금 사용 중인 버전 ${cur.version}은 보관으로 바뀝니다.` : ''}`))) return
     await patch({ action: 'activate', form_id: open.id }, `버전 ${open.version} 사용을 시작했습니다.`)
   }
-  const changeSheet = (name: string) => {
+  const changeSheet = async (name: string) => {
     const target = open?.recognized?.sheets.find(s => s.name === name)
     if (!target || !mapping) return
-    if (!confirm(`'${name}' 시트로 바꾸면 칸 연결을 그 시트의 자동 인식 결과로 다시 채웁니다. 계속할까요?`)) return
+    if (!(await confirmDialog(`'${name}' 시트로 바꾸면 칸 연결을 그 시트의 자동 인식 결과로 다시 채웁니다. 계속할까요?`))) return
     setMapping({ version: 1, sheets: [toSheetMap(target)] }); setDirty(true); setEdited(new Set())
   }
 
@@ -301,7 +302,7 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
                             className="text-xs px-2 py-1 rounded border border-slate-400 hover:bg-slate-50">복사해 새 버전</button>
                         )}
                         {canEdit && f.status === 'active' && (
-                          <button disabled={busy} onClick={() => confirm('이 양식 사용을 멈출까요? 그 뒤로는 자사 발주서 양식으로 나갑니다.') && patch({ action: 'archive', form_id: f.id }, '사용을 멈췄습니다.')}
+                          <button disabled={busy} onClick={async () => (await confirmDialog('이 양식 사용을 멈출까요? 그 뒤로는 자사 발주서 양식으로 나갑니다.')) && patch({ action: 'archive', form_id: f.id }, '사용을 멈췄습니다.')}
                             className={btnCls('secondary', 'sm')}>사용 멈춤</button>
                         )}
                         {canEdit && (
@@ -311,7 +312,7 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
                             if (f.status === 'active') lines.push('지금 사용 중인 양식입니다. 지우면 이 매입처 발주서는 바로 기본 발주서 양식으로 나갑니다.')
                             if (f.used_count) lines.push(`이 양식으로 나간 발주서 ${f.used_count}건의 '사용 양식' 기록이 함께 사라집니다(발주서 자체는 그대로).`)
                             lines.push('원본 파일도 함께 지워지며 되돌릴 수 없습니다.')
-                            if (!confirm(lines.join('\n\n'))) return
+                            if (!(await confirmDialog(lines.join('\n\n')))) return
                             if (await call({ method: 'DELETE', url: `/api/purchase-hub/${vendorId}/po-forms?form_id=${f.id}` }, '지웠습니다.')) {
                               if (openId === f.id) { setOpenId(null); setMapping(null); setDirty(false) }
                             }
@@ -337,7 +338,7 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
               <span className={`ml-2 text-xs px-2 py-0.5 rounded-full font-normal ${STATUS[open.status].cls}`}>{STATUS[open.status].label}</span>
               {dirty && <span className="ml-2 text-xs text-amber-700 font-normal">저장 안 됨</span>}
             </div>
-            <button onClick={() => { if (!dirty || confirm('저장하지 않은 변경을 버릴까요?')) { setOpenId(null); setMapping(null); setDirty(false) } }}
+            <button onClick={async () => { if (!dirty || (await confirmDialog('저장하지 않은 변경을 버릴까요?'))) { setOpenId(null); setMapping(null); setDirty(false) } }}
               className="text-xs text-slate-600 hover:text-slate-800">닫기</button>
           </div>
           {!editable && (

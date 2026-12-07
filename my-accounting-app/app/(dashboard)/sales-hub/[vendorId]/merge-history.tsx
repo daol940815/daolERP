@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 상세 › 병합 이력 · 병합 취소 (119, 2026-11-18 사용자 승인)
 // 이 매출처로 합쳐진 병합 목록을 보여 주고, 건별 기록이 있는 병합은 취소할 수 있다.
 //  - 취소 = 병합 때 옮겨 온 건만 원래 매출처로 돌려보냄. 합친 뒤 새로 들어온 건은 이 매출처에 남는다.
@@ -51,7 +52,7 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
   }
   const run = async () => {
     if (!pv) return
-    if (!confirm(`'${pv.from_name}' 병합을 취소합니다.\n병합 때 옮겨 온 건이 '${pv.from_name}'(으)로 돌아가고, 그 매출처가 다시 목록에 나타납니다. 진행할까요?`)) return
+    if (!(await confirmDialog(`'${pv.from_name}' 병합을 취소합니다.\n병합 때 옮겨 온 건이 '${pv.from_name}'(으)로 돌아가고, 그 매출처가 다시 목록에 나타납니다. 진행할까요?`))) return
     setBusy(true); setMsg(null)
     const res = await fetch('/api/vendor-hub/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

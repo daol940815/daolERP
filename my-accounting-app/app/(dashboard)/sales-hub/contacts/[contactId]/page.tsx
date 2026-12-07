@@ -10,6 +10,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 interface Detail {
@@ -265,7 +266,7 @@ export default function ContactDetailPage() {
                           className="text-xs text-blue-600 hover:underline">대표 지정</button>
                       )}
                       <button disabled={busy}
-                        onClick={() => window.confirm(`${a.vendor_name} 배정을 종료할까요? (퇴직·담당 해제)`) &&
+                        onClick={async () => (await confirmDialog(`${a.vendor_name} 배정을 종료할까요? (퇴직·담당 해제)`)) &&
                           post({ action: 'end_assignment', assignment_id: a.id }, '배정을 종료했습니다.')}
                         className="text-xs text-slate-500 hover:text-red-500">배정 종료</button>
                       <Link href={`/sales-hub/${a.vendor_id}`} className="text-xs text-slate-600 hover:underline ml-auto">허브 상세 →</Link>

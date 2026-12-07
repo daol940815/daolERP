@@ -10,6 +10,7 @@ import { dDay, resignState } from '@/lib/resign'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 계정 관리 (2026-12-01 '직원 · 계정 · 권한'에서 이름 변경) — 인사·총무 수정 권한. 권한 편집은 마스터만
 // 직원 등록 시 로그인 계정(ID 방식)을 함께 발급한다. 목록에서 수정·삭제·비번 재설정·권한 편집.
 
@@ -142,7 +143,7 @@ export default function EmployeesPage() {
   }
 
   const remove = async (r: Emp) => {
-    if (!window.confirm(`${r.name} 님을 완전히 삭제할까요?\n로그인 계정과 거래처 담당 배정이 함께 삭제되며 되돌릴 수 없습니다.\n(퇴사 처리는 삭제 대신 '비활성화'를 권장합니다)`)) return
+    if (!(await confirmDialog(`${r.name} 님을 완전히 삭제할까요?\n로그인 계정과 거래처 담당 배정이 함께 삭제되며 되돌릴 수 없습니다.\n(퇴사 처리는 삭제 대신 '비활성화'를 권장합니다)`))) return
     if (await post({ action: 'delete', id: r.id })) { flash('삭제되었습니다.'); load() }
   }
 
@@ -159,7 +160,7 @@ export default function EmployeesPage() {
   const bulkRemove = async () => {
     if (!selected.size) return
     const names = rows.filter(r => selected.has(r.id)).map(r => r.name).slice(0, 8).join(', ')
-    if (!window.confirm(`선택한 ${selected.size}명을 완전히 삭제할까요?\n(${names}${selected.size > 8 ? ' 외' : ''})\n로그인 계정과 거래처 담당 배정이 함께 삭제되며 되돌릴 수 없습니다.\n(퇴사 처리는 삭제 대신 '비활성화'를 권장합니다)`)) return
+    if (!(await confirmDialog(`선택한 ${selected.size}명을 완전히 삭제할까요?\n(${names}${selected.size > 8 ? ' 외' : ''})\n로그인 계정과 거래처 담당 배정이 함께 삭제되며 되돌릴 수 없습니다.\n(퇴사 처리는 삭제 대신 '비활성화'를 권장합니다)`))) return
     setBusy(true)
     const res = await fetch('/api/employees', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -398,7 +399,7 @@ export default function EmployeesPage() {
                     <button disabled={busy}
                       onClick={async () => {
                         const act = r.is_active ? 'deactivate' : 'reactivate'
-                        if (r.is_active && !window.confirm(`${r.name} 님을 비활성화할까요? 로그인이 차단됩니다 (이력 유지).`)) return
+                        if (r.is_active && !(await confirmDialog(`${r.name} 님을 비활성화할까요? 로그인이 차단됩니다 (이력 유지).`))) return
                         if (await post({ action: act, id: r.id })) { flash(r.is_active ? '비활성화됨' : '재활성화됨'); load() }
                       }}
                       className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 업무일지 — 계정이 ERP에서 진행한 업무 이력.
 // 자동 기재(상담·주문·영업일지)와 직접 기재(ERP 밖 업무)를 한 화면에서 시간순으로 본다.
 // 자동 기재 줄은 수정 불가, 직접 기재 줄만 본인이 수정·삭제한다.
@@ -132,7 +133,7 @@ export default function MyWorklogPage() {
   }
 
   const remove = async (id: string) => {
-    if (!confirm('이 기록을 삭제할까요?')) return
+    if (!(await confirmDialog('이 기록을 삭제할까요?'))) return
     const res = await fetch(`/api/me/worklog?id=${id}`, { method: 'DELETE' })
     if (!res.ok) { alert((await res.json().catch(() => ({}))).error ?? '삭제 실패'); return }
     load()

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import SearchableSelect from '@/components/ui/SearchableSelect'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 카드번호 → 매출처 연결 (매출 사이클 ③)
 // 카드로 결제한 매출처를 확인하기 위해, 매출처 미연결 카드매출을 카드번호 단위로 묶고
 // ERP 주문과의 금액·일자 대응을 추천으로 보여준다. 확정은 사용자.
@@ -64,7 +65,7 @@ export default function CardCustomerLinksPage() {
   useEffect(() => { load() }, [load])
 
   const assign = async (g: Group, vendorId: string, vendorLabel: string) => {
-    if (!window.confirm(`카드 ${g.card_number} (${g.count}건 · ${won(g.net_amount)})를 "${vendorLabel}" 매출처로 연결합니다.\n이후 업로드부터 이 카드는 자동으로 태깅됩니다.`)) return
+    if (!(await confirmDialog(`카드 ${g.card_number} (${g.count}건 · ${won(g.net_amount)})를 "${vendorLabel}" 매출처로 연결합니다.\n이후 업로드부터 이 카드는 자동으로 태깅됩니다.`))) return
     setBusy(g.card_number)
     const res = await fetch('/api/card-sales/assign-customer', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -9,6 +9,7 @@ import { bestNameMatch } from '@/lib/name-similarity'
 import SearchableSelect from '@/components/ui/SearchableSelect'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 type VendorInfo = Pick<Vendor,
   'id' | 'name' | 'type' | 'biz_number' | 'contact_name' | 'contact_phone' | 'email' | 'note' | 'match_aliases' | 'card_numbers' | 'is_active'
 > & { uses_custom_po?: boolean; po_use_sale_price?: boolean }   // 발주 관련 플래그 (507·509)
@@ -368,7 +369,7 @@ function ErpAliasesContent() {
   }
 
   const handleCreateVendor = async (alias: AliasRow) => {
-    if (!window.confirm(`"${alias.erp_name}" 이름으로 새 거래처를 만들고 바로 연결할까요?`)) return
+    if (!(await confirmDialog(`"${alias.erp_name}" 이름으로 새 거래처를 만들고 바로 연결할까요?`))) return
     setWorking(true)
     const res  = await fetch('/api/vendors', {
       method: 'POST',
@@ -390,7 +391,7 @@ function ErpAliasesContent() {
       .map(id => ({ id, sug: suggestions.get(id) }))
       .filter((t): t is { id: string; sug: { id: string; name: string; score: number } } => !!t.sug)
     if (!targets.length) { showMsg('추천 매칭이 있는 항목을 선택하세요.'); return }
-    if (!window.confirm(`선택한 ${targets.length}건을 추천 거래처로 일괄 연결할까요?`)) return
+    if (!(await confirmDialog(`선택한 ${targets.length}건을 추천 거래처로 일괄 연결할까요?`))) return
     setWorking(true)
     let ok = 0, fail = 0
     for (const t of targets) {
@@ -495,7 +496,7 @@ function ErpAliasesContent() {
 
   const handleDeleteVendor = async (a: AliasRow) => {
     if (!a.vendor_id || !a.vendors) return
-    if (!window.confirm(`'${a.vendors.name}' 거래처를 삭제하시겠습니까?\n연결된 ERP명·거래내역·세금계산서의 거래처 정보는 해제됩니다.`)) return
+    if (!(await confirmDialog(`'${a.vendors.name}' 거래처를 삭제하시겠습니까?\n연결된 ERP명·거래내역·세금계산서의 거래처 정보는 해제됩니다.`))) return
     setWorking(true)
     const res = await fetch(`/api/vendors/${a.vendor_id}`, { method: 'DELETE' })
     setWorking(false)
@@ -988,7 +989,7 @@ function ErpAliasesContent() {
                 >수정</button>
                 <button
                   onClick={async () => {
-                    if (!window.confirm(`'${v.name}' 거래처를 삭제하시겠습니까?`)) return
+                    if (!(await confirmDialog(`'${v.name}' 거래처를 삭제하시겠습니까?`))) return
                     setWorking(true)
                     const res = await fetch(`/api/vendors/${v.id}`, { method: 'DELETE' })
                     setWorking(false)

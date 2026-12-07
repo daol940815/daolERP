@@ -12,6 +12,7 @@ import CardOrderMatchModal from '@/components/cards/CardOrderMatchModal'
 import { isCardSaleVoided } from '@/lib/card-sale-status'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 주문 매칭 상태 (승인 행, 순액 기준) — 2026-11-13 승인 시안
 const orderMatchState = (r: CardSale): 'none' | 'partial' | 'done' | 'over' => {
   const net = Math.max(0, (r.amount || 0) - (r.cancel_amount ?? 0))
@@ -72,7 +73,7 @@ export default function SalesTab() {
       ? `\n그중 공급가·세액 미기재 ${unposted.unknown_vat}건(${won(unposted.unknown_total)})은 과세로 보고 공급가 = 금액 ÷ 1.1로 나눠 전기합니다(원본은 그대로).`
       : ''
     const vd = unposted.voided_posted ? `\n정산상태 중복해제인데 전기돼 있는 ${unposted.voided_posted}건(${won(unposted.voided_total ?? 0)})은 분개를 취소합니다(수금 없음).` : ''
-    if (!window.confirm(`분개가 없는 카드매출 ${unposted.unposted}건(${won(unposted.total)})을 전기합니다.${unk}${vd}\n카드사를 알 수 없거나 금액이 맞지 않는 건은 검토 대상으로 남습니다.`)) return
+    if (!(await confirmDialog(`분개가 없는 카드매출 ${unposted.unposted}건(${won(unposted.total)})을 전기합니다.${unk}${vd}\n카드사를 알 수 없거나 금액이 맞지 않는 건은 검토 대상으로 남습니다.`))) return
     setSyncing(true)
     const res = await fetch('/api/card-sales/sync-journals', { method: 'POST' })
     const json = await res.json()
@@ -216,7 +217,7 @@ export default function SalesTab() {
 
   const handleBulkDelete = async () => {
     if (!selected.size) return
-    if (!window.confirm(`선택한 ${selected.size}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`)) return
+    if (!(await confirmDialog(`선택한 ${selected.size}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`))) return
 
     setDeleting(true)
     const res  = await fetch('/api/card-sales', {

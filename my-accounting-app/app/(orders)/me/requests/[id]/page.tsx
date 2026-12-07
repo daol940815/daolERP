@@ -21,6 +21,7 @@ import { hasCardNumber, CARD_NUMBER_BLOCK_MSG } from '@/lib/card-number-guard'
 import { WR_KIND_CLS, WR_KIND_LABEL } from '@/lib/work-requests'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface Detail { row: WrRow; events: WrEventRow[]; me: { id: string | null }; actions: WrActions; tags?: WrTag[]; payment?: PaymentPanelData | null }
 interface Emp { id: string; name: string; team: string | null; position: string | null; employment_type: string }
 const FLOW: WrStatus[] = ['requested', 'accepted', 'in_progress', 'done_reported', 'completed']
@@ -91,10 +92,10 @@ export default function WorkRequestDetailPage() {
       : <>{r.assignees.length}명 공동{OPEN_STATUSES.includes(r.status) ? ` · 보고 ${reported}/${active.length}` : ''}</>
   // 담당자별 상태 표시 — 요청이 끝났을 때 미보고자는 "요청자가 완료 처리"
   const asgLabel = (x: WrAssignee) => r.status === 'completed' && (x.status === 'invited' || x.status === 'accepted' || x.status === 'in_progress') ? '요청자가 완료 처리' : r.status === 'canceled' && ASG_ACTIVE.includes(x.status) ? '요청 취소' : WR_ASG_LABEL[x.status]
-  const completeConfirm = () => {
+  const completeConfirm = async () => {
     const pending = active.filter(x => x.status !== 'done_reported').length
     const warn = r.assign_mode === 'all' && pending ? `\n아직 보고하지 않은 담당자 ${pending}명에게는 "요청자가 완료 처리함"으로 닫힙니다.` : ''
-    if (window.confirm(`이 요청을 완료로 확정할까요?${warn}`)) act('complete')
+    if (await confirmDialog(`이 요청을 완료로 확정할까요?${warn}`)) act('complete')
   }
 
   return (
@@ -284,7 +285,7 @@ export default function WorkRequestDetailPage() {
               <div className="flex flex-col gap-2">
                 {a.complete && <button disabled={busy} onClick={completeConfirm}
                   className="px-3 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50">완료 확정</button>}
-                {a.cancel && <button disabled={busy} onClick={() => { if (window.confirm('이 요청을 취소할까요?')) act('cancel') }}
+                {a.cancel && <button disabled={busy} onClick={async () => { if (await confirmDialog('이 요청을 취소할까요?')) act('cancel') }}
                   className={btnCls('secondary', 'md')}>요청 취소</button>}
                 {r.assign_mode === 'all' && a.complete && r.status !== 'done_reported' && <p className="text-xs text-slate-500">전원 보고 전에도 완료 확정은 가능합니다(요청자 판단). 미보고자에게는 &quot;요청자가 완료 처리함&quot;으로 닫힙니다.</p>}
               </div>

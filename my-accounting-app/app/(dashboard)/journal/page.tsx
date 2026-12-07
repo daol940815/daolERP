@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getPeriodRange } from '@/lib/period-presets'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 interface Line {
@@ -75,7 +76,7 @@ export default function JournalPage() {
 
   const deleteManual = async (e: Entry) => {
     if (!e.source_id) return
-    if (!confirm(`수동 분개 ${e.entry_no}을(를) 삭제할까요?`)) return
+    if (!(await confirmDialog(`수동 분개 ${e.entry_no}을(를) 삭제할까요?`))) return
     const res = await fetch(`/api/journal/manual?sourceId=${e.source_id}`, { method: 'DELETE' })
     const json = await res.json()
     if (res.ok) { flash('삭제됨'); load() }

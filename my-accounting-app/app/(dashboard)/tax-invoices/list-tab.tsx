@@ -13,6 +13,7 @@ import InvoiceLinkModal from '../sales-cycle/invoice-link-modal'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
 
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const DIRECTION_META: Record<string, { label: string; sub: string; color: string }> = {
   sales:    { label: '매출 세금계산서', sub: '받을 돈 (입금 확인)', color: 'text-blue-700' },
   purchase: { label: '매입 세금계산서', sub: '줄 돈 (출금 확인)',   color: 'text-orange-700' },
@@ -839,7 +840,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const handleDeleteSelected = async () => {
     const ids = Array.from(selected)
     if (ids.length === 0) return
-    if (!confirm(`선택한 ${ids.length}건을 삭제합니다.\n(잘못 업로드된 계산서 정리 등 — 되돌릴 수 없습니다)\n진행할까요?`)) return
+    if (!(await confirmDialog(`선택한 ${ids.length}건을 삭제합니다.\n(잘못 업로드된 계산서 정리 등 — 되돌릴 수 없습니다)\n진행할까요?`))) return
     setDeleting(true)
     const res = await fetch('/api/tax-invoices', {
       method: 'DELETE',
@@ -870,7 +871,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const handleBulkClassifySales = async () => {
     const unclassified = invoices.filter(i => !i.confirmed_account_id).length
     if (unclassified === 0) { alert('미분류 매출 세금계산서가 없습니다.'); return }
-    if (!confirm(`미분류 매출 세금계산서를 모두 '상품매출' 계정으로 분류하고 분개합니다.\n(과세·면세 포함, 현재 화면 외 전체 매출 대상)\n진행할까요?`)) return
+    if (!(await confirmDialog(`미분류 매출 세금계산서를 모두 '상품매출' 계정으로 분류하고 분개합니다.\n(과세·면세 포함, 현재 화면 외 전체 매출 대상)\n진행할까요?`))) return
     setBulkBusy(true)
     try {
       const res = await fetch('/api/tax-invoices/bulk-classify', {

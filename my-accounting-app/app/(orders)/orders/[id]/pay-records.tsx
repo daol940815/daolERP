@@ -8,6 +8,7 @@ import { CARD_ENTRIES, CARD_ENTRY_LABEL, REC_VATS, REC_VAT_LABEL, kindLabel, typ
 
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
 import CardPicker from '@/components/customer-cards/card-picker'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 결제 기록 (1300, 2026-11-13 사용자 확정 — 시안 docs/mockups/결제처리_시안.html)
 // 1차 수기 입력: 카드결제 / 계좌이체 / 계산서 발행. 기록만으로는 미수가 줄지 않는다('확인 대기').
 // 2차 결제 확인(수금 · 정산 작업 › 결제 확인)에서 원본과 대조해 확정하면 미수가 줄고 기록은 잠긴다.
@@ -225,7 +226,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
 
   const remove = async (r: PayRecord) => {
     if (data.cancelable) { openAct('delete', r); return }   // 1305 적용 뒤에는 사유를 받는다
-    if (!confirm(`${SHORT[r.method]} ${won(r.amount)}원 결제 기록을 삭제할까요?${r.orders.length > 1 ? `\n주문 ${r.orders.length}건에 걸친 기록이며 모두에서 지워집니다.` : ''}`)) return
+    if (!(await confirmDialog(`${SHORT[r.method]} ${won(r.amount)}원 결제 기록을 삭제할까요?${r.orders.length > 1 ? `\n주문 ${r.orders.length}건에 걸친 기록이며 모두에서 지워집니다.` : ''}`))) return
     const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records?record_id=${r.id}`, { method: 'DELETE' })
     const json = await res.json().catch(() => ({}))
     if (!res.ok) { alert(json.error ?? '삭제 실패'); return }

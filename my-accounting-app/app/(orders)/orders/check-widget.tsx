@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { kstTime } from '@/lib/attendance'
 
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 출퇴근 체크 위젯 — 매일 쓰는 체크만 원클릭으로, 상세(월별 기록)는 근태(/hr/attendance), 휴가는 연차 내역(/hr/leaves)에서.
 // 모든 영역 사이드바 상단과 업무 선택 화면에 놓인다 (2026-10-01). 어두운 배경용 스타일.
 // 조회 실패(미연결 계정)·비대상 직원에게는 아무것도 표시하지 않는다 — wrap 틀도 함께 숨긴다.
@@ -26,8 +27,8 @@ export default function CheckWidget({ wrap }: { wrap?: string } = {}) {
 
   // 퇴근은 잘못 누르기 쉬워 확인을 거치고, 눌렀어도 당일에는 본인이 취소할 수 있다 (2026-10-01 사용자 요청)
   const check = async (action: 'check_in' | 'check_out' | 'cancel_check_out') => {
-    if (action === 'check_out' && !window.confirm('퇴근 체크를 하시겠습니까?\n잘못 눌렀다면 오늘 안에는 옆의 [취소]로 되돌릴 수 있습니다.')) return
-    if (action === 'cancel_check_out' && !window.confirm('오늘 퇴근 체크를 취소합니다. 출근 시각은 그대로 남고 다시 퇴근 체크를 할 수 있습니다.')) return
+    if (action === 'check_out' && !(await confirmDialog('퇴근 체크를 하시겠습니까?\n잘못 눌렀다면 오늘 안에는 옆의 [취소]로 되돌릴 수 있습니다.'))) return
+    if (action === 'cancel_check_out' && !(await confirmDialog('오늘 퇴근 체크를 취소합니다. 출근 시각은 그대로 남고 다시 퇴근 체크를 할 수 있습니다.'))) return
     setBusy(true)
     const res = await fetch('/api/attendance/status', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),

@@ -9,6 +9,7 @@ import PoReviseModal from '../../po-revise-modal'
 import { fillMailTemplate, poMailVars, type PoExcelData } from '@/lib/po-form'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 발주서 발송 페이지 (시안 v3, 2026-08-20 사용자 확정) — 발송 업무 전용 화면.
 // 흐름: 1 발주서 확인(다운로드 우선) → 2 첨부(수정본 업로드 시 자동 생성본 대체)
 //      → 3 메일 작성(프리셋·치환 변수) → 4 발송(실제 발송 내용은 로그로 보존).
@@ -83,8 +84,8 @@ export default function PoSendPage() {
   const [editing, setEditing] = useState<{ id: string | null; name: string; subject: string; body: string } | null>(null)
 
   const vars = form ? poMailVars(form, order?.order_no ?? null) : {}
-  const applyPreset = useCallback((p: Preset, force?: boolean) => {
-    if (!force && mailTouched && !confirm('작성 중인 제목·본문을 프리셋 내용으로 덮어쓸까요?')) return
+  const applyPreset = useCallback(async (p: Preset, force?: boolean) => {
+    if (!force && mailTouched && !(await confirmDialog('작성 중인 제목·본문을 프리셋 내용으로 덮어쓸까요?'))) return
     setPresetId(p.id)
     setSubject(fillMailTemplate(p.subject, vars))
     setMailBody(fillMailTemplate(p.body, vars))
@@ -156,7 +157,7 @@ export default function PoSendPage() {
   }
 
   const removeAttachment = async (a: Attachment) => {
-    if (!confirm(`첨부를 제거할까요? ${a.file_name}`)) return
+    if (!(await confirmDialog(`첨부를 제거할까요? ${a.file_name}`))) return
     setBusy(true)
     const res = await fetch(`/api/orders-portal/purchase-orders/${id}/attachments?aid=${a.id}`, { method: 'DELETE' })
     setBusy(false)
@@ -165,7 +166,7 @@ export default function PoSendPage() {
   }
 
   const patch = async (bodyObj: Record<string, unknown>, confirmMsg?: string) => {
-    if (confirmMsg && !confirm(confirmMsg)) return false
+    if (confirmMsg && !(await confirmDialog(confirmMsg))) return false
     setBusy(true); setError(null); setNotice(null)
     const res = await fetch(`/api/orders-portal/purchase-orders/${id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyObj),
@@ -217,7 +218,7 @@ export default function PoSendPage() {
     loadPresets()
   }
   const presetAct = async (action: 'delete' | 'set_default', p: Preset) => {
-    if (action === 'delete' && !confirm(`프리셋을 삭제할까요? ${p.name}\n(과거 발송 이력에는 영향 없음)`)) return
+    if (action === 'delete' && !(await confirmDialog(`프리셋을 삭제할까요? ${p.name}\n(과거 발송 이력에는 영향 없음)`))) return
     setBusy(true)
     const res = await fetch('/api/orders-portal/po-presets', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

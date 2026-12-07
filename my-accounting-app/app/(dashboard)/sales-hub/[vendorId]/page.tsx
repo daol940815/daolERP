@@ -18,6 +18,7 @@ import { BankBranchCard } from './bank-branch-card'
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { usePrepayLegacy } from './prepay-legacy'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
@@ -248,13 +249,13 @@ export default function SalesHubDetailPage() {
                 )}
                 {data.vendor.is_active ? (
                   <button onClick={async () => {
-                    if (!confirm(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`)) return
+                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`))) return
                     const res = await fetch(`/api/vendor-hub/${vendorId}`, { method: 'DELETE' })
                     const json = await res.json()
                     if (res.ok) { flash('삭제되었습니다.'); router.push('/sales-hub'); return }
                     if (res.status === 409) {
                       const summary = Object.entries(json.linked ?? {}).map(([k, v]) => `${k} ${v}건`).join(' · ')
-                      if (confirm(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
+                      if (await confirmDialog(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
                         const r2 = await fetch(`/api/vendor-hub/${vendorId}`, {
                           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ is_active: false }),

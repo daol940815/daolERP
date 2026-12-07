@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 interface Account { id: string; code: string; name: string; type: string }
@@ -90,7 +91,7 @@ export default function ClassifyTab({ bankAccountId }: { bankAccountId?: string 
   )
 
   const runPairTransfers = async () => {
-    if (!window.confirm('자사명(다올) 입출금에서 금액·날짜가 맞는 이체쌍을 찾아 연결합니다. 연결된 쌍은 분개 대상에서 제외됩니다.')) return
+    if (!(await confirmDialog('자사명(다올) 입출금에서 금액·날짜가 맞는 이체쌍을 찾아 연결합니다. 연결된 쌍은 분개 대상에서 제외됩니다.'))) return
     setPairing(true)
     const res = await fetch('/api/transactions/match-transfers', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}),
@@ -106,7 +107,7 @@ export default function ClassifyTab({ bankAccountId }: { bankAccountId?: string 
     const accountId = pick[g.key]
     if (!accountId) { showMsg('계정과목을 선택하세요.'); return }
     const accName = accounts.find(a => a.id === accountId)?.name ?? ''
-    if (!window.confirm(`'${g.label}' ${g.count}건 (입금 ${won(g.in_total)} / 출금 ${won(g.out_total)})을 [${accName}] 으로 확정하고 분개를 생성합니다.`)) return
+    if (!(await confirmDialog(`'${g.label}' ${g.count}건 (입금 ${won(g.in_total)} / 출금 ${won(g.out_total)})을 [${accName}] 으로 확정하고 분개를 생성합니다.`))) return
     setBusyKey(g.key)
     const res = await fetch('/api/transactions/bulk-classify', {
       method: 'POST',

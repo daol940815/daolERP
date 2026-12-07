@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase'
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
   ATTACH_BUCKET, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_MAX_PER_OWNER, ATTACH_IMAGE_LONG_SIDE,
   isAllowedFile, isImageName, extOf, fmtBytes, shrinkImage, type AttachmentItem,
@@ -103,7 +104,7 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
     if (inline) window.open(j.url, '_blank', 'noopener'); else window.location.href = j.url
   }
   const remove = async (a: AttachmentItem) => {
-    if (!window.confirm(`"${a.file_name}" 파일을 지울까요? 지운 파일은 되살릴 수 없습니다.`)) return
+    if (!(await confirmDialog(`"${a.file_name}" 파일을 지울까요? 지운 파일은 되살릴 수 없습니다.`))) return
     const res = await fetch(`/api/attachments?id=${a.id}`, { method: 'DELETE' })
     const j = await res.json().catch(() => ({}))
     if (!res.ok) { setMsg(j.error ?? '삭제 실패'); return }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 interface Account { id: string; code: string; name: string; type: string }
@@ -39,7 +40,7 @@ export default function ClassifyTab() {
   }, [])
   const syncMissing = async () => {
     if (!missing?.missing || syncing) return
-    if (!window.confirm(`계정은 지정됐지만 분개가 없는 계산서(매입·매출) ${missing.missing}건(${won(missing.total)})을 지정된 계정으로 전기합니다.`)) return
+    if (!(await confirmDialog(`계정은 지정됐지만 분개가 없는 계산서(매입·매출) ${missing.missing}건(${won(missing.total)})을 지정된 계정으로 전기합니다.`))) return
     setSyncing(true)
     const res = await fetch('/api/tax-invoices/sync-journals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
     const json = await res.json()
@@ -95,7 +96,7 @@ export default function ClassifyTab() {
     const accountId = pick[g.key]
     if (!accountId) { showMsg('계정과목을 선택하세요.'); return }
     const accName = accounts.find(a => a.id === accountId)?.name ?? ''
-    if (!window.confirm(`'${g.counterparty_name}' ${g.count}건(${won(g.supply_total)})을 [${accName}] 으로 확정하고 분개를 생성합니다.`)) return
+    if (!(await confirmDialog(`'${g.counterparty_name}' ${g.count}건(${won(g.supply_total)})을 [${accName}] 으로 확정하고 분개를 생성합니다.`))) return
     setBusyKey(g.key)
     const res = await fetch('/api/tax-invoices/bulk-classify', {
       method: 'POST',

@@ -11,6 +11,7 @@ import CustomerKpiTiles, { matchCategory, OTYPE_META } from './_components/Custo
 import type { KpiCategory, KpiFlags, VendorFlag } from './_components/CustomerKpiTiles'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 관리 허브 — 목록(A)
 // 기간 매출·수금·미수·담당·상태를 매출처 단위로 요약하고, 행 클릭 시 360° 상세로 드릴다운.
 
@@ -403,7 +404,7 @@ export default function SalesHubPage() {
                 })
                 const json = await res.json().catch(() => ({}))
                 if (res.status === 409 && json.vendor_id) {
-                  if (confirm(`${json.error}\n그 매출처를 열까요? (새로 만들지 않습니다)`)) { setAddForm(ADD_EMPTY); router.push(`/sales-hub/${json.vendor_id}`) }
+                  if (await confirmDialog(`${json.error}\n그 매출처를 열까요? (새로 만들지 않습니다)`)) { setAddForm(ADD_EMPTY); router.push(`/sales-hub/${json.vendor_id}`) }
                   else setAddForm(f => ({ ...f, busy: false, msg: json.error }))
                   return
                 }
@@ -608,13 +609,13 @@ export default function SalesHubPage() {
                             className="px-2 py-0.5 border border-emerald-200 text-emerald-700 rounded text-xs hover:bg-emerald-50">재활성</button>
                         ) : (
                           <button onClick={async () => {
-                            if (!confirm(`'${r.vendor_name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`)) return
+                            if (!(await confirmDialog(`'${r.vendor_name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`))) return
                             const res = await fetch(`/api/vendor-hub/${r.vendor_id}`, { method: 'DELETE' })
                             const json = await res.json().catch(() => ({}))
                             if (res.ok) { load(from, to); return }
                             if (res.status === 409) {
                               const summary = Object.entries(json.linked ?? {}).map(([k, v]) => `${k} ${v}건`).join(' · ')
-                              if (confirm(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
+                              if (await confirmDialog(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
                                 const r2 = await fetch(`/api/vendor-hub/${r.vendor_id}`, {
                                   method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                                   body: JSON.stringify({ is_active: false }),

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 interface CandInvoice { id: string; issue_date: string; item_name: string | null; total_amount: number; remaining: number }
 interface CandTx { id: string; tx_date: string; tx_time?: string | null; description: string | null; amount_out: number; remaining: number }
 interface CandGroup {
@@ -41,7 +42,7 @@ export function CandidateModal({ vendorId, vendorName, onClose, onApplied }: {
     if (!groups) return
     const links = groups.filter((_, i) => checked.has(i)).flatMap(g => g.links)
     if (!links.length) return
-    if (!window.confirm(`${vendorName}: 선택한 ${checked.size}개 그룹(연결 ${links.length}건)을 확정합니다.`)) return
+    if (!(await confirmDialog(`${vendorName}: 선택한 ${checked.size}개 그룹(연결 ${links.length}건)을 확정합니다.`))) return
     setApplying(true)
     const res = await fetch('/api/purchase-cycle/apply-payments', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ links }),

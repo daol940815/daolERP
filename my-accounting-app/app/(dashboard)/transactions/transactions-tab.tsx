@@ -25,6 +25,7 @@ import TxFilterBar from '@/components/transactions/TxFilterBar'
 import { STATUS_LABEL, describeFilter, highlightTerms, matchAll, parseQuery, serializeQuery, type TxFilter, type TxStatus } from '@/lib/tx-filter'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 ModuleRegistry.registerModules([AllCommunityModule])
 
 // 적요 셀 — 검색어와 일치한 부분을 노란 표시 (통합 검색 2026-11-10)
@@ -536,9 +537,9 @@ function TransactionsContent() {
       .filter(r => confirm ? (!!r.confirmed_account_id && !r.transfer_pair_id && r.status !== 'confirmed') : r.status === 'confirmed')
       .map(r => r.id)
     if (!ids.length) { showToast(confirm ? '체크한 행 중 과목 확정할 수 있는 행이 없습니다 (계정과목이 정해진 행만)' : '체크한 행 중 확정된 행이 없습니다'); return }
-    if (!window.confirm(confirm
+    if (!(await confirmDialog(confirm
       ? `체크한 ${selected.length}건 중 ${ids.length}건을 확정하고 분개를 만듭니다.\n(계정과목이 없는 행 · 이체쌍 · 이미 확정된 행은 제외)\n\n진행할까요?`
-      : `체크한 행 중 확정된 ${ids.length}건의 확정을 해제하고 분개를 취소합니다.\n\n진행할까요?`)) return
+      : `체크한 행 중 확정된 ${ids.length}건의 확정을 해제하고 분개를 취소합니다.\n\n진행할까요?`))) return
     let done = 0, skipped = 0, errors = 0
     try {
       for (let i = 0; i < ids.length; i += CONFIRM_CHUNK) {
@@ -615,7 +616,7 @@ function TransactionsContent() {
   const handleBulkDelete = useCallback(async () => {
     const selected = gridRef.current?.api.getSelectedRows() as Transaction[]
     if (!selected?.length) return
-    if (!window.confirm(`선택한 ${selected.length}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`)) return
+    if (!(await confirmDialog(`선택한 ${selected.length}건을 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`))) return
 
     const ids = selected.map(r => r.id)
     const res = await fetch('/api/transactions', {
@@ -635,7 +636,7 @@ function TransactionsContent() {
   // 자동 분류 실행
   const handleClassify = useCallback(async () => {
     const scope = filters.bankAccountId ? '지금 고른 계좌' : '전체 계좌'
-    if (!window.confirm(`계정과목이 없는 거래에 추천을 붙입니다.\n\n· 범위: ${scope}, 화면의 기간과 무관하게 전부\n· 추천만 붙습니다(회색 기울임). 확정은 따로 합니다.\n\n실행할까요?`)) return
+    if (!(await confirmDialog(`계정과목이 없는 거래에 추천을 붙입니다.\n\n· 범위: ${scope}, 화면의 기간과 무관하게 전부\n· 추천만 붙습니다(회색 기울임). 확정은 따로 합니다.\n\n실행할까요?`))) return
     setClassifying(true)
     try {
       const body = filters.bankAccountId ? { bank_account_id: filters.bankAccountId } : {}
