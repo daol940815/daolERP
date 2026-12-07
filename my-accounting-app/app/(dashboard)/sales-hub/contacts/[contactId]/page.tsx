@@ -9,6 +9,7 @@ import { useParams, useRouter } from 'next/navigation'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 interface Detail {
@@ -30,6 +31,7 @@ interface Detail {
 const ACT_TYPES = ['방문', '전화', '미팅', '식사', '제안', '기타']
 
 export default function ContactDetailPage() {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const { contactId } = useParams<{ contactId: string }>()
   const router = useRouter()
   const [d, setD] = useState<Detail | null>(null)
@@ -172,12 +174,15 @@ export default function ContactDetailPage() {
                 className={btnCls('secondary', 'sm')}>이동 처리</button>
               {d.same_name.length > 0 && (
                 <button disabled={busy}
-                  onClick={() => {
-                    const list = d.same_name.map((s, i) => `${i + 1}. ${s.name}${s.vendor_name ? ` (${s.vendor_name})` : ' (소속 없음)'}`).join('\n')
-                    const pick = window.prompt(`동명이인 후보 — 이 인물로 합칠 번호를 입력하세요.\n선택한 인물의 이력이 현재 인물(${d.contact.name})로 합쳐집니다.\n\n${list}`)
-                    const idx = pick ? parseInt(pick, 10) - 1 : -1
-                    if (idx < 0 || idx >= d.same_name.length) return
-                    post({ action: 'merge', source_id: d.same_name[idx].contact_id, target_id: d.contact.id },
+                  onClick={async () => {
+                    // 번호를 타이핑하던 것을 목록에서 고르는 창으로 (2026-12-07)
+                    const pick = await askDlg.ask({
+                      title: '동명이인 병합', label: '합칠 인물', required: true, danger: true, confirmLabel: '병합',
+                      desc: `고른 인물의 이력이 현재 인물(${d.contact.name})로 합쳐집니다. 되돌리기 어려우니 같은 사람인지 확인하세요.`,
+                      choices: d.same_name.map(sn => ({ value: sn.contact_id, label: `${sn.name}${sn.vendor_name ? ` (${sn.vendor_name})` : ' (소속 없음)'}` })),
+                    })
+                    if (!pick) return
+                    post({ action: 'merge', source_id: pick, target_id: d.contact.id },
                       '병합 완료 — 이력이 이 인물로 합쳐졌습니다.')
                   }}
                   className="px-2.5 py-1 text-xs border border-violet-300 text-violet-700 rounded hover:bg-violet-50">
@@ -457,6 +462,7 @@ export default function ContactDetailPage() {
           </div>
         </div>
       </div>
+      {askDlg.node}
     </div>
   )
 }
