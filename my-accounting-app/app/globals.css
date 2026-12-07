@@ -65,6 +65,52 @@
   --slate-950: 12 10 9;
 }
 
+/* 입력 표 색감 (직원별 화면 설정, 2026-12-07) — components/ui/cell-grid.tsx 가 이 변수로 그린다. <html data-grid> 로 바뀐다.
+   값은 docs/mockups/상담품목_색감비교_시안.html 의 6안. 기본(vivid)은 2026-11-25 적용한 모양 그대로(머리줄 진한 단색 · 계산 칸 칠함).
+   품목(회색) 묶음의 기본값은 slate 변수라 색 테마를 따라간다. 칸 테두리는 시안보다 한 단계 진하게 잡은 안이 있다(가장 옅은 선도 보이게). */
+:root, [data-grid="vivid"] {
+  --cg-lw: 1.5px;
+  --cg-item-band-bg: rgb(var(--slate-700)); --cg-item-band-fg: #fff; --cg-item-head-bg: rgb(var(--slate-600)); --cg-item-head-fg: #fff; --cg-item-edge: rgb(var(--slate-500)); --cg-item-calc-bg: rgb(var(--slate-600)); --cg-item-calc-fg: #fff;
+  --cg-sale-band-bg: #1d4ed8; --cg-sale-band-fg: #fff; --cg-sale-head-bg: #2563eb; --cg-sale-head-fg: #fff; --cg-sale-edge: #2563eb; --cg-sale-calc-bg: #2563eb; --cg-sale-calc-fg: #fff;
+  --cg-buy-band-bg: #9a3412; --cg-buy-band-fg: #fff; --cg-buy-head-bg: #c2410c; --cg-buy-head-fg: #fff; --cg-buy-edge: #c2410c; --cg-buy-calc-bg: #c2410c; --cg-buy-calc-fg: #fff;
+  --cg-result-band-bg: #065f46; --cg-result-band-fg: #fff; --cg-result-head-bg: #047857; --cg-result-head-fg: #fff; --cg-result-edge: #047857; --cg-result-calc-bg: #047857; --cg-result-calc-fg: #fff;
+}
+[data-grid="deep"] {
+  --cg-lw: 1.5px;
+  --cg-item-band-bg: #0f172a; --cg-item-band-fg: #fff; --cg-item-head-bg: #1e293b; --cg-item-head-fg: #fff; --cg-item-edge: #94a3b8; --cg-item-calc-bg: #f1f5f9; --cg-item-calc-fg: #0f172a;
+  --cg-sale-band-bg: #172554; --cg-sale-band-fg: #fff; --cg-sale-head-bg: #1e3a8a; --cg-sale-head-fg: #fff; --cg-sale-edge: #60a5fa; --cg-sale-calc-bg: #dbeafe; --cg-sale-calc-fg: #1e3a8a;
+  --cg-buy-band-bg: #431407; --cg-buy-band-fg: #fff; --cg-buy-head-bg: #7c2d12; --cg-buy-head-fg: #fff; --cg-buy-edge: #fb923c; --cg-buy-calc-bg: #fed7aa; --cg-buy-calc-fg: #7c2d12;
+  --cg-result-band-bg: #052e16; --cg-result-band-fg: #fff; --cg-result-head-bg: #14532d; --cg-result-head-fg: #fff; --cg-result-edge: #4ade80; --cg-result-calc-bg: #bbf7d0; --cg-result-calc-fg: #14532d;
+}
+[data-grid="contrast"] {
+  --cg-lw: 1.5px;
+  --cg-item-band-bg: #475569; --cg-item-band-fg: #fff; --cg-item-head-bg: #0f172a; --cg-item-head-fg: #fff; --cg-item-edge: #64748b; --cg-item-calc-bg: #f1f5f9; --cg-item-calc-fg: #0f172a;
+  --cg-sale-band-bg: #2563eb; --cg-sale-band-fg: #fff; --cg-sale-head-bg: #0f172a; --cg-sale-head-fg: #fff; --cg-sale-edge: #64748b; --cg-sale-calc-bg: #f1f5f9; --cg-sale-calc-fg: #1d4ed8;
+  --cg-buy-band-bg: #c2410c; --cg-buy-band-fg: #fff; --cg-buy-head-bg: #0f172a; --cg-buy-head-fg: #fff; --cg-buy-edge: #64748b; --cg-buy-calc-bg: #f1f5f9; --cg-buy-calc-fg: #c2410c;
+  --cg-result-band-bg: #047857; --cg-result-band-fg: #fff; --cg-result-head-bg: #0f172a; --cg-result-head-fg: #fff; --cg-result-edge: #64748b; --cg-result-calc-bg: #f1f5f9; --cg-result-calc-fg: #047857;
+}
+[data-grid="muted"] {
+  --cg-lw: 1.5px;
+  --cg-item-band-bg: #44403c; --cg-item-band-fg: #fff; --cg-item-head-bg: #57534e; --cg-item-head-fg: #fff; --cg-item-edge: #a8a29e; --cg-item-calc-bg: #f5f5f4; --cg-item-calc-fg: #44403c;
+  --cg-sale-band-bg: #115e59; --cg-sale-band-fg: #fff; --cg-sale-head-bg: #0f766e; --cg-sale-head-fg: #fff; --cg-sale-edge: #2dd4bf; --cg-sale-calc-bg: #ccfbf1; --cg-sale-calc-fg: #115e59;
+  --cg-buy-band-bg: #9a3412; --cg-buy-band-fg: #fff; --cg-buy-head-bg: #b45309; --cg-buy-head-fg: #fff; --cg-buy-edge: #fb923c; --cg-buy-calc-bg: #ffedd5; --cg-buy-calc-fg: #9a3412;
+  --cg-result-band-bg: #5b21b6; --cg-result-band-fg: #fff; --cg-result-head-bg: #6d28d9; --cg-result-head-fg: #fff; --cg-result-edge: #a78bfa; --cg-result-calc-bg: #ede9fe; --cg-result-calc-fg: #5b21b6;
+}
+[data-grid="excel"] {
+  --cg-lw: 1px;
+  --cg-item-band-bg: #64748b; --cg-item-band-fg: #fff; --cg-item-head-bg: #e5e7eb; --cg-item-head-fg: #111827; --cg-item-edge: #9ca3af; --cg-item-calc-bg: #e5e7eb; --cg-item-calc-fg: #111827;
+  --cg-sale-band-bg: #2563eb; --cg-sale-band-fg: #fff; --cg-sale-head-bg: #e5e7eb; --cg-sale-head-fg: #111827; --cg-sale-edge: #9ca3af; --cg-sale-calc-bg: #bfdbfe; --cg-sale-calc-fg: #1e3a8a;
+  --cg-buy-band-bg: #c2410c; --cg-buy-band-fg: #fff; --cg-buy-head-bg: #e5e7eb; --cg-buy-head-fg: #111827; --cg-buy-edge: #9ca3af; --cg-buy-calc-bg: #fed7aa; --cg-buy-calc-fg: #7c2d12;
+  --cg-result-band-bg: #047857; --cg-result-band-fg: #fff; --cg-result-head-bg: #e5e7eb; --cg-result-head-fg: #111827; --cg-result-edge: #9ca3af; --cg-result-calc-bg: #bbf7d0; --cg-result-calc-fg: #14532d;
+}
+[data-grid="pastel"] {
+  --cg-lw: 1px;
+  --cg-item-band-bg: #e2e8f0; --cg-item-band-fg: #334155; --cg-item-head-bg: #e2e8f0; --cg-item-head-fg: #334155; --cg-item-edge: #cbd5e1; --cg-item-calc-bg: #f8fafc; --cg-item-calc-fg: #475569;
+  --cg-sale-band-bg: #dbeafe; --cg-sale-band-fg: #1e40af; --cg-sale-head-bg: #dbeafe; --cg-sale-head-fg: #1e40af; --cg-sale-edge: #bfdbfe; --cg-sale-calc-bg: #eff6ff; --cg-sale-calc-fg: #1d4ed8;
+  --cg-buy-band-bg: #ffedd5; --cg-buy-band-fg: #9a3412; --cg-buy-head-bg: #ffedd5; --cg-buy-head-fg: #9a3412; --cg-buy-edge: #fed7aa; --cg-buy-calc-bg: #fff7ed; --cg-buy-calc-fg: #c2410c;
+  --cg-result-band-bg: #dcfce7; --cg-result-band-fg: #166534; --cg-result-head-bg: #dcfce7; --cg-result-head-fg: #166534; --cg-result-edge: #bbf7d0; --cg-result-calc-bg: #f0fdf4; --cg-result-calc-fg: #15803d;
+}
+
 body {
   /* 한글 단어가 '항 / 목'처럼 글자 중간에서 줄바꿈되지 않도록 — 공백에서만 줄바꿈하고,
      한 단어가 칸보다 길 때만 예외로 끊는다 (2026-09-30 사용자 지적) */
