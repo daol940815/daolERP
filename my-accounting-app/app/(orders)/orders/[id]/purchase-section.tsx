@@ -21,6 +21,9 @@ interface GroupItem extends MethodFields {
   memo: string | null
   po_id: string | null; po_no: string | null
   is_fee?: boolean   // 비용 품목(퀵비 · 배송비 등) — 발주 판정 제외, 발주서에 넣는 것은 선택 (2026-11-27)
+  po_price?: number; po_total?: number   // 발주서에 찍힐 단가 · 금액(판매가 발주 매입처는 판매가) — 2026-12-07
+  is_addon?: boolean                      // 부자재 — 발주서 품목 표엔 들어가고 배송명단에서만 빠짐
+  parent_line_no?: number | null
 }
 // 주문 방법 (1000, 2026-12-02 — lib/order-method.ts): 줄마다 어떻게 끝나는지 · '이 줄만' 지정 · 완료 체크
 interface MethodFields {
@@ -329,7 +332,9 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
               const selected = g.pending.filter(it => checked[it.id])
               // 판매가 발주 매입처(요아럽)는 발주서에 기재될 판매 금액으로 집계
               const amountOf = (it: GroupItem) =>
-                (g.po_use_sale_price ? it.line_total : it.purchase_total) ?? 0
+                it.po_total ?? (g.po_use_sale_price ? it.line_total : it.purchase_total) ?? 0
+              const allOn = g.pending.length > 0 && g.pending.every(it => checked[it.id])
+              const setAll = (on: boolean) => setChecked(prev => { const n = { ...prev }; for (const it of g.pending) n[it.id] = on; return n })
               const sum = selected.reduce((s, it) => s + amountOf(it), 0)
               return (
                 <div key={g.key} className="border border-slate-300 rounded-lg overflow-hidden">
@@ -357,42 +362,83 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                       placeholder="발주 이메일 (매입처 마스터에서 프리필)" type="email"
                       className="ml-auto w-64 border border-slate-400 rounded px-2.5 py-1 text-xs bg-white" />
                   </div>
-                  <div className="px-3.5 py-1.5">
-                    {g.pending.map(it => (
-                      <label key={it.id} className="flex items-center gap-2.5 py-1 text-xs cursor-pointer">
-                        <input type="checkbox" checked={!!checked[it.id]}
-                          onChange={e => setChecked(prev => ({ ...prev, [it.id]: e.target.checked }))} />
-                        <span className="text-slate-500 tabular-nums w-8">{it.item_code ?? '-'}</span>
-                        <span className="font-medium">{it.item_name}</span>
-                        {it.order_kind && <span className="text-slate-500">{it.order_kind}</span>}
-                        {it.is_fee && (
-                          <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600"
-                            title="퀵비 · 배송비 같은 비용 품목은 주문할 물건이 아니라서 발주완료 판정에 넣지 않습니다. 매입처가 청구하는 비용이면 발주서에 함께 넣으세요.">
-                            비용 품목 · 발주 선택
-                          </span>
-                        )}
-                        <span className="ml-auto tabular-nums">× {it.quantity ?? 0}</span>
-                        <span className="tabular-nums w-24 text-right">{won(amountOf(it))}원</span>
-                        {/* '이 줄만' 바꾸기 — 라벨 클릭이 체크로 번지지 않게 막음 */}
-                        <span onClick={e => e.preventDefault()} className="w-auto flex items-center gap-1.5">
-                          {stockUse.canEdit && (stockUse.candidates[it.id] ?? 0) > 0 && (
-                            <button type="button" onClick={() => stockUse.openUse(it)}
-                              title="사무실 선매입 재고에서 내보냅니다 — 발주 대상에서 빠지고 원가는 재고 원가로"
-                              className="px-2 py-0.5 rounded border border-teal-600 bg-teal-50 text-teal-800 text-xs font-semibold whitespace-nowrap hover:bg-teal-100">
-                              재고 사용 <span className="tabular-nums">({stockUse.candidates[it.id]})</span>
-                            </button>
-                          )}
-                          {stockUse.canEdit && stockUse.buyable.has(it.id) && (
-                            <button type="button" onClick={() => stockUse.openBuy(it)}
-                              title="이 주문분 + 추가로 사 둘 수량을 선매입 문서(사무실 배송)로 한 번에 발주하고, 이 줄은 재고 사용으로 바꿉니다"
-                              className="px-2 py-0.5 rounded border border-slate-400 bg-white text-slate-800 text-xs font-semibold whitespace-nowrap hover:bg-slate-50">
-                              선매입으로 발주
-                            </button>
-                          )}
-                          <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
-                        </span>
-                      </label>
-                    ))}
+                  {/* 미발주 줄 표 (2026-12-07 사용자 확정 — 시안 docs/mockups/부자재체크_발주칸머리줄_시안.html) */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr>
+                          <th className="py-1.5 px-2 w-28 text-center"
+                            title="체크한 줄만 이번 발주서에 들어갑니다. 저장되지 않으며, 발주하지 않을 줄은 '이 줄만 바꾸기 › 발주 없음'으로 바꾸세요.">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                              <input type="checkbox" checked={allOn} onChange={e => setAll(e.target.checked)} />발주서 포함
+                            </label>
+                          </th>
+                          <th className="py-1.5 px-2 w-20 text-left">품번</th>
+                          <th className="py-1.5 px-2 text-left">품명</th>
+                          <th className="py-1.5 px-2 w-20 text-left">배송종류</th>
+                          <th className="py-1.5 px-2 w-32 text-right whitespace-nowrap">{g.po_use_sale_price ? '발주 단가(판매가)' : '매입가'}</th>
+                          <th className="py-1.5 px-2 w-16 text-right">수량</th>
+                          <th className="py-1.5 px-2 w-32 text-right whitespace-nowrap">{g.po_use_sale_price ? '발주 금액(판매가)' : '매입합계'}</th>
+                          <th className="py-1.5 px-2 text-left">재고</th>
+                          <th className="py-1.5 px-2 text-left">주문 방법</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {g.pending.map(it => (
+                          <tr key={it.id} className="border-t border-slate-200 align-middle">
+                            <td className="py-1.5 px-2 text-center">
+                              <input type="checkbox" checked={!!checked[it.id]} aria-label="발주서 포함"
+                                onChange={e => setChecked(prev => ({ ...prev, [it.id]: e.target.checked }))} />
+                            </td>
+                            <td className="py-1.5 px-2 text-slate-600 tabular-nums">{it.item_code ?? '-'}</td>
+                            <td className="py-1.5 px-2">
+                              <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                {it.parent_line_no ? <span className="text-slate-500">└</span> : null}
+                                <span className="font-medium">{it.item_name}</span>
+                                {it.is_addon && (
+                                  <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full border text-xs bg-blue-50 text-blue-800 border-blue-200"
+                                    title="부자재 — 발주서 품목 표에는 들어가고 배송명단에서만 빠집니다">부자재 · 배송명단 제외</span>
+                                )}
+                                {it.is_fee && (
+                                  <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600"
+                                    title="퀵비 · 배송비 같은 비용 품목은 주문할 물건이 아니라서 발주완료 판정에 넣지 않습니다. 매입처가 청구하는 비용이면 발주서에 함께 넣으세요.">
+                                    비용 품목 · 발주 선택
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td className="py-1.5 px-2 text-slate-700">{it.order_kind ?? '-'}</td>
+                            <td className="py-1.5 px-2 text-right tabular-nums">{won(it.po_price ?? (g.po_use_sale_price ? it.sale_price : it.purchase_price) ?? 0)}</td>
+                            <td className="py-1.5 px-2 text-right tabular-nums">{it.quantity ?? 0}</td>
+                            <td className="py-1.5 px-2 text-right tabular-nums">{won(amountOf(it))}원</td>
+                            <td className="py-1.5 px-2">
+                              <span className="inline-flex items-center gap-1.5">
+                                {stockUse.canEdit && (stockUse.candidates[it.id] ?? 0) > 0 && (
+                                  <button type="button" onClick={() => stockUse.openUse(it)}
+                                    title="사무실 선매입 재고에서 내보냅니다 — 발주 대상에서 빠지고 원가는 재고 원가로"
+                                    className="px-2 py-0.5 rounded border border-teal-600 bg-teal-50 text-teal-800 text-xs font-semibold whitespace-nowrap hover:bg-teal-100">
+                                    재고 사용 <span className="tabular-nums">({stockUse.candidates[it.id]})</span>
+                                  </button>
+                                )}
+                                {stockUse.canEdit && stockUse.buyable.has(it.id) && (
+                                  <button type="button" onClick={() => stockUse.openBuy(it)}
+                                    title="이 주문분 + 추가로 사 둘 수량을 선매입 문서(사무실 배송)로 한 번에 발주하고, 이 줄은 재고 사용으로 바꿉니다"
+                                    className="px-2 py-0.5 rounded border border-slate-400 bg-white text-slate-800 text-xs font-semibold whitespace-nowrap hover:bg-slate-50">
+                                    선매입으로 발주
+                                  </button>
+                                )}
+                              </span>
+                            </td>
+                            <td className="py-1.5 px-2">
+                              <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                {it.method && it.method !== 'po' && it.method !== 'fee' && <MethodBadge m={it.method} />}
+                                <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                   <div className="flex items-center gap-3 px-3.5 py-2 border-t border-slate-200 text-xs">
                     <span className="text-slate-600">
@@ -424,38 +470,54 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
           <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold">
             완료 처리된 구매 요청 품목 <span className="text-xs font-normal text-slate-600">— 이전에 &lsquo;완료&rsquo; 체크로 끝낸 줄입니다. 되돌리면 발주서 묶음으로 돌아갑니다</span>
           </div>
-          <div className="px-3.5 py-1.5 divide-y divide-slate-100">
-            {others.filter(o => o.method === 'online' || o.method === 'direct').map(it => (
-              <div key={it.id} className="flex items-center gap-2.5 py-1.5 text-xs flex-wrap">
-                <span className="text-slate-500 tabular-nums w-8">{it.item_code ?? '-'}</span>
-                <span className="font-medium">{it.item_name}</span>
-                <span className="text-slate-600">{it.purchase_vendor_name ?? '-'}</span>
-                <span className="tabular-nums">× {it.quantity ?? 0}</span>
-                <MethodBadge m={it.method!} />
-                <span className="text-slate-500" title="주문 방법을 정한 근거">{SOURCE_LABEL[it.method_source!]}</span>
-                <span className="ml-auto inline-flex items-center gap-2 flex-wrap">
-                  {it.bought_at ? (
-                    <>
-                      <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">{DONE_LABEL[it.method!]}</span>
-                      <span className="text-slate-600">{[it.bought_by, fmtAt(it.bought_at), it.bought_memo].filter(Boolean).join(' · ')}</span>
-                      <button type="button" onClick={() => markBought(it, false)} disabled={busy} className="text-xs text-slate-600 underline">되돌리기</button>
-                    </>
-                  ) : it.po_no ? (
-                    <span className="text-slate-600">발주서 {it.po_no}에 담김</span>
-                  ) : (
-                    <>
-                      <input value={memos[it.id] ?? ''} onChange={e => setMemos(prev => ({ ...prev, [it.id]: e.target.value }))}
-                        placeholder={it.method === 'online' ? '구매처 주문번호 (선택)' : '메모 (선택)'}
-                        className="w-44 border border-slate-400 rounded px-2 py-0.5 text-xs bg-white" />
-                      <button type="button" onClick={() => markBought(it, true)} disabled={busy} className={btnCls('primary', 'sm')}>
-                        {DONE_LABEL[it.method!]}
-                      </button>
-                    </>
-                  )}
-                  <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
-                </span>
-              </div>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr>
+                  <th className="py-1.5 px-2 w-20 text-left">품번</th>
+                  <th className="py-1.5 px-2 text-left">품명</th>
+                  <th className="py-1.5 px-2 text-left">매입처</th>
+                  <th className="py-1.5 px-2 w-16 text-right">수량</th>
+                  <th className="py-1.5 px-2 text-left">주문 방법</th>
+                  <th className="py-1.5 px-2 text-left">완료</th>
+                  <th className="py-1.5 px-2 text-left">바꾸기</th>
+                </tr>
+              </thead>
+              <tbody>
+                {others.filter(o => o.method === 'online' || o.method === 'direct').map(it => (
+                  <tr key={it.id} className="border-t border-slate-200 align-middle">
+                    <td className="py-1.5 px-2 text-slate-600 tabular-nums">{it.item_code ?? '-'}</td>
+                    <td className="py-1.5 px-2 font-medium" title={`주문 방법을 정한 근거: ${SOURCE_LABEL[it.method_source!]}`}>{it.item_name}</td>
+                    <td className="py-1.5 px-2 text-slate-700">{it.purchase_vendor_name ?? '-'}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{it.quantity ?? 0}</td>
+                    <td className="py-1.5 px-2"><MethodBadge m={it.method!} /></td>
+                    <td className="py-1.5 px-2">
+                      <span className="inline-flex items-center gap-2 flex-wrap">
+                        {it.bought_at ? (
+                          <>
+                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">{DONE_LABEL[it.method!]}</span>
+                            <span className="text-slate-600">{[it.bought_by, fmtAt(it.bought_at), it.bought_memo].filter(Boolean).join(' · ')}</span>
+                            <button type="button" onClick={() => markBought(it, false)} disabled={busy} className="text-xs text-slate-600 underline">되돌리기</button>
+                          </>
+                        ) : it.po_no ? (
+                          <span className="text-slate-600">발주서 {it.po_no}에 담김</span>
+                        ) : (
+                          <>
+                            <input value={memos[it.id] ?? ''} onChange={e => setMemos(prev => ({ ...prev, [it.id]: e.target.value }))}
+                              placeholder={it.method === 'online' ? '구매처 주문번호 (선택)' : '메모 (선택)'}
+                              className="w-44 border border-slate-400 rounded px-2 py-0.5 text-xs bg-white" />
+                            <button type="button" onClick={() => markBought(it, true)} disabled={busy} className={btnCls('primary', 'sm')}>
+                              {DONE_LABEL[it.method!]}
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    </td>
+                    <td className="py-1.5 px-2"><RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
@@ -466,25 +528,38 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
           <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-sm font-semibold">
             발주 · 구매가 없는 줄 <span className="text-xs font-normal text-slate-600">— 발주 상태 판정에서 빠집니다</span>
           </div>
-          <div className="px-3.5 py-1.5 divide-y divide-slate-100">
-            {others.filter(o => o.method === 'none').map(it => (
-              <div key={it.id} className="flex items-center gap-2.5 py-1.5 text-xs flex-wrap">
-                <span className="text-slate-500 tabular-nums w-8">{it.item_code ?? '-'}</span>
-                <span className="font-medium">{it.item_name}</span>
-                <span className="text-slate-600">{it.purchase_vendor_name ?? '-'}</span>
-                <span className="tabular-nums">× {it.quantity ?? 0}</span>
-                <MethodBadge m="none" />
-                <span className="text-slate-600">
-                  {SOURCE_LABEL[it.method_source!]}
-                  {it.method_source === 'row' && [it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).length > 0 &&
-                    ` — ${[it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).join(' · ')}`}
-                </span>
-                {/* VIP · 선결제 · 재고 출고는 '이 줄만' 지정보다 먼저 정해져 바꿔도 효과가 없다 — 칸을 숨김 (2026-12-07) */}
-                {it.method_source !== 'vip' && it.method_source !== 'prepay' && it.method_source !== 'stock' && (
-                  <span className="ml-auto"><RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} /></span>
-                )}
-              </div>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr>
+                  <th className="py-1.5 px-2 w-20 text-left">품번</th>
+                  <th className="py-1.5 px-2 text-left">품명</th>
+                  <th className="py-1.5 px-2 text-left">매입처</th>
+                  <th className="py-1.5 px-2 w-16 text-right">수량</th>
+                  <th className="py-1.5 px-2 text-left">바꾸기</th>
+                </tr>
+              </thead>
+              <tbody>
+                {others.filter(o => o.method === 'none').map(it => (
+                  <tr key={it.id} className="border-t border-slate-200 align-middle">
+                    <td className="py-1.5 px-2 text-slate-600 tabular-nums">{it.item_code ?? '-'}</td>
+                    {/* 근거 칸은 두지 않는다(2026-12-07 사용자 결정) — 이유는 품명에 마우스를 올리면 */}
+                    <td className="py-1.5 px-2 font-medium"
+                      title={`발주 없음 근거: ${SOURCE_LABEL[it.method_source!]}${it.method_source === 'row' ? ' — ' + [it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).join(' · ') : ''}`}>
+                      {it.item_name}
+                    </td>
+                    <td className="py-1.5 px-2 text-slate-700">{it.purchase_vendor_name ?? '-'}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{it.quantity ?? 0}</td>
+                    <td className="py-1.5 px-2">
+                      {/* VIP · 선결제 · 재고 출고는 '이 줄만' 지정보다 먼저 정해져 바꿔도 효과가 없다 — 칸을 숨김 (2026-12-07) */}
+                      {it.method_source !== 'vip' && it.method_source !== 'prepay' && it.method_source !== 'stock' && (
+                        <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

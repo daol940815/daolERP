@@ -86,6 +86,15 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       }
     })
 
+  // 부자재(부가상품) — 품목 관리 '부가상품(옵션)' 체크 또는 본 상품 아래 └ 줄(parent_line_no). 발주서 품목 표엔 들어가고 배송명단에서만 빠진다 (lib/po-assemble.ts와 같은 기준)
+  const addonPids = new Set<string>()
+  const pidList = Array.from(new Set(live.map(it => it.product_id).filter(Boolean))) as string[]
+  for (let i = 0; i < pidList.length; i += 150) {
+    const { data } = await admin.from('erp_products').select('id, is_addon').in('id', pidList.slice(i, i + 150))
+    for (const p of (data ?? []) as { id: string; is_addon?: boolean }[]) if (p.is_addon) addonPids.add(p.id)
+  }
+  const isAddonItem = (it: ItemX) => !!it.parent_line_no || (!!it.product_id && addonPids.has(it.product_id))
+
   // 매입처별 품목 묶음 (취소 품목 제외) — 발주서 1장 = 주문 1건 × 매입처 1곳
   const groupMap = new Map<string, {
     key: string; alias_id: string | null; vendor_name: string
@@ -116,7 +125,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       groupMap.set(key, g)
     }
     const poId = poItemMap.get(it.id) ?? null
-    g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it) })
+    // 발주서에 찍힐 단가 · 금액(판매가 발주 매입처는 판매가 기준) — 화면 표 · 합계가 발주서와 같은 값을 보이게 (2026-12-07)
+    const pv = poLineValues(it, g.po_use_sale_price)
+    g.items.push({
+      ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it),
+      po_price: pv.purchase_price, po_total: pv.purchase_total, is_addon: isAddonItem(it),
+    })
   }
 
   // 구매 요청 묶음 · 발주서 (2026-12-03 실무자 회의) — 담긴 품목이 모두 온라인 구매 · 발주서 없이 주문이면 매입처 대신 자사 메일로 발송

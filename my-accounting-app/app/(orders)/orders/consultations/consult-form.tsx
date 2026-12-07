@@ -548,8 +548,26 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   }
 
   // 행 삭제 — 본 상품 행을 지우면 딸린 옵션 행도 함께 삭제
+  // 본 상품 행을 지우면 딸린 부자재(옵션) 행은 남겨서 본 상품 행으로 돌린다 (2026-12-07 사용자 결정 — 이전엔 함께 삭제)
   const removeRow = (uid: number) =>
-    setItems(prev => prev.filter(it => it.uid !== uid && it.parent_uid !== uid))
+    setItems(prev => prev.filter(it => it.uid !== uid).map(it => (it.parent_uid === uid ? { ...it, parent_uid: null } : it)))
+
+  // '부자재' 체크 (2026-12-07 — 주문서와 같은 규칙, 상담 → 주문 전환 때 그대로 넘어감)
+  // 체크 = 바로 위 본 상품 행의 └ 행으로 붙임(발주서 품목 표엔 들어가고 배송명단에서만 빠짐), 해제 = 본 상품 행으로
+  const parentAbove = (list: typeof items, idx: number) => {
+    for (let k = idx - 1; k >= 0; k--) if (list[k].parent_uid == null) return list[k]
+    return null
+  }
+  const setAddon = (idx: number, on: boolean) =>
+    setItems(prev => {
+      const row = prev[idx]
+      if (!row) return prev
+      if (!on) return prev.map((it, k) => (k === idx ? { ...it, parent_uid: null } : it))
+      if (prev.some(it => it.parent_uid === row.uid)) return prev
+      const parent = parentAbove(prev, idx)
+      if (!parent) return prev
+      return prev.map((it, k) => (k === idx ? { ...it, parent_uid: parent.uid } : it))
+    })
 
   // 고객 택배비는 '택배비(판매)' 칸(지점 품목만)에서 입력 — 품목을 고르면 기본 0원 (2026-11-12, 702의 배송비 행 방식 대체)
   const pickProduct = (i: number, pid: string | null) => {
@@ -1406,9 +1424,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           </SummaryPill>
           <span className="text-xs text-slate-600">매입합계는 배송비 포함{totals.purchaseDiscount > 0 ? ` · 매입할인 -${won(totals.purchaseDiscount)}원 반영` : ''}</span>
         </div>
-        <table className={`${cellTableCls} text-xs w-full min-w-[1774px] table-fixed`}>
+        <table className={`${cellTableCls} text-xs w-full min-w-[1830px] table-fixed`}>
           <colgroup>
             {/* 품번 폭을 상품명과 비슷하게 — 드롭다운 가독 (사용자 피드백 6) */}
+            <col className="w-14" />{/* 부자재 (2026-12-07 — 최소 너비 1774 → 1830px) */}
             <col className="w-[13.26%]" /><col className="w-[13.26%]" /><col className="w-16" /><col className="w-[5rem]" /><col className="w-12" />
             <col className="w-[4.25rem]" /><col className="w-[5.5rem]" /><col className="w-[5.5rem]" />
             {/* 택배비(판매) (2026-11-12). 다른 칸이 이전 너비 그대로 보이게 최소 너비 1680 → 1774px, 품번 · 상품명 14% → 13.26%로 맞춤(2026-11-13).
@@ -1419,8 +1438,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           </colgroup>
           <thead>
             {/* 묶음 띠 + 묶음 색 머리줄 (UI 통일 기준 — 엑셀형 입력 표, 2026-11-25). 열을 더하면 colSpan 도 함께 고칠 것 */}
-            <tr><CellBand group="item" colSpan={6} /><CellBand group="sale" colSpan={4} /><CellBand group="buy" colSpan={5} /><CellBand group="result" /><th className={cellBlankTh} /></tr>
+            <tr><CellBand group="item" colSpan={7} /><CellBand group="sale" colSpan={4} /><CellBand group="buy" colSpan={5} /><CellBand group="result" /><th className={cellBlankTh} /></tr>
             <tr>
+              <CellHead group="item" title="체크하면 바로 위 본 상품의 부자재(└ 줄)로 붙습니다 — 발주서 품목 표에는 들어가고 배송명단에서만 빠집니다">부자재</CellHead>
               <CellHead group="item">품번 검색</CellHead>
               <CellHead group="item">상품명</CellHead>
               <CellHead group="item" title="지점 배송 · 개별 배송 · 샘플 — 가격 규칙과 배송지 · 배송명단 적용이 달라집니다">배송종류</CellHead>
@@ -1497,9 +1517,20 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               return (
               <Fragment key={it.uid}>
               <tr className="align-top">
+                <td className="p-0 text-center align-middle">
+                  {(() => {
+                    const hasChild = items.some(x => x.parent_uid === it.uid)
+                    const noParent = it.parent_uid == null && !parentAbove(items, i)
+                    const why = hasChild ? '아래에 부자재가 딸린 본 상품 줄은 체크할 수 없습니다' : noParent ? '위에 붙일 본 상품 줄이 없습니다' : '체크하면 바로 위 본 상품의 부자재로 붙습니다'
+                    return (
+                      <input type="checkbox" checked={it.parent_uid != null} disabled={locked || (it.parent_uid == null && (hasChild || noParent))}
+                        onChange={e => setAddon(i, e.target.checked)} title={why} aria-label="부자재" />
+                    )
+                  })()}
+                </td>
                 <td className="p-0">
                   <div className="flex items-center gap-1">
-                    {it.parent_uid != null && <span className="text-slate-500 text-xs shrink-0" title="옵션 (부가상품)">└</span>}
+                    {it.parent_uid != null && <span className="text-slate-500 text-xs shrink-0" title="부자재 (옵션)">└</span>}
                     <div className="flex-1">
                       <Combo value={it.product_id}
                         display={it.item_code || (it.product_id ? it.item_name : '')}
@@ -1523,6 +1554,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !locked && (
                     <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                  )}
+                  {it.parent_uid != null && (
+                    <div className="px-1.5 pb-1 text-xs text-slate-600">
+                      → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
+                    </div>
                   )}
                 </td>
                 <td className="p-0">
@@ -1645,13 +1681,13 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   {!locked && items.length > 1 && (
                     <button type="button" onClick={() => removeRow(it.uid)}
                       className="text-red-400 hover:text-red-600 text-sm"
-                      title={it.parent_uid ? '옵션 행 삭제' : '행 삭제 (딸린 옵션도 함께 삭제)'}>✕</button>
+                      title={it.parent_uid ? '부자재 행 삭제' : '행 삭제 (딸린 부자재 행은 남아 본 상품 행이 됩니다)'}>✕</button>
                   )}
                 </td>
               </tr>
               {/* 품목별 상태·기타사항 (509 — 상담정보에서 이동) */}
               <tr>
-                <td colSpan={17} className="pb-2 pt-0 px-0">
+                <td colSpan={18} className="pb-2 pt-0 px-0">
                   <div className="flex items-center gap-2 pl-4 flex-wrap">
                     <span className="text-xs text-slate-600 shrink-0">상태</span>
                     <input value={it.status} disabled={locked}
@@ -1676,7 +1712,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               </tr>
               {addonCands.length > 0 && (
                 <tr>
-                  <td colSpan={17} className="pb-2 pt-0 px-0">
+                  <td colSpan={18} className="pb-2 pt-0 px-0">
                     <div className="flex items-center gap-1.5 flex-wrap pl-4">
                       <span className="text-xs text-slate-500">옵션 추가 ({it.purchase_vendor_name})</span>
                       {addonCands.map(p => (

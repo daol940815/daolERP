@@ -667,9 +667,27 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     })
   }
 
-  // 행 삭제 — 본 상품 행을 지우면 딸린 옵션 행도 함께 삭제
+  // 행 삭제 — 본 상품 행을 지우면 딸린 부자재(옵션) 행은 남겨서 본 상품 행으로 돌린다 (2026-12-07 사용자 결정 — 이전엔 함께 삭제)
   const removeRow = (uid: number) =>
-    setItems(prev => prev.filter(it => it.uid !== uid && it.parent_uid !== uid))
+    setItems(prev => prev.filter(it => it.uid !== uid).map(it => (it.parent_uid === uid ? { ...it, parent_uid: null } : it)))
+
+  // '부자재' 체크 (2026-12-07 사용자 확정 — 시안 docs/mockups/부자재체크_발주칸머리줄_시안.html)
+  // 체크 = 바로 위 본 상품 행의 └ 행으로 붙임(발주서 품목 표엔 들어가고 배송명단에서만 빠짐), 해제 = 본 상품 행으로.
+  // 붙일 본 상품이 없거나(맨 위) 자기 아래에 부자재가 딸린 본 상품 행은 체크할 수 없다
+  const parentAbove = (list: ItemDraft[], idx: number) => {
+    for (let k = idx - 1; k >= 0; k--) if (list[k].parent_uid == null) return list[k]
+    return null
+  }
+  const setAddon = (idx: number, on: boolean) =>
+    setItems(prev => {
+      const row = prev[idx]
+      if (!row) return prev
+      if (!on) return prev.map((it, k) => (k === idx ? { ...it, parent_uid: null } : it))
+      if (prev.some(it => it.parent_uid === row.uid)) return prev
+      const parent = parentAbove(prev, idx)
+      if (!parent) return prev
+      return prev.map((it, k) => (k === idx ? { ...it, parent_uid: parent.uid } : it))
+    })
 
   // 갯수 변경 → 단가 할인 · 매입배송비 자동 재계산(704) + 고객 택배비 = 박스당 단가 유지 × 새 박스 수.
   // 고객 택배비 자동 채움(카톤 공식)은 2026-11-12 제거 — 기본 0원, '택배비(판매)' 칸에서 입력
@@ -1234,11 +1252,12 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         </div>
         {/* '크게'(글자 크기 설정)에서만 칸 너비 · 표 최소 너비를 바꾼다 (2026-11-30 사용자 결정 — 시안 docs/mockups/주문서_품명칸_택배비둘째줄_시안.html).
             rem 칸은 글자 크기를 따라 커지는데 최소 너비 1600px는 고정이라 '크게'에서 품명 칸(남는 폭)이 0이 되던 문제.
-            '크게': 짧은 칸 7개를 줄이고 표 최소 너비를 99.25rem(다른 칸 합 + 칸 간격 + 품명 최소 12rem)으로 — 화면이 넓으면 남는 폭은 품명이 가져간다.
-            '보통' · '작게'는 그대로. 열을 더하거나 너비를 바꿀 때는 두 벌(기본 · [html[data-font=lg]_&]) 과 99.25rem 을 함께 고칠 것 */}
-        <table className={`${cellTableCls} text-xs w-full min-w-[1600px] [html[data-font=lg]_&]:min-w-[99.25rem] table-fixed`}>
+            '크게': 짧은 칸 7개를 줄이고 표 최소 너비를 102.75rem(다른 칸 합 + 칸 간격 + 품명 최소 12rem)으로 — 화면이 넓으면 남는 폭은 품명이 가져간다.
+            '보통' · '작게'는 그대로. 열을 더하거나 너비를 바꿀 때는 두 벌(기본 · [html[data-font=lg]_&]) 과 102.75rem 을 함께 고칠 것 (2026-12-07 부자재 칸 3.5rem 추가 — 1600px → 1656px, 99.25 → 102.75rem) */}
+        <table className={`${cellTableCls} text-xs w-full min-w-[1656px] [html[data-font=lg]_&]:min-w-[102.75rem] table-fixed`}>
           {/* 그룹별 동일 폭: 금액 칸 6개는 같은 폭으로 세로 정렬을 맞춘다. 품명이 남는 폭 전부 차지 */}
           <colgroup>
+            <col className="w-14" />{/* 부자재 (2026-12-07) */}
             <col className="w-[8.5rem] [html[data-font=lg]_&]:w-[7rem]" />{/* 검색 */}
             <col />{/* 품명 — 남는 폭 전부 */}
             <col className="w-16" />{/* 배송종류 */}
@@ -1259,8 +1278,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           </colgroup>
           <thead>
             {/* 묶음 띠 + 묶음 색 머리줄 (UI 통일 기준 — 엑셀형 입력 표, 2026-11-25). 열 순서는 그대로 — 매입처 칸만 앞쪽에 떨어져 있다. 열을 더하면 colSpan 도 함께 고칠 것 */}
-            <tr><CellBand group="item" colSpan={5} /><CellBand group="buy" /><CellBand group="sale" colSpan={5} /><CellBand group="buy" colSpan={4} /><CellBand group="item">메모</CellBand><th className={cellBlankTh} /></tr>
+            <tr><CellBand group="item" colSpan={6} /><CellBand group="buy" /><CellBand group="sale" colSpan={5} /><CellBand group="buy" colSpan={4} /><CellBand group="item">메모</CellBand><th className={cellBlankTh} /></tr>
             <tr>
+              <CellHead group="item" title="체크하면 바로 위 본 상품의 부자재(└ 줄)로 붙습니다 — 발주서 품목 표에는 들어가고 배송명단에서만 빠집니다">부자재</CellHead>
               <CellHead group="item">품번 · 품명 검색</CellHead>
               <CellHead group="item">품명</CellHead>
               <CellHead group="item">배송종류</CellHead>
@@ -1289,9 +1309,20 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               return (
               <Fragment key={it.uid}>
               <tr className="align-top">
+                <td className="p-0 text-center align-middle">
+                  {(() => {
+                    const hasChild = items.some(x => x.parent_uid === it.uid)
+                    const noParent = it.parent_uid == null && !parentAbove(items, i)
+                    const why = hasChild ? '아래에 부자재가 딸린 본 상품 줄은 체크할 수 없습니다' : noParent ? '위에 붙일 본 상품 줄이 없습니다' : '체크하면 바로 위 본 상품의 부자재로 붙습니다'
+                    return (
+                      <input type="checkbox" checked={it.parent_uid != null} disabled={it.parent_uid == null && (hasChild || noParent)}
+                        onChange={e => setAddon(i, e.target.checked)} title={why} aria-label="부자재" />
+                    )
+                  })()}
+                </td>
                 <td className="p-0">
                   <div className="flex items-center gap-1">
-                    {it.parent_uid != null && <span className="text-slate-500 text-xs shrink-0" title="옵션 (부가상품)">└</span>}
+                    {it.parent_uid != null && <span className="text-slate-500 text-xs shrink-0" title="부자재 (옵션)">└</span>}
                     <div className="flex-1">
                       <Combo
                         value={it.product_id}
@@ -1318,6 +1349,11 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !(isEdit && !canEdit) && (
                     <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                  )}
+                  {it.parent_uid != null && (
+                    <div className="px-1.5 pb-1 text-xs text-slate-600">
+                      → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
+                    </div>
                   )}
                 </td>
                 <td className="p-0">
@@ -1465,7 +1501,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                   {items.length > 1 && (
                     <button type="button" onClick={() => removeRow(it.uid)}
                       className="text-red-400 hover:text-red-600 text-sm"
-                      title={it.parent_uid ? '옵션 행 삭제' : '행 삭제 (딸린 옵션도 함께 삭제)'}>✕</button>
+                      title={it.parent_uid ? '부자재 행 삭제' : '행 삭제 (딸린 부자재 행은 남아 본 상품 행이 됩니다)'}>✕</button>
                   )}
                 </td>
               </tr>
@@ -1473,7 +1509,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                 const av = stockAvail[it.product_id!]
                 return (
                   <tr>
-                    <td colSpan={17} className="pb-2 pt-0 px-0">
+                    <td colSpan={18} className="pb-2 pt-0 px-0">
                       <div className="flex items-center gap-2 flex-wrap ml-4 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
                         <span>
                           이 품목은 선매입 재고가 <b className="tabular-nums">{won(av.qty)}개</b> 있습니다
@@ -1490,7 +1526,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               })()}
               {addonCands.length > 0 && (
                 <tr>
-                  <td colSpan={17} className="pb-2 pt-0 px-0">
+                  <td colSpan={18} className="pb-2 pt-0 px-0">
                     <div className="flex items-center gap-1.5 flex-wrap pl-4">
                       <span className="text-xs text-slate-500">옵션 추가 ({it.purchase_vendor_name})</span>
                       {addonCands.map(p => (
