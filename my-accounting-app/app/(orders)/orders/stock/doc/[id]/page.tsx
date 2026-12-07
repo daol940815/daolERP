@@ -25,6 +25,10 @@ export default function StockDocPage() {
     po_active: string | null; today: string; can_edit: boolean } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)   // [선매입으로 발주]에서 넘어왔을 때 안내
+  useEffect(() => {
+    try { const m = sessionStorage.getItem('daol:stock-use-notice'); if (m) { setNotice(m); sessionStorage.removeItem('daol:stock-use-notice') } } catch { /* 생략 */ }
+  }, [])
 
   const load = useCallback(async () => {
     setErr(null)
@@ -76,6 +80,7 @@ export default function StockDocPage() {
           <Button variant="danger" onClick={cancel}>문서 취소</Button>
         </> : undefined} />
 
+      {notice && <div className="mb-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg">{notice}</div>}
       {err && <div className="mb-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
       {canceled && <div className="mb-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">취소된 선매입 문서입니다{o.cancel_reason ? ` (사유: ${String(o.cancel_reason)})` : ''} — 재고 · 매입 집계에서 빠집니다.</div>}
 
