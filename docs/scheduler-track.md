@@ -162,4 +162,4 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - `/me/schedule` 은 `/me?tab=schedule` 로 리다이렉트(?event · ?tab=events → ?view=list 보존). 일정 알림 URL `eventUrl` 도 새 주소.
 - 동료 휴가: `/api/me/schedule` 에 새 종류 `peer_leave`(승인분 · 본인 제외 · 이름 + '휴가', 종류 · 일수 · 사유 · 링크 없음, 아르바이트에게는 안 실음) — 사용자 결정(b). 칩 '동료 휴가' 기본 켜짐.
 - '내 일정만' 칩은 켜 둔 상태를 기억(CalendarView localStorage `daol:cal-mine-only:<api>`, 사용자 결정).
-- 참고: 프로젝트 일정 탭은 참여 인원의 승인 대기 휴가도 '승인 대기'로 보여 준다 — 내 일정(승인분만)과 기준이 다름. 맞출지는 미결.
+- 2026-12-07 (사용자 결정): 프로젝트 일정 탭도 다른 직원 휴가는 **승인분만**(승인 대기는 본인 것만) — 내 일정과 같은 기준. `/api/me/projects/[id]/schedule` 조회 조건.

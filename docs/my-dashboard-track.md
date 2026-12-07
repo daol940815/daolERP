@@ -102,4 +102,4 @@
   - '내 일정만' 기억: CalendarView localStorage `daol:cal-mine-only:<api>`(내 일정 · 스케줄 · 프로젝트 따로).
   - 내 정보: 사이드바 **위쪽** 기존 이름 줄을 링크로 바꿈(시안은 아래쪽이었으나 이름이 이미 위에 있어 그 자리를 씀 — 사용자에게 보고).
   - 도움말: `/me` 항목 갱신, `/hr/attendance` · `/me/schedule` 항목을 `/me?tab=attendance` · `/me?tab=schedule` 로, `/me?tab=leave` 항목 신설, `/hr/leaves` 대상 문구, HELP_PENDING `/me/logs`.
-  - 확인 못 한 것: 실제 화면(로컬에 Supabase 키 없음) — 배포 후 사용자 확인 필요. 프로젝트 일정 탭(`/api/me/projects/[id]/schedule`)은 참여 인원의 승인 대기 휴가도 '휴가 (승인 대기)'로 보여 줌(스케줄러 트랙 기존 결정, 이번에 손대지 않음).
+  - 확인 못 한 것: 실제 화면(로컬에 Supabase 키 없음) — 배포 후 사용자 확인 필요. 프로젝트 일정 탭도 다른 직원 휴가는 승인분만으로 맞춤(2026-12-07 사용자 결정, 승인 대기는 본인 것만).

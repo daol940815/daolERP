@@ -56,9 +56,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const [{ data: hols }, leavesRes, ptRes, rulesRes, evRes] = await Promise.all([
     admin.from('attendance_holidays').select('holiday_date, name').gte('holiday_date', mStart).lte('holiday_date', mEnd),
     (() => {
+      // 다른 직원 휴가는 승인분만, 본인 휴가는 승인 대기도 (2026-12-07 사용자 결정 — 내 일정 캘린더와 같은 기준)
+      const myId = me.employeeId ?? '00000000-0000-0000-0000-000000000000'
       let q = admin.from('attendance_leaves').select('id, employee_id, leave_type, start_date, end_date, status')
-        .in('status', ['approved', 'requested']).lte('start_date', mEnd).gte('end_date', mStart)
-      if (partViewer) q = q.eq('employee_id', me.employeeId ?? '00000000-0000-0000-0000-000000000000')
+        .or(`status.eq.approved,and(status.eq.requested,employee_id.eq.${myId})`).lte('start_date', mEnd).gte('end_date', mStart)
+      if (partViewer) q = q.eq('employee_id', myId)
       return q
     })(),
     partViewer
