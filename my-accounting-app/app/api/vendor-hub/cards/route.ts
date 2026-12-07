@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       if (!owner || !str('owner_id')) return NextResponse.json({ error: '누구 카드인지(지점 · 고객) 골라 주세요.' }, { status: 400 })
       const r = await registerCard(admin, {
         owner, owner_id: str('owner_id'), number: str('number'), expiry: str('expiry'), label: str('label') || null,
-        from: body.from === 'contact' ? 'contact' : 'vendor', confirm_luhn: body.confirm_luhn === true, allow_dup: body.allow_dup === true,
+        from: body.from === 'contact' ? 'contact' : 'vendor', confirm_luhn: body.confirm_luhn === true, allow_dup: body.allow_dup === true, consent: body.consent === true,
       }, actor)
       if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
       if ('confirm' in r) return NextResponse.json(r, { status: 409 })

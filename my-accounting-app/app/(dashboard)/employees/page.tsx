@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { GROUP_KEYS, type Permissions } from '@/lib/permissions'
 import PermissionPanel, { type PermEmp } from './permission-panel'
 import StorageUsageCard from '@/components/attachments/StorageUsageCard'
+import CardViewLogCard from '@/components/customer-cards/card-view-log'
 import ResignDialog from './resign-dialog'
 import { dDay, resignState } from '@/lib/resign'
 
@@ -189,6 +190,7 @@ export default function EmployeesPage() {
 
       {leaveLevelReady && !loading && <LeaveApprovalLine rows={rows} />}
       {meInfo.isMaster && <StorageUsageCard />}
+      {meInfo.isMaster && <CardViewLogCard />}
 
       {resignReady && !loading && (() => {
         const active = rows.filter(r => r.is_active && !r.resign_date)
