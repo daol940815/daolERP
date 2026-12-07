@@ -24,17 +24,21 @@ export interface StatementItem {
   unit_price: number   // 할인 반영 단가 (금액÷수량 — 나누어떨어지지 않으면 소수 유지, 표시는 반올림)
   amount: number       // 판매금액 (배송비 제외, 할인 반영) — 단가×수량과 일치
   memo: string | null
+  tax_exempt?: boolean // 면세 줄 — 공급가액 = 합계 · 부가세 0 (2026-12-07). 없으면 과세
 }
 
 export interface StatementData {
   order_date: string | null   // 일자 = 주문일 (파일명 '받은년월일'과 동일 기준)
   bank_name: string | null
   branch_name: string | null
-  manager_name: string | null
-  phone: string | null
+  manager_name: string | null   // 거래처 담당자(존칭 포함 저장값) — 담당자 칸 (2026-12-07, 이전엔 빈칸)
+  phone: string | null          // 담당자 핸드폰 → 없으면 유선 — 연락처 칸
   total_amount: number        // VAT 포함 총액 (품목+택배비 합)
   items: StatementItem[]
 }
+
+/** 공급가액 — 과세 = 합계 ÷ 1.1, 면세 = 합계 */
+const supplyOf = (it: StatementItem) => (it.tax_exempt ? it.amount : it.amount / 1.1)
 
 export function statementFileName(data: StatementData): string {
   const d = (data.order_date ?? '').replace(/-/g, '').slice(2)   // YYMMDD
@@ -166,12 +170,12 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
       { range: 'I6:J6', v: '소재지', label: true }, { range: 'K6:O6', v: STMT_ADDRESS },
     ],
     [
-      { range: 'B7:C7', v: '담당자', label: true }, { range: 'D7:G7', v: '' }   /* 담당자 · 연락처는 항목명만 두고 값은 빈칸 (2026-11-17 사용자 확정) */,
+      { range: 'B7:C7', v: '담당자', label: true }, { range: 'D7:G7', v: data.manager_name ?? '' }   /* 담당자 · 연락처 = 주문의 거래처 담당자 (2026-12-07 사용자 결정 — 11-17 빈칸에서 바꿈) */,
       { range: 'I7:J7', v: '업태', label: true }, { range: 'K7:L7', v: STMT_UPTAE },
       { range: 'M7:N7', v: '종목', label: true }, { range: 'O7', v: STMT_JONGMOK },
     ],
     [
-      { range: 'B8:C8', v: '연락처', label: true }, { range: 'D8:G8', v: '' },
+      { range: 'B8:C8', v: '연락처', label: true }, { range: 'D8:G8', v: data.phone ?? '' },
       { range: 'I8:J8', v: '전화번호', label: true }, { range: 'K8:L8', v: COMPANY_TEL },
       { range: 'M8:N8', v: '팩스', label: true }, { range: 'O8', v: COMPANY_FAX },
     ],
@@ -214,7 +218,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   amtText.font = font({ size: 13 })
   amtText.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 }   // 들여쓰기 (사용자 요청)
   const vat = ws.getCell('O12')
-  vat.value = '(VAT포함)'
+  vat.value = data.items.length > 0 && data.items.every(it => it.tax_exempt) ? '(면세)' : '(VAT포함)'   // 섞이면 (VAT포함) 그대로
   vat.font = font({ size: 13, color: { argb: RED } })
   vat.alignment = center
   // 12행은 윤곽선만 — 중간 세로선 없이 상하 + 양 끝만 (사용자 요청)
@@ -258,10 +262,10 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     ws.getCell(`F${r}`).value = it ? it.quantity : ''
     ws.getCell(`G${r}`).value = it ? it.unit_price : ''
     ws.getCell(`I${r}`).value = {
-      formula: `IF(L${r}<>"",L${r}/1.1,"")`, result: it ? it.amount / 1.1 : '',
+      formula: it?.tax_exempt ? `IF(L${r}<>"",L${r},"")` : `IF(L${r}<>"",L${r}/1.1,"")`, result: it ? supplyOf(it) : '',
     } as F
     ws.getCell(`J${r}`).value = {
-      formula: `IF(L${r}<>"",L${r}-I${r},"")`, result: it ? it.amount - it.amount / 1.1 : '',
+      formula: `IF(L${r}<>"",L${r}-I${r},"")`, result: it ? it.amount - supplyOf(it) : '',
     } as F
     ws.getCell(`L${r}`).value = {
       formula: `IF(G${r}<>"",G${r}*F${r},"")`, result: it ? it.amount : '',
@@ -285,7 +289,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   const totalLabel = ws.getCell(`B${sumRow}`)
   totalLabel.value = '합계'
   const unitSum = data.items.reduce((s, it) => s + it.unit_price, 0)
-  const supplySum = data.items.reduce((s, it) => s + it.amount / 1.1, 0)
+  const supplySum = data.items.reduce((s, it) => s + supplyOf(it), 0)
   const sums: [string, string, number | string][] = [
     [`G${sumRow}`, `SUM(G${itemFirst}:H${itemLast})`, unitSum],
     [`I${sumRow}`, `SUM(I${itemFirst}:I${itemLast})`, supplySum],
