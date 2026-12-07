@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useOrderStockUse } from './stock-use'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import PoDetail from '../po-detail'
@@ -125,6 +126,14 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
   const [emails, setEmails] = useState<Record<string, string>>({})   // group.key → email
   const [openPo, setOpenPo] = useState<string | null>(null)   // 내용 펼친 발주서
   const [revisePo, setRevisePo] = useState<string | null>(null)   // '수정 내용 반영' 창을 연 발주서 (519)
+  // 선매입 재고 사용 (재고 관리 트랙 2단계, 2026-12-07) — 미발주 줄의 [재고 사용] · 재고 출고 줄 목록
+  const stockUse = useOrderStockUse(orderId, setError)
+  useEffect(() => {
+    try {
+      const m = sessionStorage.getItem('daol:stock-use-notice')
+      if (m) { setNotice(m); sessionStorage.removeItem('daol:stock-use-notice') }
+    } catch { /* 저장소를 못 쓰면 안내만 생략 */ }
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -230,6 +239,8 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
 
       {error && <div className="mt-3 px-3.5 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-3.5 py-2 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+      {stockUse.node}
+      {stockUse.outList}
 
       {/* 작성된 발주서 */}
       {pos.length > 0 && (
@@ -363,7 +374,14 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         <span className="ml-auto tabular-nums">× {it.quantity ?? 0}</span>
                         <span className="tabular-nums w-24 text-right">{won(amountOf(it))}원</span>
                         {/* '이 줄만' 바꾸기 — 라벨 클릭이 체크로 번지지 않게 막음 */}
-                        <span onClick={e => e.preventDefault()} className="w-auto">
+                        <span onClick={e => e.preventDefault()} className="w-auto flex items-center gap-1.5">
+                          {stockUse.canEdit && (stockUse.candidates[it.id] ?? 0) > 0 && (
+                            <button type="button" onClick={() => stockUse.openUse(it)}
+                              title="사무실 선매입 재고에서 내보냅니다 — 발주 대상에서 빠지고 원가는 재고 원가로"
+                              className="px-2 py-0.5 rounded border border-teal-600 bg-teal-50 text-teal-800 text-xs font-semibold whitespace-nowrap hover:bg-teal-100">
+                              재고 사용 <span className="tabular-nums">({stockUse.candidates[it.id]})</span>
+                            </button>
+                          )}
                           <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
                         </span>
                       </label>
