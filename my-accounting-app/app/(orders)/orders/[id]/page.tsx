@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import PurchaseSection from './purchase-section'
 import ContactChip from './contact-chip'
 import { hasShip, needsShip, shipText, SHIP_KINDS } from '@/lib/ship-address'
@@ -18,6 +19,7 @@ import { ORDER_CANCEL_REASONS, composeReason } from '@/lib/cancel-reasons'
 import { ORDERS_LIST_URL_KEY } from '@/lib/order-search-fields'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
 import { STOCK_ROLE_LABEL, marginCostOf, stockCostPending } from '@/lib/stock-cost'
+import { isStockDocNo } from '@/lib/stock-doc-no'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import { alertDialog } from '@/components/ui/confirm-dialog'
@@ -75,6 +77,7 @@ const REQ_STATUS: Record<string, { label: string; cls: string }> = {
 }
 
 export default function OrderDetailPage() {
+  const router = useRouter()
   // '← 주문내역' = 마지막으로 보던 목록 주소(필터 · 페이지 포함, 2026-11-11). 없으면 /orders
   const [listHref, setListHref] = useState('/orders')
   useEffect(() => {
@@ -125,6 +128,8 @@ export default function OrderDetailPage() {
     const json = await res.json()
     if (!res.ok) setError(json.error ?? '조회 실패')
     else {
+      // 선매입 문서(S…)는 재고 관리의 문서 화면에서 본다 (2026-12-07)
+      if (isStockDocNo(json.order?.order_no)) { router.replace(`/orders/stock/doc/${id}`); return }
       setOrder(json.order); setItems(json.items)
       setPayments(json.payments ?? { matches: [], invoices: [] })
       setReceivable(json.receivable ?? null)
@@ -225,7 +230,6 @@ export default function OrderDetailPage() {
   const costShipping = activeItems.reduce((s, it) => s + (it.purchase_shipping ?? 0), 0)   // 매입합계에 포함된 매입배송비
   const costDiscount = activeItems.reduce((s, it) => s + (it.purchase_discount ?? 0), 0)   // 매입합계에서 뺀 매입할인 (708)
   // 마진 원가 = 매입합계 + 재고 원가, 선매입 입고 행 제외 (1400 — lib/stock-cost.ts)
-  const hasStock = items.some(it => it.stock_role)
   const stockCost = activeItems.reduce((s, it) => s + (it.stock_role === 'out' ? Number(it.stock_cost) || 0 : 0), 0)
   const stockInCost = activeItems.reduce((s, it) => s + (it.stock_role === 'in' ? it.purchase_total ?? 0 : 0), 0)
   const marginCost = activeItems.reduce((s, it) => s + marginCostOf(it), 0)
@@ -407,7 +411,6 @@ export default function OrderDetailPage() {
               {showCost && <th className="py-2 px-2.5 text-right font-medium">매입할인</th>}
               {showCost && <th className="py-2 px-2.5 text-right font-medium">매입배송비</th>}
               {showCost && <th className="py-2 px-2.5 text-right font-medium" title="매입처에 줄 돈">매입합계</th>}
-              {showCost && hasStock && <th className="py-2 px-2.5 text-right font-medium" title="재고에서 나간 물건의 원가 (먼저 들어온 입고분 단가, 저장 시 고정)">재고 원가</th>}
               <th className="py-2 px-2.5 text-left font-medium">다올담당</th>
               <th className="py-2 px-2.5 text-left font-medium">메모</th>
             </tr>
@@ -440,7 +443,12 @@ export default function OrderDetailPage() {
                   )}
                 </td>
                 <td className="py-1.5 px-2.5 text-right tabular-nums font-semibold">{won(it.line_total)}</td>
-                {showCost && <td className="py-1.5 px-2.5 text-right tabular-nums">{won(it.purchase_price)}</td>}
+                {/* 재고 출고 줄: 매입가 · 매입합계 칸에 재고 단가 · 재고 원가를 청록색으로 보여주기만 한다(저장은 매입가 0 · 매입합계 0 = 매입처에 줄 돈 없음, 2026-12-07 사용자 결정) */}
+                {showCost && <td className="py-1.5 px-2.5 text-right tabular-nums">
+                  {it.stock_role === 'out' && !stockCostPending(it)
+                    ? <span className="text-teal-700 font-semibold" title="재고 단가(먼저 들어온 입고분 단가, 두 입고분이면 평균) — 매입처에 줄 돈이 아님">{won(Math.round((Number(it.stock_cost) || 0) / Math.max(1, it.quantity)))}</span>
+                    : won(it.purchase_price)}
+                </td>}
                 {showCost && (
                   <td className="py-1.5 px-2.5 text-right tabular-nums">
                     {won(it.purchase_discount ?? 0)}
@@ -450,16 +458,13 @@ export default function OrderDetailPage() {
                   </td>
                 )}
                 {showCost && <td className="py-1.5 px-2.5 text-right tabular-nums">{won(it.purchase_shipping ?? 0)}</td>}
-                {showCost && <td className="py-1.5 px-2.5 text-right tabular-nums">{won(it.purchase_total)}</td>}
-                {showCost && hasStock && (
-                  <td className="py-1.5 px-2.5 text-right tabular-nums">
-                    {it.stock_role === 'out'
-                      ? (stockCostPending(it) && !it.is_canceled
-                        ? <span className="text-red-600 text-xs" title="재고가 모자라 아직 배정되지 않았습니다 — 재고 관리에서 확인">미배정</span>
-                        : won(Number(it.stock_cost) || 0))
-                      : '-'}
-                  </td>
-                )}
+                {showCost && <td className="py-1.5 px-2.5 text-right tabular-nums">
+                  {it.stock_role === 'out'
+                    ? (stockCostPending(it) && !it.is_canceled
+                      ? <span className="text-red-600 text-xs" title="재고가 모자라 아직 배정되지 않았습니다 — 재고 관리 › 확인 필요">재고 미배정</span>
+                      : <span className="text-teal-700 font-semibold" title="재고 원가 — 매입처에 줄 돈이 아님(선매입 문서에서 이미 잡힘)">{won(Number(it.stock_cost) || 0)}<span className="ml-1 text-xs font-normal">재고</span></span>)
+                    : won(it.purchase_total)}
+                </td>}
                 <td className="py-1.5 px-2.5 whitespace-nowrap">{it.channel ?? '-'}</td>
                 <td className="py-1.5 px-2.5">
                   <div className="max-w-[11rem] truncate" title={it.memo ?? undefined}>{it.memo ?? '-'}</div>
@@ -472,7 +477,7 @@ export default function OrderDetailPage() {
           <span>총금액 <b className="tabular-nums">{won(total)}원</b></span>
           {showCost && (
             <span className="text-slate-600">
-              매입 합계 <span className="tabular-nums">{won(cost)}원</span>
+              매입처에 줄 돈 <span className="tabular-nums">{won(cost)}원</span>
               {costShipping > 0 && <span className="text-slate-500"> (매입배송비 <span className="tabular-nums">{won(costShipping)}원</span> 포함)</span>}
               {costDiscount > 0 && <span className="text-slate-500"> (매입할인 <span className="tabular-nums">-{won(costDiscount)}원</span> 반영)</span>}
             </span>

@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { loadNewBranchOrderIds } from '@/lib/new-branch'
 import { loadOrderProjects, type OrderProjectTag } from '@/lib/projects-server'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -217,7 +218,8 @@ export async function loadFilteredOrders(
   // 1) 기간 필터로 주문 로드 (나머지 필터는 메모리) — 511 미적용이면 기존 컬럼으로 폴백
   const baseCols = 'id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, outstanding_amount, collect_status, source, memo, created_at, counselor_employee_id, created_by_employee_id, consultation_id, contact_id'
   const loadBase = (cols: string) => fetchAllRows<OrderListRow>((pf, pt) => {
-    let query = admin.from('erp_orders').select(cols)
+    // 선매입 문서(S…)는 주문내역에 나오지 않는다 — 재고 관리 › 선매입 재고 (2026-12-07)
+    let query = notStockDoc(admin.from('erp_orders').select(cols))
     if (f.from) query = query.gte('order_date', f.from)
     if (f.to) query = query.lte('order_date', f.to)
     return query.order('order_date', { ascending: false }).range(pf, pt) as unknown as PromiseLike<{ data: OrderListRow[] | null; error: { message: string } | null }>

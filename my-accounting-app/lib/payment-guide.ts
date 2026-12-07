@@ -41,6 +41,7 @@ async function loadOpenOrders(admin: SupabaseClient): Promise<{ error: string } 
   const res = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders')
     .select('id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, created_by_employee_id, counselor_employee_id, customer_alias_id, vendor_id')
     .eq('source', 'direct').is('canceled_at', null).gte('order_date', DATA_START)
+    .not('order_no', 'like', 'S%')   // 선매입 문서 제외 (lib/stock-doc-no.ts)
     .order('order_date', { ascending: true }).range(f, t))
   if ('error' in res) return { error: res.error }
   const recv = await loadReceivableMap(admin, res.data.map(o => o.id))

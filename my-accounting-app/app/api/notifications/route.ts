@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -321,7 +322,7 @@ export async function GET() {
   //  내가 입력한 회신 대기 주문 = 할 일(개인) / 처리 불가로 되돌아온 내 요청 = 할 일(내 요청) / 나에게 온 회신 최근 7일 = 결과 통지
   {
     const [myOrders, recent, returned] = await Promise.all([
-      admin.from('erp_orders').select('id, order_no, bank_name, branch_name, created_at')
+      notStockDoc(admin.from('erp_orders').select('id, order_no, bank_name, branch_name, created_at'))
         .eq('created_by_employee_id', empId).eq('source', 'direct').is('canceled_at', null)
         .gte('created_at', REPLY_START).order('created_at', { ascending: false }).limit(500),
       admin.from('erp_order_replies').select('order_id, result, memo, employee_id, employee_name, created_at')
@@ -353,8 +354,8 @@ export async function GET() {
       // 2-1) 주문 입력됨 (2026-11-06 A안) — 내가 요청자 · 상담자인 회신 대기 주문, 최근 7일 입력분. 회신이 오면 3)으로 바뀜
       {
         const since = Date.parse(sevenDaysAgo) > Date.parse(REPLY_START) ? sevenDaysAgo : REPLY_START
-        const { data: recentOrders } = await admin.from('erp_orders')
-          .select('id, order_no, bank_name, branch_name, consultation_id, created_at, staff_name')
+        const { data: recentOrders } = await notStockDoc(admin.from('erp_orders')
+          .select('id, order_no, bank_name, branch_name, consultation_id, created_at, staff_name'))
           .eq('source', 'direct').is('canceled_at', null).neq('created_by_employee_id', empId)
           .gte('created_at', since).order('created_at', { ascending: false }).limit(500)
         const ro = (recentOrders ?? []) as { id: string; order_no: string | null; bank_name: string | null; branch_name: string | null; consultation_id: string | null; created_at: string; staff_name: string | null }[]

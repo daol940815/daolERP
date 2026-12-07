@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetch-all-rows'
 import { loadReceivableMap } from './orders-portal-list'
@@ -51,12 +52,12 @@ export async function loadMyOrderStats(
 
   const [monthRes, byIdRes, byNameRes, staffRes] = await Promise.all([
     // 이번 달 주문 전체 (작성 · 담당 지점 판정용)
-    fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(COLS).gte('order_date', from).lt('order_date', to).is('canceled_at', null).order('id').range(f, t)),
+    fetchAllRows<OrderRow>((f, t) => notStockDoc(admin.from('erp_orders').select(COLS)).gte('order_date', from).lt('order_date', to).is('canceled_at', null).order('id').range(f, t)),
     // 내 작성 주문 전체 (미수 · 최근 목록용) — 계정 기준
-    fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(COLS).eq('created_by_employee_id', empId).is('canceled_at', null).order('id').range(f, t)),
+    fetchAllRows<OrderRow>((f, t) => notStockDoc(admin.from('erp_orders').select(COLS)).eq('created_by_employee_id', empId).is('canceled_at', null).order('id').range(f, t)),
     // 입력자 칸이 빈 옛 주문 — 이름 대조
     me.employeeName
-      ? fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(COLS).is('created_by_employee_id', null).eq('staff_name', me.employeeName as string).is('canceled_at', null).order('id').range(f, t))
+      ? fetchAllRows<OrderRow>((f, t) => notStockDoc(admin.from('erp_orders').select(COLS)).is('created_by_employee_id', null).eq('staff_name', me.employeeName as string).is('canceled_at', null).order('id').range(f, t))
       : Promise.resolve({ data: [] as OrderRow[] }),
     fetchAllRows<{ vendor_id: string }>((f, t) => admin.from('vendor_staff').select('vendor_id').eq('employee_id', empId).is('ended_at', null).order('vendor_id').range(f, t)),
   ])

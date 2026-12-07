@@ -1223,14 +1223,14 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         {/* 요약 알약 — 표 위 (UI 통일 기준). 마진 = 합계 − 매입합계(선매입 입고 제외) − 재고 원가 */}
         <div className="flex gap-2 flex-wrap items-center mb-2">
           <SummaryPill group="sale" label="총금액">{won(totals.total)}원</SummaryPill>
-          <span title="매입처에 줄 돈 (선매입 입고 포함)"><SummaryPill group="buy" label="매입합계">{won(totals.cost)}원</SummaryPill></span>
+          <span title="매입처에 줄 돈 — 재고 출고 줄은 0(재고 원가는 따로)"><SummaryPill group="buy" label="매입합계(줄 돈)">{won(totals.cost)}원</SummaryPill></span>
           {totals.stockCost > 0 && (
             <span className="inline-flex items-baseline gap-1.5 px-3.5 py-1 rounded-full text-sm font-bold tabular-nums text-white bg-teal-700" title="재고 출고 행의 예상 재고 원가 — 저장할 때 확정">
               <span className="font-normal opacity-90">재고 원가</span>{won(totals.stockCost)}원
             </span>
           )}
-          <span title="합계 − 매입합계(선매입 입고 제외) − 재고 원가"><SummaryPill group="result" warn={totals.margin < 0 ? 'red' : null} label="예상 마진">{won(totals.margin)}원</SummaryPill></span>
-          {totals.stockIn > 0 && <span className="text-violet-700 text-xs">선매입 입고 {won(totals.stockIn)}원은 재고로 보관 (마진 제외)</span>}
+          <span title="합계 − 매입합계(줄 돈) − 재고 원가"><SummaryPill group="result" warn={totals.margin < 0 ? 'red' : null} label="예상 마진">{won(totals.margin)}원</SummaryPill></span>
+
         </div>
         {/* '크게'(글자 크기 설정)에서만 칸 너비 · 표 최소 너비를 바꾼다 (2026-11-30 사용자 결정 — 시안 docs/mockups/주문서_품명칸_택배비둘째줄_시안.html).
             rem 칸은 글자 크기를 따라 커지는데 최소 너비 1600px는 고정이라 '크게'에서 품명 칸(남는 폭)이 0이 되던 문제.
@@ -1328,20 +1328,23 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                   </select>
                 </td>
                 <td className="p-0">
-                  {/* 재고 칸 (1400) — 한 칸에서 고른다(입고 · 출고를 함께 고르는 실수 방지) */}
+                  {/* 재고 칸 (1400) — 없음 / 재고 출고 (2026-12-07: 선매입 입고는 재고 관리 › 선매입 발주로 옮김) */}
                   <select value={it.stock_role ?? ''} disabled={!it.product_id}
                     onChange={e => setStockRole(i, (e.target.value || null) as 'in' | 'out' | null)}
-                    title={it.product_id ? '없음 / 선매입 입고 / 재고 출고' : '품번(품목 관리)을 고르면 쓸 수 있습니다'}
+                    title={it.product_id ? '없음(매입처에서 새로 매입) / 재고 출고(사무실 선매입 재고에서 꺼냄)' : '품번(품목 관리)을 고르면 쓸 수 있습니다'}
                     className={it.stock_role
                       ? `block w-full h-8 px-1 rounded-md border-[1.5px] focus:outline-none focus:ring-2 focus:ring-slate-900 ${
                         it.stock_role === 'in' ? 'border-violet-500 bg-violet-50 text-violet-800' : 'border-teal-600 bg-teal-50 text-teal-800'}`
                       : cellCls('item', { tight: true })}>
                     <option value="">없음</option>
-                    <option value="in">{STOCK_ROLE_LABEL.in}</option>
+                    {it.stock_role === 'in' && <option value="in">{STOCK_ROLE_LABEL.in}</option>}
                     <option value="out">{STOCK_ROLE_LABEL.out}</option>
                   </select>
-                  {it.stock_role === 'in' && <div className="text-xs text-violet-600 mt-0.5">판매가 0 · 재고에 쌓임</div>}
+                  {it.stock_role === 'in' && <div className="text-xs text-violet-600 mt-0.5">예전 방식 — 재고 관리 › 선매입 발주로 넣어 주세요</div>}
                   {it.stock_role === 'out' && <div className="text-xs text-teal-700 mt-0.5">발주 제외 · 사무실 발송</div>}
+                  {!it.stock_role && !it.stock_dismissed && (stockAvail[it.product_id ?? '']?.qty ?? 0) > 0 && (
+                    <div className="text-xs text-teal-700 mt-0.5 tabular-nums">재고 {won(stockAvail[it.product_id!].qty)}개</div>
+                  )}
                   {!it.stock_role && it.stock_dismissed && (stockAvail[it.product_id ?? '']?.qty ?? 0) > 0 && (
                     <div className="text-xs text-amber-700 mt-0.5" title="재고가 있는데 새로 매입 — 매입가가 두 번 잡히지 않았는지 확인">재고 있음 · 새로 매입</div>
                   )}
@@ -1408,9 +1411,21 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                   </div>
                 </td>
                 <td className="p-0">
+                  {/* 재고 출고 줄: 매입가 칸에 재고 단가를 보여주기만(잠금 · 청록색) — 저장은 매입가 0(매입처에 줄 돈 없음), 2026-12-07 사용자 결정 */}
+                  {it.stock_role === 'out' ? (() => {
+                    const pv = stockPreview.get(it.uid)
+                    const unit = pv && it.quantity > 0 && pv.short === 0 ? Math.round(pv.cost / it.quantity) : null
+                    const detail = pv?.parts.map(p => `${mmdd(p.date)} 입고분 ${won(p.qty)}개 × ${won(Math.round(p.unit_cost))}`).join(' + ')
+                    return (
+                      <div className="h-8 px-2 flex items-center justify-end bg-teal-50 text-teal-800 font-semibold tabular-nums border border-teal-200"
+                        title={`재고 단가${pv && pv.parts.length > 1 ? '(두 입고분 평균)' : ''} — ${detail || '재고 없음'} · 매입처에 줄 돈이 아님`}>
+                        {unit != null ? won(unit) : '-'}
+                      </div>
+                    )
+                  })() : (
                   <NumInput decimals={2} value={it.purchase_price ? fmtPurchasePrice(it.purchase_price) : ''} onChange={e => setItem(i, { purchase_price: toPurchasePrice(e.target.value) })}
-                    disabled={it.stock_role === 'out'} title={it.stock_role === 'out' ? '재고 출고 — 매입처에 줄 돈이 없어 매입가 0 고정(원가는 재고 원가로)' : undefined}
                     className={nBuy} placeholder="0" />
+                  )}
                   {/* 품목별 매입가 합계 = 매입가 × 수량 (704 확정) */}
                   {it.purchase_price > 0 && it.quantity > 0 && (
                     <div className="text-xs text-slate-500 mt-0.5 tabular-nums">합계 {won(purchaseAmount(it.purchase_price, it.quantity))}</div>
@@ -1430,19 +1445,17 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
                     className={nBuy} placeholder="0" />
                 </td>
                 <td className="p-0">
-                  <div className={calcCls('buy')}>{won(lineCost(it))}</div>
-                  {it.stock_role === 'out' && (() => {
+                  {/* 재고 출고 줄: 매입합계 칸에 재고 원가(먼저 들어온 입고분부터, 저장할 때 확정) — 매입처에 줄 돈은 0 */}
+                  {it.stock_role === 'out' ? (() => {
                     const pv = stockPreview.get(it.uid)
-                    if (!pv) return null
-                    const detail = pv.parts.map(p => `${mmdd(p.date)} 입고분 ${won(p.qty)}개 × ${won(Math.round(p.unit_cost))} = ${won(p.amount)}`).join(' + ')
-                    return (
-                      <div className={`text-xs mt-0.5 tabular-nums ${pv.short > 0 ? 'text-red-600' : 'text-teal-700'}`}
-                        title={`먼저 들어온 입고분부터: ${detail || '재고 없음'} — 저장할 때 확정됩니다`}>
-                        {pv.short > 0 ? `재고 ${won(pv.short)}개 부족` : `재고 원가 ${won(pv.cost)}`}
-                      </div>
-                    )
-                  })()}
-                  {it.stock_role === 'in' && <div className="text-xs text-violet-600 mt-0.5">재고로 보관 · 마진 제외</div>}
+                    const detail = pv?.parts.map(p => `${mmdd(p.date)} 입고분 ${won(p.qty)}개 × ${won(Math.round(p.unit_cost))} = ${won(p.amount)}`).join(' + ')
+                    return pv && pv.short > 0
+                      ? <div className="h-8 px-2 flex items-center justify-end bg-red-50 text-red-700 text-xs font-semibold border border-red-200">재고 {won(pv.short)}개 부족</div>
+                      : <div className="h-8 px-2 flex items-center justify-end gap-1 bg-teal-50 text-teal-800 font-semibold tabular-nums border border-teal-200"
+                          title={`재고 원가 — 먼저 들어온 입고분부터: ${detail || '재고 없음'} · 저장할 때 확정 · 매입처에 줄 돈이 아님`}>
+                          {won(pv?.cost ?? 0)}<span className="text-xs font-normal">재고</span>
+                        </div>
+                  })() : <div className={calcCls('buy')}>{won(lineCost(it))}</div>}
                 </td>
                 <td className="p-0">
                   <input value={it.memo} onChange={e => setItem(i, { memo: e.target.value })} title={it.memo}

@@ -1,3 +1,4 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
 
   let rows: Candidate[] = []
   if (type === 'order') {
-    let qq = admin.from('erp_orders').select('id, order_no, order_date, bank_name, branch_name, staff_name, memo, total_amount')
+    let qq = notStockDoc(admin.from('erp_orders').select('id, order_no, order_date, bank_name, branch_name, staff_name, memo, total_amount'))
       .gte('order_date', from).lte('order_date', to).order('order_date', { ascending: false }).limit(300)
     if (q) qq = qq.or(`order_no.ilike.${like},bank_name.ilike.${like},branch_name.ilike.${like},memo.ilike.${like},staff_name.ilike.${like}`)
     const { data, error } = await qq
