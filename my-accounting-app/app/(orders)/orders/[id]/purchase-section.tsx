@@ -479,7 +479,8 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   {it.method_source === 'row' && [it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).length > 0 &&
                     ` — ${[it.row_reason, it.row_by, fmtAt(it.row_at)].filter(Boolean).join(' · ')}`}
                 </span>
-                {it.method_source !== 'vip' && (
+                {/* VIP · 선결제 · 재고 출고는 '이 줄만' 지정보다 먼저 정해져 바꿔도 효과가 없다 — 칸을 숨김 (2026-12-07) */}
+                {it.method_source !== 'vip' && it.method_source !== 'prepay' && it.method_source !== 'stock' && (
                   <span className="ml-auto"><RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} /></span>
                 )}
               </div>

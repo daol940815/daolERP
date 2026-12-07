@@ -12,6 +12,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { poLineValues, type OrderItemRow } from './purchase-orders'
 import { writeEditLogs } from './orders-portal'
+import { poClassOf, resolveMethod, type PoClass } from './order-method'
+import { loadMethodContext } from './order-method-server'
 
 export const PO_REVISE_MIGRATION_HINT = '519 마이그레이션(발주서 수정 반영)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
 
@@ -87,20 +89,28 @@ async function loadContext(admin: SupabaseClient, poId: string) {
     const { data: v, error: vErr } = await admin.from('vendors').select('po_use_sale_price').eq('id', po.vendor_id as string).maybeSingle()
     if (!vErr) useSale = (v as { po_use_sale_price?: boolean } | null)?.po_use_sale_price === true
   }
-  return { po: po as AnyRow, allLines, lines, items, linked, useSale }
+  // 주문 방법별 발주서 종류 (2026-12-07) — 이 발주서와 같은 종류의 줄만 짝 후보로(발주 없음 · 다른 종류는 빼서 구매 요청 줄이 매입처 발주서에 끼지 않게)
+  const live = items.filter(it => !it.is_canceled)
+  const mctx = await loadMethodContext(admin, live)
+  const classOf = new Map<string, PoClass | null>()
+  for (const it of live) classOf.set(it.id, poClassOf(resolveMethod(it as Parameters<typeof resolveMethod>[0], mctx).method))
+  const lineIds = lines.map(l => l.order_item_id).filter(Boolean) as string[]
+  const poClass: PoClass = lineIds.length > 0 && lineIds.every(id => classOf.get(id) === 'req') ? 'req' : 'po'
+  return { po: po as AnyRow, allLines, lines, items, linked, useSale, classOf, poClass }
 }
 
 type Ctx = Exclude<Awaited<ReturnType<typeof loadContext>>, { error: string }>
 
 function staleAndCandidates(ctx: Ctx) {
-  const { po, lines, items, linked } = ctx
+  const { po, lines, items, linked, classOf, poClass } = ctx
   const byId = new Map(items.map(it => [it.id, it]))
   const stale = lines.filter(l => !l.order_item_id || !byId.has(l.order_item_id) || byId.get(l.order_item_id)!.is_canceled)
   const sameVendor = (it: ItemRow) => po.purchase_alias_id
     ? it.purchase_alias_id === po.purchase_alias_id
     : (it.purchase_vendor_name ?? '') === (po.vendor_name ?? '')
   const candidates = items.filter(it =>
-    !it.is_canceled && !it.is_prepayment && it.stock_role !== 'out' && !linked.has(it.id) && sameVendor(it))
+    !it.is_canceled && !it.is_prepayment && it.stock_role !== 'out' && !linked.has(it.id) && sameVendor(it)
+    && classOf.get(it.id) === poClass)
   return { byId, stale, candidates }
 }
 

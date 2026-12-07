@@ -80,6 +80,10 @@ export const REQUEST_MAIL_SUBJECT = '[구매요청] {주문번호} · {주문처
 export const REQUEST_MAIL_BODY = '구매 요청 발주서입니다(매입처에 보내지 않음 — 공용 네트워크 폴더에 올려 구매 요청).\n\n주문번호: {주문번호}\n주문처: {주문처}\n구매처: {매입처명}\n품목:\n{품목목록}\n합계: {합계금액}원\n담당: {발주담당자}'
 /** 매입처에 보내지 않는(구매 요청) 방법 — 발주서는 자사 메일로 발송 */
 export const isRequestMethod = (m: EffectiveMethod) => m === 'online' || m === 'direct'
+/** 발주서 종류 — po = 매입처에 보내는 발주서(발주서 · 비용 품목), req = 구매 요청(자사 메일), null = 발주서에 담지 않음(발주 없음).
+ *  한 발주서에는 같은 종류만 담는다 — 섞이면 구매 요청 줄이 매입처 발주서에 실려 나간다 (2026-12-07 사용자 승인) */
+export type PoClass = 'po' | 'req'
+export const poClassOf = (m: EffectiveMethod): PoClass | null => (m === 'po' || m === 'fee' ? 'po' : isRequestMethod(m) ? 'req' : null)
 
 export type LineStage = 'todo' | 'unsent' | 'done'
 /** 줄 단계 — todo 발주서 없음 / unsent 발주서에 담겼지만 아직 안 보냄 / done 끝 */
