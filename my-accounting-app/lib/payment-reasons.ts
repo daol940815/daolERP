@@ -1,7 +1,7 @@
 // 결제 기록 취소 · 삭제 · 수정 사유 항목 (1305, 2026-11-18 사용자 확정 — 초안대로)
 // 화면: 글자를 치면 label · keywords 로 걸러지는 드롭다운에서 고른다. 'etc'(기타)는 직접 입력이 필수.
 // 항목을 고치려면 여기만 고친다(저장은 code + 표시 문구). 클라이언트에서도 쓴다.
-export type ReasonKind = 'cancel' | 'delete' | 'update' | 'release' | 'settle' | 'unsettle' | 'stock_out' | 'stock_confirm' | 'stock_adjust' | 'stock_release' | 'no_evidence' | 'no_evidence_release' | 'prepay_legacy_delete'
+export type ReasonKind = 'cancel' | 'delete' | 'update' | 'release' | 'settle' | 'unsettle' | 'stock_out' | 'stock_confirm' | 'stock_adjust' | 'stock_release' | 'stock_buy' | 'no_evidence' | 'no_evidence_release' | 'prepay_legacy_delete'
 export interface ReasonItem { code: string; label: string; keywords?: string }
 
 export const REASONS: Record<ReasonKind, ReasonItem[]> = {
@@ -85,6 +85,11 @@ export const REASONS: Record<ReasonKind, ReasonItem[]> = {
     { code: 'diff_spec', label: '같은 품번이지만 다른 사양 · 구성', keywords: '사양 구성 옵션 다름' },
     { code: 'etc', label: '기타 — 직접 입력' },
   ],
+  stock_buy: [
+    { code: 'extra', label: '주문분보다 더 사서 남는 것은 재고로', keywords: '추가 초과 더 사 둠 재고' },
+    { code: 'office', label: '사무실로 받아 사무실에서 발송', keywords: '사무실 받아 발송' },
+    { code: 'etc', label: '기타 — 직접 입력' },
+  ],
   stock_release: [
     { code: 'no_stock', label: '사무실에 실제 재고가 없음(실사 부족)', keywords: '재고 없음 부족 실사' },
     { code: 'new_item', label: '고객 요청으로 새 상품을 보냄', keywords: '고객 요청 새 상품 새로 매입' },
@@ -108,7 +113,7 @@ export function resolveReason(kind: ReasonKind, raw: unknown): { code: string; t
   const code = String(b.code ?? '').trim()
   const item = REASONS[kind].find(r => r.code === code)
   const name = kind === 'cancel' ? '취소' : kind === 'delete' ? '삭제' : kind === 'release' ? '매칭 해제' : kind === 'settle' ? '이전 처리분' : kind === 'unsettle' ? '이전 처리분 해제' : kind === 'prepay_legacy_delete' ? '삭제'
-    : kind === 'stock_out' ? '재고 출고로 바꾸는' : kind === 'stock_confirm' ? '확인' : kind === 'stock_adjust' ? '조정' : kind === 'stock_release' ? '재고 사용 취소' : '수정'
+    : kind === 'stock_out' ? '재고 출고로 바꾸는' : kind === 'stock_confirm' ? '확인' : kind === 'stock_adjust' ? '조정' : kind === 'stock_release' ? '재고 사용 취소' : kind === 'stock_buy' ? '선매입으로 발주하는' : '수정'
   if (!item) return { error: `${name} 사유를 고르세요.` }
   if (code === 'etc') {
     const text = String(b.text ?? '').trim()

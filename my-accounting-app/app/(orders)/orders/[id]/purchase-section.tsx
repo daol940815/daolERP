@@ -382,6 +382,13 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                               재고 사용 <span className="tabular-nums">({stockUse.candidates[it.id]})</span>
                             </button>
                           )}
+                          {stockUse.canEdit && stockUse.buyable.has(it.id) && (
+                            <button type="button" onClick={() => stockUse.openBuy(it)}
+                              title="이 주문분 + 추가로 사 둘 수량을 선매입 문서(사무실 배송)로 한 번에 발주하고, 이 줄은 재고 사용으로 바꿉니다"
+                              className="px-2 py-0.5 rounded border border-slate-400 bg-white text-slate-800 text-xs font-semibold whitespace-nowrap hover:bg-slate-50">
+                              선매입으로 발주
+                            </button>
+                          )}
                           <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
                         </span>
                       </label>
