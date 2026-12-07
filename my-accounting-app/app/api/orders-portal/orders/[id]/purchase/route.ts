@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPurchaseSection, nextPoNo, poLineValues, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
-import { resolveMethod, isDone, isRequestMethod, REQUEST_PO_EMAIL, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
+import { resolveMethod, isDone, isRequestMethod, poClassOf, REQUEST_PO_EMAIL, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
 import { loadMethodContext } from '@/lib/order-method-server'
 
 export const dynamic = 'force-dynamic'
@@ -97,7 +97,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   for (const it of live) {
     const em = methodOf.get(it.id)!.method
     if (em !== 'po' && em !== 'fee' && !(isRequestMethod(em) && !it.bought_at)) continue   // 위 others로
-    const key = it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`
+    // 같은 매입처라도 발주서 줄과 구매 요청 줄은 묶음을 나눈다 — 섞이면 구매 요청 줄이 매입처 발주서에 실려 나감 (2026-12-07 사용자 승인)
+    const key = (it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`) + (isRequestMethod(em) ? ':req' : '')
     let g = groupMap.get(key)
     if (!g) {
       const info = it.purchase_alias_id ? vendorInfo.get(it.purchase_alias_id) : undefined
@@ -185,6 +186,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (keys.size > 1) {
     return NextResponse.json({ error: '발주서 1장에는 같은 매입처의 품목만 담을 수 있습니다.' }, { status: 400 })
   }
+  // 주문 방법 검사 (2026-12-07) — 발주 없음 줄은 담지 않고, 매입처 발주서와 구매 요청(자사 메일)은 한 장에 섞지 않는다
+  const mctx = await loadMethodContext(admin, picked)
+  const classes = new Set<string>()
+  for (const it of picked) {
+    const cls = poClassOf(resolveMethod(it, mctx).method)
+    if (!cls) return NextResponse.json({ error: `발주 없음으로 처리되는 줄은 발주서에 담을 수 없습니다: ${it.item_name ?? it.line_no}` }, { status: 400 })
+    classes.add(cls)
+  }
+  if (classes.size > 1) {
+    return NextResponse.json({ error: "발주서로 보낼 줄과 구매 요청 줄(온라인 구매 · 발주서 없이 주문)은 한 발주서에 담을 수 없습니다 — 묶음별로 따로 만들어 주세요." }, { status: 400 })
+  }
+  const isReqPo = classes.has('req')
 
   const first = picked[0]
   const info = first.purchase_alias_id ? vendorInfo.get(first.purchase_alias_id) : undefined
@@ -206,7 +219,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       vendor_name: first.purchase_vendor_name ?? '매입처 미지정',
       total_amount: totalAmount,
       delivery_note: body?.delivery_note?.trim() || deliveryNote,
-      email_to: body?.email_to?.trim() || info?.email || null,
+      email_to: body?.email_to?.trim() || (isReqPo ? REQUEST_PO_EMAIL : info?.email) || null,   // 구매 요청은 자사 메일
       created_by: me.employeeId ?? null,
     }).select('id').single()
     if (!error) { poId = created.id as string; break }
