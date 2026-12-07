@@ -376,31 +376,47 @@ export function addPoRosterSheet(wb: import('exceljs').Workbook, po: PoExcelData
   return ws2
 }
 
-// 네이버 SMTP 발송 (NAVER_SMTP_USER/PASS, PO_CC_EMAIL 환경변수)
-export function smtpReady() {
-  return !!process.env.NAVER_SMTP_USER?.trim() && !!process.env.NAVER_SMTP_PASS?.trim()
+// 네이버 SMTP 발송 — 계정 둘 (2026-12-07 사용자 결정)
+//   purchase = 매입처로 보내는 메일(발주서 · 구매 요청) — NAVER_SMTP_USER/PASS (daol825), 백업 사본 PO_CC_EMAIL
+//   sales    = 매출처로 보내는 메일(거래명세서)        — NAVER_SALES_SMTP_USER/PASS (daol45), 백업 사본 = 보내는 계정 자신
+// 네이버는 로그인한 계정 주소로만 보낼 수 있어 보내는 사람을 바꾸려면 계정 자체가 달라야 한다. 매출처 계정이 없으면 대신 보내지 않는다.
+export type MailAccount = 'purchase' | 'sales'
+const SMTP_ENV: Record<MailAccount, { user: string; pass: string }> = {
+  purchase: { user: 'NAVER_SMTP_USER', pass: 'NAVER_SMTP_PASS' },
+  sales: { user: 'NAVER_SALES_SMTP_USER', pass: 'NAVER_SALES_SMTP_PASS' },
+}
+export function smtpReady(account: MailAccount = 'purchase') {
+  const e = SMTP_ENV[account]
+  return !!process.env[e.user]?.trim() && !!process.env[e.pass]?.trim()
 }
 
 // 네이버 SMTP 인증 계정은 "아이디만" 받는다 (id@naver.com을 넣으면 535 인증 실패).
 // 환경변수에 전체 주소를 넣어도 동작하도록 도메인을 떼고, 앞뒤 공백도 정리한다.
 // 발신 주소(from)는 반대로 항상 전체 주소여야 한다.
-function naverAccount() {
-  const raw = (process.env.NAVER_SMTP_USER ?? '').trim()
+function naverAccount(account: MailAccount = 'purchase') {
+  const e = SMTP_ENV[account]
+  const raw = (process.env[e.user] ?? '').trim()
   const id = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw
-  return { id, from: `${id}@naver.com`, pass: (process.env.NAVER_SMTP_PASS ?? '').trim() }
+  return { id, from: `${id}@naver.com`, pass: (process.env[e.pass] ?? '').trim() }
 }
+
+/** 보내는 주소(화면 표시용) — 계정이 설정돼 있지 않으면 null */
+export const mailFromOf = (account: MailAccount) => (smtpReady(account) ? naverAccount(account).from : null)
 
 export async function sendPoMail(opts: {
   to: string
   subject: string
   body: string
   attachments: { filename: string; content: Buffer }[]
-  cc?: string | null   // 추가 참조(거래명세서 발송, 2026-12-07) — 백업 CC(PO_CC_EMAIL)와 함께 보낸다
+  cc?: string | null   // 추가 참조(거래명세서 발송, 2026-12-07) — 백업 사본과 함께 보낸다
+  account?: MailAccount   // 기본 purchase(매입처 메일). 거래명세서 = sales
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!smtpReady()) {
-    return { ok: false, error: 'SMTP 환경변수(NAVER_SMTP_USER/NAVER_SMTP_PASS)가 설정되지 않았습니다. Vercel 환경변수 등록 후 사용 가능합니다.' }
+  const account = opts.account ?? 'purchase'
+  if (!smtpReady(account)) {
+    const e = SMTP_ENV[account]
+    return { ok: false, error: `SMTP 환경변수(${e.user}/${e.pass})가 설정되지 않았습니다. Vercel 환경변수 등록 후 사용 가능합니다.` }
   }
-  const { id, from, pass } = naverAccount()
+  const { id, from, pass } = naverAccount(account)
   try {
     const nodemailer = (await import('nodemailer')).default
     const transporter = nodemailer.createTransport({
@@ -412,7 +428,8 @@ export async function sendPoMail(opts: {
     await transporter.sendMail({
       from,
       to: opts.to,
-      cc: [opts.cc, process.env.PO_CC_EMAIL].map(v => (v ?? '').trim()).filter(Boolean).join(', ') || undefined,   // 백업 CC — 보낸메일함 미보존 보완
+      // 백업 사본 — 네이버 SMTP는 보낸메일함에 남지 않아 따로 보낸다. 매출처 메일은 보내는 계정 자신(daol45)에게
+      cc: [opts.cc, account === 'sales' ? from : process.env.PO_CC_EMAIL].map(v => (v ?? '').trim()).filter(Boolean).join(', ') || undefined,
       subject: opts.subject,
       text: opts.body,
       attachments: opts.attachments,
@@ -424,7 +441,7 @@ export async function sendPoMail(opts: {
     if (/535|Invalid login|not accepted/i.test(raw)) {
       return {
         ok: false,
-        error: `네이버 로그인 거부 (${id} 계정). 확인: (1) 네이버 메일 환경설정 > POP3/IMAP 설정에서 "IMAP/SMTP 사용함" (2) 2단계 인증 사용 중이면 로그인 비밀번호가 아닌 "애플리케이션 비밀번호" (3) NAVER_SMTP_USER는 아이디만`,
+        error: `네이버 로그인 거부 (${id} 계정). 확인: (1) 네이버 메일 환경설정 > POP3/IMAP 설정에서 "IMAP/SMTP 사용함" (2) 2단계 인증 사용 중이면 로그인 비밀번호가 아닌 "애플리케이션 비밀번호" (3) ${SMTP_ENV[account].user}는 아이디만`,
       }
     }
     return { ok: false, error: raw }

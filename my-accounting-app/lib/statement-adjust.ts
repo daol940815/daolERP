@@ -23,6 +23,26 @@ export const isExempt = (l: { tax?: StatementTax | null }) => l.tax === 'exempt'
 
 export const MAX_LINES = 200
 
+// 면세 품명 기본 추천 (2026-12-07 사용자 요청 — 품목 관리에 과세 · 면세 구분이 없어 대중적인 면세 품목을 코드에 둔다).
+// 부가가치세 면세 = 가공하지 않은 농 · 축 · 수 · 임산물(단순 건조 · 냉장 · 냉동 · 포장 포함) · 천일염 등. 조미 · 가공하면 과세.
+// 추천일 뿐 — 실제 면세 여부는 품목 내용으로 판단(애매하면 세무사 확인). 고치려면 이 목록만 바꾸면 된다.
+export const EXEMPT_SUGGESTIONS: { name: string; note?: string }[] = [
+  { name: '과일선물세트' },
+  { name: '사과선물세트' },
+  { name: '배선물세트' },
+  { name: '한라봉선물세트' },
+  { name: '천일염선물세트', note: '맛소금 · 구운소금 등 가공 소금은 과세' },
+  { name: '쌀선물세트' },
+  { name: '잡곡선물세트' },
+  { name: '한우정육선물세트', note: '양념육 · 가공육은 과세' },
+  { name: '굴비선물세트' },
+  { name: '수산물선물세트', note: '생선 · 냉동 수산물 — 조미 · 훈제는 과세' },
+  { name: '건멸치선물세트' },
+  { name: '마른김선물세트', note: '조미김은 과세' },
+  { name: '건표고버섯선물세트' },
+  { name: '채소꾸러미' },
+]
+
 export const lineTotal = (lines: StatementLine[]) => lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
 
 /** 수량 · 단가를 고친 뒤 금액 다시 계산 (원 단위 반올림) */

@@ -10,7 +10,8 @@ import Link from 'next/link'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import AttachmentBox from '@/components/attachments/AttachmentBox'
 import { ComboFree } from '../../form-shared'
-import { isExempt, lineTotal, planUnitCap, recalc, type CapPart, type StatementLine, type StatementTax } from '@/lib/statement-adjust'
+import { EXEMPT_SUGGESTIONS, isExempt, lineTotal, planUnitCap, recalc, type CapPart, type StatementLine, type StatementTax } from '@/lib/statement-adjust'
+import { Modal } from '@/components/ui/modal'
 
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 type Line = StatementLine & { uid: number }
@@ -24,8 +25,10 @@ interface Data {
   total: number
   draft_lines: StatementLine[] | null
   sends: SendRow[]
+  exempt_names?: { name: string; count: number }[]   // 이전에 면세로 보낸 품명(모든 주문 발송 이력) — 면세 추천 창
   can_edit: boolean
   smtp_ready: boolean
+  mail_from?: string | null   // 보내는 주소 — 매출처 메일 계정(daol45)
   me_name: string | null
   migration_pending: boolean
   migration_hint: string | null
@@ -43,8 +46,10 @@ export default function StatementPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [lines, setLines] = useState<Line[]>([])
   const [sel, setSel] = useState<Set<number>>(new Set())
-  const [products, setProducts] = useState<{ id: string; label: string; sub?: string }[]>([])
-  const [capFor, setCapFor] = useState<{ uid: number; cap: string; pick: 'one' | 'split' } | null>(null)
+  const [products, setProducts] = useState<{ id: string; label: string; sub?: string; sale: number; soldout: boolean; fee: boolean }[]>([])
+  // 단가 조정 창 — name = 추천 품목에서 고른 품명(품명만 바뀌고 단가 · 수량은 조정 결과 그대로, 2026-12-07)
+  const [capFor, setCapFor] = useState<{ uid: number; cap: string; pick: 'one' | 'split'; name?: string | null } | null>(null)
+  const [exemptFor, setExemptFor] = useState<number | null>(null)   // 면세로 바꾼 줄 — 면세 품명 추천 창
   const [mail, setMail] = useState({ to: '', cc: '', subject: '', body: '' })
   const [busy, setBusy] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -74,8 +79,11 @@ export default function StatementPage() {
   useEffect(() => { load() }, [load])
   useEffect(() => {
     fetch('/api/orders-portal/products').then(r => r.json()).then(j => {
-      setProducts(((j.products ?? []) as { id: string; item_name: string; item_code: string | null; is_active: boolean }[])
-        .filter(p => p.is_active).map(p => ({ id: p.id, label: p.item_name, sub: p.item_code ?? undefined })))
+      setProducts(((j.products ?? []) as { id: string; item_name: string; item_code: string | null; is_active: boolean; sale_price: number | null; is_soldout?: boolean; is_shipping?: boolean }[])
+        .filter(p => p.is_active).map(p => ({
+          id: p.id, label: p.item_name, sub: p.item_code ?? undefined,
+          sale: Number(p.sale_price ?? 0) || 0, soldout: !!p.is_soldout, fee: !!p.is_shipping,
+        })))
     }).catch(() => {})
   }, [])
 
@@ -133,11 +141,25 @@ export default function StatementPage() {
 
   const capLine = capFor ? lines.find(l => l.uid === capFor.uid) ?? null : null
   const plan = capLine && capFor ? planUnitCap(capLine.amount, toNum(capFor.cap)) : null
+  // 가까운 판매가 품목(원가표 판매가만, 매입처 없음 — 2026-12-07 사용자 결정): 조정 결과 단가(두 줄이면 큰 쪽)에 가까운 순 5개. 비용 품목 제외
+  const capParts: CapPart[] = plan ? (capFor?.pick === 'one' && plan.one ? [plan.one] : plan.split) : []
+  const capTarget = capParts.length ? Math.max(...capParts.map(p => p.unit_price)) : 0
+  const nearProducts = useMemo(() => {
+    if (!capTarget) return []
+    const seen = new Set<string>()
+    return products.filter(p => p.sale > 0 && !p.fee)
+      .map(p => ({ ...p, diff: p.sale - capTarget }))
+      .sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff) || a.label.localeCompare(b.label, 'ko'))
+      .filter(p => { if (seen.has(p.label)) return false; seen.add(p.label); return true })
+      .slice(0, 5)
+  }, [products, capTarget])
   const applyCap = () => {
     if (!capLine || !plan || !capFor) return
-    const parts: CapPart[] = capFor.pick === 'one' && plan.one ? [plan.one] : plan.split
+    const parts: CapPart[] = capParts
+    const newName = capFor.name?.trim() || capLine.item_name
     const repl: Line[] = parts.map((p, i) => ({
-      uid: uidRef.current++, item_name: capLine.item_name, orig_name: capLine.orig_name,
+      uid: uidRef.current++, item_name: newName,
+      orig_name: capLine.orig_name ?? (newName !== capLine.item_name ? capLine.item_name : null),
       quantity: p.quantity, unit_price: p.unit_price, amount: p.unit_price * p.quantity, memo: i === 0 ? capLine.memo : null, tax: capLine.tax ?? 'taxable',
     }))
     setLines(prev => prev.flatMap(l => (l.uid === capLine.uid ? repl : [l])))
@@ -242,7 +264,11 @@ export default function StatementPage() {
                 <td className="py-2 px-2 pt-3.5 text-right tabular-nums font-semibold">{won(l.amount)}</td>
                 <td className="py-2 px-2">
                   <select value={isExempt(l) ? 'exempt' : 'taxable'} disabled={!canEdit}
-                    onChange={e => patch(l.uid, { tax: e.target.value as StatementTax })}
+                    onChange={e => {
+                      const tax = e.target.value as StatementTax
+                      patch(l.uid, { tax })
+                      if (tax === 'exempt') setExemptFor(l.uid)   // 면세로 바꾸면 면세 품명 추천 창 (2026-12-07)
+                    }}
                     className={fieldCls('free', 'md', isExempt(l) ? 'font-semibold' : '')}>
                     <option value="taxable">과세</option>
                     <option value="exempt">면세</option>
@@ -317,6 +343,29 @@ export default function StatementPage() {
                 </label>
               </div>
             )}
+            {plan && nearProducts.length > 0 && (
+              <div className="mt-3">
+                <div className="text-xs font-bold text-slate-700 mb-1">
+                  판매가가 가까운 품목 (원가표 · 단가 {won(capTarget)}원 기준) <span className="font-normal text-slate-600">— 고르면 품명만 바뀝니다(단가 · 수량은 위 결과 그대로)</span>
+                </div>
+                <div className="space-y-1">
+                  {nearProducts.map(p => (
+                    <label key={p.id} className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm cursor-pointer ${capFor.name === p.label ? 'border-2 border-slate-900 bg-slate-50' : 'border-slate-300'}`}>
+                      <input type="radio" checked={capFor.name === p.label} onChange={() => setCapFor({ ...capFor, name: p.label })} />
+                      <span className="flex-1">{p.label}{p.soldout && <span className="ml-1.5 text-xs text-red-700">품절</span>}</span>
+                      <span className="tabular-nums text-slate-700">판매가 {won(p.sale)}원</span>
+                      <span className={`tabular-nums text-xs w-20 text-right ${p.diff === 0 ? 'text-emerald-700' : 'text-slate-600'}`}>
+                        {p.diff === 0 ? '같음' : `${p.diff > 0 ? '+' : '−'}${won(Math.abs(p.diff))}원`}
+                      </span>
+                    </label>
+                  ))}
+                  <label className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm cursor-pointer ${!capFor.name ? 'border-2 border-slate-900 bg-slate-50' : 'border-slate-300'}`}>
+                    <input type="radio" checked={!capFor.name} onChange={() => setCapFor({ ...capFor, name: null })} />
+                    <span>품명 그대로 ({capLine.item_name || '-'})</span>
+                  </label>
+                </div>
+              </div>
+            )}
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={btnCls('secondary', 'md')} onClick={() => setCapFor(null)}>취소</button>
               <button type="button" className={btnCls('primary', 'md')} disabled={!plan} onClick={applyCap}>적용</button>
@@ -324,6 +373,50 @@ export default function StatementPage() {
           </div>
         )}
       </div>
+
+      {/* 면세 품명 추천 창 (2026-12-07) — 면세로 바꾼 줄의 품명을 고른다. 고르지 않고 닫으면 품명 그대로(면세 지정은 유지) */}
+      {exemptFor != null && (() => {
+        const line = lines.find(l => l.uid === exemptFor)
+        if (!line) return null
+        const pick = (name: string) => {
+          patch(line.uid, {
+            item_name: name,
+            orig_name: line.orig_name ?? (name !== line.item_name ? line.item_name : null),
+          })
+          setExemptFor(null)
+        }
+        const used = (data.exempt_names ?? []).filter(n => n.name !== line.item_name)
+        const usedSet = new Set(used.map(n => n.name))
+        const basics = EXEMPT_SUGGESTIONS.filter(x => !usedSet.has(x.name))
+        return (
+          <Modal title="면세 품명 추천" size="lg" onClose={() => setExemptFor(null)}
+            desc={<>{lines.findIndex(l => l.uid === line.uid) + 1}번 줄 · 지금 품명: <b>{line.item_name || '-'}</b> — 고르면 품명만 바뀝니다(단가 · 수량 · 금액은 그대로).</>}
+            footer={<button type="button" className={btnCls('secondary', 'md')} onClick={() => setExemptFor(null)}>품명 그대로 두기</button>}>
+            {used.length > 0 && (
+              <div className="mb-3">
+                <div className="text-xs font-bold text-slate-700 mb-1.5">이전에 면세로 보낸 품명 <span className="font-normal text-slate-600">— 거래명세서 발송 이력, 많이 쓴 순</span></div>
+                <div className="flex flex-wrap gap-1.5">
+                  {used.map(n => (
+                    <button key={n.name} type="button" onClick={() => pick(n.name)} className={btnCls('secondary', 'sm')}>
+                      {n.name} <span className="text-slate-500 tabular-nums">{n.count}회</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="text-xs font-bold text-slate-700 mb-1.5">대중적인 면세 품목 <span className="font-normal text-slate-600">— 가공하지 않은 농 · 축 · 수산물 등. 조미 · 가공하면 과세이니 실제 품목으로 판단하세요</span></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {basics.map(x => (
+                <button key={x.name} type="button" onClick={() => pick(x.name)}
+                  className="text-left px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50">
+                  <span className="text-sm font-medium text-slate-900">{x.name}</span>
+                  {x.note && <span className="block text-xs text-slate-600">{x.note}</span>}
+                </button>
+              ))}
+            </div>
+          </Modal>
+        )
+      })()}
 
       {/* 2. 내려받기 */}
       <div className={`bg-white border border-slate-300 rounded-xl p-4 mt-4 ${ok ? '' : 'opacity-60'}`}>
@@ -347,7 +440,8 @@ export default function StatementPage() {
       {/* 4. 메일 */}
       <div className={`bg-white border border-slate-300 rounded-xl p-4 mt-4 ${ok && canEdit ? '' : 'opacity-60'}`}>
         {step(4, '메일 작성 · 발송')}
-        {!data.smtp_ready && <div className="mb-3 px-3 py-2 bg-amber-50 text-amber-800 text-xs rounded-lg">메일 발송 설정(SMTP 환경변수)이 없어 보낼 수 없습니다 — 엑셀을 내려받아 따로 보내세요.</div>}
+        {!data.smtp_ready && <div className="mb-3 px-3 py-2 bg-amber-50 text-amber-800 text-xs rounded-lg">매출처 메일 계정(daol45@naver.com — Vercel 환경변수 NAVER_SALES_SMTP_USER · NAVER_SALES_SMTP_PASS)이 아직 설정되지 않아 보낼 수 없습니다 — 엑셀을 내려받아 따로 보내세요.</div>}
+        {data.smtp_ready && data.mail_from && <div className="mb-2 text-xs text-slate-600">보내는 메일: <b className="text-slate-900">{data.mail_from}</b> (매출처용 계정 — 보관용 사본도 이 주소로 갑니다)</div>}
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div className="col-span-2 md:col-span-3">
             <label className={labelCls}>받는 사람 <em className="not-italic text-red-500">*</em></label>
@@ -357,7 +451,7 @@ export default function StatementPage() {
           <div className="col-span-2 md:col-span-3">
             <label className={labelCls}>참조</label>
             <input value={mail.cc} disabled={!canEdit} onChange={e => setMail({ ...mail, cc: e.target.value })} className={fieldCls('free')} placeholder="여러 명이면 쉼표로" />
-            <div className="text-xs text-slate-500 mt-0.5">회사 보관용 사본은 자동으로 함께 갑니다</div>
+            <div className="text-xs text-slate-500 mt-0.5">보관용 사본은 보내는 계정(daol45)으로 자동으로 함께 갑니다</div>
           </div>
           <div className="col-span-2 md:col-span-6">
             <label className={labelCls}>제목 <em className="not-italic text-red-500">*</em></label>
