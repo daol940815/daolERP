@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 // GET ?vendor_id=&contact_id=&include=<이미 연결된 카드 id>
 //   고른 지점의 카드 + 고른 고객의 개인 카드(사용 중인 것) · 계산서 이메일 기본값(지점 → 청구처 → 고객) · 사업자등록번호 기본값.
 //   번호는 보기 단계에 맞는 것만(none = 이름만).
-// GET ?reveal=<카드 id>&screen=  수기결제용 전체 번호 · 유효기간(보기 단계 '전체' 계정만, 열람 기록)
+// GET ?reveal=<카드 id>&screen=  결제진행용 전체 번호 · 유효기간(보기 단계 '전체' 계정만, 열람 기록)
 // POST { action: 'register', owner, owner_id, number, expiry, label, from }
 //   새 카드 입력 — 주문 · 상담을 쓰는 사람 누구나(주문 수정 권한, 미들웨어). 번호 비공개 계정도 입력은 되고 저장 뒤에는 보이지 않는다(2026-12-04 결정).
 //   지점 것인지 고객 것인지는 입력하는 사람이 고른다.
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const me = await getCurrentUser()
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const sp = new URL(req.url).searchParams
-  // ?reveal=<카드 id> — 수기결제용 전체 번호 · 유효기간. 카드 정보 보기가 전체인 계정만, 열람 기록을 남긴다.
+  // ?reveal=<카드 id> — 결제진행용 전체 번호 · 유효기간. 카드 정보 보기가 전체인 계정만, 열람 기록을 남긴다.
   const revealId = sp.get('reveal')
   if (revealId) {
     if (me.cardView !== 'full') {
