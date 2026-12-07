@@ -35,5 +35,6 @@ export function isAdjusted(base: StatementLine[], lines: StatementLine[]): boole
     const b = base[i]
     return l.item_name !== b.item_name || l.quantity !== b.quantity || Math.abs(l.amount - b.amount) > 0.5
       || Math.abs(l.unit_price - b.unit_price) > 0.001 || (l.memo ?? '') !== (b.memo ?? '')
+      || (l.tax === 'exempt') !== (b.tax === 'exempt')
   })
 }

@@ -22,10 +22,10 @@ export async function loadStatementBase(admin: SupabaseClient, orderId: string):
     const qty = Number(it.quantity ?? 0)
     const amount = Number(it.line_total ?? 0) - Number(it.shipping_fee ?? 0)
     const name = String(it.item_name ?? '')
-    return { item_name: name, orig_name: name, quantity: qty, unit_price: qty > 0 ? amount / qty : amount, amount, memo: (it.memo as string | null) ?? null }
+    return { item_name: name, orig_name: name, quantity: qty, unit_price: qty > 0 ? amount / qty : amount, amount, memo: (it.memo as string | null) ?? null, tax: 'taxable' as const }
   }).filter(l => l.amount !== 0)
   const shipping = active.reduce((s, it) => s + Number(it.shipping_fee ?? 0), 0)
-  if (shipping > 0) lines.push({ item_name: '택배비', orig_name: '택배비', quantity: 1, unit_price: shipping, amount: shipping, memo: null })
+  if (shipping > 0) lines.push({ item_name: '택배비', orig_name: '택배비', quantity: 1, unit_price: shipping, amount: shipping, memo: null, tax: 'taxable' })
   if (lines.length === 0) return { error: '금액이 있는 품목이 없어 거래명세서를 만들 수 없습니다. (0원 품목은 거래명세서에 싣지 않습니다)', status: 400 }
   const o = snap.order
   return {
@@ -34,7 +34,7 @@ export async function loadStatementBase(admin: SupabaseClient, orderId: string):
       bank_name: (o.bank_name as string | null) ?? null,
       branch_name: (o.branch_name as string | null) ?? null,
       manager_name: (o.manager_name as string | null) ?? null,
-      phone: (o.phone as string | null) || (o.contact as string | null) || null,
+      phone: (o.phone as string | null) || (o.contact as string | null) || null,   // 담당자 연락처 = 핸드폰 → 없으면 유선 (2026-12-07)
     },
     lines,
     total: lines.reduce((s, l) => s + l.amount, 0),
@@ -44,6 +44,6 @@ export async function loadStatementBase(admin: SupabaseClient, orderId: string):
 
 /** 파일용 데이터 — 원래 품명은 넣지 않는다 */
 export function toStatementData(base: StatementBase, lines: StatementLine[]): StatementData {
-  const items: StatementItem[] = lines.map(l => ({ item_name: l.item_name, quantity: l.quantity, unit_price: l.unit_price, amount: l.amount, memo: l.memo }))
+  const items: StatementItem[] = lines.map(l => ({ item_name: l.item_name, quantity: l.quantity, unit_price: l.unit_price, amount: l.amount, memo: l.memo, tax_exempt: l.tax === 'exempt' }))
   return { ...base.head, items, total_amount: items.reduce((s, it) => s + it.amount, 0) }
 }

@@ -36,7 +36,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({
     order: {
       id: o.id, order_no: o.order_no, order_date: o.order_date, bank_name: o.bank_name, branch_name: o.branch_name,
-      manager_name: o.manager_name, invoice_email: (o.invoice_email as string | null) ?? null, canceled: !!o.canceled_at,
+      manager_name: o.manager_name, contact_phone: base.head.phone, invoice_email: (o.invoice_email as string | null) ?? null, canceled: !!o.canceled_at,
     },
     base_lines: base.lines,
     total: base.total,

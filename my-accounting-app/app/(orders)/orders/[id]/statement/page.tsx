@@ -10,7 +10,7 @@ import Link from 'next/link'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import AttachmentBox from '@/components/attachments/AttachmentBox'
 import { ComboFree } from '../../form-shared'
-import { lineTotal, planUnitCap, recalc, type CapPart, type StatementLine } from '@/lib/statement-adjust'
+import { isExempt, lineTotal, planUnitCap, recalc, type CapPart, type StatementLine, type StatementTax } from '@/lib/statement-adjust'
 
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 type Line = StatementLine & { uid: number }
@@ -19,7 +19,7 @@ interface SendRow {
   attachment_names: string[]; sent_at: string; sent_by_name: string | null
 }
 interface Data {
-  order: { id: string; order_no: string | null; order_date: string | null; bank_name: string | null; branch_name: string | null; manager_name: string | null; invoice_email: string | null; canceled: boolean }
+  order: { id: string; order_no: string | null; order_date: string | null; bank_name: string | null; branch_name: string | null; manager_name: string | null; contact_phone: string | null; invoice_email: string | null; canceled: boolean }
   base_lines: StatementLine[]
   total: number
   draft_lines: StatementLine[] | null
@@ -82,6 +82,11 @@ export default function StatementPage() {
   const canEdit = !!data?.can_edit
   const total = useMemo(() => lineTotal(lines), [lines])
   const diff = data ? Math.round(total) - Math.round(data.total) : 0
+  // 부가세 — 과세 줄만(합계 − 합계 ÷ 1.1), 면세 줄은 0 (엑셀과 같은 계산)
+  const vatSum = useMemo(() => lines.reduce((s, l) => s + (isExempt(l) ? 0 : l.amount - l.amount / 1.1), 0), [lines])
+  const exemptCount = lines.filter(isExempt).length
+  const selLines = lines.filter(l => sel.has(l.uid))
+  const selMixed = selLines.length > 1 && selLines.some(isExempt) && selLines.some(l => !isExempt(l))
   const ok = !!data && diff === 0 && lines.length > 0 && lines.every(l => l.item_name.trim() && l.quantity > 0)
 
   // 작업 중 내용 자동 저장 (1초 뒤)
@@ -102,17 +107,19 @@ export default function StatementPage() {
 
   const patch = (uid: number, p: Partial<StatementLine>, reprice = false) =>
     setLines(prev => prev.map(l => (l.uid === uid ? (reprice ? { ...recalc({ ...l, ...p }), uid } : { ...l, ...p }) : l)))
-  const addLine = () => setLines(prev => [...prev, { uid: uidRef.current++, item_name: '', orig_name: null, quantity: 1, unit_price: 0, amount: 0, memo: null }])
+  const addLine = () => setLines(prev => [...prev, { uid: uidRef.current++, item_name: '', orig_name: null, quantity: 1, unit_price: 0, amount: 0, memo: null, tax: 'taxable' }])
+  const setAllTax = (tax: StatementTax) => setLines(prev => prev.map(l => ({ ...l, tax })))
   const removeLine = (uid: number) => { setLines(prev => prev.filter(l => l.uid !== uid)); setSel(s => { const n = new Set(s); n.delete(uid); return n }) }
   const toggle = (uid: number) => setSel(s => { const n = new Set(s); if (n.has(uid)) n.delete(uid); else n.add(uid); return n })
   const merge = () => {
     const picked = lines.filter(l => sel.has(l.uid))
     if (picked.length < 2) return
+    if (selMixed) return   // 과세 · 면세를 한 줄로 합치면 부가세가 틀어진다 — 같은 구분끼리만
     const amount = picked.reduce((s, l) => s + l.amount, 0)
     const origs = Array.from(new Set(picked.map(l => l.orig_name || l.item_name).filter(Boolean)))
     const merged: Line = {
       uid: uidRef.current++, item_name: picked[0].item_name, orig_name: `${origs.join(' · ')} (합침)`,
-      quantity: 1, unit_price: amount, amount, memo: null,
+      quantity: 1, unit_price: amount, amount, memo: null, tax: picked[0].tax ?? 'taxable',
     }
     const at = lines.findIndex(l => sel.has(l.uid))
     setLines(prev => { const rest = prev.filter(l => !sel.has(l.uid)); rest.splice(at, 0, merged); return rest })
@@ -131,7 +138,7 @@ export default function StatementPage() {
     const parts: CapPart[] = capFor.pick === 'one' && plan.one ? [plan.one] : plan.split
     const repl: Line[] = parts.map((p, i) => ({
       uid: uidRef.current++, item_name: capLine.item_name, orig_name: capLine.orig_name,
-      quantity: p.quantity, unit_price: p.unit_price, amount: p.unit_price * p.quantity, memo: i === 0 ? capLine.memo : null,
+      quantity: p.quantity, unit_price: p.unit_price, amount: p.unit_price * p.quantity, memo: i === 0 ? capLine.memo : null, tax: capLine.tax ?? 'taxable',
     }))
     setLines(prev => prev.flatMap(l => (l.uid === capLine.uid ? repl : [l])))
     setCapFor(null)
@@ -196,7 +203,7 @@ export default function StatementPage() {
       {/* 1. 내용 확인 · 조정 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4 overflow-x-auto">
         {step(1, '내용 확인 · 조정', '품명 · 수량 · 단가를 고치고 줄을 추가 · 삭제 · 합칠 수 있습니다')}
-        <table className="w-full text-sm min-w-[56rem]">
+        <table className="w-full text-sm min-w-[62rem]">
           <thead>
             <tr className="text-xs">
               <th className="py-2 px-2 w-8" />
@@ -205,6 +212,7 @@ export default function StatementPage() {
               <th className="py-2 px-2 w-24 text-right">수량</th>
               <th className="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th>
               <th className="py-2 px-2 w-32 text-right">금액</th>
+              <th className="py-2 px-2 w-24 text-left">과세 구분</th>
               <th className="py-2 px-2 w-40 text-left">비고</th>
               <th className="py-2 px-2 w-44" />
             </tr>
@@ -233,6 +241,14 @@ export default function StatementPage() {
                 </td>
                 <td className="py-2 px-2 pt-3.5 text-right tabular-nums font-semibold">{won(l.amount)}</td>
                 <td className="py-2 px-2">
+                  <select value={isExempt(l) ? 'exempt' : 'taxable'} disabled={!canEdit}
+                    onChange={e => patch(l.uid, { tax: e.target.value as StatementTax })}
+                    className={fieldCls('free', 'md', isExempt(l) ? 'font-semibold' : '')}>
+                    <option value="taxable">과세</option>
+                    <option value="exempt">면세</option>
+                  </select>
+                </td>
+                <td className="py-2 px-2">
                   <input value={l.memo ?? ''} disabled={!canEdit} onChange={e => patch(l.uid, { memo: e.target.value || null })} className={fieldCls()} />
                 </td>
                 <td className="py-2 px-2 text-right whitespace-nowrap">
@@ -249,9 +265,12 @@ export default function StatementPage() {
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2 mt-3">
             <button type="button" className={btnCls('secondary', 'sm')} onClick={addLine}>+ 줄 추가</button>
-            <button type="button" className={btnCls('secondary', 'sm')} disabled={sel.size < 2} onClick={merge}>
+            <button type="button" className={btnCls('secondary', 'sm')} disabled={sel.size < 2 || selMixed} onClick={merge}>
               선택한 줄 한 줄로 합치기{sel.size ? ` (${sel.size}줄)` : ''}
             </button>
+            {selMixed && <span className="text-xs text-red-700">과세 · 면세 줄은 함께 합칠 수 없습니다(같은 구분끼리만)</span>}
+            <button type="button" className={btnCls('secondary', 'sm')} onClick={() => setAllTax('taxable')}>전체 과세</button>
+            <button type="button" className={btnCls('secondary', 'sm')} onClick={() => setAllTax('exempt')}>전체 면세</button>
             <button type="button" className={btnCls('secondary', 'sm')} onClick={reset}>주문 내용으로 되돌리기</button>
             <span className="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span>
             {saveState !== 'idle' && !data.migration_pending && (
@@ -264,6 +283,7 @@ export default function StatementPage() {
         <div className={`mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border text-sm ${diff === 0 ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-red-50 border-red-300 text-red-800'}`}>
           <span>주문 금액 <b className="tabular-nums">{won(data.total)}원</b></span>
           <span>거래명세서 합계 <b className="tabular-nums">{won(total)}원</b></span>
+          <span>부가세 <b className="tabular-nums">{won(vatSum)}원</b>{exemptCount > 0 && ` (면세 ${exemptCount}줄 — 공급가액 = 합계)`}</span>
           <span className="font-semibold">
             {diff === 0 ? '일치 — 내려받기 · 발송할 수 있습니다' : `차이 ${diff > 0 ? '+' : '−'}${won(Math.abs(diff))}원 — 차이가 0원이 될 때까지 내려받기 · 발송이 막힙니다`}
           </span>
@@ -310,7 +330,11 @@ export default function StatementPage() {
         {step(2, '내려받기')}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={btnCls('primary', 'md')} disabled={!ok || busy} onClick={download}>거래명세서 엑셀 내려받기</button>
-          <span className="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span>
+          <span className="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가 · 과세 구분)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span>
+        </div>
+        <div className="mt-2 text-xs text-slate-600">
+          파일의 담당자 칸: <b className="text-slate-900">{data.order.manager_name || '(없음)'}</b> · 연락처 칸: <b className="text-slate-900">{data.order.contact_phone || '(없음)'}</b>
+          <span className="text-slate-500"> — 주문의 거래처 담당자(핸드폰, 없으면 유선 번호). 바꾸려면 주문을 고치세요</span>
         </div>
       </div>
 

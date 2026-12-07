@@ -4,6 +4,7 @@
 //  - 단가 조정: 금액은 그대로, 단가 상한을 주면 100원 단위 단가로 수량을 맞춘다.
 //      q = 올림(금액 ÷ 상한) 개, 단가 u·100 / (u+1)·100 두 묶음(모두 상한 이하) — 금액이 100원 단위가 아니면 끝전(100원 미만)은 낮은 단가 1개에 얹는다.
 //      딱 나누어떨어지는 100원 단위 단가가 상한의 90% 이상이면 한 줄 결과도 함께 낸다.
+//  - 과세 · 면세(2026-12-07 사용자 결정): 줄마다 고른다, 기본 과세. 면세 줄은 공급가액 = 합계 · 부가세 0. 합치기는 같은 구분끼리만.
 // 화면 · 서버 공용(순수 함수만). 금액은 VAT 포함(명세서 합계 = 단가 × 수량).
 
 export interface StatementLine {
@@ -13,7 +14,12 @@ export interface StatementLine {
   unit_price: number           // VAT 포함 단가 — 주문 그대로인 줄은 할인으로 소수일 수 있다
   amount: number               // 금액 — 단가 × 수량(소수 단가 줄은 원래 금액 유지)
   memo: string | null
+  tax?: StatementTax           // 과세 구분 — 없으면 과세(520 이전 작업본 · 이력 포함)
 }
+
+export type StatementTax = 'taxable' | 'exempt'
+export const TAX_LABEL: Record<StatementTax, string> = { taxable: '과세', exempt: '면세' }
+export const isExempt = (l: { tax?: StatementTax | null }) => l.tax === 'exempt'
 
 export const MAX_LINES = 200
 
@@ -74,6 +80,7 @@ export function validateLines(lines: unknown, expectedTotal: number): string | n
     if (!Number.isInteger(q) || q <= 0) return `${no}: 수량은 1 이상 정수여야 합니다.`
     if (!Number.isFinite(p) || p < 0 || !Number.isFinite(a)) return `${no}: 단가 · 금액이 올바르지 않습니다.`
     if (Math.abs(q * p - a) > 1) return `${no}: 금액이 단가 × 수량과 다릅니다.`
+    if (l.tax != null && l.tax !== 'taxable' && l.tax !== 'exempt') return `${no}: 과세 구분이 올바르지 않습니다.`
   }
   const total = lineTotal(lines as StatementLine[])
   if (Math.round(total) !== Math.round(expectedTotal)) {
@@ -90,4 +97,5 @@ export const cleanLines = (lines: StatementLine[]): StatementLine[] => lines.map
   unit_price: Number(l.unit_price),
   amount: Number(l.amount),
   memo: l.memo ? String(l.memo).trim() || null : null,
+  tax: l.tax === 'exempt' ? 'exempt' : 'taxable',
 }))
