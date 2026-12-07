@@ -104,42 +104,91 @@ function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: I
   return { linked: same, kinds, kind_diff: !!vat && same === 0 && other !== 0, other_kind: other }
 }
 // 계산서 발행 기록마다 연결된 계산서 몫 (2026-12-03, D261202-019 — 선결제 2,100,000을 같은 구분 기록 3건(610,000 · 640,000 · 750,000)으로 나눠 발행)
-// 주문 · 구분별 연결 계산서 금액을 그 주문의 계산서 발행 기록들(취소 줄 뺀 주문별 금액)에 결제일 · 입력순으로 채워 나눈다.
-//   기록 구분과 같은 계산서 → 구분 모름 계산서 순으로 쓴다(구분 미기재 기록은 아무 구분이나). 다 나누고 남는 계산서는 그 구분 마지막 기록에 붙여 "기록과 다름"으로 드러낸다.
-async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[], amt: InvKindAmt): Promise<Map<string, number>> {
+// 주문에 연결된 계산서 줄(주문 ↔ 계산서)을 그 주문의 계산서 발행 기록들(취소 줄 뺀 주문별 금액)에 나눈다. 순서 (2026-12-08, D261202-028 · D261207-018 —
+// 한 계산서 353,000을 두 주문(30,000 + 323,000)에 걸쳐 발행했는데 30,000이 같은 주문의 더 이른 기록 몫으로 잡힘):
+//   ① 기록에 적은 계산서 승인번호와 같은 계산서 → ② 발행일이 기록의 발행일과 같은 계산서 → ③ 나머지는 결제일 · 입력순으로 채운다.
+//   어느 단계든 기록 구분과 같은 계산서(구분 모름 포함)만 쓴다(구분 미기재 기록은 아무 구분이나). 다 나누고 남는 계산서는 그 구분 마지막 기록에 붙여 "기록과 다름"으로 드러낸다.
+//   취소 계산서(마이너스 연결)는 같은 구분의 원 계산서 줄에서 먼저 뺀다(금액이 같은 줄 우선).
+async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   const ids = Array.from(new Set(orderIds))
   if (!ids.length) return out
   const links: { record_id: string; order_id: string; amount: number }[] = []
+  type IL = { order_id: string; tax_invoice_id: string; amount: number }
+  const invRaw: IL[] = []
   for (const ch of chunk(ids, 150)) {
-    const { data } = await admin.from('order_payment_record_orders').select('record_id, order_id, amount').in('order_id', ch)
-    links.push(...((data ?? []) as typeof links).map(l => ({ ...l, amount: Number(l.amount) })))
+    const [rl, il] = await Promise.all([
+      admin.from('order_payment_record_orders').select('record_id, order_id, amount').in('order_id', ch),
+      admin.from('erp_order_invoices').select('order_id, tax_invoice_id, amount').in('order_id', ch),
+    ])
+    links.push(...((rl.data ?? []) as typeof links).map(l => ({ ...l, amount: Number(l.amount) })))
+    invRaw.push(...((il.data ?? []) as IL[]).map(l => ({ ...l, amount: Number(l.amount ?? 0) })))
   }
-  const recInfo = new Map<string, { vat: RecVat | null; pay_date: string; created_at: string }>()
+  const recInfo = new Map<string, { vat: RecVat | null; pay_date: string; created_at: string; appr: string }>()
   for (const ch of chunk(Array.from(new Set(links.map(l => l.record_id))), 150)) {
-    let r = await admin.from('order_payment_records').select('id, vat_kind, pay_date, created_at').eq('method', 'invoice').in('id', ch)
-    if (r.error) r = await admin.from('order_payment_records').select('id, pay_date, created_at').eq('method', 'invoice').in('id', ch) as unknown as typeof r
-    for (const x of r.data ?? []) recInfo.set(x.id as string, { vat: ((x as { vat_kind?: RecVat | null }).vat_kind ?? null), pay_date: String(x.pay_date), created_at: String(x.created_at) })
+    let r = await admin.from('order_payment_records').select('id, vat_kind, pay_date, created_at, approval_number').eq('method', 'invoice').in('id', ch)
+    if (r.error) r = await admin.from('order_payment_records').select('id, pay_date, created_at, approval_number').eq('method', 'invoice').in('id', ch) as unknown as typeof r
+    for (const x of r.data ?? []) recInfo.set(x.id as string, {
+      vat: ((x as { vat_kind?: RecVat | null }).vat_kind ?? null), pay_date: String(x.pay_date).slice(0, 10), created_at: String(x.created_at),
+      appr: invoiceApprovalDigits((x as { approval_number?: string | null }).approval_number ?? null),
+    })
+  }
+  const invInfo = new Map<string, { kind: RecVat | 'unknown'; issue: string; appr: string }>()
+  for (const ch of chunk(Array.from(new Set(invRaw.map(l => l.tax_invoice_id))), 150)) {
+    const { data } = await admin.from('tax_invoices').select('id, tax_type, issue_date, approval_number').in('id', ch)
+    for (const t of data ?? []) invInfo.set(t.id as string, {
+      kind: t.tax_type === 'taxable' || t.tax_type === 'exempt' ? t.tax_type : 'unknown',
+      issue: String(t.issue_date ?? '').slice(0, 10), appr: invoiceApprovalDigits((t.approval_number as string | null) ?? null),
+    })
+  }
+  type Line = { left: number; kind: RecVat | 'unknown'; issue: string; appr: string }
+  const invByOrder = new Map<string, Line[]>()
+  for (const l of invRaw) {
+    const v = invInfo.get(l.tax_invoice_id) ?? { kind: 'unknown' as const, issue: '', appr: '' }
+    const a = invByOrder.get(l.order_id) ?? []; a.push({ left: l.amount, ...v }); invByOrder.set(l.order_id, a)
   }
   const net = await netRecordLinks(admin, links.filter(l => recInfo.has(l.record_id)))
   const byOrder = new Map<string, typeof net>()
   for (const l of net) { const a = byOrder.get(l.order_id) ?? []; a.push(l); byOrder.set(l.order_id, a) }
+  const fits = (vat: RecVat | null, k: RecVat | 'unknown') => !vat || k === 'unknown' || k === vat
   for (const [orderId, ls] of Array.from(byOrder)) {
-    const pool = new Map(amt.get(orderId) ?? [])
+    const lines = invByOrder.get(orderId) ?? []
+    // 취소 계산서(마이너스)는 같은 구분의 원 계산서 줄에서 뺀다 — 금액이 같은 줄부터
+    for (const neg of lines.filter(x => x.left < 0)) {
+      let rest = -neg.left
+      const cands = lines.filter(x => x.left > 0 && x.kind === neg.kind).sort((x, y) => Number(y.left === rest) - Number(x.left === rest))
+      for (const c of cands) { if (rest <= 0) break; const t = Math.min(c.left, rest); c.left -= t; rest -= t }
+      neg.left = -rest
+    }
     const order = ls.slice().sort((a, b) => {
       const x = recInfo.get(a.record_id)!, y = recInfo.get(b.record_id)!
       return x.pay_date.localeCompare(y.pay_date) || x.created_at.localeCompare(y.created_at)
     })
+    const need = new Map<string, number>()
+    for (const l of order) need.set(l.record_id, (need.get(l.record_id) ?? 0) + l.amount)
+    const give = (rid: string, x: Line) => {
+      const t = Math.min(need.get(rid) ?? 0, x.left); if (t <= 0) return
+      x.left -= t; need.set(rid, (need.get(rid) ?? 0) - t); out.set(rid, (out.get(rid) ?? 0) + t)
+    }
+    // ① 승인번호가 같은 계산서
+    for (const l of order) { const r = recInfo.get(l.record_id)!; if (r.appr.length === 24) for (const x of lines) if (x.left > 0 && x.appr === r.appr && fits(r.vat, x.kind)) give(l.record_id, x) }
+    // ② 발행일이 같은 계산서 (다른 기록이 승인번호로 적어 둔 계산서는 건드리지 않는다)
+    const pinned = new Set(order.map(l => recInfo.get(l.record_id)!.appr).filter(a => a.length === 24))
+    for (const l of order) { const r = recInfo.get(l.record_id)!; for (const x of lines) if (x.left > 0 && x.issue && x.issue === r.pay_date && fits(r.vat, x.kind) && !(pinned.has(x.appr) && x.appr !== r.appr)) give(l.record_id, x) }
+    // ③ 나머지 — 구분별로 모아 결제일 · 입력순으로
+    const pool = new Map<RecVat | 'unknown', number>()
+    for (const x of lines) if (x.left !== 0) pool.set(x.kind, (pool.get(x.kind) ?? 0) + x.left)
     const lastOfKind = new Map<string, string>()
     for (const l of order) {
       const vat = recInfo.get(l.record_id)!.vat
       const keys: (RecVat | 'unknown')[] = vat ? [vat, 'unknown'] : ['taxable', 'exempt', 'unknown']
-      let need = l.amount, got = 0
+      let n = need.get(l.record_id) ?? 0, got = 0
       for (const k of keys) {
         const have = pool.get(k) ?? 0
-        const take = Math.min(have, need); if (take <= 0) continue
-        pool.set(k, have - take); need -= take; got += take
+        const take = Math.min(have, n); if (take <= 0) continue
+        pool.set(k, have - take); n -= take; got += take
       }
+      need.set(l.record_id, n)
       out.set(l.record_id, (out.get(l.record_id) ?? 0) + got)
       lastOfKind.set(vat ?? 'any', l.record_id)
     }
@@ -869,7 +918,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
   const invOrderIds = Array.from(new Set(recs.filter(r => r.method === 'invoice').flatMap(r => r.orders.map(o => o.order_id))))
 
   const invKindAmt = await loadInvoiceKindAmounts(admin, invOrderIds)
-  const invShare = await loadRecordInvoiceShare(admin, invOrderIds, invKindAmt)
+  const invShare = await loadRecordInvoiceShare(admin, invOrderIds)
   const byApproval = await loadInvoicesByApproval(admin, recs.filter(r => r.method === 'invoice' && r.approval_number))
 
   const staffOf = await loadVendorStaff(admin, vendorIds)
