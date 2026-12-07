@@ -514,7 +514,7 @@ export default function MatchTab() {
                                       <button onClick={() => linkByApproval(r)} disabled={busyId === r.id} className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">연결</button>
                                     )}
                                   </div>
-                                  <div className="text-xs text-slate-600">{v.counterparty ?? ''}{(v.remaining ?? 0) <= 0 && ' · 이미 다른 주문에 모두 연결됨'}</div>
+                                  <div className="text-xs text-slate-600">{v.counterparty ?? ''}{(v.remaining ?? 0) <= 0 && ((v.linked_here ?? 0) >= (v.total ?? 0) ? ' · 이 기록의 주문에 모두 연결됨' : (v.linked_here ?? 0) > 0 ? ` · 이 기록의 주문에 ${won(v.linked_here ?? 0)}원, 나머지는 다른 주문에 연결됨` : ' · 이미 다른 주문에 모두 연결됨')}</div>
                                   {v.problem && <div className="text-xs text-red-700 font-semibold">{v.problem} — 연결하지 않습니다</div>}
                                 </div>
                               )
