@@ -5,6 +5,7 @@ import type { ErpPayableRow, ErpOrderItem } from '@/types/erp'
 import SearchableSelect from '@/components/ui/SearchableSelect'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 interface Vendor { id: string; name: string }
 
 const won = (n: number | null | undefined) => `${(n ?? 0).toLocaleString('ko-KR')}원`
@@ -21,6 +22,7 @@ const thisMonth = () => {
 }
 
 export default function ErpPayablesPage() {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const [rows, setRows]         = useState<ErpPayableRow[]>([])
   const [vendors, setVendors]   = useState<Vendor[]>([])
   const [loading, setLoading]   = useState(true)
@@ -79,10 +81,9 @@ export default function ErpPayablesPage() {
   }
 
   const handlePay = async (row: ErpPayableRow) => {
-    const input = window.prompt(
-      `[결제완료 처리] ${row.erp_name} / ${row.settlement_month}\n실제 결제액을 입력하세요. (품목 합계: ${won(row.purchase_total)})\n품목 합계와 다르면 차액이 표시됩니다.`,
-      String(row.purchase_total),
-    )
+    const input = await askDlg.ask({ title: '결제완료 처리', label: '실제 결제액', type: 'number', required: true, defaultValue: String(row.purchase_total), confirmLabel: '결제완료',
+      desc: `${row.erp_name} / ${row.settlement_month}\n품목 합계 ${won(row.purchase_total)} — 다르게 넣으면 차액이 표시됩니다.`,
+      validate: v => { const n = Number(v.replace(/,/g, '')); return Number.isFinite(n) && n >= 0 ? null : '금액이 올바르지 않습니다.' } })
     if (input === null) return
     const paidAmount = Math.round(Number(input.replace(/,/g, '')))
     if (!Number.isFinite(paidAmount) || paidAmount < 0) { showMsg('금액이 올바르지 않습니다.'); return }
@@ -127,10 +128,8 @@ export default function ErpPayablesPage() {
   }
 
   const handleMoveItem = async (item: ErpOrderItem) => {
-    const target = window.prompt(
-      `[정산월 이월] ${item.item_name}\n이동할 정산월을 입력하세요. (YYYY-MM)`,
-      monthAdd(item.settlement_month ?? thisMonth(), 1),
-    )
+    const target = await askDlg.ask({ title: '정산월 이월', desc: item.item_name ?? undefined, label: '이동할 정산월', type: 'month', required: true,
+      defaultValue: monthAdd(item.settlement_month ?? thisMonth(), 1), confirmLabel: '이월' })
     if (target === null) return
     if (!/^\d{4}-\d{2}$/.test(target)) { showMsg('YYYY-MM 형식으로 입력해주세요.'); return }
     const res = await fetch('/api/erp-settlements', {
@@ -145,7 +144,8 @@ export default function ErpPayablesPage() {
   }
 
   const handleDeposit = async (row: ErpPayableRow) => {
-    const input = window.prompt(`[선입금 등록] ${row.erp_name}\n매입처에 선입금한 금액을 입력하세요.`, '')
+    const input = await askDlg.ask({ title: '선입금 등록', desc: `${row.erp_name}\n매입처에 미리 보낸 금액을 넣습니다.`, label: '선입금 금액', type: 'number', required: true, confirmLabel: '등록',
+      validate: v => { const n = Number(v.replace(/,/g, '')); return Number.isFinite(n) && n > 0 ? null : '금액이 올바르지 않습니다.' } })
     if (input === null) return
     const amount = Math.round(Number(input.replace(/,/g, '')))
     if (!Number.isFinite(amount) || amount <= 0) { showMsg('금액이 올바르지 않습니다.'); return }
@@ -390,6 +390,7 @@ export default function ErpPayablesPage() {
           </table>
         </div>
       )}
+      {askDlg.node}
     </div>
   )
 }

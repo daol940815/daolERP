@@ -5,6 +5,7 @@ import { GRANT_KIND_LABEL, GRANT_SOURCE_LABEL, type GrantKind } from '@/lib/leav
 import { fetchBalance, fmt, type BalanceRes } from './balance-types'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 // 연차 내역 › 연차 관리 › 부여 내역 — 기본 · 보상 · 이월 · 조정 원장. 엑셀 오른쪽 "보상 일일 연차 · 이월 보상" 표를 대신한다.
 // 잘못 넣은 부여는 지우지 않고 "취소"로 남긴다(누가 · 언제 · 왜).
 const KIND_TONE: Record<GrantKind, string> = {
@@ -15,6 +16,7 @@ const KINDS: GrantKind[] = ['comp', 'adjust', 'base', 'carry']
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
 
 export default function GrantsTab() {
+  const askDlg = useAskDialog()   // 브라우저 기본 입력 창 대신 화면 안의 창 (2026-12-07)
   const [year, setYear] = useState(() => Number(today().slice(0, 4)))
   const [data, setData] = useState<BalanceRes | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -49,9 +51,8 @@ export default function GrantsTab() {
     }
   }
   const cancel = async (id: string, label: string) => {
-    const note = window.prompt(`${label}\n이 부여를 취소합니다(기록은 남습니다). 취소 사유를 입력하세요 (필수):`)
+    const note = await askDlg.ask({ title: '연차 부여 취소', desc: `${label}\n이 부여를 취소합니다. 기록은 남습니다.`, label: '취소 사유', required: true, multiline: true, danger: true, confirmLabel: '부여 취소' })
     if (note === null) return
-    if (!note.trim()) { flash('취소 사유를 입력해야 합니다.'); return }
     if (await post({ action: 'grant_cancel', id, note: note.trim() })) { flash('취소했습니다.'); load() }
   }
 
@@ -158,6 +159,7 @@ export default function GrantsTab() {
           </tbody>
         </table>
       </div>
+      {askDlg.node}
     </div>
   )
 }
