@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 
 // 내 화면 설정 (글자 크기 · 색 테마, 113) — 본인만. API_OWNERS: /api/me → my(전원)
 //  GET   → { prefs, ready }   (ready=false 면 113 미적용 — 이 브라우저에만 저장됨)
-//  PATCH { fontScale?, theme? } → 저장 + 쿠키 사본 갱신
+//  PATCH { fontScale?, theme?, grid? } → 저장 + 쿠키 사본 갱신 (grid = 입력 표 색감, 2026-12-07 — 같은 ui_prefs JSON 안이라 마이그레이션 없음)
 const isMissing = (m: string) => /ui_prefs/i.test(m)
 
 export async function GET() {
