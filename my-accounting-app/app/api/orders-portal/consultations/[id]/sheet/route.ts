@@ -5,7 +5,7 @@ import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { isOrderAssignee } from '@/lib/order-request'
 import { decryptPayment, maskPayment } from '@/lib/payment-crypto'
-import { cardBrief, cardLine, revealCard } from '@/lib/customer-cards'
+import { cardBrief, cardLine } from '@/lib/customer-cards'
 import { loadBillingFamily } from '@/lib/billing'
 import { findRoster } from '@/lib/delivery-roster-server'
 import { normalizeSeason } from '@/lib/order-season'
@@ -55,30 +55,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   // 결제정보 — ERP 열람 규칙: 본인 작성분 또는 결제정보 열람 권한자만 복호화, 평문은 ?payment=plain + 권한
   const isOwner = !!me.employeeId && c.employee_id === me.employeeId
   const canPayment = isOwner || !!me.canViewPaymentInfo
-  const wantPlain = new URL(req.url).searchParams.get('payment') === 'plain'
-  const paymentPlain = wantPlain && canPayment
+  // 2026-12-07 사용자 결정: 출력 양식에는 카드번호 · 결제정보를 항상 가려서 넣는다(파일로 시스템 밖에 나가므로 평문 옵션 폐지 — ?payment=plain 은 무시)
   let payment: string | null = null
   if (c.payment_info_enc) {
     if (!canPayment) payment = '(저장됨 — 열람 권한 없음)'
     else {
       const plain = decryptPayment(String(c.payment_info_enc))
-      payment = plain === null ? '(복호화 실패)' : paymentPlain ? plain : maskPayment(plain)
+      payment = plain === null ? '(복호화 실패)' : maskPayment(plain)
     }
   }
 
-  // 결제 카드(122): 매출처 · 고객에 저장된 카드. 기본은 가려진 번호(번호 비공개 계정은 이름만),
-  // '평문 포함'은 카드 정보 보기가 전체인 계정만 — 전체 번호 · 유효기간을 넣고 열람 기록을 남긴다.
-  let cardPlain = false
+  // 결제 카드(122): 가려진 번호(번호 비공개 계정은 이름만)
+  const paymentPlain = false
   if (c.card_id) {
     const brief = await cardBrief(admin, String(c.card_id), me.cardView)
-    if (brief) {
-      let line = cardLine(brief)
-      if (wantPlain && me.cardView === 'full' && brief.has_number) {
-        const full = await revealCard(admin, brief.id, { id: me.employeeId, name: me.employeeName }, 'consult-sheet')
-        if (!('error' in full) && full.number) { line = `${brief.owner === 'contact' && brief.owner_name ? `${brief.owner_name} ` : ''}${brief.name} ${full.number}${full.expiry ? ` (유효기간 ${full.expiry})` : ''}`; cardPlain = true }
-      }
-      payment = [line, payment].filter(Boolean).join(' / ')
-    }
+    if (brief) payment = [cardLine(brief), payment].filter(Boolean).join(' / ')
   }
 
   // 이름들: 작성자 · 주문 진행 담당 · 종결자 · 상담자(= 고객의 다올 담당, 112)
@@ -152,7 +143,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ship: hasShip ? {
       ship_name: s(c.ship_name), ship_phone: s(c.ship_phone), ship_zip: s(c.ship_zip), ship_addr1: s(c.ship_addr1), ship_addr2: s(c.ship_addr2),
     } : null,
-    payment, payment_plain: paymentPlain || cardPlain,
+    payment, payment_plain: paymentPlain,
     invoice_email: s(c.invoice_email), fax: s(c.fax), biz_number: s(c.biz_number), ceo_name: s(c.ceo_name),
     prepay: items.some(it => s(it.item_name) === '선결제'),
     memo: s(c.memo),

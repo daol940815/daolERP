@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   const from = body.from === 'order' ? 'order' : body.from === 'payrecord' ? 'payrecord' : 'consult'
   const r = await registerCard(createAdminClient(), {
     owner, owner_id: str('owner_id'), number: str('number'), expiry: str('expiry'), label: str('label') || null,
-    from, confirm_luhn: body.confirm_luhn === true, allow_dup: body.allow_dup === true,
+    from, confirm_luhn: body.confirm_luhn === true, allow_dup: body.allow_dup === true, consent: body.consent === true,
   }, { id: me.employeeId, name: me.employeeName })
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   if ('confirm' in r) return NextResponse.json(r, { status: 409 })

@@ -76,7 +76,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const payment = ''   // 결제정보 자유 입력은 없앴다(2026-12-04 — 카드는 매출처 · 고객에 저장하고 골라 쓴다). 빈 값 = 이전에 적어 둔 것은 그대로 둔다
   const [paymentMasked, setPaymentMasked] = useState<string | null>(null)
   const [paymentLocked, setPaymentLocked] = useState(false)   // 저장돼 있으나 열람 권한 없음 ((b) 정책)
-  const [sheetPlain, setSheetPlain] = useState(false)         // 출력용 엑셀에 결제정보 평문 포함 (열람 권한자만, 2026-11-16)
   const [isParttime, setIsParttime] = useState(false)         // 아르바이트 — 인라인 등록 버튼 숨김
   const [paymentRevealed, setPaymentRevealed] = useState<string | null>(null)
   const [senderName, setSenderName] = useState('')
@@ -832,12 +831,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {/* 출력용 엑셀 (2026-11-16 사용자 승인 — 시안 docs/mockups/상담일지_출력양식_시안.html): 저장된 상담만 */}
           {isEdit && !deleted && (
             <>
-              {((paymentMasked && !paymentLocked) || (cardId && cardDefaults?.view === 'full')) && (
-                <label className="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap" title="결제정보 열람 권한자 · 카드 정보 보기가 전체인 계정만 — 켜고 받으면 카드번호 전체 · 유효기간이 들어가고 누가 받았는지 기록됩니다">
-                  <input type="checkbox" checked={sheetPlain} onChange={e => setSheetPlain(e.target.checked)} /> 결제정보 평문 포함
-                </label>
-              )}
-              <a href={`/api/orders-portal/consultations/${consultId}/sheet${sheetPlain ? '?payment=plain' : ''}`}
+              <a href={`/api/orders-portal/consultations/${consultId}/sheet`}
                 className={btnCls('primary', 'md', 'whitespace-nowrap')}
                 title="실무 양식 엑셀(A4 가로) — 인쇄하면 상담자용 · 발주자용 2장이 함께 나옵니다">출력용 다운로드</a>
             </>

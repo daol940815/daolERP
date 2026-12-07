@@ -32,7 +32,7 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
   from: 'consult' | 'order' | 'payrecord'
   disabled?: boolean
   onPicked?: (card: FormCard | null) => void      // 지금 선택된 카드(목록을 불러온 뒤 · 선택이 바뀔 때) — 뒤 4자리 자동 입력 등에 쓴다
-  allowReveal?: boolean                           // 수기결제용 "번호 보기" 버튼(보기 단계가 전체인 계정에만 보인다)
+  allowReveal?: boolean                           // 수기결제용 "번호 보기" 버튼 — 결제 기록에서 결제 방식이 수기일 때만 켠다(보기 단계가 전체인 계정에만 보인다, 30초 · 열람 기록)
   onDefaults?: (d: CardDefaults & { vendorId: string | null; contactId: string | null }) => void
   className?: string
 }) {

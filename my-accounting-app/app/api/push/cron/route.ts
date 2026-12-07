@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { purgeStaleDrafts } from '@/lib/attachments-server'
+import { purgeStaleCards } from '@/lib/customer-cards'
 import { createAdminClient } from '@/lib/supabase-server'
 import { OPEN_STATUSES, ASG_TRACKED, fmtDue, type WrStatus, type WrAsgStatus } from '@/lib/work-requests'
 import { prefOn, type PushPrefs } from '@/lib/push'
@@ -89,7 +90,9 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient()
   // 첨부(1200): 하루가 지나도 저장되지 않은 임시 업로드(작성하다 취소한 것) 정리 — 알림 설정과 무관하게 먼저
   const draftPurge = await purgeStaleDrafts(admin).catch(() => ({ removed: 0 }))
-  if (!pushConfigured()) return NextResponse.json({ ok: false, reason: 'VAPID 키 미설정', draft_purge: draftPurge })
+  // 고객 카드(1315): 유효기간이 지났거나 마지막 사용 후 1년이 지난 카드의 전체 번호 · 유효기간 파기(가려진 번호는 남김)
+  const cardPurge = await purgeStaleCards(admin).catch(e => ({ skipped: e instanceof Error ? e.message : 'error' }))
+  if (!pushConfigured()) return NextResponse.json({ ok: false, reason: 'VAPID 키 미설정', draft_purge: draftPurge, card_purge: cardPurge })
 
   const orderReminders = await remindOrderRequests(admin).catch(() => ({ consults: 0, sent: 0 }))
   const replyReminders = await remindReplyWaiting(admin).catch(() => ({ orders: 0, sent: 0 }))

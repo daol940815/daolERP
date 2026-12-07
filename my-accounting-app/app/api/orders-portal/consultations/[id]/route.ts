@@ -78,7 +78,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (plain === null) paymentMasked = '(복호화 실패 — 암호화 키 확인 필요)'
     else {
       paymentMasked = maskPayment(plain)
-      if (reveal) payment = plain
+      if (reveal) {
+        // 옛 결제정보(자유 입력) 열람도 기록을 남긴다(1315, 2026-12-07). 기록을 남기지 못하면 보여 주지 않는다 — 1315 미적용(칸 없음)일 때만 예외
+        const { error: lErr } = await createAdminClient().from('customer_card_views').insert({ consultation_id: params.id, employee_id: me.employeeId, employee_name: me.employeeName, screen: 'consult-legacy' })
+        if (lErr && !/consultation_id|card_id|null value/i.test(lErr.message)) return NextResponse.json({ error: `열람 기록을 남기지 못해 결제정보를 보여 드리지 않습니다: ${lErr.message}` }, { status: 400 })
+        payment = plain
+      }
     }
   }
 

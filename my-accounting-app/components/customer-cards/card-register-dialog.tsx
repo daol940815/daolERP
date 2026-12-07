@@ -9,11 +9,12 @@ import { Modal } from '@/components/ui/modal'
 //  - 서버가 묻는 확인 두 가지(검증 숫자 불일치 · 다른 곳에 같은 번호)는 창으로 한 번 더 받는다.
 //  - 보안코드(CVC)는 입력 칸이 없다 — 저장하지 않는다.
 
-export interface RegisterDone { id: string; owner: 'vendor' | 'contact'; reused: boolean; filled: boolean; auto_link: boolean }
+export interface RegisterDone { id: string; owner: 'vendor' | 'contact'; reused: boolean; filled: boolean; auto_link: boolean; masked_only?: boolean }
 export const fmtCardNumber = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 16); return d.length === 15 ? `${d.slice(0, 4)}-${d.slice(4, 10)}-${d.slice(10)}` : (d.match(/.{1,4}/g) ?? []).join('-') }
 export const fmtCardExpiry = (v: string) => { const d = v.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d }
 export const registerDoneText = (r: RegisterDone) =>
-  r.reused ? '이미 등록된 카드입니다 — 유효기간 · 별명을 고쳤습니다.'
+  r.masked_only && !r.reused ? '가려진 번호(앞 6 · 뒤 4)만 저장했습니다 — 보관 동의를 받지 않아 전체 번호 · 유효기간은 저장하지 않았습니다.'
+  : r.reused ? '이미 등록된 카드입니다 — 유효기간 · 별명을 고쳤습니다.'
   : r.filled ? '가려진 번호만 있던 카드에 전체 번호를 채웠습니다.'
   : r.owner === 'vendor' && !r.auto_link ? '등록했습니다. 같은 번호가 다른 매출처에도 있어 이 카드의 카드매출은 자동으로 연결하지 않습니다(사람이 고릅니다).'
   : '카드를 등록했습니다.'
@@ -32,6 +33,7 @@ export default function CardRegisterDialog({ endpoint, from, vendor, contacts, p
   const [number, setNumber] = useState('')
   const [expiry, setExpiry] = useState('')
   const [label, setLabel] = useState('')
+  const [consent, setConsent] = useState(false)   // 고객에게 보관 안내 · 동의를 받음(1315) — 아니면 가려진 번호만 저장
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -41,7 +43,7 @@ export default function CardRegisterDialog({ endpoint, from, vendor, contacts, p
     if (!ownerId) { setErr(owner === 'contact' ? '고객을 골라 주세요.' : '지점을 알 수 없습니다.'); return }
     setBusy(true); setErr(null)
     const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'register', owner, owner_id: ownerId, number, expiry, label, from, ...flags }) })
+      body: JSON.stringify({ action: 'register', owner, owner_id: ownerId, number, expiry, label, from, consent, ...flags }) })
     const json = await res.json().catch(() => ({})) as Record<string, unknown>
     setBusy(false)
     if (res.status === 409 && json.confirm) {
@@ -49,7 +51,7 @@ export default function CardRegisterDialog({ endpoint, from, vendor, contacts, p
       return submit({ ...flags, ...(json.confirm === 'dup' ? { allow_dup: true } : { confirm_luhn: true }) })
     }
     if (!res.ok) { setErr(String(json.error ?? '등록 실패')); return }
-    onDone({ id: String(json.id), owner, reused: json.reused === true, filled: json.filled === true, auto_link: json.auto_link === true })
+    onDone({ id: String(json.id), owner, reused: json.reused === true, filled: json.filled === true, auto_link: json.auto_link === true, masked_only: json.masked_only === true })
   }
 
   return (
@@ -87,8 +89,15 @@ export default function CardRegisterDialog({ endpoint, from, vendor, contacts, p
         <Field label="별명" hint="드롭다운에 보이는 이름 — 비워 두면 '지점 카드' · '개인 카드'">
           <Input value={label} placeholder="예: 지점 공용, 명절 선물용" onChange={e => setLabel(e.target.value)} />
         </Field>
+        <label className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${consent ? 'border-slate-900 bg-slate-50' : 'border-slate-300'}`}>
+          <input type="checkbox" className="mt-0.5" checked={consent} onChange={e => setConsent(e.target.checked)} />
+          <span>
+            <b className="text-slate-900">고객에게 카드정보 보관을 안내하고 동의를 받았습니다</b>
+            <span className="block text-xs text-slate-600">체크하면 전체 번호 · 유효기간을 암호화해 보관합니다(다음 수기결제 때 다시 볼 수 있음 — 유효기간이 지나거나 마지막 사용 후 1년이 지나면 자동 파기). 체크하지 않으면 가려진 번호(앞 6 · 뒤 4)만 저장합니다.</span>
+          </span>
+        </label>
         {err && <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{err}</div>}
-        <div className="text-xs text-slate-500">번호와 유효기간은 암호화해 저장합니다. 카드 뒷면 보안코드(CVC)는 저장하지 않습니다 — 입력 칸이 없습니다.</div>
+        <div className="text-xs text-slate-500">입력하는 동안만 번호가 보이고, 등록하면 바로 가려집니다. 카드 뒷면 보안코드(CVC)는 저장하지 않습니다 — 입력 칸이 없습니다.</div>
       </div>
     </Modal>
   )
