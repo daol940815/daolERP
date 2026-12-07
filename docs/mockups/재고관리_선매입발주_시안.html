@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 선매입 발주 · 선매입 재고 사용</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1360px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .ask { background: #eff6ff; border-color: #93c5fd; color: #1e3a8a; }
+  h2 { font-size: 15px; font-weight: 700; margin: 26px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 190px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side .new { font-size: 9.5px; background: #dcfce7; color: #15803d; border-radius: 999px; padding: 0 5px; margin-left: 3px; font-weight: 700; }
+  .main { padding: 16px 18px; overflow-x: auto; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12px; color: #64748b; margin: 3px 0 10px; line-height: 1.6; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #e2e8f0; margin-bottom: 12px; }
+  .tab { padding: 7px 14px; font-size: 12.5px; color: #64748b; border-bottom: 2px solid transparent; }
+  .tab.on { color: #0f172a; font-weight: 700; border-color: #0f172a; }
+  .tab .cnt { font-size: 9.5px; background: #f59e0b; color: #fff; border-radius: 999px; padding: 0 5px; margin-left: 3px; font-weight: 700; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi.on { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+  .kpi .l { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi .h { font-size: 10.5px; color: #94a3b8; }
+  .kpi.amb .v { color: #b45309; } .kpi.red .v { color: #dc2626; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; color: #475569; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .inp { border: 1px solid #cbd5e1; border-radius: 7px; padding: 4px 9px; font-size: 12px; color: #0f172a; background: #fff; display: inline-block; }
+  .inp.lock { background: #f1f5f9; color: #94a3b8; }
+  .inp.hi { border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+  .btn { display: inline-block; border: 1px solid #cbd5e1; border-radius: 7px; padding: 5px 11px; font-size: 11.5px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.s { padding: 2px 8px; font-size: 10.5px; }
+  .right { margin-left: auto; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  th { font-size: 10.5px; color: #64748b; font-weight: 600; padding: 6px 7px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; text-align: right; white-space: nowrap; }
+  th.l, td.l { text-align: left; }
+  th.c, td.c { text-align: center; }
+  td { padding: 6px 7px; border-bottom: 1px solid #f1f5f9; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tfoot td { background: #f8fafc; font-weight: 700; border-top: 2px solid #e2e8f0; }
+  .muted { color: #94a3b8; font-size: 11px; }
+  .bold { font-weight: 700; }
+  .link { color: #1d4ed8; text-decoration: underline; text-underline-offset: 2px; }
+  .neg { color: #dc2626; font-weight: 700; }
+  .pos { color: #15803d; font-weight: 700; }
+  .warn { color: #b45309; }
+  .tag { display: inline-block; font-size: 10px; border-radius: 999px; padding: 1px 7px; font-weight: 700; }
+  .t-in { background: #ecfdf5; color: #047857; }
+  .t-out { background: #eff6ff; color: #1d4ed8; }
+  .t-adj { background: #fefce8; color: #a16207; }
+  .t-gray { background: #f1f5f9; color: #64748b; }
+  .t-red { background: #fee2e2; color: #b91c1c; }
+  .t-amb { background: #fef3c7; color: #92400e; }
+  .t-vio { background: #f5f3ff; color: #6d28d9; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; }
+  .card h3 { font-size: 13.5px; font-weight: 700; margin-bottom: 8px; }
+  .card h3 small { font-weight: 500; color: #64748b; font-size: 11.5px; margin-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { border: 1px solid #e2e8f0; border-radius: 9px; padding: 10px 12px; margin-top: 8px; font-size: 12px; line-height: 1.8; }
+  .suggest { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 9px; padding: 9px 12px; font-size: 12px; color: #1e3a8a; line-height: 1.7; margin: 6px 0; }
+  .block { border: 1px solid #fca5a5; background: #fef2f2; border-radius: 9px; padding: 9px 12px; font-size: 12px; color: #991b1b; line-height: 1.7; margin: 6px 0; }
+  .sel { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; font-size: 11px; }
+  .sel span { padding: 3px 8px; color: #64748b; border-right: 1px solid #e2e8f0; }
+  .sel span:last-child { border-right: 0; }
+  .sel span.on { background: #0f172a; color: #fff; font-weight: 700; }
+  .sel span.on.in { background: #047857; }
+  .sel span.on.out { background: #1d4ed8; }
+  tr.sub-row td { background: #f8fafc; font-size: 11px; color: #475569; }
+  ul.ul { margin: 4px 0 0 18px; font-size: 12px; line-height: 1.85; color: #334155; }
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .flow .card { padding: 12px 14px; }
+  .flow .n { display: inline-block; width: 20px; height: 20px; border-radius: 999px; background: #0f172a; color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 20px; margin-right: 6px; }
+</style>
+<style>
+  .flow { display:grid; grid-template-columns: repeat(3,1fr); gap:10px; margin-bottom:6px; }
+  .fcard { background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:11px 13px; line-height:1.7; font-size:12px; }
+  .fcard b.n { display:inline-block; width:20px; height:20px; border-radius:999px; background:#0f172a; color:#fff; text-align:center; font-size:11px; line-height:20px; margin-right:6px; }
+  .modal { background:#fff; border:1px solid #94a3b8; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.18); padding:16px 18px; max-width:760px; }
+  .modal h3 { font-size:14px; font-weight:700; margin-bottom:4px; }
+  .row2 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin:10px 0; }
+  .lab { font-size:11px; color:#475569; font-weight:600; margin-bottom:3px; }
+  .box { border:1px dashed #94a3b8; border-radius:8px; padding:8px 11px; background:#f8fafc; font-size:12px; line-height:1.7; }
+  .tag.t-doc { background:#f5f3ff; color:#6d28d9; }
+  .tag.t-wait { background:#fef3c7; color:#92400e; }
+  .tag.t-done { background:#dcfce7; color:#166534; }
+  .tag.t-gray { background:#f1f5f9; color:#475569; }
+  .hl { background:#fffbeb; }
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  ul.dots { padding-left:18px; line-height:1.8; font-size:12px; }
+</style>
+</head>
+<body><div class="wrap">
+
+<h1>시안 — 선매입 발주 · 선매입 재고 사용 (2026-12-07)</h1>
+<p class="sub">2026-11-23 시안(재고관리_선매입_시안.html)의 <b>입력 방식만</b> 바꾼 안입니다. 재고 원가(선입선출) · 확인 필요 · 월별 손익 재고 증감은 그대로입니다. 상품명 · 수량 · 금액은 모두 예시입니다.</p>
+
+<div class="note">
+<b>2026-12-07 사용자 결정</b> — ① 선매입은 매출처 '다올커머스' 주문으로 넣지 않는다 → 재고 관리 › 선매입 재고에서 <b>선매입 발주</b>
+② 고객 주문은 주문 상세 발주 칸에서 <b>선매입 재고 사용</b>으로 재고에서 차감 ③ 초과 발주분(고객 30 + 추가 20 = 50)은 <b>전부 사무실로</b> 들어온다
+④ 저장은 "화면은 분리, 저장은 내부 '재고 매입' 문서"(발주서 · 미지급금 · 매입처 대사 그대로) ⑤ 주문 입력의 재고 칸은 "선매입 입고"를 빼고 "재고 출고" + 재고 있음 안내만 남긴다.
+</div>
+<div class="note ask">
+<b>이 시안에서 확인 부탁드리는 것 3가지</b> — 답이 없으면 각 항목의 "시안 기준"으로 구현합니다.<br>
+A. <b>입고 확인</b>: 시안 기준 = 발주일부터 재고로 잡힘(지금과 같음). 물건이 도착했을 때 "입고 확인"을 눌러야 재고로 잡히게 할까요? (그러면 도착 전에는 재고 사용이 막힘)<br>
+B. <b>도착 전 재고 사용</b>: 시안 기준 = 허용. 아래 ③ "선매입으로 발주"처럼 발주와 동시에 고객 주문분을 재고에서 쓰는 흐름이 있어서입니다. 사무실에 물건이 오면 고객에게 발송.<br>
+C. <b>문서 번호</b>: 시안 기준 = <b>S</b>261207-001 (주문번호 D와 구분). 다른 표기를 원하시면 알려 주세요.
+</div>
+
+<h2>흐름 한눈에 <small>선매입 50개를 사서 고객 주문 30개에 쓰는 경우</small></h2>
+<div class="flow">
+  <div class="fcard"><b class="n">1</b><b>선매입 발주</b> — 재고 관리 › 선매입 재고 › [선매입 발주]<br>
+    매입처 · 품목 · 수량 50 · 매입가 입력. 매출처 · 담당자 없음, 배송지 = 사무실 자동.<br>
+    저장 = 선매입 문서 <b>S261207-001</b> → 발주서 작성 · 발송(지금 발주서 화면 그대로)<br>
+    <span class="muted">매입합계 = 매입처에 줄 돈 → 미지급금 · 대사 그대로 · 재고 50개 쌓임</span></div>
+  <div class="fcard"><b class="n">2</b><b>고객 주문 입력</b> — 신규 주문(지금과 같음)<br>
+    품번을 고르면 "선매입 재고 50개 있습니다" 안내 → [재고 출고로 바꾸기] 또는 그냥 저장.<br>
+    <span class="muted">입력 때 놓쳐도 3번 발주 칸에서 다시 잡힙니다.</span></div>
+  <div class="fcard"><b class="n">3</b><b>선매입 재고 사용</b> — 주문 상세 › 발주 칸<br>
+    그 줄의 [선매입 재고 사용] → 30개 → 발주 대상에서 빠지고 매입가 0, 재고 원가 = 먼저 들어온 입고분 단가 × 30.<br>
+    <span class="muted">재고가 20개뿐이면 20개는 재고 사용 · 10개는 발주로 줄을 나눔.</span></div>
+</div>
+
+<h2>① 재고 관리 › 선매입 재고 탭 <small>위쪽 [선매입 발주] 버튼 + 선매입 문서 목록이 새로 생김</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div>
+    <div class="g">주문 · 발주</div>
+    <a>상담일지</a><a>주문내역</a><a>신규 주문</a><a>발주서</a><a>품목 관리</a><a class="on">재고 관리</a>
+  </div>
+  <div class="main">
+    <div class="bar"><h1>재고 관리</h1><span class="right"></span><span class="btn">실사 입력</span><span class="btn p">+ 선매입 발주</span></div>
+    <p class="sub">사무실에 있는 물건의 입고 · 출고 · 실사. 선매입은 여기서 발주하고, 고객 주문에서는 주문 상세 발주 칸의 "선매입 재고 사용"으로 꺼내 씁니다.</p>
+    <div class="tabs"><span class="tab on">선매입 재고</span><span class="tab">샘플 재고</span><span class="tab">확인 필요 <span class="cnt">2</span></span></div>
+    <div class="kpis">
+      <div class="kpi on"><div class="l">재고 있는 품목</div><div class="v">6</div><div class="h">전체 9</div></div>
+      <div class="kpi"><div class="l">재고 금액</div><div class="v">7,922,000</div><div class="h">남은 입고분 × 단가</div></div>
+      <div class="kpi"><div class="l">12월 선매입 발주</div><div class="v">3,890,000</div><div class="h">4건</div></div>
+      <div class="kpi amb"><div class="l">발주서 안 나감</div><div class="v">1</div><div class="h">선매입 문서 중</div></div>
+      <div class="kpi"><div class="l">오래된 재고</div><div class="v">2</div><div class="h">90일 넘게</div></div>
+    </div>
+    <div class="bar"><span class="chip on">품목별 재고</span><span class="chip">선매입 문서</span><span class="muted">← 보기 전환 (품목별 재고 표는 지금 화면 그대로)</span></div>
+
+    <table>
+      <thead><tr><th class="l">선매입 문서</th><th class="l">발주일</th><th class="l">매입처</th><th class="l">품목</th><th>수량</th><th>매입합계</th><th>남은 재고</th><th class="l">발주서</th><th class="l">입력</th></tr></thead>
+      <tbody>
+        <tr class="hl"><td class="l"><span class="link">S261207-001</span></td><td class="l">12/07</td><td class="l">○○헬스</td><td class="l">[예시] 프리미엄 홍삼 스틱 30포</td><td>50</td><td>1,175,000</td><td>20</td><td class="l"><span class="tag t-done">발송 12/07</span></td><td class="l">김주연</td></tr>
+        <tr><td class="l"><span class="link">S261205-002</span></td><td class="l">12/05</td><td class="l">○○리빙</td><td class="l">[예시] 텀블러 500ml 외 1</td><td>80</td><td>1,520,000</td><td>80</td><td class="l"><span class="tag t-wait">작성 전</span> <span class="btn s">발주서 작성</span></td><td class="l">김보현</td></tr>
+        <tr><td class="l"><span class="link">S261203-001</span></td><td class="l">12/03</td><td class="l">○○코스메틱</td><td class="l">[예시] 핸드크림 3종 세트</td><td>60</td><td>900,000</td><td>0</td><td class="l"><span class="tag t-done">발송 12/03</span></td><td class="l">김주연</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:6px">선매입 문서는 주문내역 · 결제 확인 · 매출처 분석 · 주문 건수에 나오지 않습니다. 문서를 누르면 선매입 문서 상세(품목 · 발주서 · 이 문서에서 나간 재고 사용 내역).</p>
+  </div>
+</div>
+
+<h2>② [+ 선매입 발주] 창 <small>매출처 · 담당자 · 판매가 칸이 없다</small></h2>
+<div class="modal">
+  <h3>선매입 발주</h3>
+  <p class="sub">미리 사 두는 상품을 발주합니다. 저장하면 재고로 잡히고, 발주서는 저장 다음 화면에서 지금처럼 작성 · 발송합니다.</p>
+  <div class="row2">
+    <div><div class="lab">발주일</div><span class="inp">2026-12-07</span></div>
+    <div><div class="lab">매입처</div><span class="inp" style="background:#eff6ff">○○헬스 ▾</span> <span class="muted">품목을 고르면 자동</span></div>
+    <div><div class="lab">배송지</div><span class="inp lock">사무실 (회사 주소 자동)</span></div>
+  </div>
+  <table>
+    <thead><tr><th class="l">품번 · 품명</th><th>수량</th><th>매입가</th><th>매입할인</th><th>매입배송비</th><th>매입합계</th><th class="l">메모</th></tr></thead>
+    <tbody>
+      <tr><td class="l"><span class="inp" style="background:#eff6ff">25-02-11 · [예시] 프리미엄 홍삼 스틱 30포</span></td><td><span class="inp">50</span></td><td><span class="inp">23,500</span></td><td><span class="inp">0</span></td><td><span class="inp">0</span></td><td class="bold">1,175,000</td><td class="l"><span class="inp">명절 대비</span></td></tr>
+      <tr><td class="l" colspan="7"><span class="btn s">+ 품목 추가</span> <span class="muted">같은 매입처 품목만 한 문서에 (발주서 1장 = 매입처 1곳)</span></td></tr>
+    </tbody>
+  </table>
+  <div class="box" style="margin-top:10px">매입가 · 매입배송비는 품목 관리 값이 자동으로 들어오고 고칠 수 있습니다. 재고 단가 = 매입합계 ÷ 수량(부가세 포함).<br>
+  저장 후 고치기: 발주서를 보내기 전에는 직접 수정, 보낸 뒤에는 지금 발주서처럼 수정본 발송(519). <b>이미 고객 주문에서 쓴 수량보다 적게 줄이거나 취소할 수 없습니다.</b></div>
+  <div style="text-align:right;margin-top:10px"><span class="btn">닫기</span> <span class="btn p">저장하고 발주서 작성</span></div>
+</div>
+
+<h2>③ 주문 상세 › 발주 칸 <small>줄마다 [선매입 재고 사용] · [선매입으로 발주]</small></h2>
+<div class="shell" style="grid-template-columns:1fr">
+  <div class="main">
+    <div class="bar"><b>발주</b><span class="muted">D261207-004 · 하나은행 강남지점</span></div>
+    <table>
+      <thead><tr><th class="l">#</th><th class="l">품명</th><th>수량</th><th>매입합계</th><th class="l">선매입 재고</th><th class="l">처리</th></tr></thead>
+      <tbody>
+        <tr class="hl"><td class="l">1</td><td class="l">[예시] 프리미엄 홍삼 스틱 30포</td><td>30</td><td>705,000</td><td class="l"><span class="tag t-in">50개 있음</span> <span class="muted">S261207-001</span></td>
+          <td class="l"><span class="btn s p">선매입 재고 사용</span> <span class="btn s">발주서 작성</span></td></tr>
+        <tr><td class="l">2</td><td class="l">[예시] 수제 쿠키 선물세트</td><td>20</td><td>240,000</td><td class="l"><span class="muted">없음</span></td>
+          <td class="l"><span class="btn s">발주서 작성</span> <span class="btn s">선매입으로 발주</span></td></tr>
+        <tr><td class="l">3</td><td class="l">[예시] 핸드크림 3종 세트</td><td>10</td><td>0</td><td class="l"><span class="tag t-out">재고 사용</span> <span class="muted">재고 원가 150,000</span></td>
+          <td class="l"><span class="muted">발주 대상 아님</span> <span class="btn s">재고 사용 취소</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="two" style="margin-top:12px">
+  <div class="modal">
+    <h3>선매입 재고 사용 — 1행 프리미엄 홍삼 스틱 30포</h3>
+    <div class="row2" style="grid-template-columns:1fr 1fr">
+      <div><div class="lab">재고에서 쓸 수량</div><span class="inp hi">30</span> <span class="muted">/ 주문 30 · 재고 50</span></div>
+      <div><div class="lab">사유</div><span class="inp">사무실 선매입 재고에서 발송 ▾</span></div>
+    </div>
+    <div class="box">먼저 들어온 입고분부터: S261207-001 30개 × 23,500 = <b>재고 원가 705,000</b><br>
+    이 줄의 매입가 · 매입배송비 → 0 (매입처에 줄 돈 없음), 발주 대상에서 빠짐 · 사무실에서 발송.<br>
+    <span class="warn">재고가 모자라면</span> 예: 재고 20개 → <b>20개는 재고 사용 줄, 10개는 발주 줄로 나눔</b>(원 줄은 취소 이력으로 남음).</div>
+    <p class="muted" style="margin-top:6px">저장된 주문 줄을 고치는 일이라 사유 · 사람 · 시각이 주문 변경 이력에 남습니다. 발주서가 이미 나간 줄은 막힘(발주서 먼저 취소).</p>
+    <div style="text-align:right;margin-top:8px"><span class="btn">닫기</span> <span class="btn p">재고에서 사용</span></div>
+  </div>
+  <div class="modal">
+    <h3>선매입으로 발주 — 2행 수제 쿠키 선물세트</h3>
+    <p class="sub">고객 주문 수량보다 많이 사서 남는 것은 재고로 둘 때. 한 번에 처리합니다.</p>
+    <div class="row2" style="grid-template-columns:1fr 1fr 1fr">
+      <div><div class="lab">이 주문분</div><span class="inp lock">20</span></div>
+      <div><div class="lab">추가로 사 둘 수량</div><span class="inp hi">30</span></div>
+      <div><div class="lab">발주 수량</div><span class="inp lock">50</span></div>
+    </div>
+    <div class="box">① 선매입 문서 S261207-002(○○푸드, 50개, 사무실 배송)를 만들고 발주서 작성으로 이어짐<br>
+    ② 이 줄 20개는 그 재고에서 "선매입 재고 사용"으로 바뀜(재고 원가 = 입고 단가 × 20)<br>
+    ③ 남는 30개는 선매입 재고로 남음<br>
+    <span class="muted">전부 사무실로 들어온다는 결정(2026-12-07)에 맞춘 흐름 — 고객에게는 사무실에서 발송.</span></div>
+    <div style="text-align:right;margin-top:8px"><span class="btn">닫기</span> <span class="btn p">선매입 문서 만들고 발주서 작성</span></div>
+  </div>
+</div>
+
+<h2>④ 주문 입력 — 재고 칸 <small>"선매입 입고"가 빠진다</small></h2>
+<div class="two">
+  <div class="fcard">재고 칸: <span class="inp">없음 ▾</span> → 선택지 <b>없음 / 재고 출고</b> 두 개만.<br>
+  재고가 남은 품번을 고르면 안내 줄은 그대로: "이 품목은 선매입 재고가 50개 있습니다 (12/07 입고). 재고에서 내보내나요? [재고 출고로 바꾸기] [새로 매입]"<br>
+  <span class="muted">입력 때 정하든 발주 칸에서 정하든 결과(재고 원가 · 발주 제외)는 같습니다.</span></div>
+  <div class="fcard">놓친 경우의 안전망은 그대로: 재고 관리 › <b>확인 필요</b> 탭 "재고 있음 · 새로 매입"(재고 출고로 바꾸기 / 맞음).<br>
+  <span class="muted">"재고 출고로 바꾸기"와 발주 칸 "선매입 재고 사용"은 같은 기능입니다(일부 사용 · 줄 나눔 포함으로 확장).</span></div>
+</div>
+
+<h2>⑤ 저장 구조 (안) <small>화면은 분리, 저장은 기존 틀</small></h2>
+<div class="fcard">
+<ul class="dots">
+  <li>선매입 문서 = <code>erp_orders</code>에 <b>구분 칸 하나(예: <code>doc_kind = 'stock'</code>)</b>를 더한 내부 문서. 매출처 · 담당자 · 다올담당 없음, 번호 S…, 품목 행은 지금의 "선매입 입고" 행(<code>stock_role = 'in'</code>)과 같다 → 재고 원장 · 선입선출 · 월별 손익 재고 증감은 손대지 않는다.</li>
+  <li>발주서(<code>erp_purchase_orders.order_id</code> 필수) · 발주서 수정본 · 미지급금 · 매입처 대사 · 매입 사이클은 주문 품목 행의 매입합계를 그대로 읽으므로 <b>고칠 곳이 없다</b>(매입처에 줄 돈은 정확히 잡힘).</li>
+  <li>대신 <b>주문 쪽 화면 · 집계에서 선매입 문서를 빼는 규칙</b>이 필요: 주문내역 · 주문 엑셀 · 결제 확인 · 결제 상태 · 미수 · 매출처 분석 · 내 대시보드 주문 수 · 업무일지 자동 기재(→ "선매입 발주"로). 판정은 한 곳(<code>isStockDoc</code>)에 두고 새 코드는 그걸 거친다.</li>
+  <li>"선매입 재고 사용" = 지금의 재고 출고 + 줄 나눔. 주문 행 취소 + 새 행(이력), 선입선출 배정, 재고 원가 고정.</li>
+  <li>품목관리 트랙의 임시 규칙 "매입처가 다올커머스면 발주 없음(사무실 재고)"(2026-12-02)은 재고 사용으로 대체 — 그쪽 트랙과 맞춰 정리.</li>
+  <li>기존 "선매입 입고" 주문은 없다고 보고(2026-12-07 사용자) 옮기는 작업 없음. 마이그레이션 1402(구분 칸 + 번호) 1개.</li>
+</ul>
+</div>
+
+<h2>⑥ 구현 순서 (안)</h2>
+<div class="fcard">
+<ul class="dots">
+  <li>1단계: 1402 + 선매입 발주 창 · 선매입 문서 목록 · 상세 → 발주서 연결 / 주문 쪽 화면 · 집계에서 빼기 / 주문 입력 재고 칸에서 "선매입 입고" 제거</li>
+  <li>2단계: 주문 상세 발주 칸 [선매입 재고 사용](일부 사용 · 줄 나눔) · [재고 사용 취소]</li>
+  <li>3단계: [선매입으로 발주](주문분 + 추가분을 한 번에)</li>
+</ul>
+</div>
+
+</div></body></html>
