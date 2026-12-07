@@ -252,11 +252,11 @@ export default function OrderDetailPage() {
           <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700">취소됨</span>
         )}
         <span className="ml-auto flex gap-2">
-          {/* 거래명세서 — 판매가(할인 반영) 기준, 실무자 양식 그대로 출력 */}
-          <a href={`/api/orders-portal/orders/${id}/statement`}
+          {/* 거래명세서 — 발행 화면(조정 · 내려받기 · 첨부 · 메일, 2026-12-07). 주문 그대로 받기는 그 화면 위쪽 */}
+          <Link href={`/orders/${id}/statement`}
             className="px-3.5 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-sm hover:bg-emerald-50">
             거래명세서
-          </a>
+          </Link>
           {isDirect && canEdit && (
             <Link href={`/orders/${id}/edit`}
               className={btnCls('primary', 'md')}>수정</Link>

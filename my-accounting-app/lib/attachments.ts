@@ -14,6 +14,7 @@ export const STORAGE_FREE_BYTES = 1024 * 1024 * 1024    // Supabase 무료 플�
 export const ATTACH_OWNER_LABEL: Record<string, string> = {
   work_request: '업무 요청',
   project: '프로젝트',
+  trade_statement: '거래명세서',
 }
 export type AttachOwnerType = keyof typeof ATTACH_OWNER_LABEL
 

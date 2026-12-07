@@ -4,7 +4,7 @@
 //  마스터 계정을 공통 층에서 일괄 통과시키지 않는다(비공개 업무 요청처럼 당사자만 보는 규칙이 있다) — 각 함수가 판단한다.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from '@/lib/user-role'
-import { isManagerLike } from '@/lib/permissions'
+import { can, isManagerLike } from '@/lib/permissions'
 import { ATTACH_BUCKET } from '@/lib/attachments'
 import { OPEN_STATUSES, allowedActions, type WrRow } from '@/lib/work-requests'
 import { selectRows, normalize, canSeePrivate, type RawRow } from '@/lib/work-requests-server'
@@ -63,9 +63,21 @@ const projectRule: OwnerRule = {
   },
 }
 
+// ── 거래명세서 발행 (520, 2026-12-07) — owner_id = 주문 id. 보기 = 영업 · 주문 조회, 붙이기 = 주문 수정 권한(취소 주문 제외), 지우기 = 주문 수정 권한 · 올린 사람 · 마스터 ──
+const tradeStatementRule: OwnerRule = {
+  canView: async (me, id, admin) => can(me, 'orders', 'view') && (await admin.from('erp_orders').select('id').eq('id', id).maybeSingle()).data !== null,
+  canAdd: async (me, id, admin) => {
+    if (!can(me, 'orders', 'edit')) return false
+    const { data } = await admin.from('erp_orders').select('id, canceled_at').eq('id', id).maybeSingle()
+    return !!data && !data.canceled_at
+  },
+  canDelete: async (me, att) => !!me.isMaster || can(me, 'orders', 'edit') || (!!me.employeeId && att.uploaded_by === me.employeeId),
+}
+
 export const ATTACHMENT_OWNERS: Record<string, OwnerRule> = {
   work_request: workRequestRule,
   project: projectRule,
+  trade_statement: tradeStatementRule,
 }
 
 // 저장 API 가 원본(업무 요청 등)을 만든 직후 호출 — 작성 중 올린 임시 파일을 그 건에 연결한다. 본인이 올린 것만.

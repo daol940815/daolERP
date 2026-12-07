@@ -1,0 +1,1917 @@
+<!doctype html>
+<html lang="ko" data-theme="default"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>거래명세서 발행</title><style>
+*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+/*
+! tailwindcss v3.4.19 | MIT License | https://tailwindcss.com
+*/
+
+/*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  /* 1 */
+  border-width: 0;
+  /* 2 */
+  border-style: solid;
+  /* 2 */
+  border-color: #e5e7eb;
+  /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5;
+  /* 1 */
+  -webkit-text-size-adjust: 100%;
+  /* 2 */
+  -moz-tab-size: 4;
+  /* 3 */
+  -o-tab-size: 4;
+     tab-size: 4;
+  /* 3 */
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* 4 */
+  font-feature-settings: normal;
+  /* 5 */
+  font-variation-settings: normal;
+  /* 6 */
+  -webkit-tap-highlight-color: transparent;
+  /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+
+body {
+  margin: 0;
+  /* 1 */
+  line-height: inherit;
+  /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0;
+  /* 1 */
+  color: inherit;
+  /* 2 */
+  border-top-width: 1px;
+  /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  -webkit-text-decoration: underline dotted;
+          text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  /* 1 */
+  font-feature-settings: normal;
+  /* 2 */
+  font-variation-settings: normal;
+  /* 3 */
+  font-size: 1em;
+  /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0;
+  /* 1 */
+  border-color: inherit;
+  /* 2 */
+  border-collapse: collapse;
+  /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit;
+  /* 1 */
+  font-feature-settings: inherit;
+  /* 1 */
+  font-variation-settings: inherit;
+  /* 1 */
+  font-size: 100%;
+  /* 1 */
+  font-weight: inherit;
+  /* 1 */
+  line-height: inherit;
+  /* 1 */
+  letter-spacing: inherit;
+  /* 1 */
+  color: inherit;
+  /* 1 */
+  margin: 0;
+  /* 2 */
+  padding: 0;
+  /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button;
+  /* 1 */
+  background-color: transparent;
+  /* 2 */
+  background-image: none;
+  /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield;
+  /* 1 */
+  outline-offset: -2px;
+  /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  /* 1 */
+  font: inherit;
+  /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::-moz-placeholder, textarea::-moz-placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block;
+  /* 1 */
+  vertical-align: middle;
+  /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+
+thead th {
+  background-color: rgb(var(--slate-200));
+  color: rgb(var(--slate-700));
+  font-weight: 700;
+  border-bottom: 2px solid rgb(var(--slate-400));
+}
+
+.fixed {
+  position: fixed;
+}
+
+.absolute {
+  position: absolute;
+}
+
+.relative {
+  position: relative;
+}
+
+.inset-0 {
+  inset: 0px;
+}
+
+.left-0 {
+  left: 0px;
+}
+
+.top-full {
+  top: 100%;
+}
+
+.z-20 {
+  z-index: 20;
+}
+
+.z-50 {
+  z-index: 50;
+}
+
+.col-span-3 {
+  grid-column: span 3 / span 3;
+}
+
+.col-span-6 {
+  grid-column: span 6 / span 6;
+}
+
+.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.my-2\.5 {
+  margin-top: 0.625rem;
+  margin-bottom: 0.625rem;
+}
+
+.-mb-px {
+  margin-bottom: -1px;
+}
+
+.mb-1 {
+  margin-bottom: 0.25rem;
+}
+
+.mb-2 {
+  margin-bottom: 0.5rem;
+}
+
+.mb-3 {
+  margin-bottom: 0.75rem;
+}
+
+.ml-1 {
+  margin-left: 0.25rem;
+}
+
+.ml-1\.5 {
+  margin-left: 0.375rem;
+}
+
+.ml-auto {
+  margin-left: auto;
+}
+
+.mt-0\.5 {
+  margin-top: 0.125rem;
+}
+
+.mt-1 {
+  margin-top: 0.25rem;
+}
+
+.mt-12 {
+  margin-top: 3rem;
+}
+
+.mt-3 {
+  margin-top: 0.75rem;
+}
+
+.mt-4 {
+  margin-top: 1rem;
+}
+
+.block {
+  display: block;
+}
+
+.inline-block {
+  display: inline-block;
+}
+
+.flex {
+  display: flex;
+}
+
+.inline-flex {
+  display: inline-flex;
+}
+
+.table {
+  display: table;
+}
+
+.grid {
+  display: grid;
+}
+
+.h-6 {
+  height: 1.5rem;
+}
+
+.h-7 {
+  height: 1.75rem;
+}
+
+.h-8 {
+  height: 2rem;
+}
+
+.h-9 {
+  height: 2.25rem;
+}
+
+.max-h-60 {
+  max-height: 15rem;
+}
+
+.max-h-\[90vh\] {
+  max-height: 90vh;
+}
+
+.min-h-8 {
+  min-height: 2rem;
+}
+
+.w-10 {
+  width: 2.5rem;
+}
+
+.w-24 {
+  width: 6rem;
+}
+
+.w-32 {
+  width: 8rem;
+}
+
+.w-40 {
+  width: 10rem;
+}
+
+.w-44 {
+  width: 11rem;
+}
+
+.w-56 {
+  width: 14rem;
+}
+
+.w-6 {
+  width: 1.5rem;
+}
+
+.w-64 {
+  width: 16rem;
+}
+
+.w-8 {
+  width: 2rem;
+}
+
+.w-full {
+  width: 100%;
+}
+
+.min-w-0 {
+  min-width: 0px;
+}
+
+.max-w-2xl {
+  max-width: 42rem;
+}
+
+.max-w-4xl {
+  max-width: 56rem;
+}
+
+.max-w-5xl {
+  max-width: 64rem;
+}
+
+.max-w-\[80vw\] {
+  max-width: 80vw;
+}
+
+.max-w-\[90rem\] {
+  max-width: 90rem;
+}
+
+.max-w-md {
+  max-width: 28rem;
+}
+
+.max-w-sm {
+  max-width: 24rem;
+}
+
+.max-w-xl {
+  max-width: 36rem;
+}
+
+.flex-1 {
+  flex: 1 1 0%;
+}
+
+.shrink-0 {
+  flex-shrink: 0;
+}
+
+.table-fixed {
+  table-layout: fixed;
+}
+
+.border-separate {
+  border-collapse: separate;
+}
+
+.border-spacing-1 {
+  --tw-border-spacing-x: 0.25rem;
+  --tw-border-spacing-y: 0.25rem;
+  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
+}
+
+.cursor-default {
+  cursor: default;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.resize {
+  resize: both;
+}
+
+.list-disc {
+  list-style-type: disc;
+}
+
+.grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid-cols-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.flex-col {
+  flex-direction: column;
+}
+
+.flex-wrap {
+  flex-wrap: wrap;
+}
+
+.items-start {
+  align-items: flex-start;
+}
+
+.items-end {
+  align-items: flex-end;
+}
+
+.items-center {
+  align-items: center;
+}
+
+.items-baseline {
+  align-items: baseline;
+}
+
+.justify-end {
+  justify-content: flex-end;
+}
+
+.justify-center {
+  justify-content: center;
+}
+
+.justify-between {
+  justify-content: space-between;
+}
+
+.gap-1 {
+  gap: 0.25rem;
+}
+
+.gap-1\.5 {
+  gap: 0.375rem;
+}
+
+.gap-2 {
+  gap: 0.5rem;
+}
+
+.gap-2\.5 {
+  gap: 0.625rem;
+}
+
+.gap-3 {
+  gap: 0.75rem;
+}
+
+.gap-x-3 {
+  -moz-column-gap: 0.75rem;
+       column-gap: 0.75rem;
+}
+
+.gap-x-6 {
+  -moz-column-gap: 1.5rem;
+       column-gap: 1.5rem;
+}
+
+.gap-y-1 {
+  row-gap: 0.25rem;
+}
+
+.gap-y-2\.5 {
+  row-gap: 0.625rem;
+}
+
+.space-y-1 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));
+}
+
+.space-y-1\.5 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.375rem * var(--tw-space-y-reverse));
+}
+
+.space-y-2 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.5rem * var(--tw-space-y-reverse));
+}
+
+.overflow-hidden {
+  overflow: hidden;
+}
+
+.overflow-x-auto {
+  overflow-x: auto;
+}
+
+.overflow-y-auto {
+  overflow-y: auto;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whitespace-normal {
+  white-space: normal;
+}
+
+.whitespace-nowrap {
+  white-space: nowrap;
+}
+
+.break-words {
+  overflow-wrap: break-word;
+}
+
+.rounded {
+  border-radius: 0.25rem;
+}
+
+.rounded-full {
+  border-radius: 9999px;
+}
+
+.rounded-lg {
+  border-radius: 0.5rem;
+}
+
+.rounded-md {
+  border-radius: 0.375rem;
+}
+
+.rounded-xl {
+  border-radius: 0.75rem;
+}
+
+.rounded-t-lg {
+  border-top-left-radius: 0.5rem;
+  border-top-right-radius: 0.5rem;
+}
+
+.\!border-0 {
+  border-width: 0px !important;
+}
+
+.border {
+  border-width: 1px;
+}
+
+.border-0 {
+  border-width: 0px;
+}
+
+.border-2 {
+  border-width: 2px;
+}
+
+.border-\[1\.5px\] {
+  border-width: 1.5px;
+}
+
+.border-b {
+  border-bottom-width: 1px;
+}
+
+.border-b-2 {
+  border-bottom-width: 2px;
+}
+
+.border-t {
+  border-top-width: 1px;
+}
+
+.border-t-2 {
+  border-top-width: 2px;
+}
+
+.border-amber-400 {
+  --tw-border-opacity: 1;
+  border-color: rgb(251 191 36 / var(--tw-border-opacity, 1));
+}
+
+.border-amber-600 {
+  --tw-border-opacity: 1;
+  border-color: rgb(217 119 6 / var(--tw-border-opacity, 1));
+}
+
+.border-blue-600 {
+  --tw-border-opacity: 1;
+  border-color: rgb(37 99 235 / var(--tw-border-opacity, 1));
+}
+
+.border-emerald-300 {
+  --tw-border-opacity: 1;
+  border-color: rgb(110 231 183 / var(--tw-border-opacity, 1));
+}
+
+.border-emerald-700 {
+  --tw-border-opacity: 1;
+  border-color: rgb(4 120 87 / var(--tw-border-opacity, 1));
+}
+
+.border-orange-700 {
+  --tw-border-opacity: 1;
+  border-color: rgb(194 65 12 / var(--tw-border-opacity, 1));
+}
+
+.border-red-300 {
+  --tw-border-opacity: 1;
+  border-color: rgb(252 165 165 / var(--tw-border-opacity, 1));
+}
+
+.border-red-400 {
+  --tw-border-opacity: 1;
+  border-color: rgb(248 113 113 / var(--tw-border-opacity, 1));
+}
+
+.border-red-500 {
+  --tw-border-opacity: 1;
+  border-color: rgb(239 68 68 / var(--tw-border-opacity, 1));
+}
+
+.border-red-600 {
+  --tw-border-opacity: 1;
+  border-color: rgb(220 38 38 / var(--tw-border-opacity, 1));
+}
+
+.border-slate-200 {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-200) / var(--tw-border-opacity, 1));
+}
+
+.border-slate-300 {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-300) / var(--tw-border-opacity, 1));
+}
+
+.border-slate-400 {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-400) / var(--tw-border-opacity, 1));
+}
+
+.border-slate-500 {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-500) / var(--tw-border-opacity, 1));
+}
+
+.border-slate-900 {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-900) / var(--tw-border-opacity, 1));
+}
+
+.border-transparent {
+  border-color: transparent;
+}
+
+.bg-amber-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(254 243 199 / var(--tw-bg-opacity, 1));
+}
+
+.bg-amber-600 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(217 119 6 / var(--tw-bg-opacity, 1));
+}
+
+.bg-blue-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(219 234 254 / var(--tw-bg-opacity, 1));
+}
+
+.bg-blue-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(239 246 255 / var(--tw-bg-opacity, 1));
+}
+
+.bg-blue-50\/50 {
+  background-color: rgb(239 246 255 / 0.5);
+}
+
+.bg-blue-600 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(37 99 235 / var(--tw-bg-opacity, 1));
+}
+
+.bg-blue-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(29 78 216 / var(--tw-bg-opacity, 1));
+}
+
+.bg-emerald-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(209 250 229 / var(--tw-bg-opacity, 1));
+}
+
+.bg-emerald-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(236 253 245 / var(--tw-bg-opacity, 1));
+}
+
+.bg-emerald-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 120 87 / var(--tw-bg-opacity, 1));
+}
+
+.bg-emerald-800 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(6 95 70 / var(--tw-bg-opacity, 1));
+}
+
+.bg-orange-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(194 65 12 / var(--tw-bg-opacity, 1));
+}
+
+.bg-orange-800 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(154 52 18 / var(--tw-bg-opacity, 1));
+}
+
+.bg-red-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(254 226 226 / var(--tw-bg-opacity, 1));
+}
+
+.bg-red-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(254 242 242 / var(--tw-bg-opacity, 1));
+}
+
+.bg-red-600 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(220 38 38 / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-100) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-200 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-200) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-50 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-50) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-600 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-600) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-700) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-900 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-900) / var(--tw-bg-opacity, 1));
+}
+
+.bg-slate-900\/40 {
+  background-color: rgb(var(--slate-900) / 0.4);
+}
+
+.bg-transparent {
+  background-color: transparent;
+}
+
+.bg-white {
+  --tw-bg-opacity: 1;
+  background-color: rgb(255 255 255 / var(--tw-bg-opacity, 1));
+}
+
+.p-2\.5 {
+  padding: 0.625rem;
+}
+
+.p-4 {
+  padding: 1rem;
+}
+
+.p-5 {
+  padding: 1.25rem;
+}
+
+.px-1 {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.px-1\.5 {
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+
+.px-2 {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.px-2\.5 {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.px-3\.5 {
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+}
+
+.px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.py-0\.5 {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+.py-1 {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+
+.py-1\.5 {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+
+.py-10 {
+  padding-top: 2.5rem;
+  padding-bottom: 2.5rem;
+}
+
+.py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.py-2\.5 {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+.py-6 {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
+.py-px {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+.pl-5 {
+  padding-left: 1.25rem;
+}
+
+.pt-3 {
+  padding-top: 0.75rem;
+}
+
+.text-left {
+  text-align: left;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-right {
+  text-align: right;
+}
+
+.align-top {
+  vertical-align: top;
+}
+
+.text-2xl {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+
+.text-\[0\.8125rem\] {
+  font-size: 0.8125rem;
+}
+
+.text-base {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+.text-lg {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+
+.text-sm {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.text-xl {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+.text-xs {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.font-bold {
+  font-weight: 700;
+}
+
+.font-extrabold {
+  font-weight: 800;
+}
+
+.font-medium {
+  font-weight: 500;
+}
+
+.font-normal {
+  font-weight: 400;
+}
+
+.font-semibold {
+  font-weight: 600;
+}
+
+.not-italic {
+  font-style: normal;
+}
+
+.tabular-nums {
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+}
+
+.leading-relaxed {
+  line-height: 1.625;
+}
+
+.leading-tight {
+  line-height: 1.25;
+}
+
+.tracking-widest {
+  letter-spacing: 0.1em;
+}
+
+.\!text-white {
+  --tw-text-opacity: 1 !important;
+  color: rgb(255 255 255 / var(--tw-text-opacity, 1)) !important;
+}
+
+.text-amber-700 {
+  --tw-text-opacity: 1;
+  color: rgb(180 83 9 / var(--tw-text-opacity, 1));
+}
+
+.text-amber-800 {
+  --tw-text-opacity: 1;
+  color: rgb(146 64 14 / var(--tw-text-opacity, 1));
+}
+
+.text-amber-900 {
+  --tw-text-opacity: 1;
+  color: rgb(120 53 15 / var(--tw-text-opacity, 1));
+}
+
+.text-blue-700 {
+  --tw-text-opacity: 1;
+  color: rgb(29 78 216 / var(--tw-text-opacity, 1));
+}
+
+.text-emerald-700 {
+  --tw-text-opacity: 1;
+  color: rgb(4 120 87 / var(--tw-text-opacity, 1));
+}
+
+.text-emerald-800 {
+  --tw-text-opacity: 1;
+  color: rgb(6 95 70 / var(--tw-text-opacity, 1));
+}
+
+.text-red-500 {
+  --tw-text-opacity: 1;
+  color: rgb(239 68 68 / var(--tw-text-opacity, 1));
+}
+
+.text-red-600 {
+  --tw-text-opacity: 1;
+  color: rgb(220 38 38 / var(--tw-text-opacity, 1));
+}
+
+.text-red-700 {
+  --tw-text-opacity: 1;
+  color: rgb(185 28 28 / var(--tw-text-opacity, 1));
+}
+
+.text-red-800 {
+  --tw-text-opacity: 1;
+  color: rgb(153 27 27 / var(--tw-text-opacity, 1));
+}
+
+.text-slate-400 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-400) / var(--tw-text-opacity, 1));
+}
+
+.text-slate-500 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-500) / var(--tw-text-opacity, 1));
+}
+
+.text-slate-600 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-600) / var(--tw-text-opacity, 1));
+}
+
+.text-slate-700 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-700) / var(--tw-text-opacity, 1));
+}
+
+.text-slate-800 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-800) / var(--tw-text-opacity, 1));
+}
+
+.text-slate-900 {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-900) / var(--tw-text-opacity, 1));
+}
+
+.text-white {
+  --tw-text-opacity: 1;
+  color: rgb(255 255 255 / var(--tw-text-opacity, 1));
+}
+
+.underline {
+  text-decoration-line: underline;
+}
+
+.decoration-dotted {
+  text-decoration-style: dotted;
+}
+
+.underline-offset-2 {
+  text-underline-offset: 2px;
+}
+
+.opacity-60 {
+  opacity: 0.6;
+}
+
+.opacity-80 {
+  opacity: 0.8;
+}
+
+.opacity-90 {
+  opacity: 0.9;
+}
+
+.shadow-lg {
+  --tw-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --tw-shadow-colored: 0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.shadow-xl {
+  --tw-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --tw-shadow-colored: 0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.ring-1 {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+.ring-slate-900 {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(var(--slate-900) / var(--tw-ring-opacity, 1));
+}
+
+.filter {
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+
+.transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+/* OS 다크 모드 자동 전환 제거 (2026-11-05) — 화면 색이 흰 바탕 기준으로 고정되어 있어, Windows 다크 모드 PC에서
+   색을 따로 지정하지 않은 글자가 흰 바탕 위에 연회색으로 흐리게 보이던 문제. 다크 모드를 하려면 전 화면 대응이 먼저다. */
+
+/* 색 테마 (직원별 화면 설정, 2026-11-05) — Tailwind slate 팔레트의 실제 값. <html data-theme> 로 바뀐다.
+   값은 "R G B" (Tailwind 의 투명도 표기 bg-slate-900/50 이 동작하도록). lib/ui-prefs.ts 의 UI_THEME_SWATCH 와 맞출 것. */
+
+:root, [data-theme="default"] {
+  --slate-50: 248 250 252;
+  --slate-100: 241 245 249;
+  --slate-200: 226 232 240;
+  --slate-300: 203 213 225;
+  --slate-400: 148 163 184;
+  --slate-500: 100 116 139;
+  --slate-600: 71 85 105;
+  --slate-700: 51 65 85;
+  --slate-800: 30 41 59;
+  --slate-900: 15 23 42;
+  --slate-950: 2 6 23;
+}
+
+[data-theme="navy"] {
+  --slate-50: 245 247 251;
+  --slate-100: 232 237 246;
+  --slate-200: 207 216 234;
+  --slate-300: 169 184 214;
+  --slate-400: 123 144 187;
+  --slate-500: 88 111 159;
+  --slate-600: 68 88 132;
+  --slate-700: 54 70 107;
+  --slate-800: 38 51 82;
+  --slate-900: 26 36 64;
+  --slate-950: 15 22 41;
+}
+
+[data-theme="green"] {
+  --slate-50: 243 248 246;
+  --slate-100: 225 239 233;
+  --slate-200: 195 222 211;
+  --slate-300: 151 196 179;
+  --slate-400: 100 162 140;
+  --slate-500: 68 131 109;
+  --slate-600: 52 105 87;
+  --slate-700: 43 85 71;
+  --slate-800: 33 66 58;
+  --slate-900: 24 50 41;
+  --slate-950: 13 30 24;
+}
+
+[data-theme="warm"] {
+  --slate-50: 250 250 249;
+  --slate-100: 245 245 244;
+  --slate-200: 231 229 228;
+  --slate-300: 214 211 209;
+  --slate-400: 168 162 158;
+  --slate-500: 120 113 108;
+  --slate-600: 87 83 78;
+  --slate-700: 68 64 60;
+  --slate-800: 41 37 36;
+  --slate-900: 28 25 23;
+  --slate-950: 12 10 9;
+}
+
+body {
+  /* 한글 단어가 '항 / 목'처럼 글자 중간에서 줄바꿈되지 않도록 — 공백에서만 줄바꿈하고,
+     한 단어가 칸보다 길 때만 예외로 끊는다 (2026-09-30 사용자 지적) */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  color: var(--foreground);
+  background: var(--background);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* 표 머리줄 공통 (UI 통일 기준, 2026-11-25) — 회색 바탕 + 진한 굵은 글자 + 아래 굵은 선.
+   base 층이라 th 에 직접 준 Tailwind 클래스(bg-* · text-*)가 있으면 그쪽이 이긴다. 머리줄 색을 화면마다 따로 주지 말 것. */
+
+.placeholder\:text-slate-400::-moz-placeholder {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-400) / var(--tw-text-opacity, 1));
+}
+
+.placeholder\:text-slate-400::placeholder {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-400) / var(--tw-text-opacity, 1));
+}
+
+.hover\:border-slate-400:hover {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-400) / var(--tw-border-opacity, 1));
+}
+
+.hover\:border-slate-500:hover {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-500) / var(--tw-border-opacity, 1));
+}
+
+.hover\:bg-emerald-50:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(236 253 245 / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-red-50:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(254 242 242 / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-slate-100:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-100) / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-slate-50:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-50) / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-slate-700:hover {
+  --tw-bg-opacity: 1;
+  background-color: rgb(var(--slate-700) / var(--tw-bg-opacity, 1));
+}
+
+.hover\:text-blue-900:hover {
+  --tw-text-opacity: 1;
+  color: rgb(30 58 138 / var(--tw-text-opacity, 1));
+}
+
+.hover\:text-slate-900:hover {
+  --tw-text-opacity: 1;
+  color: rgb(var(--slate-900) / var(--tw-text-opacity, 1));
+}
+
+.focus\:border-slate-900:focus {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--slate-900) / var(--tw-border-opacity, 1));
+}
+
+.focus\:outline-none:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.focus\:ring-2:focus {
+  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
+  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+}
+
+.focus\:ring-slate-900:focus {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(var(--slate-900) / var(--tw-ring-opacity, 1));
+}
+
+.disabled\:cursor-not-allowed:disabled {
+  cursor: not-allowed;
+}
+
+.disabled\:opacity-50:disabled {
+  opacity: 0.5;
+}
+
+.disabled\:opacity-60:disabled {
+  opacity: 0.6;
+}
+
+@media (min-width: 768px) {
+  .md\:grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .md\:grid-cols-6 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+body{font-family:Arial,Helvetica,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+</style></head><body class="bg-slate-50">
+<div class="max-w-[90rem] mx-auto px-4 py-6 text-slate-900">
+<h1 class="text-2xl font-bold">거래명세서 발행 — 단가 조정 · 품명 변경 · 줄 합치기 · 메일 발송</h1>
+<p class="text-sm text-slate-600 mt-1">2026-12-07 · 주문시스템 트랙 시안. 이름 · 은행 · 품목 · 금액 · 이메일은 가상 값입니다. 주문 상세의 '거래명세서' 버튼을 누르면 이 화면이 열립니다.</p>
+<div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 text-sm leading-relaxed"><ul class="list-disc pl-5 space-y-1">
+<li>조정 내용은 이 거래명세서(발행본)에만 저장 — 원본 주문 · 매출 · 미수 · 발주서는 그대로.</li>
+<li>단가 조정: 상한을 넣으면 100원 단위 단가로 수량을 맞춤(나누어떨어지지 않으면 100원 차이 두 줄, 금액이 100원 단위가 아니면 끝전은 1개에만).</li>
+<li>품명: 품목 관리에서 검색해 고르거나 직접 입력 — 원래 품명은 화면에만 보이고 파일에는 바뀐 품명만.</li>
+<li>줄 추가 · 삭제 · 합치기 자유 — 합계가 주문 금액과 같을 때(차이 0원)만 내려받기 · 발송.</li>
+<li>권한: 1차 결제 기록과 같은 기준(영업 · 주문 수정 권한), 취소된 주문은 발행 불가.</li></ul></div>
+<h2 class="text-lg font-bold mt-12 mb-1 px-3 py-1.5 rounded bg-amber-100 border border-amber-400 inline-block">상태 1 — 처음 열었을 때 (주문 내용 그대로)</h2><div class="flex items-center gap-3 flex-wrap"><a class="text-sm text-slate-600">← 주문 상세 (O261207-03)</a><h1 class="text-2xl font-bold text-slate-900">거래명세서 발행</h1>
+<span class="text-sm text-slate-600">가람은행 중앙지점 · 홍길동 부장님 · 주문 금액 1,060,000원</span>
+<span class="ml-auto"></span><a class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400">주문 그대로 바로 내려받기</a></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">1</span>
+<span class="text-sm font-bold text-slate-900">내용 확인 · 조정</span><span class="text-xs text-slate-500">품명 · 수량 · 단가를 고치고 줄을 추가 · 삭제 · 합칠 수 있습니다</span></div><table class="w-full text-sm"><thead><tr class="text-xs">
+<th class="py-2 px-2 w-8"></th><th class="py-2 px-2 w-10 text-left">NO</th><th class="py-2 px-2 text-left">품명 <span class="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+<th class="py-2 px-2 w-24 text-right">수량</th><th class="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th><th class="py-2 px-2 w-32 text-right">금액</th><th class="py-2 px-2 w-40 text-left">비고</th><th class="py-2 px-2 w-44"></th></tr></thead><tbody><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">1</td>
+<td class="py-2 px-2"><input value="프리미엄 홍삼 선물세트 A" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="5" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="200,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">1,000,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">2</td>
+<td class="py-2 px-2"><input value="천연 수제 비누 세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="10,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">10,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">3</td>
+<td class="py-2 px-2"><input value="유기농 꿀 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="50,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">50,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr></tbody></table><div class="flex flex-wrap items-center gap-2 mt-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 줄 추가</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400" disabled>선택한 줄 한 줄로 합치기</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">주문 내용으로 되돌리기</button><span class="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span></div><div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-800 text-sm">
+<span>주문 금액 <b class="tabular-nums">1,060,000원</b></span><span>거래명세서 합계 <b class="tabular-nums">1,060,000원</b></span><span class="font-semibold">일치 — 내려받기 · 발송할 수 있습니다</span></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">2</span>
+<span class="text-sm font-bold text-slate-900">내려받기 · 미리보기</span><span class="text-xs text-slate-500"></span></div><div class="flex flex-wrap items-center gap-2"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white" >거래명세서 엑셀 내려받기</button><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400" >화면 미리보기</button>
+<span class="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">3</span>
+<span class="text-sm font-bold text-slate-900">첨부</span><span class="text-xs text-slate-500">영수증 등</span></div><div class="space-y-1.5 text-sm"><div class="flex items-center gap-2"><span class="px-2 py-1 rounded border border-slate-300 bg-slate-50">영수증_12월.pdf · 180KB</span><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">빼기</button></div>
+<div class="flex items-center gap-2"><span class="px-2 py-1 rounded border border-slate-300 bg-slate-50">사업자등록증.jpg · 420KB</span><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">빼기</button></div>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 파일 추가</button><div class="text-xs text-slate-500">거래명세서 엑셀은 자동으로 함께 붙습니다 · 첨부 합계 10MB까지</div></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">4</span>
+<span class="text-sm font-bold text-slate-900">메일 작성 · 발송</span><span class="text-xs text-slate-500"></span></div><div class="grid grid-cols-6 gap-x-3 gap-y-2.5">
+<div class="col-span-3"><label class="block mb-1 text-xs font-bold text-slate-700">받는 사람 <em class="not-italic text-red-500">*</em></label><input value="tax@garam.example" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">주문의 계산서 이메일 — 자동 입력(고쳐 쓸 수 있음)</div></div>
+<div class="col-span-3"><label class="block mb-1 text-xs font-bold text-slate-700">참조</label><input value="" placeholder="여러 명이면 쉼표로" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">회사 보관용 사본은 자동으로 함께 갑니다</div></div>
+<div class="col-span-6"><label class="block mb-1 text-xs font-bold text-slate-700">제목</label><input value="[다올커머스] 거래명세서 송부 — 가람은행 중앙지점 (2026-12-07)" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"></div>
+<div class="col-span-6"><label class="block mb-1 text-xs font-bold text-slate-700">본문</label><textarea rows="4" class="border rounded-lg w-full px-2.5 py-2 text-sm bg-white text-slate-900 border-slate-400">안녕하세요, 다올커머스 김민수입니다.
+요청하신 거래명세서를 보내드립니다. 첨부 파일을 확인 부탁드립니다.
+감사합니다.</textarea></div></div>
+<div class="mt-3 flex items-center gap-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white" >메일 발송</button><span class="text-xs text-slate-500">발송하면 이력이 남습니다 (누가 · 언제 · 받는 사람 · 조정 내용 · 첨부)</span></div>
+<div class="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-600"><div class="font-bold text-slate-700 mb-1">발행 · 발송 이력</div>
+<div>2026-12-05 14:20 · 김민수 · tax@garam.example · 단가 조정 2줄 · 첨부 1 — <a class="text-blue-700 underline">그때 보낸 거래명세서 받기</a></div></div></div>
+<h2 class="text-lg font-bold mt-12 mb-1 px-3 py-1.5 rounded bg-amber-100 border border-amber-400 inline-block">상태 2 — 2 · 3번 줄을 골라 합치기 직전</h2><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">1</span>
+<span class="text-sm font-bold text-slate-900">내용 확인 · 조정</span><span class="text-xs text-slate-500"></span></div><table class="w-full text-sm"><thead><tr class="text-xs">
+<th class="py-2 px-2 w-8"></th><th class="py-2 px-2 w-10 text-left">NO</th><th class="py-2 px-2 text-left">품명 <span class="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+<th class="py-2 px-2 w-24 text-right">수량</th><th class="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th><th class="py-2 px-2 w-32 text-right">금액</th><th class="py-2 px-2 w-40 text-left">비고</th><th class="py-2 px-2 w-44"></th></tr></thead><tbody><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">1</td>
+<td class="py-2 px-2"><input value="프리미엄 홍삼 선물세트 A" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="5" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="200,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">1,000,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top bg-blue-50/50">
+<td class="py-2 px-2"><input type="checkbox" checked></td><td class="py-2 px-2 text-slate-600">2</td>
+<td class="py-2 px-2"><input value="천연 수제 비누 세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="10,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">10,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top bg-blue-50/50">
+<td class="py-2 px-2"><input type="checkbox" checked></td><td class="py-2 px-2 text-slate-600">3</td>
+<td class="py-2 px-2"><input value="유기농 꿀 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="50,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">50,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr></tbody></table><div class="flex flex-wrap items-center gap-2 mt-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 줄 추가</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400" >선택한 줄 한 줄로 합치기 (2줄)</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">주문 내용으로 되돌리기</button><span class="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span></div><div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-800 text-sm">
+<span>주문 금액 <b class="tabular-nums">1,060,000원</b></span><span>거래명세서 합계 <b class="tabular-nums">1,060,000원</b></span><span class="font-semibold">일치 — 내려받기 · 발송할 수 있습니다</span></div></div>
+<h2 class="text-lg font-bold mt-12 mb-1 px-3 py-1.5 rounded bg-amber-100 border border-amber-400 inline-block">상태 3 — 1번 줄 '단가 조정' 창 (상한 3만 원)</h2><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">1</span>
+<span class="text-sm font-bold text-slate-900">내용 확인 · 조정</span><span class="text-xs text-slate-500"></span></div><table class="w-full text-sm"><thead><tr class="text-xs">
+<th class="py-2 px-2 w-8"></th><th class="py-2 px-2 w-10 text-left">NO</th><th class="py-2 px-2 text-left">품명 <span class="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+<th class="py-2 px-2 w-24 text-right">수량</th><th class="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th><th class="py-2 px-2 w-32 text-right">금액</th><th class="py-2 px-2 w-40 text-left">비고</th><th class="py-2 px-2 w-44"></th></tr></thead><tbody><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">1</td>
+<td class="py-2 px-2"><input value="프리미엄 홍삼 선물세트 A" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="5" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="200,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">1,000,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">2</td>
+<td class="py-2 px-2"><input value="천연 수제 비누 세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="10,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">10,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">3</td>
+<td class="py-2 px-2"><input value="유기농 꿀 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2"><input value="1" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="50,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">50,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr></tbody></table><div class="flex flex-wrap items-center gap-2 mt-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 줄 추가</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400" disabled>선택한 줄 한 줄로 합치기</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">주문 내용으로 되돌리기</button><span class="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span></div><div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-800 text-sm">
+<span>주문 금액 <b class="tabular-nums">1,060,000원</b></span><span>거래명세서 합계 <b class="tabular-nums">1,060,000원</b></span><span class="font-semibold">일치 — 내려받기 · 발송할 수 있습니다</span></div><div class="mt-3 max-w-xl border border-slate-400 rounded-xl shadow-lg bg-white p-4">
+<div class="text-sm font-bold text-slate-900 mb-1">단가 조정 — 1번 줄 (금액 1,000,000원은 그대로)</div>
+<div class="text-xs text-slate-600 mb-3">단가 상한을 넣으면 100원 단위 단가로 수량을 맞춥니다. 나누어떨어지지 않으면 100원 차이 나는 두 줄로 나눕니다.</div>
+<label class="block mb-1 text-xs font-bold text-slate-700">단가 상한 (VAT 포함)</label><div class="flex gap-2 items-center"><input value="30,000" class="border rounded-lg focus:outline-none w-40 h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"><span class="text-sm text-slate-600">원 이하</span></div>
+<div class="mt-3 space-y-2 text-sm">
+<label class="flex items-start gap-2 p-2.5 rounded-lg border-2 border-slate-900 bg-slate-50"><input type="radio" checked class="mt-1"><span><b>29,400원 × 30개 + 29,500원 × 4개</b> = 1,000,000원 <span class="text-xs text-slate-500">(두 줄로 나뉩니다 · 모두 상한 이하)</span></span></label>
+<label class="flex items-start gap-2 p-2.5 rounded-lg border border-slate-300 text-slate-500"><input type="radio" disabled class="mt-1"><span>한 줄 결과 없음 — 딱 나누어떨어지는 100원 단위 단가가 상한의 90% 이상인 경우만 나옵니다(예: 1,050,000원 · 3만 원 → 30,000 × 35)</span></label></div>
+<div class="mt-3 flex justify-end gap-2"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400">취소</button><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white">적용</button></div></div></div>
+<h2 class="text-lg font-bold mt-12 mb-1 px-3 py-1.5 rounded bg-amber-100 border border-amber-400 inline-block">상태 4 — 조정 완료 (품명 변경 · 두 줄로 나뉨 · 합친 줄 1만 원 × 6) → 차이 0원</h2><div class="flex items-center gap-3 flex-wrap"><a class="text-sm text-slate-600">← 주문 상세 (O261207-03)</a><h1 class="text-2xl font-bold text-slate-900">거래명세서 발행</h1>
+<span class="text-sm text-slate-600">가람은행 중앙지점 · 홍길동 부장님 · 주문 금액 1,060,000원</span>
+<span class="ml-auto"></span><a class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400">주문 그대로 바로 내려받기</a></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">1</span>
+<span class="text-sm font-bold text-slate-900">내용 확인 · 조정</span><span class="text-xs text-slate-500">품명 · 수량 · 단가를 고치고 줄을 추가 · 삭제 · 합칠 수 있습니다</span></div><table class="w-full text-sm"><thead><tr class="text-xs">
+<th class="py-2 px-2 w-8"></th><th class="py-2 px-2 w-10 text-left">NO</th><th class="py-2 px-2 text-left">품명 <span class="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+<th class="py-2 px-2 w-24 text-right">수량</th><th class="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th><th class="py-2 px-2 w-32 text-right">금액</th><th class="py-2 px-2 w-40 text-left">비고</th><th class="py-2 px-2 w-44"></th></tr></thead><tbody><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">1</td>
+<td class="py-2 px-2"><input value="명절 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">원래 품명: 프리미엄 홍삼 선물세트 A <span class="text-slate-400">(화면에만 표시)</span></div></td>
+<td class="py-2 px-2"><input value="30" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="29,400" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">882,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">2</td>
+<td class="py-2 px-2"><input value="명절 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">원래 품명: 프리미엄 홍삼 선물세트 A <span class="text-slate-400">(화면에만 표시)</span></div></td>
+<td class="py-2 px-2"><input value="4" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="29,500" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">118,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">3</td>
+<td class="py-2 px-2"><input value="생활 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">원래 품명: 천연 수제 비누 세트 · 유기농 꿀 선물세트 (합침) <span class="text-slate-400">(화면에만 표시)</span></div></td>
+<td class="py-2 px-2"><input value="6" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="10,000" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">60,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr></tbody></table><div class="flex flex-wrap items-center gap-2 mt-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 줄 추가</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400" disabled>선택한 줄 한 줄로 합치기</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">주문 내용으로 되돌리기</button><span class="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span></div><div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-800 text-sm">
+<span>주문 금액 <b class="tabular-nums">1,060,000원</b></span><span>거래명세서 합계 <b class="tabular-nums">1,060,000원</b></span><span class="font-semibold">일치 — 내려받기 · 발송할 수 있습니다</span></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">2</span>
+<span class="text-sm font-bold text-slate-900">내려받기 · 미리보기</span><span class="text-xs text-slate-500"></span></div><div class="flex flex-wrap items-center gap-2"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white" >거래명세서 엑셀 내려받기</button><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400" >화면 미리보기</button>
+<span class="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">3</span>
+<span class="text-sm font-bold text-slate-900">첨부</span><span class="text-xs text-slate-500">영수증 등</span></div><div class="space-y-1.5 text-sm"><div class="flex items-center gap-2"><span class="px-2 py-1 rounded border border-slate-300 bg-slate-50">영수증_12월.pdf · 180KB</span><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">빼기</button></div>
+<div class="flex items-center gap-2"><span class="px-2 py-1 rounded border border-slate-300 bg-slate-50">사업자등록증.jpg · 420KB</span><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">빼기</button></div>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 파일 추가</button><div class="text-xs text-slate-500">거래명세서 엑셀은 자동으로 함께 붙습니다 · 첨부 합계 10MB까지</div></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">4</span>
+<span class="text-sm font-bold text-slate-900">메일 작성 · 발송</span><span class="text-xs text-slate-500"></span></div><div class="grid grid-cols-6 gap-x-3 gap-y-2.5">
+<div class="col-span-3"><label class="block mb-1 text-xs font-bold text-slate-700">받는 사람 <em class="not-italic text-red-500">*</em></label><input value="tax@garam.example" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">주문의 계산서 이메일 — 자동 입력(고쳐 쓸 수 있음)</div></div>
+<div class="col-span-3"><label class="block mb-1 text-xs font-bold text-slate-700">참조</label><input value="" placeholder="여러 명이면 쉼표로" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">회사 보관용 사본은 자동으로 함께 갑니다</div></div>
+<div class="col-span-6"><label class="block mb-1 text-xs font-bold text-slate-700">제목</label><input value="[다올커머스] 거래명세서 송부 — 가람은행 중앙지점 (2026-12-07)" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-white text-slate-900 border-slate-400"></div>
+<div class="col-span-6"><label class="block mb-1 text-xs font-bold text-slate-700">본문</label><textarea rows="4" class="border rounded-lg w-full px-2.5 py-2 text-sm bg-white text-slate-900 border-slate-400">안녕하세요, 다올커머스 김민수입니다.
+요청하신 거래명세서를 보내드립니다. 첨부 파일을 확인 부탁드립니다.
+감사합니다.</textarea></div></div>
+<div class="mt-3 flex items-center gap-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white" >메일 발송</button><span class="text-xs text-slate-500">발송하면 이력이 남습니다 (누가 · 언제 · 받는 사람 · 조정 내용 · 첨부)</span></div>
+<div class="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-600"><div class="font-bold text-slate-700 mb-1">발행 · 발송 이력</div>
+<div>2026-12-05 14:20 · 김민수 · tax@garam.example · 단가 조정 2줄 · 첨부 1 — <a class="text-blue-700 underline">그때 보낸 거래명세서 받기</a></div></div></div>
+<h2 class="text-lg font-bold mt-12 mb-1 px-3 py-1.5 rounded bg-amber-100 border border-amber-400 inline-block">상태 5 — 줄을 지워 합계가 달라진 경우 → 내려받기 · 발송 막힘</h2><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 ">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">1</span>
+<span class="text-sm font-bold text-slate-900">내용 확인 · 조정</span><span class="text-xs text-slate-500"></span></div><table class="w-full text-sm"><thead><tr class="text-xs">
+<th class="py-2 px-2 w-8"></th><th class="py-2 px-2 w-10 text-left">NO</th><th class="py-2 px-2 text-left">품명 <span class="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+<th class="py-2 px-2 w-24 text-right">수량</th><th class="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th><th class="py-2 px-2 w-32 text-right">금액</th><th class="py-2 px-2 w-40 text-left">비고</th><th class="py-2 px-2 w-44"></th></tr></thead><tbody><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">1</td>
+<td class="py-2 px-2"><input value="명절 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">원래 품명: 프리미엄 홍삼 선물세트 A <span class="text-slate-400">(화면에만 표시)</span></div></td>
+<td class="py-2 px-2"><input value="30" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="29,400" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">882,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr><tr class="border-b border-slate-200 align-top ">
+<td class="py-2 px-2"><input type="checkbox" ></td><td class="py-2 px-2 text-slate-600">2</td>
+<td class="py-2 px-2"><input value="명절 선물세트" class="border rounded-lg focus:outline-none w-full h-9 px-2.5 text-sm bg-blue-50 text-slate-900 border-slate-400"><div class="text-xs text-slate-500 mt-0.5">원래 품명: 프리미엄 홍삼 선물세트 A <span class="text-slate-400">(화면에만 표시)</span></div></td>
+<td class="py-2 px-2"><input value="4" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td><td class="py-2 px-2"><input value="29,500" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400 text-right tabular-nums"></td>
+<td class="py-2 px-2 text-right tabular-nums font-semibold pt-3">118,000</td><td class="py-2 px-2"><input value="" class="border rounded-md w-full h-8 px-2 text-sm bg-white text-slate-900 border-slate-400"></td>
+<td class="py-2 px-2 text-right whitespace-nowrap"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">단가 조정</button> <button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-red-700 border border-red-400">삭제</button></td></tr></tbody></table><div class="flex flex-wrap items-center gap-2 mt-3"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">+ 줄 추가</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400" disabled>선택한 줄 한 줄로 합치기</button>
+<button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-7 px-2.5 text-xs rounded-md bg-white text-slate-900 border border-slate-400">주문 내용으로 되돌리기</button><span class="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span></div><div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border bg-red-50 border-red-300 text-red-800 text-sm">
+<span>주문 금액 <b class="tabular-nums">1,060,000원</b></span><span>거래명세서 합계 <b class="tabular-nums">1,000,000원</b></span><span class="font-semibold">차이 −60,000원 — 차이가 0원이 될 때까지 내려받기 · 발송이 막힙니다</span></div></div><div class="bg-white border border-slate-300 rounded-xl p-4 mt-4 opacity-60">
+<div class="flex items-center gap-2 mb-3"><span class="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">2</span>
+<span class="text-sm font-bold text-slate-900">내려받기 · 미리보기</span><span class="text-xs text-slate-500"></span></div><div class="flex flex-wrap items-center gap-2"><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-slate-900 text-white" disabled>거래명세서 엑셀 내려받기</button><button class="inline-flex items-center justify-center gap-1 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed h-9 px-3.5 text-sm rounded-lg bg-white text-slate-900 border border-slate-400" disabled>화면 미리보기</button>
+<span class="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span></div></div>
+</div>
+</body></html>

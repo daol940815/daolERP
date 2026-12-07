@@ -1,0 +1,366 @@
+'use client'
+
+// 거래명세서 발행 (2026-12-07 사용자 결정 — 시안 docs/mockups/거래명세서_발행_시안.html, 520)
+// 1 내용 확인 · 조정(품명 · 수량 · 단가, 줄 추가 · 삭제 · 합치기, 단가 조정) → 2 내려받기 → 3 첨부 → 4 메일 발송.
+// 조정은 거래명세서 발행본에만 저장 — 원본 주문 · 매출 · 미수 · 발주서는 그대로. 합계가 주문 금액과 같을 때(차이 0원)만 내려받기 · 발송.
+// 권한: 영업 · 주문 수정(1차 결제 기록과 같은 기준), 취소 주문 불가. 원래 품명은 화면에만 표시(파일에는 바뀐 품명만).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams } from 'next/navigation'
+import Link from 'next/link'
+import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
+import AttachmentBox from '@/components/attachments/AttachmentBox'
+import { ComboFree } from '../../form-shared'
+import { lineTotal, planUnitCap, recalc, type CapPart, type StatementLine } from '@/lib/statement-adjust'
+
+type Line = StatementLine & { uid: number }
+interface SendRow {
+  id: string; total_amount: number; adjusted: boolean; to_email: string; cc: string | null; subject: string
+  attachment_names: string[]; sent_at: string; sent_by_name: string | null
+}
+interface Data {
+  order: { id: string; order_no: string | null; order_date: string | null; bank_name: string | null; branch_name: string | null; manager_name: string | null; invoice_email: string | null; canceled: boolean }
+  base_lines: StatementLine[]
+  total: number
+  draft_lines: StatementLine[] | null
+  sends: SendRow[]
+  can_edit: boolean
+  smtp_ready: boolean
+  me_name: string | null
+  migration_pending: boolean
+  migration_hint: string | null
+}
+
+const won = (n: number) => Math.round(n).toLocaleString('ko-KR')
+const price = (n: number) => (Number.isInteger(n) ? n : Math.round(n * 100) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
+const toNum = (s: string) => { const n = Number(String(s).replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? n : 0 }
+const kst = (iso: string) => new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16)
+
+export default function StatementPage() {
+  const { id } = useParams<{ id: string }>()
+  const [data, setData] = useState<Data | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [lines, setLines] = useState<Line[]>([])
+  const [sel, setSel] = useState<Set<number>>(new Set())
+  const [products, setProducts] = useState<{ id: string; label: string; sub?: string }[]>([])
+  const [capFor, setCapFor] = useState<{ uid: number; cap: string; pick: 'one' | 'split' } | null>(null)
+  const [mail, setMail] = useState({ to: '', cc: '', subject: '', body: '' })
+  const [busy, setBusy] = useState(false)
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const uidRef = useRef(1)
+  const loaded = useRef(false)
+  const strip = (ls: Line[]): StatementLine[] => ls.map(l => { const o: Partial<Line> = { ...l }; delete o.uid; return o as StatementLine })
+  const withUid = (ls: StatementLine[]): Line[] => ls.map(l => ({ ...l, uid: uidRef.current++ }))
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/orders-portal/orders/${id}/statement/data`, { cache: 'no-store' })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { setError(json.error ?? '불러오지 못했습니다.'); return }
+    const d = json as Data
+    setData(d)
+    if (!loaded.current) {
+      loaded.current = true
+      setLines(withUid(d.draft_lines?.length ? d.draft_lines : d.base_lines))
+      const place = [d.order.bank_name, d.order.branch_name].filter(Boolean).join(' ')
+      setMail({
+        to: d.order.invoice_email ?? '',
+        cc: '',
+        subject: `[다올커머스] 거래명세서 송부 — ${place}${d.order.order_date ? ` (${d.order.order_date})` : ''}`,
+        body: `안녕하세요, 다올커머스${d.me_name ? ` ${d.me_name}` : ''}입니다.\n요청하신 거래명세서를 보내드립니다. 첨부 파일을 확인 부탁드립니다.\n감사합니다.`,
+      })
+    }
+  }, [id])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    fetch('/api/orders-portal/products').then(r => r.json()).then(j => {
+      setProducts(((j.products ?? []) as { id: string; item_name: string; item_code: string | null; is_active: boolean }[])
+        .filter(p => p.is_active).map(p => ({ id: p.id, label: p.item_name, sub: p.item_code ?? undefined })))
+    }).catch(() => {})
+  }, [])
+
+  const canEdit = !!data?.can_edit
+  const total = useMemo(() => lineTotal(lines), [lines])
+  const diff = data ? Math.round(total) - Math.round(data.total) : 0
+  const ok = !!data && diff === 0 && lines.length > 0 && lines.every(l => l.item_name.trim() && l.quantity > 0)
+
+  // 작업 중 내용 자동 저장 (1초 뒤)
+  const firstSave = useRef(true)
+  useEffect(() => {
+    if (!data || !canEdit || data.migration_pending) return
+    if (firstSave.current) { firstSave.current = false; return }
+    setSaveState('saving')
+    const t = setTimeout(async () => {
+      const res = await fetch(`/api/orders-portal/orders/${id}/statement/data`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lines: strip(lines) }),
+      })
+      setSaveState(res.ok ? 'saved' : 'error')
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [lines, data, canEdit, id])
+
+  const patch = (uid: number, p: Partial<StatementLine>, reprice = false) =>
+    setLines(prev => prev.map(l => (l.uid === uid ? (reprice ? { ...recalc({ ...l, ...p }), uid } : { ...l, ...p }) : l)))
+  const addLine = () => setLines(prev => [...prev, { uid: uidRef.current++, item_name: '', orig_name: null, quantity: 1, unit_price: 0, amount: 0, memo: null }])
+  const removeLine = (uid: number) => { setLines(prev => prev.filter(l => l.uid !== uid)); setSel(s => { const n = new Set(s); n.delete(uid); return n }) }
+  const toggle = (uid: number) => setSel(s => { const n = new Set(s); if (n.has(uid)) n.delete(uid); else n.add(uid); return n })
+  const merge = () => {
+    const picked = lines.filter(l => sel.has(l.uid))
+    if (picked.length < 2) return
+    const amount = picked.reduce((s, l) => s + l.amount, 0)
+    const origs = Array.from(new Set(picked.map(l => l.orig_name || l.item_name).filter(Boolean)))
+    const merged: Line = {
+      uid: uidRef.current++, item_name: picked[0].item_name, orig_name: `${origs.join(' · ')} (합침)`,
+      quantity: 1, unit_price: amount, amount, memo: null,
+    }
+    const at = lines.findIndex(l => sel.has(l.uid))
+    setLines(prev => { const rest = prev.filter(l => !sel.has(l.uid)); rest.splice(at, 0, merged); return rest })
+    setSel(new Set())
+  }
+  const reset = async () => {
+    if (!data || !confirm('조정한 내용을 지우고 주문 내용으로 되돌릴까요?')) return
+    setLines(withUid(data.base_lines)); setSel(new Set())
+    if (canEdit) await fetch(`/api/orders-portal/orders/${id}/statement/data`, { method: 'DELETE' })
+  }
+
+  const capLine = capFor ? lines.find(l => l.uid === capFor.uid) ?? null : null
+  const plan = capLine && capFor ? planUnitCap(capLine.amount, toNum(capFor.cap)) : null
+  const applyCap = () => {
+    if (!capLine || !plan || !capFor) return
+    const parts: CapPart[] = capFor.pick === 'one' && plan.one ? [plan.one] : plan.split
+    const repl: Line[] = parts.map((p, i) => ({
+      uid: uidRef.current++, item_name: capLine.item_name, orig_name: capLine.orig_name,
+      quantity: p.quantity, unit_price: p.unit_price, amount: p.unit_price * p.quantity, memo: i === 0 ? capLine.memo : null,
+    }))
+    setLines(prev => prev.flatMap(l => (l.uid === capLine.uid ? repl : [l])))
+    setCapFor(null)
+  }
+
+  const payload = () => strip(lines)
+  const download = async () => {
+    setError(null); setBusy(true)
+    const res = await fetch(`/api/orders-portal/orders/${id}/statement/file`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines: payload() }),
+    })
+    setBusy(false)
+    if (!res.ok) { const j = await res.json().catch(() => ({})); setError(j.error ?? '내려받지 못했습니다.'); return }
+    const cd = res.headers.get('Content-Disposition') ?? ''
+    const m = /filename\*=UTF-8''([^;]+)/.exec(cd)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(await res.blob())
+    a.download = m ? decodeURIComponent(m[1]) : '거래명세서.xlsx'
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  const send = async () => {
+    if (!confirm(`${mail.to}(으)로 거래명세서를 보낼까요?`)) return
+    setError(null); setNotice(null); setBusy(true)
+    const res = await fetch(`/api/orders-portal/orders/${id}/statement/send`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lines: payload(), ...mail }),
+    })
+    const j = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { setError(j.error ?? '보내지 못했습니다.'); return }
+    setNotice(j.warning ?? '거래명세서를 보냈습니다.')
+    load()
+  }
+
+  if (error && !data) return <div className="p-6 text-red-700">{error}</div>
+  if (!data) return <div className="p-6 text-slate-500">불러오는 중...</div>
+  const place = [data.order.bank_name, data.order.branch_name].filter(Boolean).join(' ')
+  const step = (no: number, title: string, sub?: string) => (
+    <div className="flex items-center gap-2 mb-3">
+      <span className="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs font-bold items-center justify-center">{no}</span>
+      <span className="text-sm font-bold text-slate-900">{title}</span>
+      {sub && <span className="text-xs text-slate-500">{sub}</span>}
+    </div>
+  )
+
+  return (
+    <div>
+      <div className="flex items-center gap-3 flex-wrap">
+        <Link href={`/orders/${id}`} className="text-sm text-slate-600 hover:text-slate-900">← 주문 상세{data.order.order_no ? ` (${data.order.order_no})` : ''}</Link>
+        <h1 className="text-2xl font-bold text-slate-900">거래명세서 발행</h1>
+        <span className="text-sm text-slate-600">{place}{data.order.manager_name ? ` · ${data.order.manager_name}` : ''} · 주문 금액 {won(data.total)}원</span>
+        <a href={`/api/orders-portal/orders/${id}/statement`} className={btnCls('secondary', 'md', 'ml-auto')}>주문 그대로 바로 내려받기</a>
+      </div>
+
+      {data.migration_pending && <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">{data.migration_hint} 조정 내용 저장 · 발송 기록은 그 뒤에 됩니다.</div>}
+      {data.order.canceled && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">취소된 주문입니다 — 거래명세서를 조정 · 발송할 수 없습니다(주문 그대로 내려받기만).</div>}
+      {!data.order.canceled && !canEdit && <div className="mt-3 px-4 py-2.5 bg-slate-100 text-slate-700 text-sm rounded-lg">보기 전용 — 조정 · 발송은 영업 · 주문 수정 권한이 필요합니다(마스터 계정에 요청).</div>}
+      {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
+      {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+
+      {/* 1. 내용 확인 · 조정 */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4 overflow-x-auto">
+        {step(1, '내용 확인 · 조정', '품명 · 수량 · 단가를 고치고 줄을 추가 · 삭제 · 합칠 수 있습니다')}
+        <table className="w-full text-sm min-w-[56rem]">
+          <thead>
+            <tr className="text-xs">
+              <th className="py-2 px-2 w-8" />
+              <th className="py-2 px-2 w-10 text-left">NO</th>
+              <th className="py-2 px-2 text-left">품명 <span className="font-normal text-slate-500">(품목 관리에서 검색 · 직접 입력)</span></th>
+              <th className="py-2 px-2 w-24 text-right">수량</th>
+              <th className="py-2 px-2 w-32 text-right">단가 (VAT 포함)</th>
+              <th className="py-2 px-2 w-32 text-right">금액</th>
+              <th className="py-2 px-2 w-40 text-left">비고</th>
+              <th className="py-2 px-2 w-44" />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={l.uid} className={`border-b border-slate-200 align-top ${sel.has(l.uid) ? 'bg-blue-50/50' : ''}`}>
+                <td className="py-2 px-2"><input type="checkbox" checked={sel.has(l.uid)} disabled={!canEdit} onChange={() => toggle(l.uid)} className="mt-2" /></td>
+                <td className="py-2 px-2 pt-3.5 text-slate-600">{i + 1}</td>
+                <td className="py-2 px-2">
+                  {canEdit
+                    ? <ComboFree text={l.item_name} selectedId={null} options={products} placeholder="품명 — 품목 관리에서 검색 또는 직접 입력" searchSub
+                        onChange={p => patch(l.uid, { item_name: p.text })} />
+                    : <div className="pt-1.5">{l.item_name}</div>}
+                  {l.orig_name && l.orig_name !== l.item_name && (
+                    <div className="text-xs text-slate-500 mt-0.5">원래 품명: {l.orig_name} (화면에만 표시)</div>
+                  )}
+                </td>
+                <td className="py-2 px-2">
+                  <input value={l.quantity ? l.quantity.toLocaleString('ko-KR') : ''} disabled={!canEdit} inputMode="numeric"
+                    onChange={e => patch(l.uid, { quantity: Math.max(0, Math.round(toNum(e.target.value))) }, true)} className={fieldCls('free', 'md', 'text-right tabular-nums')} />
+                </td>
+                <td className="py-2 px-2">
+                  <input value={l.unit_price ? price(l.unit_price) : ''} disabled={!canEdit} inputMode="decimal"
+                    onChange={e => patch(l.uid, { unit_price: Math.max(0, toNum(e.target.value)) }, true)} className={fieldCls('free', 'md', 'text-right tabular-nums')} />
+                </td>
+                <td className="py-2 px-2 pt-3.5 text-right tabular-nums font-semibold">{won(l.amount)}</td>
+                <td className="py-2 px-2">
+                  <input value={l.memo ?? ''} disabled={!canEdit} onChange={e => patch(l.uid, { memo: e.target.value || null })} className={fieldCls()} />
+                </td>
+                <td className="py-2 px-2 text-right whitespace-nowrap">
+                  {canEdit && <>
+                    <button type="button" className={btnCls('secondary', 'sm')} disabled={l.amount <= 0}
+                      onClick={() => setCapFor({ uid: l.uid, cap: '', pick: 'split' })}>단가 조정</button>{' '}
+                    <button type="button" className={btnCls('danger', 'sm')} onClick={() => removeLine(l.uid)}>삭제</button>
+                  </>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <button type="button" className={btnCls('secondary', 'sm')} onClick={addLine}>+ 줄 추가</button>
+            <button type="button" className={btnCls('secondary', 'sm')} disabled={sel.size < 2} onClick={merge}>
+              선택한 줄 한 줄로 합치기{sel.size ? ` (${sel.size}줄)` : ''}
+            </button>
+            <button type="button" className={btnCls('secondary', 'sm')} onClick={reset}>주문 내용으로 되돌리기</button>
+            <span className="text-xs text-slate-500 ml-1">조정은 이 거래명세서에만 저장 — 원본 주문 · 매출 · 발주서는 그대로</span>
+            {saveState !== 'idle' && !data.migration_pending && (
+              <span className={`text-xs ml-auto ${saveState === 'error' ? 'text-red-700' : 'text-slate-500'}`}>
+                {saveState === 'saving' ? '저장 중…' : saveState === 'saved' ? '작업 내용 저장됨' : '작업 내용 저장 실패'}
+              </span>
+            )}
+          </div>
+        )}
+        <div className={`mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 rounded-lg border text-sm ${diff === 0 ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-red-50 border-red-300 text-red-800'}`}>
+          <span>주문 금액 <b className="tabular-nums">{won(data.total)}원</b></span>
+          <span>거래명세서 합계 <b className="tabular-nums">{won(total)}원</b></span>
+          <span className="font-semibold">
+            {diff === 0 ? '일치 — 내려받기 · 발송할 수 있습니다' : `차이 ${diff > 0 ? '+' : '−'}${won(Math.abs(diff))}원 — 차이가 0원이 될 때까지 내려받기 · 발송이 막힙니다`}
+          </span>
+        </div>
+
+        {/* 단가 조정 창 */}
+        {capFor && capLine && (
+          <div className="mt-3 max-w-xl border border-slate-400 rounded-xl shadow-lg bg-white p-4">
+            <div className="text-sm font-bold text-slate-900 mb-1">단가 조정 — {lines.findIndex(l => l.uid === capLine.uid) + 1}번 줄 (금액 {won(capLine.amount)}원은 그대로)</div>
+            <div className="text-xs text-slate-600 mb-3">단가 상한을 넣으면 100원 단위 단가로 수량을 맞춥니다. 나누어떨어지지 않으면 100원 차이 나는 두 줄로 나눕니다(금액이 100원 단위가 아니면 끝전은 1개에만).</div>
+            <label className={labelCls}>단가 상한 (VAT 포함)</label>
+            <div className="flex gap-2 items-center">
+              <input autoFocus value={capFor.cap} inputMode="numeric"
+                onChange={e => { const n = Math.round(toNum(e.target.value)); setCapFor({ ...capFor, cap: n ? n.toLocaleString('ko-KR') : '' }) }}
+                className={fieldBox({ noWidth: true, extra: 'w-40 text-right tabular-nums' })} placeholder="예: 30,000" />
+              <span className="text-sm text-slate-600">원 이하</span>
+            </div>
+            {capFor.cap && !plan && <div className="mt-2 text-xs text-red-700">이 상한으로는 나눌 수 없습니다(상한은 100원 이상).</div>}
+            {plan && (
+              <div className="mt-3 space-y-2 text-sm">
+                <label className={`flex items-start gap-2 p-2.5 rounded-lg border ${capFor.pick === 'split' ? 'border-2 border-slate-900 bg-slate-50' : 'border-slate-300'}`}>
+                  <input type="radio" checked={capFor.pick === 'split'} onChange={() => setCapFor({ ...capFor, pick: 'split' })} className="mt-1" />
+                  <span><b>{plan.split.map(p => `${won(p.unit_price)}원 × ${won(p.quantity)}개`).join(' + ')}</b> = {won(capLine.amount)}원
+                    {plan.split.length > 1 && <span className="text-xs text-slate-500"> ({plan.split.length}줄로 나뉩니다 · 모두 상한 이하)</span>}</span>
+                </label>
+                <label className={`flex items-start gap-2 p-2.5 rounded-lg border ${!plan.one ? 'text-slate-500 border-slate-300' : capFor.pick === 'one' ? 'border-2 border-slate-900 bg-slate-50' : 'border-slate-300'}`}>
+                  <input type="radio" disabled={!plan.one} checked={capFor.pick === 'one'} onChange={() => setCapFor({ ...capFor, pick: 'one' })} className="mt-1" />
+                  {plan.one
+                    ? <span><b>{won(plan.one.unit_price)}원 × {won(plan.one.quantity)}개</b> (한 줄) = {won(capLine.amount)}원</span>
+                    : <span>한 줄 결과 없음 — 딱 나누어떨어지는 100원 단위 단가가 상한의 90% 이상인 경우만 나옵니다</span>}
+                </label>
+              </div>
+            )}
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className={btnCls('secondary', 'md')} onClick={() => setCapFor(null)}>취소</button>
+              <button type="button" className={btnCls('primary', 'md')} disabled={!plan} onClick={applyCap}>적용</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2. 내려받기 */}
+      <div className={`bg-white border border-slate-300 rounded-xl p-4 mt-4 ${ok ? '' : 'opacity-60'}`}>
+        {step(2, '내려받기')}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={btnCls('primary', 'md')} disabled={!ok || busy} onClick={download}>거래명세서 엑셀 내려받기</button>
+          <span className="text-xs text-slate-500">조정한 내용(품명 · 수량 · 단가)으로 만들어집니다 — 원래 품명은 파일에 들어가지 않습니다</span>
+        </div>
+      </div>
+
+      {/* 3. 첨부 */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
+        {step(3, '첨부', '영수증 등 — 거래명세서 엑셀은 자동으로 함께 붙습니다 · 첨부 합계 10MB까지')}
+        <AttachmentBox ownerType="trade_statement" ownerId={id} title="함께 보낼 파일" />
+      </div>
+
+      {/* 4. 메일 */}
+      <div className={`bg-white border border-slate-300 rounded-xl p-4 mt-4 ${ok && canEdit ? '' : 'opacity-60'}`}>
+        {step(4, '메일 작성 · 발송')}
+        {!data.smtp_ready && <div className="mb-3 px-3 py-2 bg-amber-50 text-amber-800 text-xs rounded-lg">메일 발송 설정(SMTP 환경변수)이 없어 보낼 수 없습니다 — 엑셀을 내려받아 따로 보내세요.</div>}
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
+          <div className="col-span-2 md:col-span-3">
+            <label className={labelCls}>받는 사람 <em className="not-italic text-red-500">*</em></label>
+            <input value={mail.to} disabled={!canEdit} onChange={e => setMail({ ...mail, to: e.target.value })} className={fieldCls('free')} placeholder="여러 명이면 쉼표로" />
+            {data.order.invoice_email && mail.to === data.order.invoice_email && <div className="text-xs text-slate-500 mt-0.5">주문의 계산서 이메일 — 자동 입력(고쳐 쓸 수 있음)</div>}
+          </div>
+          <div className="col-span-2 md:col-span-3">
+            <label className={labelCls}>참조</label>
+            <input value={mail.cc} disabled={!canEdit} onChange={e => setMail({ ...mail, cc: e.target.value })} className={fieldCls('free')} placeholder="여러 명이면 쉼표로" />
+            <div className="text-xs text-slate-500 mt-0.5">회사 보관용 사본은 자동으로 함께 갑니다</div>
+          </div>
+          <div className="col-span-2 md:col-span-6">
+            <label className={labelCls}>제목 <em className="not-italic text-red-500">*</em></label>
+            <input value={mail.subject} disabled={!canEdit} onChange={e => setMail({ ...mail, subject: e.target.value })} className={fieldCls('free')} />
+          </div>
+          <div className="col-span-2 md:col-span-6">
+            <label className={labelCls}>본문</label>
+            <textarea rows={4} value={mail.body} disabled={!canEdit} onChange={e => setMail({ ...mail, body: e.target.value })} className={fieldBox({ area: true })} />
+          </div>
+        </div>
+        <div className="mt-3 flex items-center gap-3 flex-wrap">
+          <button type="button" className={btnCls('primary', 'md')} disabled={!ok || !canEdit || busy || !data.smtp_ready || !mail.to.trim() || !mail.subject.trim()} onClick={send}>
+            {busy ? '처리 중…' : '메일 발송'}
+          </button>
+          <span className="text-xs text-slate-500">발송하면 이력이 남습니다 (누가 · 언제 · 받는 사람 · 조정 내용 · 첨부)</span>
+        </div>
+        <div className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-700">
+          <div className="font-bold mb-1">발행 · 발송 이력</div>
+          {data.sends.length === 0 && <div className="text-slate-500">아직 보낸 기록이 없습니다.</div>}
+          {data.sends.map(s => (
+            <div key={s.id} className="py-0.5">
+              {kst(s.sent_at)} · {s.sent_by_name ?? '-'} · {s.to_email}{s.cc ? ` (참조 ${s.cc})` : ''} · {won(s.total_amount)}원
+              {s.adjusted ? ' · 조정함' : ' · 주문 그대로'}{s.attachment_names.length ? ` · 첨부 ${s.attachment_names.length}` : ''}
+              {' — '}<a href={`/api/orders-portal/orders/${id}/statement/sends/${s.id}`} className="text-blue-700 underline">그때 보낸 거래명세서 받기</a>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
