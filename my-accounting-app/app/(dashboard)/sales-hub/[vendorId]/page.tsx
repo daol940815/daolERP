@@ -1067,10 +1067,11 @@ export default function SalesHubDetailPage() {
                             <tr key={i} className="border-b border-slate-200 align-top">
                               <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
                               <td className="py-1.5 pr-3">
-                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : e.legacy ? 'bg-amber-100 text-amber-800' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : e.legacy ? '기존 ERP 미수 차감' : '사용'}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : e.legacy ? 'bg-amber-100 text-amber-800' : e.cross ? 'bg-rose-100 text-rose-800' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : e.legacy ? '기존 ERP 미수 차감' : e.cross ? '다른 부서 사용' : '사용'}</span>
                               </td>
                               <td className="py-1.5 pr-3 text-xs text-slate-700">
-                                {e.legacy ? (e.memo ?? '').replace('[기존 ERP 미수 차감] ', '') : e.memo ?? ''}
+                                {e.legacy ? (e.memo ?? '').replace('[기존 ERP 미수 차감] ', '') : e.cross ? (e.memo ?? '').replace('[다른 부서 사용] ', '') : e.memo ?? ''}
+                                {e.cross && <div className="text-xs text-slate-500">{[e.created_by_name, e.created_at ? new Date(new Date(e.created_at).getTime() + 9 * 3600000).toISOString().slice(5, 16).replace('T', ' ') : ''].filter(Boolean).join(' ')} · 해제는 그 주문의 결제 내역에서</div>}
                                 {e.legacy && (
                                   <div className="text-xs text-slate-500">
                                     {[e.created_by_name, e.created_at ? `${new Date(new Date(e.created_at).getTime() + 9 * 3600000).toISOString().slice(5, 16).replace('T', ' ')}` : ''].filter(Boolean).join(' ')}

@@ -413,6 +413,7 @@ export interface HubPrepayEntry {
   memo: string | null
   id?: string
   legacy?: boolean                 // 기존 ERP 주문 미수 차감(1314) — 주문 없는 차감 줄
+  cross?: boolean                  // 다른 부서 사용(1317) — 같은 업체 다른 매출처의 주문에 이 잔액을 씀
   created_by_name?: string | null
   created_at?: string | null
 }
@@ -616,7 +617,8 @@ export async function buildHubDetail(
         if (e.entry_type === 'deposit') prepayDeposit += amt
         else prepayDeduction += amt
         prepayLedger.push({ entry_date: e.entry_date, entry_type: e.entry_type, amount: amt, memo: e.memo, id: e.id,
-          ...(e.kind === 'legacy_order' ? { legacy: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}) })
+          ...(e.kind === 'legacy_order' ? { legacy: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}),
+          ...(e.kind === 'cross_use' ? { cross: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}) })
       }
     }
   }
