@@ -1011,4 +1011,16 @@
   (지금도 되는 길: 계산서 내역에서 계산서에 입금을 붙이면 연결 금액만큼 주문 수금으로 넘어가고 기록 자동 확정 — 입금 나머지는 입금대장에 남음.)
   결정(사용자 "제안대로 진행 · 시안"): 카드와 같은 방식 4가지 — 1 '계산서 큼' 후보 + [연결…] 창에서 남는 금액 선택(이전 주문분 / 다른 주문분 / 승인번호 오기 · 모름 / 기록 금액 오기)
   2 계산서 남는 금액을 이전 처리분으로 표시(1316 — source_type 'invoice') 3 입금 후보에 '연결된 계산서 합계와 같은 입금' 4 계산서에서 이전 처리분으로 표시한 금액만큼 입금의 나머지도 입금대장에서 뺌.
-  시안 docs/mockups/계산서_이전주문합산_시안.html — 확인 대기.
+  시안 docs/mockups/계산서_이전주문합산_시안.html — 사용자 확인(2026-12-08). 통장 매칭 관점 점검 뒤 3가지 수정(사용자 "제안대로 진행"):
+  (a) '계산서 합계와 같은 입금'도 금액만 같은 입금 → 통장 추천 규칙 그대로(근거 없으면 접음), 근거에 '입금자 = 계산서 상대 상호' 추가 (b) 입금의 나머지는 입금대장에서만 빼지 않고 확정 때 그 입금에도 이전 처리분(일부)을 함께 표시
+  (c) 그 방식으로 확정한 기록은 매칭 대기 [매칭 해제]에서 계산서에 붙인 입금 · 입금 쪽 표시까지 함께 푼다. **이전 처리분 표시 ≠ 입금 확인** — 이전 주문분을 받았는지는 계산서 입금 상태로만 본다(상태 규칙 불변).
+  구현(2026-12-08):
+  · `loadInvoicesByApproval` — 계산서 남은 금액(연결 · 이전 주문분 표시 뺌) > 기록에 아직 연결할 금액 + 발행일 같은 날 + 구분 같음 → `over`(need · excess · siblings · hint). 발행일 다르면 연결 막음, 계산서가 더 작으면 종전대로 막음.
+  · 화면: 주황 '계산서 큼' + [연결…] 창(`invOver`) → 기존 `linkByApproval`로 연결 후 '이전 주문분'이면 `POST /api/payment-records/[id]/invoice-excess`(`markInvoiceExcess` — 남는 금액 = 합계 − 연결 − 같은 승인번호 다른 기록의 미연결 몫).
+  · 저장: `payment_source_settlements` source_type 'invoice'(항상 partial). 계산서 남은 금액 계산에 `addInvoiceSettled` — order-invoice-match 2곳 · 연결 저장 재검사(invoice-candidates) · 승인번호 일치.
+  · 입금: `loadRecordInvoiceTotals`(기록의 계산서 = 승인번호 일치 → 발행일 일치, 한 장일 때만) → 후보 `via_invoice` → `POST …/confirm-via-invoice`(`confirmViaInvoice` — `addInvoicePayment`로 계산서에 붙임 → 연결 동기화가 주문 수금 · 기록 확정,
+    `tax_invoice_payments.from_record_id` 표시, 계산서에 이전 주문분 표시가 있으면 입금에도 partial). 기록이 확정되지 않으면 붙인 입금을 되돌린다.
+  · 해제: confirm DELETE 라우트가 `releaseViaInvoice`를 먼저 부른다.
+  · lib/payment-invoice-prior.ts 신설(순환 import 방지 — payment-records · tax-invoice-payments.server 양쪽을 쓰는 코드는 여기에).
+  남은 것: 계산서를 연결 창에서 직접(승인번호 없이) 연결한 경우 남는 금액을 이전 주문분으로 표시하는 버튼은 없음(승인번호를 적은 기록만). 계산서 연결을 해제해도 계산서 쪽 이전 주문분 표시는 자동으로 풀리지 않음(입금대장에서 해제).
+  검증: 승인번호 판정 가상 데이터 6가지 통과 · 빌드 통과 — 실데이터 미검증. **마이그레이션 1316_invoice_prior_portion.sql — 미실행(사용자 실행 대기)**.

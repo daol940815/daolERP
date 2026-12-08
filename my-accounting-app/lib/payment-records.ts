@@ -11,7 +11,7 @@ import { insertMatches, logUnmatch } from './match-log'
 import { hasCancelCols, loadCancelLines, loadCancelRowIds, netRecordLinks, type CancelLine } from './payment-cancel-meta'
 import { kindDiff, kindLabel, kindMissing, kindOfCardSale, CARD_ENTRY_LABEL, REC_VAT_LABEL, type CardEntry, type PayKind, type RecVat } from './payment-kind'
 import { loadVendorStaff } from './payment-overview'
-import { addSettledPartials, loadSettledKeys, settlePartial } from './source-settle'
+import { addSettledPartials, loadInvoiceSettled, loadSettledKeys, settlePartial } from './source-settle'
 import { cardNumberKey } from './card-number'
 import { resolveReason } from './payment-reasons'
 import { loadCardKeys } from './customer-cards'
@@ -109,7 +109,7 @@ function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: I
 //   ① 기록에 적은 계산서 승인번호와 같은 계산서 → ② 발행일이 기록의 발행일과 같은 계산서 → ③ 나머지는 결제일 · 입력순으로 채운다.
 //   어느 단계든 기록 구분과 같은 계산서(구분 모름 포함)만 쓴다(구분 미기재 기록은 아무 구분이나). 다 나누고 남는 계산서는 그 구분 마지막 기록에 붙여 "기록과 다름"으로 드러낸다.
 //   취소 계산서(마이너스 연결)는 같은 구분의 원 계산서 줄에서 먼저 뺀다(금액이 같은 줄 우선).
-async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, number>> {
+export async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   const ids = Array.from(new Set(orderIds))
   if (!ids.length) return out
@@ -202,7 +202,7 @@ async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[])
   return out
 }
 // 계산서 승인번호 → 홈택스 매출 계산서 (2026-12-03) — 남은 금액(다른 주문에 이미 연결된 것 뺌) · 이 기록의 주문에 이미 연결된 몫 · 막을 이유
-async function loadInvoicesByApproval(admin: SupabaseClient, recs: { id: string; amount: number; approval_number: string | null; vat_kind?: RecVat | null; orders: { order_id: string }[] }[]): Promise<Map<string, NonNullable<QueueRow['invoice_by_approval']>>> {
+async function loadInvoicesByApproval(admin: SupabaseClient, recs: { id: string; amount: number; pay_date: string; approval_number: string | null; vat_kind?: RecVat | null; orders: { order_id: string }[] }[], share: Map<string, number>): Promise<Map<string, NonNullable<QueueRow['invoice_by_approval']>>> {
   const out = new Map<string, NonNullable<QueueRow['invoice_by_approval']>>()
   const digitsOf = new Map(recs.map(r => [r.id, invoiceApprovalDigits(r.approval_number)]))
   const keys = Array.from(new Set(Array.from(digitsOf.values()).filter(d => d.length === 24)))
@@ -220,6 +220,8 @@ async function loadInvoicesByApproval(admin: SupabaseClient, recs: { id: string;
     const { data } = await admin.from('erp_order_invoices').select('order_id, tax_invoice_id, amount').in('tax_invoice_id', ch)
     links.push(...((data ?? []) as typeof links))
   }
+  const settled = await loadInvoiceSettled(admin, invs.map(v => v.id))   // 이전 주문분으로 표시한 금액(1316)
+  const needOf = (r: { id: string; amount: number }) => Math.max(0, r.amount - (share.get(r.id) ?? 0))
   for (const r of recs) {
     const v = byDigits.get(digitsOf.get(r.id) ?? '')
     if (!v) { out.set(r.id, { found: false }); continue }
@@ -227,11 +229,23 @@ async function loadInvoicesByApproval(admin: SupabaseClient, recs: { id: string;
     const used = links.filter(l => l.tax_invoice_id === v.id).reduce((s, l) => s + Number(l.amount), 0)
     const here = links.filter(l => l.tax_invoice_id === v.id && mine.has(l.order_id)).reduce((s, l) => s + Number(l.amount), 0)
     const total = Number(v.total_amount ?? 0)
+    const remaining = total - used - (settled.get(v.id) ?? 0)
+    const issue = String(v.issue_date).slice(0, 10)
+    const need = needOf(r)
+    // 계산서에 남은 금액이 이 기록에 연결할 금액보다 큼 — 다른 주문(같은 승인번호의 다른 기록 · ERP의 다른 주문 · 신규 ERP 이전 주문)과 합쳐 발행한 계산서
+    const big = need > 0 && remaining > need
     const problem = v.direction !== 'sales' ? '매출 계산서가 아닙니다 — 승인번호를 확인하세요'
       : r.vat_kind && (v.tax_type === 'taxable' || v.tax_type === 'exempt') && v.tax_type !== r.vat_kind ? `기록은 ${REC_VAT_LABEL[r.vat_kind]}인데 이 계산서는 ${REC_VAT_LABEL[v.tax_type as RecVat]}입니다`
-      : total !== r.amount && here === 0 ? `계산서 합계 ${won(total)}원 — 기록 ${won(r.amount)}원과 다름(승인번호 오타일 수 있음)`
+      : big && issue !== r.pay_date ? `계산서 합계 ${won(total)}원이 기록 ${won(r.amount)}원보다 크고 발행일(${issue})도 기록의 발행일(${r.pay_date})과 다릅니다 — 승인번호 · 발행일을 확인하세요`
+      : total < r.amount && here === 0 ? `계산서 합계 ${won(total)}원 — 기록 ${won(r.amount)}원보다 작음(승인번호 오타일 수 있음)`
       : null
-    out.set(r.id, { found: true, id: v.id, issue_date: String(v.issue_date).slice(0, 10), total, remaining: total - used, tax_type: v.tax_type, counterparty: v.counterparty_name, linked_here: here, problem })
+    const sibs = recs.filter(x => x.id !== r.id && digitsOf.get(x.id) === digitsOf.get(r.id))
+    const sibNeed = sibs.reduce((s, x) => s + needOf(x), 0)
+    const over = !problem && big
+    out.set(r.id, {
+      found: true, id: v.id, issue_date: issue, total, remaining, tax_type: v.tax_type, counterparty: v.counterparty_name, linked_here: here, problem,
+      ...(over ? { over: true, need, excess: Math.max(0, remaining - need - sibNeed), siblings: sibs.length, sibling_need: sibNeed } : {}),
+    })
   }
   return out
 }
@@ -636,6 +650,9 @@ export interface SourceCandidate {
   strength: 'strong' | 'weak' | 'mismatch' | 'over'   // over = 카드 금액이 기록보다 큼(1313) — 확정하려면 남는 금액이 무엇인지 고른다
   reason: string
   excess?: number           // over: 확정하고 남는 카드 금액
+  // 연결된 계산서의 합계(아직 입금이 안 붙은 금액)와 같은 입금 (2026-12-08, 1316 — 이전 주문과 합쳐 발행한 계산서를 한 번에 입금한 경우).
+  // 확정 = 이 입금을 그 계산서에 붙이는 것 — 주문에는 연결 금액만 수금으로 넘어간다(lib/link-sync.ts). /api/payment-records/[id]/confirm-via-invoice
+  via_invoice?: { id: string; issue_date: string; total: number; unpaid: number; link: number }
   fix?: string | null       // 확정이 막힌 이유와 푸는 방법(카드 금액이 다른 주문 · 이전 처리분에 이미 쓰임 등, 2026-12-08)
   // 같은 승인번호 결제 기록 묶음(2026-12-08 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html): 카드 1건으로 주문 여러 건을 계산하고 기록을 주문마다 따로 남긴 경우.
   // 묶음은 개별 확정 대신 함께 확정한다(남는 금액은 묶음 전체에 대해 한 번만 묻는다). excess = 카드에 남은 금액 − 묶음 합계
@@ -664,13 +681,16 @@ export interface QueueRow extends PayRecordView {
   invoice_kind?: string | null       // 계산서 발행 기록: 주문에 연결된 홈택스 계산서의 과세 구분
   invoice_kind_diff?: boolean        // 기록한 과세 구분과 다름 — 매칭 불가
   // 계산서 승인번호로 찾은 홈택스 계산서 (2026-12-03) — 기록에 승인번호를 적었을 때만. found=false 면 아직 업로드 안 됨
-  invoice_by_approval?: { found: boolean; id?: string; issue_date?: string; total?: number; remaining?: number; tax_type?: string | null; counterparty?: string | null; linked_here?: number; problem?: string | null } | null
+  // over(2026-12-08, 1316 — 신규 ERP 이전 주문과 합쳐 발행한 계산서): 계산서에 남은 금액이 기록보다 큼 → [연결…] 창에서 남는 금액이 무엇인지 고른다.
+  //   need = 이 기록에 아직 연결할 금액, excess = 계산서 남은 금액 − need − 같은 승인번호 다른 대기 기록 몫(sibling_need)
+  invoice_by_approval?: { found: boolean; id?: string; issue_date?: string; total?: number; remaining?: number; tax_type?: string | null; counterparty?: string | null; linked_here?: number; problem?: string | null
+    over?: boolean; need?: number; excess?: number; siblings?: number; sibling_need?: number; hint?: string | null } | null
 }
 
 // 원본별 배분 행 (어느 주문에 얼마, 결제 기록에 연결됐는지까지)
 type MatchRow = { id: string; order_id: string; source_type: string; source_id: string; amount: number; record_id: string | null }
 const MATCH_COLS = 'id, order_id, source_type, source_id, amount, record_id'
-async function matchRowsBySource(admin: SupabaseClient, ids: string[]): Promise<MatchRow[]> {
+export async function matchRowsBySource(admin: SupabaseClient, ids: string[]): Promise<MatchRow[]> {
   const out: MatchRow[] = []
   for (const ch of chunk(Array.from(new Set(ids)), 150)) {
     const { data } = await admin.from('erp_payment_matches').select(MATCH_COLS).in('source_id', ch)
@@ -948,7 +968,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 
   const invKindAmt = await loadInvoiceKindAmounts(admin, invOrderIds)
   const invShare = await loadRecordInvoiceShare(admin, invOrderIds)
-  const byApproval = await loadInvoicesByApproval(admin, recs.filter(r => r.method === 'invoice' && r.approval_number))
+  const byApproval = await loadInvoicesByApproval(admin, recs.filter(r => r.method === 'invoice' && r.approval_number), invShare)
 
   const staffOf = await loadVendorStaff(admin, vendorIds)
   const today = kstToday()
@@ -1046,9 +1066,11 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     const sibs = bankRecs.filter(x => x.method === r.method && x.orders.some(o => mine.has(o.order_id)))
     if (sibs.length > 1) groupSum.set(r.id, { sum: sibs.reduce((a, x) => a + x.amount, 0), n: sibs.length })
   }
+  // 연결된 계산서 합계와 같은 입금 (2026-12-08, 1316): 계산서 발행 기록의 계산서가 기록보다 크면(다른 주문 · 이전 주문분과 합쳐 발행) 고객은 계산서 합계로 입금한다
+  const viaInv = await loadRecordInvoiceTotals(admin, rows.filter(r => r.method === 'invoice'))
   if (bankRecs.length) {
     const minDate = addDays(bankRecs.reduce((m, r) => (r.pay_date < m ? r.pay_date : m), today), -3)
-    for (const ch of chunk(Array.from(new Set([...bankRecs.map(r => r.amount), ...Array.from(groupSum.values()).map(g => g.sum)])), 100)) {
+    for (const ch of chunk(Array.from(new Set([...bankRecs.map(r => r.amount), ...Array.from(groupSum.values()).map(g => g.sum), ...Array.from(viaInv.values()).map(v => v.unpaid)])), 100)) {
       const res = await fetchAllRows<Tx>((f, t) => admin.from('transactions')
         .select('id, tx_date, counterparty_name, description, vendor_id, amount_in')
         .in('amount_in', ch).gte('tx_date', minDate).is('transfer_pair_id', null).order('tx_date').range(f, t))
@@ -1062,6 +1084,15 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     ...Array.from(txByAmount.values()).flat().map(t => t.id),
   ])
   const alloc = await addSettledPartials(admin, sumBySource(matchRows))   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
+  // 계산서 합계 입금 후보에서 뺄 입금 — 이미 어떤 계산서에 붙어 있는 입금
+  const invoicePaidTx = new Set<string>()
+  if (viaInv.size) {
+    const txIds = Array.from(new Set(Array.from(viaInv.values()).flatMap(v => (txByAmount.get(v.unpaid) ?? []).map(t => t.id))))
+    for (const ch of chunk(txIds, 150)) {
+      const { data } = await admin.from('tax_invoice_payments').select('transaction_id').in('transaction_id', ch)
+      for (const x of data ?? []) invoicePaidTx.add(x.transaction_id as string)
+    }
+  }
   const settledKeys = await loadSettledKeys(admin)
   // 카드 매출 원본의 구분 (1304) — 기록한 구분과 다르면 후보에 '구분 다름'으로 보여 주고 확정은 막는다
   const cardKinds = await loadCardKinds(admin, [
@@ -1258,18 +1289,22 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
       const from = r.method === 'invoice' ? r.pay_date : addDays(r.pay_date, -3)
       const to = addDays(r.pay_date, r.method === 'invoice' ? 120 : 14)
       const g = groupSum.get(r.id)
-      const pool: { t: Tx; split: boolean }[] = [
+      const vi = viaInv.get(r.id)
+      const pool: { t: Tx; split: boolean; via?: boolean }[] = [
         ...(txByAmount.get(r.amount) ?? []).map(t => ({ t, split: false })),
         ...(g && g.sum !== r.amount ? (txByAmount.get(g.sum) ?? []).map(t => ({ t, split: true })) : []),
+        ...(vi && vi.unpaid !== r.amount && vi.unpaid !== g?.sum ? (txByAmount.get(vi.unpaid) ?? []).map(t => ({ t, split: false, via: true })) : []),
       ]
       const otherNames: string[] = []
-      for (const { t, split } of pool) {
+      for (const { t, split, via } of pool) {
         if (t.tx_date < from || t.tx_date > to) continue
         const own = ownOf(r, `bank:${t.id}`)
         const remaining = Number(t.amount_in ?? 0) - (alloc.get(`bank:${t.id}`) ?? 0) + own
         if (remaining < r.amount) continue
+        // 계산서 합계 입금: 아직 어디에도 쓰이지 않은 입금만(주문 수금 · 이전 처리분 · 다른 계산서 입금 없음)
+        if (via && (remaining !== Number(t.amount_in ?? 0) || own > 0 || invoicePaidTx.has(t.id))) continue
         const who = (t.counterparty_name || t.description || '').trim()
-        const byName = nameHit(who, r.depositor_name) || nameHit(who, r.vendor_name)
+        const byName = nameHit(who, r.depositor_name) || nameHit(who, r.vendor_name) || (!!via && nameHit(who, vi!.counterparty))
         const byVendor = !!r.vendor_id && t.vendor_id === r.vendor_id
         const kws = r.vendor_id ? bankKw.get(r.vendor_id) ?? [] : []
         const byKw = keywordHit(who, kws)
@@ -1277,7 +1312,8 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           const other = otherOf(r, t, who)
           if (other) { otherNames.push(other); continue }
         }
-        const parts = [split ? `나눠 받은 입금 — 같은 주문의 기록 ${g!.n}건 합계 ${won(g!.sum)}원과 같음 · 확정하면 이 기록 몫 ${won(r.amount)}원만 씀` : '금액 일치']
+        const parts = [via ? `연결된 계산서(${vi!.issue_date.slice(5)} ${won(vi!.total)}원)의 ${vi!.unpaid === vi!.total ? '합계' : '남은 금액'}와 같은 입금 — 확정하면 이 입금을 계산서에 붙이고 이 주문에는 ${won(vi!.link)}원만 수금으로 잡습니다`
+          : split ? `나눠 받은 입금 — 같은 주문의 기록 ${g!.n}건 합계 ${won(g!.sum)}원과 같음 · 확정하면 이 기록 몫 ${won(r.amount)}원만 씀` : '금액 일치']
         if (own > 0) parts.push(`이 주문에 이미 ${won(own)}원 매칭됨 — 확정하면 기록에 연결`)
         if (byVendor) parts.push('거래처 일치')
         if (byKw) parts.push(`키워드 일치("${byKw}")`)
@@ -1287,7 +1323,8 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         r.candidates.push({
           source_type: 'bank', source_id: t.id, tx_date: t.tx_date, label: `통장 ${who.slice(0, 20)}`.trim(),
           amount: Number(t.amount_in ?? 0), remaining, strength: byVendor || byName || byKw || own > 0 ? 'strong' : 'weak', reason: parts.join(' · '),
-          learn: r.vendor_id ? learnableKeyword(who, r.vendor_name, kws) : null,
+          learn: via ? null : r.vendor_id ? learnableKeyword(who, r.vendor_name, kws) : null,
+          ...(via ? { via_invoice: { id: vi!.id, issue_date: vi!.issue_date, total: vi!.total, unpaid: vi!.unpaid, link: vi!.link } } : {}),
         })
       }
       if (otherNames.length) r.excluded_other = { n: otherNames.length, names: Array.from(new Set(otherNames)).slice(0, 3) }
@@ -1316,8 +1353,50 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 }
 
 // '금액 큼' 후보의 단서 (2026-12-04, 추천만) — 같은 매출처의 다른 주문(결제일 ±30일) 중 미수가 남는 금액과 같은 주문
+// 계산서 발행 기록 → 그 기록의 계산서(합쳐 발행한 계산서만) (2026-12-08, 1316)
+// 기록의 주문에 연결된 매출 계산서 중 ① 기록에 적은 승인번호와 같은 계산서, 없으면 ② 발행일이 같은 계산서 — 한 장으로 정해질 때만.
+// 합계가 이 기록 주문에 연결된 금액(link)보다 크고, 아직 입금이 안 붙은 금액(unpaid)이 있을 때만 돌려준다.
+export async function loadRecordInvoiceTotals(admin: SupabaseClient, recs: { id: string; pay_date: string; approval_number: string | null; orders: { order_id: string }[] }[]):
+  Promise<Map<string, { id: string; issue_date: string; total: number; unpaid: number; link: number; counterparty: string | null }>> {
+  const out = new Map<string, { id: string; issue_date: string; total: number; unpaid: number; link: number; counterparty: string | null }>()
+  const orderIds = Array.from(new Set(recs.flatMap(r => r.orders.map(o => o.order_id))))
+  if (!orderIds.length) return out
+  const links: { order_id: string; tax_invoice_id: string; amount: number }[] = []
+  for (const ch of chunk(orderIds, 150)) {
+    const { data } = await admin.from('erp_order_invoices').select('order_id, tax_invoice_id, amount').in('order_id', ch)
+    links.push(...((data ?? []) as typeof links).map(l => ({ ...l, amount: Number(l.amount ?? 0) })))
+  }
+  const invIds = Array.from(new Set(links.filter(l => l.amount > 0).map(l => l.tax_invoice_id)))
+  if (!invIds.length) return out
+  type V = { id: string; total_amount: number | null; issue_date: string; approval_number: string | null; counterparty_name: string | null; direction: string }
+  const invs = new Map<string, V>(), paid = new Map<string, number>()
+  for (const ch of chunk(invIds, 150)) {
+    const [v, p] = await Promise.all([
+      admin.from('tax_invoices').select('id, total_amount, issue_date, approval_number, counterparty_name, direction').in('id', ch),
+      admin.from('tax_invoice_payments').select('tax_invoice_id, amount').in('tax_invoice_id', ch),
+    ])
+    for (const x of (v.data ?? []) as V[]) invs.set(x.id, x)
+    for (const x of p.data ?? []) paid.set(x.tax_invoice_id as string, (paid.get(x.tax_invoice_id as string) ?? 0) + Number(x.amount ?? 0))
+  }
+  for (const r of recs) {
+    const mine = new Set(r.orders.map(o => o.order_id))
+    const linkOf = new Map<string, number>()
+    for (const l of links) if (mine.has(l.order_id) && l.amount > 0) linkOf.set(l.tax_invoice_id, (linkOf.get(l.tax_invoice_id) ?? 0) + l.amount)
+    const cands = Array.from(linkOf.keys()).map(id => invs.get(id)).filter((v): v is V => !!v && v.direction === 'sales')
+    const appr = invoiceApprovalDigits(r.approval_number)
+    let pick = appr.length === 24 ? cands.filter(v => invoiceApprovalDigits(v.approval_number) === appr) : []
+    if (!pick.length) pick = cands.filter(v => String(v.issue_date).slice(0, 10) === r.pay_date)
+    if (pick.length !== 1) continue
+    const v = pick[0], total = Number(v.total_amount ?? 0), link = linkOf.get(v.id) ?? 0
+    const unpaid = total - (paid.get(v.id) ?? 0)
+    if (total > link && unpaid > 0) out.set(r.id, { id: v.id, issue_date: String(v.issue_date).slice(0, 10), total, unpaid, link, counterparty: v.counterparty_name })
+  }
+  return out
+}
+
 async function addOverHints(admin: SupabaseClient, rows: QueueRow[]) {
-  const targets = rows.filter(r => r.vendor_id && r.candidates.some(c => c.strength === 'over'))
+  const invOver = (r: QueueRow) => (r.invoice_by_approval?.over && (r.invoice_by_approval.excess ?? 0) > 0 ? r.invoice_by_approval : null)
+  const targets = rows.filter(r => r.vendor_id && (r.candidates.some(c => c.strength === 'over') || invOver(r)))
   if (!targets.length) return
   const dates = targets.map(r => r.pay_date).sort()
   type O = { id: string; order_no: string | null; order_date: string; vendor_id: string | null; canceled_at: string | null }
@@ -1336,6 +1415,15 @@ async function addOverHints(admin: SupabaseClient, rows: QueueRow[]) {
       c.hint = same.length
         ? `${same.slice(0, 3).map(o => o.order_no ?? '').join(', ')} 미수(${won(c.excess)}원)와 같음 — ERP에 있는 다른 주문분일 수 있습니다`
         : `ERP 안에 남는 금액(${won(c.excess)}원)과 같은 미수 주문 없음 — 신규 ERP 이전 주문분이거나 잘못 결제했을 수 있습니다`
+    }
+    // 계산서가 기록보다 큼(1316) — 같은 방식의 단서
+    const v = invOver(r)
+    if (v) {
+      const ex = v.excess ?? 0
+      const same = orders.filter(o => o.vendor_id === r.vendor_id && !mine.has(o.id) && Math.abs(dayDiff(o.order_date, r.pay_date)) <= 30 && (recv?.get(o.id)?.outstanding ?? 0) === ex)
+      v.hint = same.length
+        ? `${same.slice(0, 3).map(o => o.order_no ?? '').join(', ')} 미수(${won(ex)}원)와 같음 — ERP에 있는 다른 주문과 합쳐 발행했을 수 있습니다`
+        : `이 매출처의 ERP 주문 중 미수가 ${won(ex)}원인 주문 없음 — 신규 ERP 이전 주문분과 합쳐 발행했을 수 있습니다`
     }
   }
 }
