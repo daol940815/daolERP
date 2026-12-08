@@ -30,9 +30,29 @@ interface Group {
   amount: number
   links: { orderId: string; taxInvoiceId: string; amount: number; issueDate: string }[]
 }
-interface OpenOrder { id: string; order_no: string; order_date: string; net_amount: number; remaining: number; vendor_name?: string; vat?: Vat | 'mixed'; other_paid?: number }
+// 주문의 계산서 발행 기록 (2026-12-08) — 그 주문 몫 · 그중 계산서가 연결된 금액
+interface OrderRec { record_id: string; pay_date: string; vat: string | null; approval: string; amount: number; linked: number }
+interface OpenOrder { id: string; order_no: string; order_date: string; net_amount: number; remaining: number; vendor_name?: string; vat?: Vat | 'mixed'; other_paid?: number; records?: OrderRec[]; rec_open?: number }
+interface Paid { date: string; name: string | null; amount: number }
 // foreign: '다른 거래처 계산서에서 찾기'로 추가한 계산서 (이 매출처 · 청구처가 아닌 거래처 명의, 2026-11-17)
-interface OpenInvoice { id: string; issue_date: string; total_amount: number; item_name: string | null; remaining: number; vendor_name?: string; foreign?: boolean; vendor_id?: string | null; counterparty_name?: string | null; tax_type?: string | null }
+interface OpenInvoice {
+  id: string; issue_date: string; total_amount: number; item_name: string | null; remaining: number; vendor_name?: string; foreign?: boolean; vendor_id?: string | null; counterparty_name?: string | null; tax_type?: string | null
+  // 판단 근거 (2026-12-08)
+  approval?: string; supply_amount?: number | null; tax_amount?: number | null; note?: string | null; payments?: Paid[]
+  own?: boolean; blocked?: string   // 계산서 찾기 결과 — 이 매출처 명의 / 연결할 수 없는 이유
+}
+const apprTail = (a?: string) => (a && a.length >= 8 ? `…-${a.slice(-8)}` : '')
+const num = (n: number) => n.toLocaleString('ko-KR')
+// 고른 주문의 미연결 기록과 계산서가 맞는 근거 — 승인번호(가장 확실) · 발행일 · 금액
+function evidenceOf(v: OpenInvoice, recs: OrderRec[]) {
+  const open = recs.filter(r => r.amount - r.linked > 0)
+  return {
+    appr: !!v.approval && v.approval.length === 24 && open.some(r => r.approval === v.approval),
+    date: open.some(r => r.pay_date === v.issue_date.slice(0, 10)),
+    amount: open.some(r => r.amount - r.linked === v.remaining),
+  }
+}
+const evScore = (e: { appr: boolean; date: boolean; amount: boolean }) => (e.appr ? 4 : 0) + (e.date ? 1 : 0) + (e.amount ? 1 : 0)
 
 // 결제 기록 1건 기준 추천 조합 (2026-12-03) — 남은 금액 합계가 기록 금액과 같은 계산서 1~6장(구분이 같거나 구분 모름), 장 수 적은 것부터 최대 5개.
 // 연결 금액은 기록의 주문들(주문일순)에 주문 잔액만큼 채운다.
@@ -119,6 +139,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
   const [ask, setAsk] = useState<{ ask: BillingAsk; links: InvoiceLink[]; amount: number } | null>(null)
   const [showOtherInv, setShowOtherInv] = useState(false)   // 구분이 다른 계산서 펼치기
   const [showOtherOrd, setShowOtherOrd] = useState(false)   // 구분이 다른 주문 펼치기
+  const [recOnly, setRecOnly] = useState(true)   // 기록이 있는 주문은 기록 미연결 금액만큼만 연결 (2026-12-08)
 
   const load = () => {
     setGroups(null)
@@ -146,7 +167,10 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
         setFound(null)
         setChecked(new Set())
         setSelOrders(new Set(present))
-        setSelInvoices(hasFocusInv ? new Set([focusInvoiceId!]) : new Set())
+        // 지정한 주문의 미연결 기록과 승인번호가 같은 계산서는 미리 체크한다(확정은 사람이 누른다)
+        const preRecs = ((j.orders ?? []) as OpenOrder[]).filter(o => present.includes(o.id)).flatMap(o => o.records ?? [])
+        const preInv = ((j.invoices ?? []) as OpenInvoice[]).filter(v => evidenceOf(v, preRecs).appr).map(v => v.id)
+        setSelInvoices(new Set([...(hasFocusInv ? [focusInvoiceId!] : []), ...preInv]))
       })
       .catch(() => { setError('네트워크 오류'); setGroups([]) })
   }
@@ -164,6 +188,18 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
     else next.add(id)
     setter(next)
   }
+
+  // 주문을 체크하면 그 주문의 미연결 기록과 승인번호가 같은 계산서도 함께 체크한다
+  const toggleOrder = (o: OpenOrder) => {
+    const on = !selOrders.has(o.id)
+    toggleId(selOrders, setSelOrders, o.id)
+    if (!on || !o.records?.length) return
+    const hit = invoices.filter(v => evidenceOf(v, o.records!).appr).map(v => v.id)
+    if (hit.length) setSelInvoices(prev => { const n = new Set(prev); hit.forEach(id => n.add(id)); return n })
+  }
+  // 주문에서 연결할 금액 — 기록이 있으면 기록 미연결 금액(끄면 주문 잔액)
+  const linkable = (o: OpenOrder) => (recOnly && (o.rec_open ?? 0) > 0 ? Math.min(o.rec_open!, o.remaining) : o.remaining)
+  const selRecs = useMemo(() => orders.filter(o => selOrders.has(o.id)).flatMap(o => o.records ?? []), [orders, selOrders])
 
   // ── 같은 구분 안에서만 ──
   // 고른 주문들의 기록 구분이 한 종류면 그 종류의 계산서만, 고른 계산서들이 한 종류면 그 구분(또는 미기재)의 주문만 보여 준다
@@ -186,7 +222,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
     if (!os.length || !vs.length) return null
     // 주문 여러 건 + 계산서 여러 장(N:M)도 받는다(2026-11-25) — 주문은 주문일순, 계산서는 발행일순으로 앞에서부터 채운다.
     // 1:N · N:1 은 이 계산의 특수한 경우(결과는 이전과 같다). 과세 구분은 실제로 붙는 짝마다 검사한다.
-    const oq = [...os].sort((a, b) => a.order_date.localeCompare(b.order_date)).map(o => ({ o, left: o.remaining }))
+    const oq = [...os].sort((a, b) => a.order_date.localeCompare(b.order_date)).map(o => ({ o, left: linkable(o) }))
     const vq = [...vs].sort((a, b) => a.issue_date.localeCompare(b.issue_date)).map(v => ({ v, left: v.remaining }))
     const links: { orderId: string; taxInvoiceId: string; amount: number; issueDate: string; label: string }[] = []
     let i = 0, j = 0
@@ -212,9 +248,10 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       valid: links.length > 0, message: links.length === 0 ? (os.every(o => o.remaining <= 0) ? '선택한 주문에 잔액이 없습니다.' : '선택한 계산서에 남은 금액이 없습니다.') : null,
       links, linked,
       leftOrder: os.reduce((s, o) => s + o.remaining, 0) - linked,
+      capped: os.some(o => linkable(o) < o.remaining),
       leftInvoice: vs.reduce((s, v) => s + v.remaining, 0) - linked,
     }
-  }, [orders, invoices, selOrders, selInvoices, recordAmount])
+  }, [orders, invoices, selOrders, selInvoices, recordAmount, recOnly])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const postLinks = async (links: InvoiceLink[], confirmMsg: string | null, setBillingTo?: string) => {
     if (confirmMsg && !(await confirmDialog(confirmMsg))) return
@@ -234,7 +271,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
   const openFind = () => {
     const os = orders.filter(o => selOrders.has(o.id))
     const base = os.length ? os : orders
-    setFindAmount(os.length ? String(os.reduce((x, o) => x + o.remaining, 0)) : '')
+    setFindAmount(os.length ? String(os.reduce((x, o) => x + linkable(o), 0)) : '')
     if (base.length) {
       const dates = base.map(o => o.order_date.slice(0, 10)).sort()
       const shift = (d: string, n: number) => new Date(new Date(d).getTime() + n * 86400000).toISOString().slice(0, 10)
@@ -254,7 +291,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
     const j = await res.json().catch(() => ({}))
     setFinding(false)
     if (!res.ok) { setError(j.error ?? '찾기 실패'); setFound([]); return }
-    setFound(((j.invoices ?? []) as OpenInvoice[]).map(v => ({ ...v, foreign: true })))
+    setFound(((j.invoices ?? []) as OpenInvoice[]).map(v => ({ ...v, foreign: !v.own })))
   }
   const addFound = (v: OpenInvoice) => {
     setInvoices(prev => (prev.some(x => x.id === v.id) ? prev : [...prev, v]))
@@ -296,8 +333,11 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
 
   const filteredOrders = orders.filter(o =>
     !orderQuery.trim() || o.order_no.includes(orderQuery.trim()) || String(o.remaining).includes(orderQuery.replace(/[^0-9]/g, '')))
+  const iq = invoiceQuery.trim(), iqNum = invoiceQuery.replace(/[^0-9]/g, '')
   const filteredInvoices = invoices.filter(v =>
-    !invoiceQuery.trim() || (v.item_name ?? '').includes(invoiceQuery.trim()) || String(v.remaining).includes(invoiceQuery.replace(/[^0-9]/g, '')))
+    !iq || [v.item_name, v.counterparty_name, v.note, v.vendor_name].some(x => (x ?? '').includes(iq)) || (!!iqNum && (String(v.remaining).includes(iqNum) || (v.approval ?? '').includes(iqNum))))
+    // 고른 주문의 기록과 맞는 근거가 많은 계산서가 위로 (같으면 발행일순 그대로)
+    .map((v, i) => ({ v, i, sc: evScore(evidenceOf(v, selRecs)) })).sort((a, b) => b.sc - a.sc || a.i - b.i).map(x => x.v)
   // 구분이 달라 접어 둔 것 (이미 고른 것은 풀 수 있게 계속 보여 준다)
   const hiddenInv = filteredInvoices.filter(v => invBlocked(v) && !selInvoices.has(v.id))
   const hiddenOrd = filteredOrders.filter(o => ordBlocked(o) && !selOrders.has(o.id))
@@ -346,7 +386,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
         )}
         {focusInvoiceId && groups && !focusInvMissing && orders.length === 0 && (
           <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
-            이 거래처(와 이 거래처를 청구처로 둔 매출처)에 계산서가 연결되지 않은 주문이 없습니다. 주문이 다른 매출처에 있다면 그 매출처의 청구처를 이 거래처로 지정하거나, 주문 상세 › 결제 내역의 &quot;계산서 연결&quot;에서 &quot;다른 거래처 계산서에서 찾기&quot;로 연결하세요.
+            이 거래처(와 이 거래처를 청구처로 둔 매출처)에 계산서가 연결되지 않은 주문이 없습니다. 주문이 다른 매출처에 있다면 그 매출처의 청구처를 이 거래처로 지정하거나, 주문 상세 › 결제 내역의 &quot;계산서 연결&quot;에서 &quot;계산서 찾기&quot;로 연결하세요.
           </div>
         )}
         {error && <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
@@ -397,22 +437,46 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
               <div className="border border-slate-300 rounded-lg">
                 <div className="px-3 py-2 border-b border-slate-200 flex items-center gap-2">
                   <p className="text-xs font-semibold text-slate-800">미연결 주문 ({shownOrders.length})</p>
-                  <input value={orderQuery} onChange={e => setOrderQuery(e.target.value)} placeholder="주문번호·금액 검색"
-                    className="ml-auto border border-slate-300 rounded px-2 py-1 text-xs w-32" />
+                  <input value={orderQuery} onChange={e => setOrderQuery(e.target.value)} placeholder="주문번호 · 금액 검색"
+                    className="ml-auto border border-slate-400 rounded px-2 py-1 text-xs w-32" />
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
                   {shownOrders.map(o => {
                     const off = hiddenOrd.includes(o)
                     return (
-                    <label key={o.id} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${off ? 'bg-slate-50 text-slate-500' : `cursor-pointer ${selOrders.has(o.id) ? 'bg-slate-50' : 'hover:bg-slate-50'}`}`}>
-                      <input type="checkbox" checked={selOrders.has(o.id)} disabled={off} onChange={() => toggleId(selOrders, setSelOrders, o.id)} />
+                    <div key={o.id} className={`px-3 py-1.5 text-xs ${off ? 'bg-slate-50 text-slate-500' : selOrders.has(o.id) ? 'bg-slate-50' : 'hover:bg-slate-50'}`}>
+                    <label className={`flex items-center gap-2 flex-wrap ${off ? '' : 'cursor-pointer'}`}>
+                      <input type="checkbox" checked={selOrders.has(o.id)} disabled={off} onChange={() => toggleOrder(o)} />
                       <span className="text-slate-600 whitespace-nowrap">{o.order_date.slice(0, 10)}</span>
-                      <span className={`truncate ${off ? '' : 'text-slate-900'}`}>{o.vendor_name ? <span className="text-blue-700">{o.vendor_name} · </span> : null}{o.order_no}</span>
+                      <span className={`truncate ${off ? '' : 'text-slate-900 font-medium'}`}>{o.vendor_name ? <span className="text-blue-700">{o.vendor_name} · </span> : null}{o.order_no}</span>
                       <VatBadge v={o.vat} muted={off} />
                       {off && <span className="shrink-0 px-1 py-px rounded bg-red-100 text-red-700 text-xs font-semibold whitespace-nowrap">구분 다름</span>}
-                      <span className="ml-auto tabular-nums font-medium whitespace-nowrap">{won(o.remaining)}</span>
+                      <span className="ml-auto tabular-nums whitespace-nowrap">
+                        {o.records?.length
+                          ? <><span className="font-semibold">기록 미연결 {num(o.rec_open ?? 0)}</span><span className="text-slate-600"> / 주문 잔액 {num(o.remaining)}</span></>
+                          : <><span className="text-slate-600">기록 없음 / </span><span className="font-semibold">주문 잔액 {num(o.remaining)}</span></>}
+                      </span>
                       {(o.other_paid ?? 0) > 0 && <span className="shrink-0 text-slate-500 whitespace-nowrap" title="카드 · 현금영수증으로 받은 금액은 계산서로 덮을 금액이 아니라 잔액에서 뺐습니다">카드 · 영수증 {won(o.other_paid!)} 제외</span>}
                     </label>
+                    {!!o.records?.length && (
+                      <div className="mt-1 ml-5 pl-2 border-l-2 border-slate-300 space-y-0.5 text-slate-700">
+                        {o.records.map(r => {
+                          const open = r.amount - r.linked
+                          return (
+                            <div key={r.record_id} className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`px-1 py-px rounded font-semibold whitespace-nowrap ${open > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{open > 0 ? (r.linked > 0 ? '일부 연결' : '미연결') : '연결됨'}</span>
+                              <span>계산서 발행 기록 {r.pay_date.slice(5)}{r.vat ? ` · ${VAT_LABEL[r.vat] ?? r.vat}` : ''}</span>
+                              {r.approval.length === 24 ? <span className="font-mono text-slate-600">승인 {apprTail(r.approval)}</span> : <span className="text-slate-500">승인번호 미기재</span>}
+                              <span className="ml-auto tabular-nums whitespace-nowrap">{open > 0 && r.linked > 0 ? <>{num(open)}<span className="text-slate-500"> / {num(r.amount)}</span></> : <span className={open > 0 ? 'font-semibold' : ''}>{num(r.amount)}</span>}</span>
+                            </div>
+                          )
+                        })}
+                        {o.remaining - (o.rec_open ?? 0) > 0 && (
+                          <div className="flex items-center text-slate-500"><span>아직 결제 기록이 없는 금액</span><span className="ml-auto tabular-nums">{num(o.remaining - (o.rec_open ?? 0))}</span></div>
+                        )}
+                      </div>
+                    )}
+                    </div>
                     )
                   })}
                   {shownOrders.length === 0 && <p className="text-xs text-slate-500 text-center py-6">{hiddenOrd.length ? '같은 구분의 미연결 주문이 없습니다.' : '미연결 주문이 없습니다.'}</p>}
@@ -423,18 +487,20 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
                 <div className="px-3 py-2 border-b border-slate-200 flex items-center gap-2 flex-wrap">
                   <p className="text-xs font-semibold text-indigo-800">미배분 계산서 ({shownInvoices.length})</p>
                   <button onClick={() => (findOpen ? setFindOpen(false) : openFind())}
-                    title="계산서가 다른 거래처(지점 · 본점 등) 명의로 발행된 경우, 전체 매출 계산서에서 금액 · 발행일 · 상호로 찾습니다"
+                    title="전체 매출 계산서에서 금액 · 발행일 · 검색어(상호 · 매출처 이름 · 품목 · 비고 · 승인번호)로 찾습니다. 목록에 없는 이유도 알려 줍니다"
                     className="px-2 py-1 rounded border border-blue-300 bg-blue-50 text-blue-700 text-xs font-medium hover:bg-blue-100">
-                    {findOpen ? '찾기 닫기' : '다른 거래처 계산서에서 찾기'}
+                    {findOpen ? '찾기 닫기' : '계산서 찾기'}
                   </button>
-                  <input value={invoiceQuery} onChange={e => setInvoiceQuery(e.target.value)} placeholder="품목·금액 검색"
-                    className="ml-auto border border-slate-300 rounded px-2 py-1 text-xs w-28" />
+                  <input value={invoiceQuery} onChange={e => setInvoiceQuery(e.target.value)} placeholder="품목 · 금액 · 승인번호"
+                    className="ml-auto border border-slate-400 rounded px-2 py-1 text-xs w-36" />
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
                   {shownInvoices.map(v => {
                     const off = hiddenInv.includes(v)
+                    const ev = evidenceOf(v, selRecs)
                     return (
-                    <label key={v.id} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${off ? 'bg-slate-50 text-slate-500' : `cursor-pointer ${v.foreign ? 'bg-amber-50' : selInvoices.has(v.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}`}>
+                    <div key={v.id} className={`px-3 py-1.5 text-xs ${off ? 'bg-slate-50 text-slate-500' : v.foreign ? 'bg-amber-50' : selInvoices.has(v.id) ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
+                    <label className={`flex items-center gap-2 flex-wrap ${off ? '' : 'cursor-pointer'}`}>
                       <input type="checkbox" checked={selInvoices.has(v.id)} disabled={off} onChange={() => toggleId(selInvoices, setSelInvoices, v.id)} />
                       <span className="text-slate-600 whitespace-nowrap">{v.issue_date.slice(0, 10)}</span>
                       <VatBadge v={v.tax_type} muted={off} />
@@ -442,11 +508,24 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
                       <span className={`truncate ${off ? '' : 'text-slate-900'}`}>
                         {v.foreign
                           ? <span className="inline-block px-1 py-px rounded bg-amber-100 text-amber-800 text-xs font-semibold mr-1">다른 거래처 · {v.vendor_name}</span>
-                          : v.vendor_name ? <span className="text-blue-700">{v.vendor_name} · </span> : null}
+                          : v.vendor_name && !v.own ? <span className="text-blue-700">{v.vendor_name} · </span> : null}
                         {v.item_name ?? '(품목 미상)'}
                       </span>
-                      <span className="ml-auto tabular-nums font-medium whitespace-nowrap">{won(v.remaining)}</span>
+                      {!off && ev.appr && <span className="shrink-0 px-1 py-px rounded bg-emerald-100 text-emerald-800 font-semibold whitespace-nowrap">승인번호 일치</span>}
+                      {!off && ev.date && <span className="shrink-0 px-1 py-px rounded bg-teal-100 text-teal-800 font-semibold whitespace-nowrap">발행일 같음</span>}
+                      {!off && ev.amount && <span className="shrink-0 px-1 py-px rounded bg-teal-100 text-teal-800 font-semibold whitespace-nowrap">금액 같음</span>}
+                      <span className="ml-auto tabular-nums font-semibold whitespace-nowrap">{num(v.remaining)}{v.remaining !== v.total_amount && <span className="font-normal text-slate-500"> / {num(v.total_amount)}</span>}</span>
                     </label>
+                    <div className="mt-0.5 ml-5 text-slate-600 leading-relaxed">
+                      {apprTail(v.approval) && <>승인 <span className="font-mono">{apprTail(v.approval)}</span> · </>}
+                      {v.counterparty_name ?? '(상호 없음)'}
+                      {v.supply_amount != null && <> · 공급가 {num(v.supply_amount)} / 세액 {num(v.tax_amount ?? 0)}</>}
+                      {(v.note || v.payments?.length) ? <br /> : null}
+                      {v.note ? <>비고: {v.note}</> : null}
+                      {v.note && v.payments?.length ? ' · ' : null}
+                      {v.payments?.length ? <>입금 {v.payments.map(p => `${p.date.slice(5)} ${p.name ?? ''} ${num(p.amount)}`.replace(/\s+/g, ' ')).join(', ')}</> : null}
+                    </div>
+                    </div>
                     )
                   })}
                   {shownInvoices.length === 0 && <p className="text-xs text-slate-500 text-center py-6">{hiddenInv.length ? '같은 구분의 미배분 계산서가 없습니다.' : '미배분 계산서가 없습니다.'}</p>}
@@ -458,7 +537,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
             {findOpen && (
               <div className="mt-3 p-3 rounded-lg border border-dashed border-blue-300 bg-blue-50/40">
                 <div className="flex items-center gap-2 flex-wrap text-xs text-slate-700 mb-2">
-                  <b className="text-blue-700">다른 거래처 계산서에서 찾기</b>
+                  <b className="text-blue-700">계산서 찾기</b>
                   <span>금액</span>
                   <input value={findAmount ? Number(findAmount.replace(/[^0-9]/g, '') || 0).toLocaleString('ko-KR') : ''} onChange={e => setFindAmount(e.target.value.replace(/[^0-9]/g, ''))}
                     placeholder="전체" inputMode="numeric" className="border border-slate-400 rounded px-2 py-1 w-28 text-right bg-white tabular-nums" />
@@ -467,31 +546,44 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
                   <span>~</span>
                   <input type="date" value={findTo} onChange={e => setFindTo(e.target.value)} className="border border-slate-400 rounded px-1.5 py-1 bg-white" />
                   <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') runFind() }}
-                    placeholder="상호 (예: 석계역)" className="border border-slate-400 rounded px-2 py-1 w-36 bg-white" />
+                    placeholder="상호 · 매출처 · 품목 · 비고 · 승인번호" className="border border-slate-400 rounded px-2 py-1 w-56 bg-white" />
                   <button onClick={runFind} disabled={finding} className={btnCls('primary', 'sm')}>{finding ? '찾는 중...' : '찾기'}</button>
                 </div>
                 {found === null ? (
-                  <p className="text-xs text-slate-500">금액은 계산서의 남은 금액과 같은 것만 찾습니다. 금액을 비우면 상호로 찾습니다. 이미 다른 주문에 다 연결된 계산서와 취소쌍은 나오지 않습니다.</p>
+                  <p className="text-xs text-slate-500">금액은 계산서의 남은 금액과 같은 것만 찾습니다. 금액을 비우면 검색어 · 기간으로 찾습니다(띄어 쓴 낱말은 모두 맞아야 함, 예: 하나 계동). 이 매출처 명의 계산서도 나오고, 연결할 수 없는 계산서는 이유와 함께 흐리게 보입니다.</p>
                 ) : found.length === 0 ? (
                   <p className="text-xs text-slate-600">조건에 맞는 계산서가 없습니다. 계산서 파일이 아직 올라오지 않았거나, 금액 · 기간이 다를 수 있습니다.</p>
                 ) : (
-                  <div className="bg-white border border-slate-300 rounded-lg divide-y divide-slate-200 max-h-48 overflow-y-auto">
+                  <>
+                  <div className="bg-white border border-slate-300 rounded-lg divide-y divide-slate-200 max-h-56 overflow-y-auto">
                     {found.map(v => {
                       const added = invoices.some(x => x.id === v.id)
                       return (
-                        <div key={v.id} className="flex items-center gap-2 px-2.5 py-1.5 text-xs flex-wrap">
+                        <div key={v.id} className={`flex items-center gap-2 px-2.5 py-1.5 text-xs flex-wrap ${v.blocked ? 'bg-slate-50 text-slate-500' : ''}`}>
                           <span className="text-slate-600 tabular-nums">{v.issue_date.slice(0, 10)}</span>
-                          <VatBadge v={v.tax_type} />
-                          <span className="text-slate-900">{v.counterparty_name ?? '(상호 없음)'}</span>
-                          <span className="text-slate-500">거래처 {v.vendor_name}</span>
-                          <span className="ml-auto tabular-nums">남은 금액 <b>{won(v.remaining)}</b>{v.remaining !== v.total_amount && <span className="text-slate-500"> / {won(v.total_amount)}</span>}</span>
-                          <button onClick={() => addFound(v)} disabled={added || invBlocked(v)}
-                            title={invBlocked(v) ? '고른 주문의 결제 기록과 과세 구분이 달라 연결할 수 없습니다' : undefined}
-                            className={btnCls('secondary', 'sm')}>{added ? '추가됨' : invBlocked(v) ? '구분 다름' : '목록에 추가'}</button>
+                          <VatBadge v={v.tax_type} muted={!!v.blocked} />
+                          <span className={v.blocked ? '' : 'text-slate-900'}>{v.counterparty_name ?? '(상호 없음)'}</span>
+                          {v.own && <span className="px-1 py-px rounded bg-blue-100 text-blue-700 font-semibold whitespace-nowrap">이 매출처</span>}
+                          <span className="text-slate-600">매출처 {v.vendor_name}{v.item_name ? ` · ${v.item_name}` : ''}{apprTail(v.approval) ? <> · 승인 <span className="font-mono">{apprTail(v.approval)}</span></> : null}</span>
+                          {v.blocked ? (
+                            <>
+                              <span className="ml-auto tabular-nums">{won(v.total_amount)}</span>
+                              <span className="px-1.5 py-px rounded bg-rose-100 text-rose-700 font-semibold whitespace-nowrap">{v.blocked}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="ml-auto tabular-nums">남은 금액 <b>{won(v.remaining)}</b>{v.remaining !== v.total_amount && <span className="text-slate-500"> / {won(v.total_amount)}</span>}</span>
+                              <button onClick={() => addFound(v)} disabled={added || invBlocked(v)}
+                                title={invBlocked(v) ? '고른 주문의 결제 기록과 과세 구분이 달라 연결할 수 없습니다' : undefined}
+                                className={btnCls('secondary', 'sm')}>{added ? (v.own ? '목록에 있음' : '추가됨') : invBlocked(v) ? '구분 다름' : '목록에 추가'}</button>
+                            </>
+                          )}
                         </div>
                       )
                     })}
                   </div>
+                  <p className="text-xs text-slate-600 mt-1.5">찾은 것 {found.length}장 — 연결할 수 있는 것 {found.filter(v => !v.blocked).length}장 · 연결할 수 없는 것 {found.filter(v => v.blocked).length}장(이유 표시){found.length >= 100 ? ' · 100장까지만 보입니다. 검색어나 기간으로 좁혀 주세요.' : ''}</p>
+                  </>
                 )}
               </div>
             )}
@@ -504,13 +596,19 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
                   <>
                     <p className="font-semibold mb-1">배분 미리보기 — 연결 {won(manualPlan.linked ?? 0)}</p>
                     {(manualPlan.links ?? []).map((l, i) => <p key={i}>{l.label} · {won(l.amount)}</p>)}
-                    {(manualPlan.leftOrder ?? 0) > 0 && <p className="mt-1 text-amber-700">주문 잔여 {won(manualPlan.leftOrder!)} — 부분 발행으로 남습니다.</p>}
+                    {(manualPlan.leftOrder ?? 0) > 0 && <p className="mt-1 text-amber-700">주문 잔여 {won(manualPlan.leftOrder!)} — {manualPlan.capped ? '결제 기록에 남긴 금액만큼만 연결했습니다.' : '부분 발행으로 남습니다.'}</p>}
                     {(manualPlan.leftInvoice ?? 0) > 0 && <p className="mt-1 text-amber-700">계산서 잔여 {won(manualPlan.leftInvoice!)} — 다른 주문에 추가 배분할 수 있습니다.</p>}
                   </>
                 )}
               </div>
             )}
 
+            {orders.some(o => selOrders.has(o.id) && (o.rec_open ?? 0) > 0 && o.rec_open! < o.remaining) && !(recordAmount && recordAmount > 0) && (
+              <label className="flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={recOnly} onChange={e => setRecOnly(e.target.checked)} />
+                결제 기록에 남긴 금액만큼만 연결 <span className="text-slate-500">(끄면 주문 잔액 전부를 연결합니다)</span>
+              </label>
+            )}
             <div className="flex items-center gap-2 mt-4">
               <button onClick={applyManual} disabled={applying || !manualPlan?.valid}
                 className={btnCls('primary', 'md')}>

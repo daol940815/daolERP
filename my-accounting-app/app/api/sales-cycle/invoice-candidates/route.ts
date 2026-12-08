@@ -3,7 +3,7 @@ import { addInvoiceSettled } from '@/lib/source-settle'
 import { loadNonInvoiceCover } from '@/lib/invoice-cover'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { syncRecordsForOrders } from '@/lib/payment-records'
+import { loadRecordInvoiceShare, syncRecordsForOrders, type OrderInvoiceRecord } from '@/lib/payment-records'
 import { buildInvoiceLinkCandidates, isMissingOrderInvoiceTable } from '@/lib/order-invoice-match'
 import { loadBillingFamily } from '@/lib/billing'
 import { linkSyncReady, syncInvoicePaymentsFromOrders, syncOrderMatchesFromInvoices } from '@/lib/link-sync'
@@ -32,6 +32,16 @@ export async function GET(req: NextRequest) {
       { error: result.missingTable ? MIGRATION_HINT : result.error },
       { status: 500 },
     )
+  }
+
+  // 주문마다 계산서 발행 기록(그 주문 몫 · 계산서가 연결된 금액)을 붙인다 (2026-12-08) — 직접 연결에서 "기록 미연결 금액"으로 찾는다
+  const recDetail = new Map<string, OrderInvoiceRecord[]>()
+  await loadRecordInvoiceShare(admin, result.orders.map(o => o.id), recDetail)
+  for (const o of result.orders) {
+    const recs = recDetail.get(o.id)
+    if (!recs?.length) continue
+    o.records = recs
+    o.rec_open = Math.min(o.remaining, recs.reduce((x, r) => x + Math.max(0, r.amount - r.linked), 0))
   }
 
   // 청구처 상태 — 다른 거래처 명의 계산서를 연결할 때 "청구처로 지정할까요?"를 물을 수 있는지 (2026-11-17)
