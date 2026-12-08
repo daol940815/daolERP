@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { cardKeepText, type CardKeep } from '@/lib/card-keep'
 import { Badge, Button, Field, Input, Select, btnCls, cardCls, tbl } from '@/components/ui/kit'
 import { Modal } from '@/components/ui/modal'
 import CardRegisterDialog, { fmtCardExpiry as fmtExpiry, registerDoneText } from './card-register-dialog'
@@ -15,7 +16,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 type View = 'none' | 'masked' | 'full'
 interface CardRow {
   id: string | null; vkey: string | null; owner: 'vendor' | 'contact'; owner_id: string; owner_name: string
-  label: string | null; masked: string | null; has_number: boolean; has_expiry: boolean; is_active: boolean
+  label: string | null; masked: string | null; has_number: boolean; has_expiry: boolean; is_active: boolean; keep?: CardKeep | null; temp_until?: string | null; purged_at?: string | null; purge_reason?: string | null
   sales_count: number | null; last_sale: string | null; created_by_name: string | null; created_at: string | null
 }
 interface Data {
@@ -174,13 +175,16 @@ export default function CardPanel(props: Props) {
                     <td className={tbl.td}>{c.label ?? <span className="text-slate-500">{c.owner === 'vendor' ? '지점 카드' : '개인 카드'}</span>}</td>
                     <td className={`${tbl.td} font-mono whitespace-nowrap`}>
                       {view === 'none' ? <span className="font-sans text-slate-500">번호 비공개</span> : (s?.number ?? c.masked)}
-                      {!c.has_number && <Badge tone="amber" className="ml-1.5 font-sans">전체 번호 없음</Badge>}
+                      {c.keep === 'temp' ? <Badge tone="amber" className="ml-1.5 font-sans">{cardKeepText(c)}</Badge>
+                        : c.keep === 'purged' ? <Badge tone="gray" className="ml-1.5 font-sans">{cardKeepText(c)}</Badge>
+                        : !c.has_number && <Badge tone="amber" className="ml-1.5 font-sans">전체 번호 없음</Badge>}
+                      {c.keep === 'temp' && <span className="ml-1.5 font-sans text-xs text-slate-600">결제 기록에서만 볼 수 있음</span>}
                     </td>
                     <td className={`${tbl.td} font-mono`}>{!c.has_expiry ? <span className="text-slate-400">-</span> : view === 'none' ? <span className="font-sans text-slate-500">비공개</span> : (s?.expiry ?? '**/**')}</td>
                     {props.mode === 'vendor' && <td className={`${tbl.td} whitespace-nowrap text-slate-700`}>{c.sales_count ? `${c.sales_count}건 · 최근 ${c.last_sale ?? '-'}` : <span className="text-slate-400">-</span>}</td>}
                     <td className={`${tbl.td} whitespace-nowrap`}>
                       <div className="flex gap-1 justify-end">
-                        {c.id && c.has_number && view === 'full' && <button type="button" onClick={() => reveal(c)} className={btnCls('secondary', 'sm')}>{s ? '가리기' : '전체 보기'}</button>}
+                        {c.id && c.has_number && c.keep !== 'temp' && view === 'full' && <button type="button" onClick={() => reveal(c)} className={btnCls('secondary', 'sm')}>{s ? '가리기' : '전체 보기'}</button>}
                         {canEdit && c.id && <button type="button" onClick={() => { setDlgErr(null); setEdit({ card: c, label: c.label ?? '', expiry: '', owner: c.owner, contactId: c.owner === 'contact' ? c.owner_id : data.contacts?.[0]?.id ?? '' }) }} className={btnCls('secondary', 'sm')}>수정</button>}
                         {canEdit && !c.has_number && props.mode === 'vendor' && <button type="button" onClick={() => openRegister({ lockVendor: c.owner === 'vendor' })} className={btnCls('secondary', 'sm')}>전체 번호 입력</button>}
                         {canEdit && c.id && <button type="button" onClick={() => toggleActive(c)} className={btnCls('secondary', 'sm')}>{c.is_active ? '사용 중지' : '다시 사용'}</button>}

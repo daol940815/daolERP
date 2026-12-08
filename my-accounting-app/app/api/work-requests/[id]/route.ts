@@ -8,7 +8,7 @@ import { selectRows, canSeePrivate, normalize, hintFor, applyAggregate, loadTags
 import { broadcastWrChanged } from '@/lib/realtime-broadcast'
 import { sendPush } from '@/lib/push-server'
 import { cardNumberBlock } from '@/lib/card-number-guard'
-import { cardBrief, cardLine } from '@/lib/customer-cards'
+import { purgeTempCard, cardBrief, cardLine } from '@/lib/customer-cards'
 import { briefsForRefs, loadOrderBriefMap, loadPayLinks } from '@/lib/work-request-payment'
 
 export const dynamic = 'force-dynamic'
@@ -222,6 +222,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (error) throw new Error(error.message)
     }
     if (aggregate) await applyAggregate(admin, { ...row, ...(reqPatch as Partial<WrRow>) }, now)
+    // 결제 진행 요청을 취소하면 그 요청에 건 이번 결제용 임시 카드(1318)의 전체 번호 · 유효기간을 지운다
+    if (reqPatch.status === 'canceled' && row.card_id) await purgeTempCard(admin, row.card_id, 'request_canceled', { skipRequestId: row.id }).catch(() => null)
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 })
   }

@@ -4,6 +4,8 @@ import { cardNumberKey } from '@/lib/card-number'
 import { decryptPayment, encryptPayment, encryptionReady } from '@/lib/payment-crypto'
 import { contactLabel } from '@/lib/contact-label'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { CARD_TEMP_DAYS, PURGE_REASON_LABEL, type CardKeep } from '@/lib/card-keep'
+export { CARD_TEMP_DAYS, PURGE_REASON_LABEL, type CardKeep }
 
 // ─────────────────────────────────────────────────────────
 // 고객 카드 목록 (122, 2026-12-04 사용자 결정 — 시안 docs/mockups/카드_이메일_재정립_시안.html)
@@ -37,6 +39,28 @@ export interface CardRow {
   last_sale: string | null
   created_by_name: string | null
   created_at: string | null
+  // 보관 방식 (1318) — temp = 이번 결제용 임시(결제 기록에서만 전체 표시) · purged = 전체 번호를 지움
+  keep?: CardKeep | null
+  temp_until?: string | null
+  purged_at?: string | null
+  purge_reason?: string | null
+}
+interface KeepInfo { consent_at: string | null; temp_until: string | null; purged_at: string | null; purge_reason: string | null }
+// 보관 칸(1315 · 1318) — 없는 환경이면 빈 지도(전부 '계속 보관'으로 본다)
+async function loadKeep(admin: SupabaseClient, ids: (string | null)[]): Promise<Map<string, KeepInfo>> {
+  const out = new Map<string, KeepInfo>()
+  const uniq = Array.from(new Set(ids.filter((x): x is string => !!x)))
+  for (let i = 0; i < uniq.length; i += 150) {
+    const { data, error } = await admin.from('customer_cards').select('id, consent_at, temp_until, purged_at, purge_reason').in('id', uniq.slice(i, i + 150))
+    if (error) return out
+    for (const c of data ?? []) out.set(c.id as string, c as unknown as KeepInfo)
+  }
+  return out
+}
+const isTemp = (k: KeepInfo | undefined, hasNumber: boolean) => !!k && hasNumber && !!k.temp_until && !k.consent_at
+const keepFields = (k: KeepInfo | undefined, hasNumber: boolean) => !k ? {} : {
+  keep: (isTemp(k, hasNumber) ? 'temp' : hasNumber ? 'kept' : k.purged_at ? 'purged' : null) as CardKeep | null,
+  temp_until: isTemp(k, hasNumber) ? k.temp_until : null, purged_at: hasNumber ? null : k.purged_at, purge_reason: hasNumber ? null : k.purge_reason,
 }
 
 // ── 번호 다루기 ──────────────────────────────────────
@@ -160,6 +184,8 @@ export async function listVendorCards(admin: SupabaseClient, vendorId: string, v
       sales_count: s?.n ?? 0, last_sale: s?.last ?? null, created_by_name: null, created_at: null,
     })
   }
+  const keepV = await loadKeep(admin, rows.map(r => r.id))
+  for (const r of rows) if (r.id) Object.assign(r, keepFields(keepV.get(r.id), r.has_number))
   rows.sort((a, b) => Number(b.is_active) - Number(a.is_active) || (a.owner === b.owner ? 0 : a.owner === 'vendor' ? -1 : 1)
     || Number(b.has_number) - Number(a.has_number) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))
   return { ready: ready122, cards: rows, ...base }
@@ -174,6 +200,8 @@ export async function listContactCards(admin: SupabaseClient, contactId: string,
   const r = await admin.from('customer_cards').select(CARD_COLS).eq('contact_id', contactId).order('created_at')
   if (r.error) return isMissing122(r.error.message) ? { ready: false, cards: [], contact_label: label } : { error: r.error.message }
   const rows = ((r.data ?? []) as DbCard[]).map(x => toRow(x, label, view))
+  const keepC = await loadKeep(admin, rows.map(x => x.id))
+  for (const x of rows) if (x.id) Object.assign(x, keepFields(keepC.get(x.id), x.has_number))
   rows.sort((x, y) => Number(y.is_active) - Number(x.is_active))
   return { ready: true, cards: rows, contact_label: label }
 }
@@ -189,10 +217,10 @@ export interface RegisterInput {
   from: 'vendor' | 'contact' | 'consult' | 'order' | 'payrecord'
   confirm_luhn?: boolean     // 검증 숫자가 틀려도 저장
   allow_dup?: boolean        // 다른 곳에 같은 번호가 있어도 따로 등록
-  consent?: boolean          // 고객에게 보관 안내 · 동의를 받음(1315) — 아니면 가려진 번호만 저장한다
+  consent?: boolean          // 고객에게 보관 안내 · 동의를 받음(1315) = 계속 보관. 아니면 이번 결제용 임시 보관(1318 — 3일 · 결제 기록 저장 시 파기)
 }
 export type RegisterResult =
-  | { ok: true; id: string; reused: boolean; filled: boolean; auto_link: boolean; masked_only?: boolean }
+  | { ok: true; id: string; reused: boolean; filled: boolean; auto_link: boolean; masked_only?: boolean; temp_until?: string | null }
   | { error: string }
   | { confirm: 'luhn'; message: string }
   | { confirm: 'dup'; message: string; elsewhere: string[] }
@@ -247,17 +275,44 @@ export async function registerCard(admin: SupabaseClient, input: RegisterInput, 
   // ① 같은 곳에 같은 번호 → 있는 카드를 쓴다(유효기간 · 별명 갱신, 사용 중지였으면 다시 사용)
   const exact = mine.find(c => sameNumber(c, digits) === true)
   const consent = input.consent === true
-  const consentCols = consent ? { consent_at: new Date().toISOString(), consent_by_name: actor.name, purged_at: null, purge_reason: null } : {}
-  // 동의 칸(1315)이 없는 환경에서는 그 칸을 빼고 다시 저장한다
+  const nowIso = new Date().toISOString()
+  const tempUntil = new Date(Date.now() + CARD_TEMP_DAYS * 86400000).toISOString()
+  // 계속 보관(동의) = consent_at, 임시 = temp_until(1318). 어느 쪽이든 파기 표시는 지운다
+  const keepCols: Record<string, string | null> = consent
+    ? { consent_at: nowIso, consent_by_name: actor.name, temp_until: null, purged_at: null, purge_reason: null }
+    : { temp_until: tempUntil, purged_at: null, purge_reason: null }
   const no1315 = (m?: string) => !!m && /consent_at|consent_by_name|purged_at|purge_reason/.test(m)
+  const no1318 = (m?: string) => !!m && /temp_until/.test(m)
+  const full = { card_key: key, card_masked: maskCardNumber(digits), number_enc: encryptPayment(digits), expiry_enc: encryptPayment(expiry) }
+  const maskedFields = { card_key: key, card_masked: maskCardNumber(digits) }
+  // 저장 — 1318(임시 기한 칸)이 없는 환경: 동의분은 그 칸만 빼고, 임시분은 기한을 남길 수 없으므로 전처럼 가려진 번호만 저장한다
+  //        1315 도 없는 환경(동의 칸 없음): 전체 번호를 그대로 저장하던 옛 동작
+  type Saved = { error: string } | { id: string; maskedOnly: boolean }
+  const save = async (write: (cols: Record<string, unknown>) => PromiseLike<{ data: { id: string } | null; error: { message: string } | null }>, base: Record<string, unknown>): Promise<Saved> => {
+    let r = await write({ ...base, ...full, ...keepCols })
+    if (!r.error) return { id: r.data!.id, maskedOnly: false }
+    if (no1318(r.error.message)) {
+      const { temp_until: _t, ...rest } = keepCols; void _t
+      r = consent ? await write({ ...base, ...full, ...rest }) : await write({ ...base, ...maskedFields })
+      if (!r.error) return { id: r.data!.id, maskedOnly: !consent }
+    }
+    if (r.error && no1315(r.error.message)) {
+      r = await write({ ...base, ...(consent ? full : maskedFields) })
+      if (!r.error) return { id: r.data!.id, maskedOnly: !consent }
+    }
+    return { error: isMissing122(r.error!.message) ? CARDS_MIGRATION_HINT : r.error!.message }
+  }
   if (exact) {
     const upd = { expiry_enc: encryptPayment(expiry), ...(label ? { label } : {}), is_active: true, ...stamp }
-    let { error } = await admin.from('customer_cards').update({ ...upd, ...consentCols }).eq('id', exact.id)
-    if (error && no1315(error.message)) ({ error } = await admin.from('customer_cards').update(upd).eq('id', exact.id))
+    // 이미 있는 카드: 동의 → 계속 보관으로. 임시로 다시 입력 → 임시 카드면 기한을 다시 3일로, 계속 보관 카드는 그대로 둔다
+    const cur = (await loadKeep(admin, [exact.id])).get(exact.id)
+    const extra = consent ? keepCols : isTemp(cur, true) ? { temp_until: tempUntil } : {}
+    let { error } = await admin.from('customer_cards').update({ ...upd, ...extra }).eq('id', exact.id)
+    if (error && (no1315(error.message) || no1318(error.message))) ({ error } = await admin.from('customer_cards').update(upd).eq('id', exact.id))
     if (error) return { error: error.message }
-    return { ok: true, id: exact.id, reused: true, filled: false, auto_link: false }
+    return { ok: true, id: exact.id, reused: true, filled: false, auto_link: false, temp_until: !consent && isTemp(cur, true) ? tempUntil : null }
   }
-  // ② 같은 곳에 가려진 번호만 있던 줄 → 전체 번호를 채운다(보관 동의가 있을 때만)
+  // ② 같은 곳에 가려진 번호만 있던 줄(전체 번호를 지웠거나 받지 않은 카드) → 전체 번호를 채운다
   const maskedOnly = mine.find(c => !c.number_enc)
 
   // ③ 다른 곳에 같은 번호 → 확인을 받는다
@@ -276,32 +331,46 @@ export async function registerCard(admin: SupabaseClient, input: RegisterInput, 
     }
   }
 
-  // 보관 동의가 없으면 전체 번호 · 유효기간을 저장하지 않는다 — 가려진 번호만(1315, 2026-12-07)
-  const fields: Record<string, string | null> = consent
-    ? { card_key: key, card_masked: maskCardNumber(digits), number_enc: encryptPayment(digits), expiry_enc: encryptPayment(expiry) }
-    : { card_key: key, card_masked: maskCardNumber(digits) }
-  let id: string
+  let saved: Saved
   if (maskedOnly) {
-    const upd = { ...fields, ...(label ? { label } : {}), is_active: true, ...stamp }
-    let { error } = await admin.from('customer_cards').update({ ...upd, ...consentCols }).eq('id', maskedOnly.id)
-    if (error && no1315(error.message)) ({ error } = await admin.from('customer_cards').update(upd).eq('id', maskedOnly.id))
-    if (error) return { error: error.message }
-    id = maskedOnly.id
+    saved = await save(cols => admin.from('customer_cards').update(cols).eq('id', maskedOnly.id).select('id').single(), { ...(label ? { label } : {}), is_active: true, ...stamp })
   } else {
     const hadVirtual = !!vendor && (vendor.card_numbers ?? []).some(n => cardNumberKey(n) === key)
-    const row = {
-      [ownerCol]: input.owner_id, ...fields, label, created_by: actor.id, created_by_name: actor.name,
+    saved = await save(cols => admin.from('customer_cards').insert(cols).select('id').single(), {
+      [ownerCol]: input.owner_id, label, created_by: actor.id, created_by_name: actor.name,
       created_from: hadVirtual ? 'existing' : input.from, updated_by_name: actor.name,
-    }
-    let res = await admin.from('customer_cards').insert({ ...row, ...consentCols }).select('id').single()
-    if (res.error && no1315(res.error.message)) res = await admin.from('customer_cards').insert(row).select('id').single()
-    if (res.error) return { error: isMissing122(res.error.message) ? CARDS_MIGRATION_HINT : res.error.message }
-    id = res.data.id as string
+    })
   }
+  if ('error' in saved) return { error: saved.error }
   // 지점 카드: 가려진 번호를 매출처의 자동 연결 목록에도 둔다(다른 매출처에 같은 번호가 없을 때만)
   let autoLink = false
-  if (vendor) autoLink = await ensureAutoLink(admin, vendor.id, fields.card_masked as string, key)
-  return { ok: true, id, reused: false, filled: consent && !!maskedOnly, auto_link: autoLink, masked_only: !consent }
+  if (vendor) autoLink = await ensureAutoLink(admin, vendor.id, full.card_masked, key)
+  return { ok: true, id: saved.id, reused: false, filled: !saved.maskedOnly && !!maskedOnly, auto_link: autoLink, masked_only: saved.maskedOnly, temp_until: !consent && !saved.maskedOnly ? tempUntil : null }
+}
+
+// ── 임시 보관 카드 파기 (1318, 2026-12-08 사용자 결정) ─────────────────────────────
+// 이번 결제에만 쓰는 카드는 목적이 끝나면 전체 번호 · 유효기간을 바로 지운다(가려진 번호는 남김).
+//   reason: paid = 그 카드로 결제 기록 저장 / request_canceled = 그 카드를 건 결제 진행 요청 취소 / temp_expired = 3일 지남(크론)
+//   같은 카드가 다른 진행 중인 결제 진행 요청에도 걸려 있으면 지우지 않는다(그 요청이 끝나거나 기한이 올 때까지).
+//   skipOrderIds = 방금 결제 기록을 남긴 주문 — 그 주문을 가리키는 요청은 '다른 요청'으로 세지 않는다. skipRequestId = 방금 취소한 요청.
+export async function purgeTempCard(admin: SupabaseClient, cardId: string | null | undefined, reason: 'paid' | 'request_canceled',
+  opts: { skipOrderIds?: string[]; skipRequestId?: string } = {}): Promise<{ purged: boolean }> {
+  if (!cardId) return { purged: false }
+  const { data: c, error } = await admin.from('customer_cards').select('id, number_enc, consent_at, temp_until').eq('id', cardId).maybeSingle()
+  if (error || !c || !c.number_enc || !c.temp_until || c.consent_at) return { purged: false }   // 임시 카드가 아니거나 1318 미적용
+  const { data: reqs } = await admin.from('work_requests').select('id, status, refs:work_request_refs(ref_type, ref_id)').eq('card_id', cardId).eq('kind', 'payment')
+  const skip = new Set(opts.skipOrderIds ?? [])
+  const stillOpen = ((reqs ?? []) as unknown as { id: string; status: string; refs: { ref_type: string; ref_id: string }[] | null }[]).some(r =>
+    r.id !== opts.skipRequestId && r.status !== 'completed' && r.status !== 'canceled' && !(r.refs ?? []).some(x => skip.has(x.ref_id)))
+  if (stillOpen) return { purged: false }
+  const { error: ue } = await admin.from('customer_cards').update({ number_enc: null, expiry_enc: null, temp_until: null, purged_at: new Date().toISOString(), purge_reason: reason }).eq('id', cardId)
+  return { purged: !ue }
+}
+// 기한이 지난 임시 카드 — 아침 크론
+async function purgeExpiredTemp(admin: SupabaseClient, now = new Date()): Promise<number> {
+  const { data, error } = await admin.from('customer_cards').update({ number_enc: null, expiry_enc: null, temp_until: null, purged_at: now.toISOString(), purge_reason: 'temp_expired' })
+    .lt('temp_until', now.toISOString()).is('consent_at', null).not('number_enc', 'is', null).select('id')
+  return error ? 0 : (data ?? []).length
 }
 
 // ── 자동 파기 (1315, 2026-12-07 사용자 결정) ─────────────────────────────
@@ -309,11 +378,12 @@ export async function registerCard(admin: SupabaseClient, input: RegisterInput, 
 // 마지막 사용 = 등록일 · 보관 동의일 · 상담일지/주문서에 연결한 날 · 결제 기록 결제일 · 카드 매출 원본 승인일(같은 앞 6 · 뒤 4) 중 가장 늦은 날.
 // 매일 아침 크론(/api/push/cron)이 부른다. 1315 미적용이면 아무것도 하지 않는다(파기 표시를 남길 수 없으므로).
 export const CARD_KEEP_DAYS = 365
-export async function purgeStaleCards(admin: SupabaseClient, today = new Date()): Promise<{ checked: number; expired: number; unused: number } | { skipped: string }> {
+export async function purgeStaleCards(admin: SupabaseClient, today = new Date()): Promise<{ checked: number; expired: number; unused: number; temp?: number } | { skipped: string }> {
+  const temp = await purgeExpiredTemp(admin, today)   // 임시 보관 기한(1318) — 1318 미적용이면 0
   const { data, error } = await admin.from('customer_cards').select('id, card_key, number_enc, expiry_enc, created_at, consent_at, purged_at').not('number_enc', 'is', null)
   if (error) return { skipped: error.message }
   const cards = (data ?? []) as { id: string; card_key: string; expiry_enc: string | null; created_at: string; consent_at: string | null }[]
-  if (!cards.length) return { checked: 0, expired: 0, unused: 0 }
+  if (!cards.length) return { checked: 0, expired: 0, unused: 0, temp }
   const last = new Map<string, string>()   // card id → 마지막 사용일(YYYY-MM-DD)
   const bump = (id: string, d: unknown) => { const s = d ? String(d).slice(0, 10) : ''; if (s && s > (last.get(id) ?? '')) last.set(id, s) }
   for (const c of cards) { bump(c.id, c.created_at); bump(c.id, c.consent_at) }
@@ -346,7 +416,7 @@ export async function purgeStaleCards(admin: SupabaseClient, today = new Date())
     if (ue) return { skipped: ue.message }   // 1315 미적용 — 표시 없이 지우지 않는다
     if (reason === 'expired') expired++; else unused++
   }
-  return { checked: cards.length, expired, unused }
+  return { checked: cards.length, expired, unused, temp }
 }
 
 // 매출처의 카드매출 자동 연결 목록(vendors.card_numbers)에 가려진 번호를 넣는다. 다른 매출처에 같은 번호가 있으면 넣지 않는다.
@@ -422,11 +492,16 @@ export async function removeVirtualCard(admin: SupabaseClient, vendorId: string,
 }
 
 // ── 전체 보기(열람 기록) ─────────────────────────────
-export async function revealCard(admin: SupabaseClient, id: string, actor: CardActor, screen: string): Promise<{ number: string | null; expiry: string | null } | { error: string }> {
+export async function revealCard(admin: SupabaseClient, id: string, actor: CardActor, screen: string, opts: { noTemp?: boolean } = {}): Promise<{ number: string | null; expiry: string | null } | { error: string }> {
   const { data: c, error } = await admin.from('customer_cards').select(CARD_COLS).eq('id', id).maybeSingle()
   if (error || !c) return { error: error?.message ?? '카드를 찾을 수 없습니다.' }
   const card = c as DbCard
-  if (!card.number_enc) return { error: '전체 번호가 등록되지 않은 카드입니다.' }
+  if (!card.number_enc) {
+    const k = (await loadKeep(admin, [id])).get(id)
+    return { error: k?.purged_at ? `전체 번호가 지워진 카드입니다(${PURGE_REASON_LABEL[k.purge_reason ?? ''] ?? '파기'}) — 다시 결제하려면 "새 카드 입력"으로 번호를 다시 받으세요.` : '전체 번호가 등록되지 않은 카드입니다.' }
+  }
+  // 이번 결제용 임시 카드(1318)는 결제 기록에서 결제 카드를 고른 순간에만 보여 준다
+  if (opts.noTemp && isTemp((await loadKeep(admin, [id])).get(id), true)) return { error: '이번 결제에만 쓰는 임시 카드입니다 — 전체 번호는 결제 기록에서 결제 카드를 고를 때만 볼 수 있습니다.' }
   const number = decryptPayment(card.number_enc)
   if (number === null) return { error: '복호화하지 못했습니다 — 서버의 암호화 키를 확인해야 합니다. ERP 담당자에게 알려 주세요.' }
   const expiry = card.expiry_enc ? decryptPayment(card.expiry_enc) : null
@@ -452,6 +527,7 @@ export interface FormCard {
   masked: string | null        // 보기 단계 none 이면 null
   has_number: boolean; is_active: boolean
   in_scope: boolean            // 지금 고른 지점 · 고객의 카드인가 (false = 이미 연결돼 있던 다른 곳의 카드)
+  keep?: CardKeep | null; temp_until?: string | null; purged_at?: string | null; purge_reason?: string | null   // 보관 방식(1318)
 }
 export interface FormCardsResult {
   ready: boolean
@@ -525,6 +601,8 @@ export async function loadFormCards(admin: SupabaseClient, q: { vendorId: string
       return formCard(c, mineV ? vendor!.name : mineC ? contact!.label : names.get((c.vendor_id ?? c.contact_id) as string) ?? '다른 곳', view, inScope)
     })
     .filter(c => (c.in_scope && c.is_active) || c.id === q.includeId)
+  const keepF = await loadKeep(admin, cards.map(c => c.id))
+  for (const c of cards) Object.assign(c, keepFields(keepF.get(c.id), c.has_number))
   return { ready: true, cards, ...base }
 }
 
@@ -535,7 +613,8 @@ export async function cardBrief(admin: SupabaseClient, cardId: string | null | u
   if (error || !data) return null
   const c = data as DbCard
   const names = await ownerNames(admin, [c])
-  return formCard(c, names.get((c.vendor_id ?? c.contact_id) as string) ?? '', view, true)
+  const fc = formCard(c, names.get((c.vendor_id ?? c.contact_id) as string) ?? '', view, true)
+  return Object.assign(fc, keepFields((await loadKeep(admin, [c.id])).get(c.id), fc.has_number))
 }
 // 화면 · 출력에 쓰는 한 줄 글자 — '지점 공용 9410-61**-****-7071' / 번호 비공개 계정은 이름만
 export const cardLine = (c: Pick<FormCard, 'name' | 'masked' | 'owner' | 'owner_name' | 'is_active'>) =>

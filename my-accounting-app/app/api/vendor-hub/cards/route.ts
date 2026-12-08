@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
     if (me.cardView !== 'full') {
       return NextResponse.json({ error: '카드번호 전체 보기 권한이 없습니다 — 계정 관리의 "카드 정보 보기"가 \'전체\'인 계정만 볼 수 있습니다. 마스터 계정에 요청하세요.' }, { status: 403, headers: noStore })
     }
-    const r = await revealCard(admin, revealId, actor, sp.get('screen') ?? 'vendor')
+    // 이번 결제용 임시 카드(1318)는 카드 목록에서 전체 보기를 하지 않는다 — 결제 기록에서만
+    const r = await revealCard(admin, revealId, actor, sp.get('screen') ?? 'vendor', { noTemp: true })
     if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400, headers: noStore })
     return NextResponse.json(r, { headers: noStore })
   }

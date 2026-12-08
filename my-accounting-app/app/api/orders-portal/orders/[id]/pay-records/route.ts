@@ -7,6 +7,7 @@ import { hasCancelCols } from '@/lib/payment-cancel-meta'
 import { resolveReason } from '@/lib/payment-reasons'
 import { createRecord, deleteRecord, loadCandidateOrders, loadRecKinds, updateRecord, validateRecordInput } from '@/lib/payment-records'
 import { syncPaymentRequests } from '@/lib/work-request-payment'
+import { purgeTempCard } from '@/lib/customer-cards'
 
 // 결제 진행 요청(906, 업무요청 트랙) — 기록이 저장 · 수정 · 삭제 · 취소되면 열려 있는 결제 진행 요청을 다시 맞춘다(자동 처리 보고 · 되돌림).
 //  실패해도 결제 기록 처리는 그대로 둔다.
@@ -56,6 +57,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const r = await createRecord(admin, params.id, input, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  // 이번 결제용 임시 카드(1318)는 결제 기록을 남기면 전체 번호 · 유효기간을 바로 지운다(실패해도 기록은 그대로 — 기한이 오면 크론이 지운다)
+  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
@@ -76,6 +79,7 @@ export async function PATCH(req: NextRequest) {
   }
   const r = await updateRecord(admin, recordId, input, g.editor, reason)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
