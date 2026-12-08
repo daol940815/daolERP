@@ -128,3 +128,39 @@ export const periodText = (p: Pick<ProjectRow, 'start_date' | 'end_date'>) =>
 /** 관련 업체 묶음 키 */
 export const vendorKeyOf = (vendorId: string | null | undefined, name: string | null | undefined) =>
   vendorId ? `v:${vendorId}` : name ? `n:${name.replace(/\s+|\(주\)|㈜|주식회사/g, '')}` : null
+
+// ── 진행 현황(첫 화면, 2026-12-08 사용자 요청 — 시안 docs/mockups/프로젝트내역_첫화면_일정진행_시안.html) ──
+// 금액이 아니라 일정 · 진행률로 본다. 저장하지 않고 할 일 · 기간에서 계산한다.
+//  진행률 = 완료한 할 일 ÷ 전체 할 일(지운 할 일 제외, 할 일이 없으면 null)
+//  기간 경과 = (오늘 − 시작) ÷ (종료 − 시작), 0~1. 종료일이 없으면 하루짜리
+//  판정: 마감 → 완료 / 시작 전 → 준비 중(기한 지난 · 임박 할 일이 있으면 늦어짐 · 마감 임박) / 기간 끝 + 마감 안 함 → 마감 대기 /
+//        기한 지난 할 일이 있거나 기간 경과가 진행률보다 30%p 넘게 앞서면 → 늦어짐 /
+//        오늘 · 내일 마감인 할 일이 아직 안 끝났으면 → 마감 임박(하루 전 경고, 2026-12-08 사용자 요청) / 그 밖 → 순조
+export type ProgressVerdict = 'ok' | 'soon' | 'late' | 'prep' | 'wait' | 'done'
+export const PROGRESS_VERDICT_LABEL: Record<ProgressVerdict, string> = { ok: '순조', soon: '마감 임박', late: '늦어짐', prep: '준비 중', wait: '마감 대기', done: '완료' }
+export const LATE_GAP = 0.3
+
+const dayNo = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86400000
+export const daysBetween = (a: string, b: string) => Math.round(dayNo(b) - dayNo(a))
+export const addDays = (d: string, n: number) => new Date((dayNo(d) + n) * 86400000).toISOString().slice(0, 10)
+
+export function elapsedRatio(p: Pick<ProjectRow, 'start_date' | 'end_date'>, today: string): number {
+  const end = p.end_date ?? p.start_date
+  if (today < p.start_date) return 0
+  if (today >= end) return 1
+  const span = daysBetween(p.start_date, end)
+  return span <= 0 ? 1 : Math.min(1, Math.max(0, daysBetween(p.start_date, today) / span))
+}
+
+export function progressVerdict(
+  p: Pick<ProjectRow, 'start_date' | 'end_date' | 'closed_at'>,
+  t: { total: number; done: number; overdue: number; soon?: number }, today: string,
+): ProgressVerdict {
+  if (p.closed_at) return 'done'
+  if (today < p.start_date) return t.overdue > 0 ? 'late' : t.soon ? 'soon' : 'prep'   // 시작 전이라도 할 일 기한은 경고
+  if (today > (p.end_date ?? p.start_date)) return 'wait'
+  if (t.overdue > 0) return 'late'
+  if (t.total > 0 && elapsedRatio(p, today) - t.done / t.total > LATE_GAP) return 'late'
+  if (t.soon) return 'soon'
+  return 'ok'
+}

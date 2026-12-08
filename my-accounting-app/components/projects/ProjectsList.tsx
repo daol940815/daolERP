@@ -1,19 +1,18 @@
 'use client'
 
 // 프로젝트 내역 목록 (1600, 시안 1번 — docs/project-track.md)
-// 기간 기본 = 당년(관리 화면). 상태는 기간 · 정산 데이터로 자동 판정. KPI 를 누르면 그 상태만.
+// 탭 '목록 · 금액'(2026-12-08 첫 화면을 진행 현황으로 바꾸며 둘째 탭으로). 기간 기본 = 당년(관리 화면). 상태는 기간 · 정산 데이터로 자동 판정. KPI 를 누르면 그 상태만.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import PeriodPresets from '@/components/ui/PeriodPresets'
-import { Badge, Button, Chip, FilterRow, Input, KpiCard, KpiGrid, PageHeader, TableCard, tbl, type Tone } from '@/components/ui/kit'
+import { Badge, Chip, FilterRow, Input, KpiCard, KpiGrid, TableCard, tbl, type Tone } from '@/components/ui/kit'
 import { defaultRange } from '@/lib/period-presets'
 import { useNotifRefresh } from '@/lib/use-notif-refresh'
 import {
   PROJECT_KINDS, PROJECT_KIND_LABEL, PROJECT_STATUS_LABEL, periodText, won,
   type MoneySummary, type ProjectKind, type ProjectRow, type ProjectStatus,
 } from '@/lib/projects'
-import ProjectFormModal from '@/components/projects/ProjectFormModal'
 
 type Row = ProjectRow & {
   owner_name: string | null; customer_name: string | null; member_count: number; summary: MoneySummary; status: ProjectStatus
@@ -32,7 +31,7 @@ const ago = (iso: string) => {
   return d < 7 ? `${d}일 전` : new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(iso)).slice(5)
 }
 
-export default function ProjectsList({ myId }: { myId: string | null }) {
+export default function ProjectsList() {
   const router = useRouter()
   const init = defaultRange('analysis')
   const [from, setFrom] = useState(init.from)
@@ -40,7 +39,6 @@ export default function ProjectsList({ myId }: { myId: string | null }) {
   const [rows, setRows] = useState<Row[]>([])
   const [ready, setReady] = useState(true)
   const [hint, setHint] = useState<string | null>(null)
-  const [canCreate, setCanCreate] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
@@ -48,7 +46,6 @@ export default function ProjectsList({ myId }: { myId: string | null }) {
   const [repeatOnly, setRepeatOnly] = useState(false)
   const [mineOnly, setMineOnly] = useState(false)
   const [kpi, setKpi] = useState<ProjectStatus | null>(null)
-  const [form, setForm] = useState<'create' | 'continue' | null>(null)
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
@@ -56,7 +53,7 @@ export default function ProjectsList({ myId }: { myId: string | null }) {
     const j = await res.json().catch(() => ({}))
     if (!quiet) setLoading(false)
     if (!res.ok) { setError(j.error ?? '조회 실패'); return }
-    setError(null); setRows(j.projects ?? []); setReady(j.ready !== false); setHint(j.hint ?? null); setCanCreate(!!j.canCreate)
+    setError(null); setRows(j.projects ?? []); setReady(j.ready !== false); setHint(j.hint ?? null);
   }, [from, to])
   useEffect(() => { load() }, [load])
   useNotifRefresh(() => load(true))
@@ -81,18 +78,10 @@ export default function ProjectsList({ myId }: { myId: string | null }) {
   const totalSales = base.reduce((a, r) => a + r.summary.sales, 0)
   const toggleKind = (k: ProjectKind) => setKinds(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
 
-  if (!ready) return <>
-    <PageHeader title="프로젝트 내역" />
-    <div className="px-4 py-3 bg-amber-50 text-amber-900 text-sm rounded-lg">{hint}</div>
-  </>
+  if (!ready) return <div className="px-4 py-3 bg-amber-50 text-amber-900 text-sm rounded-lg">{hint}</div>
 
   return (
     <div>
-      <PageHeader title="프로젝트 내역" desc="행사처럼 상품 주문이 아닌 일을 프로젝트로 관리합니다. 돈은 원본(주문 · 계산서 · 통장 · 카드)을 연결해 모읍니다."
-        actions={canCreate ? <>
-          <Button onClick={() => setForm('continue')}>이전 회차에서 이어 만들기</Button>
-          <Button variant="primary" onClick={() => setForm('create')}>+ 새 프로젝트</Button>
-        </> : undefined} />
       <PeriodPresets from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b) }} />
       <div className="flex items-center gap-1.5 mt-2">
         <Input type="date" fieldSize="sm" className="w-40" value={from} onChange={e => e.target.value && setFrom(e.target.value)} />
@@ -160,8 +149,6 @@ export default function ProjectsList({ myId }: { myId: string | null }) {
         )}
       </TableCard>
       <p className="mt-2 text-xs text-slate-600">금액은 부가세 포함. 손익 = 매출 − 매입 · 비용. 아직 줄 돈 = 연결된 매입 계산서 중 지급이 안 된 몫(매입처 관리와 같은 규칙).</p>
-
-      {form && <ProjectFormModal mode={form} myId={myId} onClose={() => setForm(null)} onSaved={id => { setForm(null); router.push(`/me/projects/${id}`) }} />}
     </div>
   )
 }

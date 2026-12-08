@@ -404,6 +404,8 @@ function TodosTab({ d, act }: { d: Detail; act: Act }) {
             <div className="text-xs text-slate-600">
               {[t.assignee_name ?? '담당 없음', t.due_date ? `마감 ${t.due_date}` : null, t.done_at ? `완료 ${kst(t.done_at).slice(5, 10)}${t.done_by_name ? ` · ${t.done_by_name}` : ''}` : null].filter(Boolean).join(' · ')}
               {!t.done_at && t.due_date && t.due_date < today && <span className="ml-1.5 text-red-700 font-semibold">마감 지남</span>}
+              {/* 하루 전 경고 (2026-12-08 사용자 요청): 내일 · 오늘 마감인데 완료 안 됨 */}
+              {!t.done_at && t.due_date && t.due_date >= today && t.due_date <= addDays(today, 1) && <span className="ml-1.5 text-amber-800 font-semibold">{t.due_date === today ? '오늘 마감' : '내일 마감'}</span>}
             </div>
           </div>
           {d.perms.write && <button type="button" className="text-xs text-slate-500 hover:text-red-700" onClick={() => act({ action: 'todo_delete', todo_id: t.id })}>지우기</button>}

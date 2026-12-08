@@ -423,6 +423,36 @@ export async function GET() {
     }
   }
 
+  // 프로젝트 할 일 마감 임박 · 지남 (2026-12-08 사용자 요청 — "마감일 하루 전까지 완료 처리가 안 되면 경고")
+  //  내게 맡겨진 할 일 + 담당이 없는 할 일 중 내가 담당인 프로젝트의 것. 마감 = 내일 · 오늘 → 임박, 어제 이전 → 지남. 완료하면 사라진다.
+  {
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + DAY).toISOString().slice(0, 10)
+    const [mine, owned] = await Promise.all([
+      admin.from('project_todos').select('id, project_id, title, due_date').eq('assignee_id', empId)
+        .is('done_at', null).is('deleted_at', null).not('due_date', 'is', null).lte('due_date', tomorrow).limit(200),
+      admin.from('projects').select('id').eq('owner_id', empId).is('deleted_at', null).is('closed_at', null).limit(200),
+    ])
+    if (!mine.error && !owned.error) {
+      const ownIds = (owned.data ?? []).map(p => p.id as string)
+      const unassigned = ownIds.length
+        ? ((await admin.from('project_todos').select('id, project_id, title, due_date').in('project_id', ownIds).is('assignee_id', null)
+            .is('done_at', null).is('deleted_at', null).not('due_date', 'is', null).lte('due_date', tomorrow).limit(200)).data ?? [])
+        : []
+      const todos = [...(mine.data ?? []), ...unassigned] as { id: string; project_id: string; title: string; due_date: string }[]
+      const pids = Array.from(new Set(todos.map(t => t.project_id)))
+      if (pids.length) {
+        const { data: projs } = await admin.from('projects').select('id, name').in('id', pids).is('deleted_at', null).is('closed_at', null)
+        const nameOf = new Map((projs ?? []).map(p => [p.id as string, p.name as string]))
+        for (const t of todos) {
+          if (!nameOf.has(t.project_id)) continue
+          const over = t.due_date < today
+          const when = over ? `${t.due_date.slice(5)} 마감 지남` : t.due_date === today ? '오늘 마감' : '내일 마감'
+          items.push({ key: `proj:todo:${t.id}`, group: 'todo', tone: over ? 'red' : 'amber', title: `프로젝트 할 일 ${when} — ${t.title}`, detail: nameOf.get(t.project_id) ?? '', href: `/me/projects/${t.project_id}?tab=todos`, count: 1, at: `${t.due_date}T00:00:00+09:00` })
+        }
+      }
+    }
+  }
+
   // 905: 확인한 결과 통지 숨김 (해야 할 것 · 기다리는 것은 그대로)
   for (let i = items.length - 1; i >= 0; i--) if (items[i].group === 'info' && isRead(items[i].key, items[i].at)) items.splice(i, 1)
   const order: Record<string, number> = { todo: 0, waiting: 1, info: 2 }

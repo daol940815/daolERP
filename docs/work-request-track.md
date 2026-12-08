@@ -468,3 +468,5 @@
 3. 2차 업데이트 전 항목(1~7) 모두 배포 완료 — 다음 요청 대기.
 
 - 2026-11-30 (스케줄러 트랙 1500): `lib/push.ts` PC 알림 종류 2개 추가 — `sched_remind`(일정 알림) · `sched_change`(일정 추가 · 변경 · 취소). 예약 발송은 별도 크론 `/api/schedule/cron`(08:00~18:00, 10분). docs/scheduler-track.md.
+
+- 2026-12-08 (프로젝트 내역 트랙): 알림 센터 `/api/notifications` 에 블록 '프로젝트 할 일 마감 임박 · 지남'(group todo, 키 `proj:todo:<id>`) 추가 — 오늘 · 내일 마감인데 안 끝난 할 일. 세부 docs/project-track.md.
