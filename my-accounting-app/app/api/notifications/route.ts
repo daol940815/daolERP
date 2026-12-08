@@ -417,7 +417,7 @@ export async function GET() {
           else fresh.set(pid, { n: 1, body: x.body as string, at: x.created_at as string })
         }
         for (const [pid, f] of Array.from(fresh.entries())) {
-          items.push({ key: `proj:new:${pid}:${f.at}`, group: 'info', tone: 'blue', title: `프로젝트 새 소식 ${f.n}건 — ${nameOf.get(pid)}`, detail: f.body.slice(0, 60), href: `/me/projects/${pid}`, count: 1, at: f.at })
+          items.push({ key: `proj:new:${pid}:${f.at}`, group: 'info', tone: 'blue', title: `프로젝트 새 소식 ${f.n}건 — ${nameOf.get(pid)}`, detail: f.body.slice(0, 60), href: `/me/projects/${pid}?tab=posts`, count: 1, at: f.at })
         }
       }
     }
