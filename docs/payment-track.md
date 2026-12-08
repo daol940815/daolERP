@@ -1075,7 +1075,7 @@
   파기: ① 그 카드로 결제 기록 저장 즉시 ② 그 카드를 건 결제 진행 요청 취소 시 ③ **등록 후 3일**. 적용 범위 = 새 카드 입력 전체. "가려진 번호만 저장"은 없앤다.
 - 시안 docs/mockups/카드_이번결제용_임시보관_시안.html — **2026-12-08 사용자 승인("시안대로 진행") · 구현**. 빌드 통과 · 실데이터 미검증.
 - 구현:
-  - **마이그레이션 `1318_customer_card_temp_keep.sql` — 미적용(사용자 실행 대기)**. `customer_cards.temp_until`(임시 기한). 임시 카드 = `temp_until` 있음 + `consent_at` 없음 + 전체 번호 있음. 파기 표시는 1315 칸(`purged_at` · `purge_reason` — paid · request_canceled · temp_expired 추가).
+  - **마이그레이션 `1318_customer_card_temp_keep.sql` — 적용 2026-12-08(검증 temp_col 1 · temp_cards 0 · 전체 번호가 저장된 카드 22 · 가려진 번호만 2)**. `customer_cards.temp_until`(임시 기한). 임시 카드 = `temp_until` 있음 + `consent_at` 없음 + 전체 번호 있음. 파기 표시는 1315 칸(`purged_at` · `purge_reason` — paid · request_canceled · temp_expired 추가).
   - 1318 적용 전에는 "이번 결제에만 사용"으로 등록해도 전처럼 가려진 번호만 저장한다(기한을 남길 수 없으므로) — **적용해야 기능이 동작한다**.
   - `registerCard`: consent=false → 임시(3일 = `CARD_TEMP_DAYS`, 72시간), consent=true → 계속 보관(temp_until 비움). 같은 카드 재입력: 임시 카드는 기한 다시 3일, 계속 보관 카드는 그대로, 동의로 다시 입력하면 계속 보관으로 바뀜.
   - 파기 `purgeTempCard`: 결제 기록 저장 · 수정(`pay-records` POST · PATCH, reason paid) / 결제 진행 요청 취소(`work-requests/[id]`, request_canceled) / 아침 크론(`purgeStaleCards` 안의 `purgeExpiredTemp`, temp_expired).
