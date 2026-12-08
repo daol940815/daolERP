@@ -1,7 +1,8 @@
 'use client'
 
 // 프로젝트 상세 (1600, 시안 3~5번 — docs/project-track.md)
-// 탭: 진행 기록 · 금액(원본 연결) · 일정(1601 — 회사 일정과 같은 표) · 관련 업체 · 할 일 · 파일 · 이전 회차.
+// 맨 위 = 진행 현황(진행률 · 기간 · 다음 일정 · 할 일 경고, 2026-12-08 사용자 요청 "일정 · 진행률 같은 내용이 가장 먼저").
+// 탭: 일정(기본) · 할 일 · 진행 기록 · 금액(원본 연결 + 금액 요약 카드) · 관련 업체 · 파일 · 이전 회차.
 // 다른 사람이 기록을 남기면 알림 센터 폴링(60초)이 바뀌면서 이 화면도 다시 읽는다(useNotifRefresh — 자체 폴링 없음).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -12,17 +13,22 @@ import { Modal } from '@/components/ui/modal'
 import { Badge, Button, Card, Chip, Input, KpiCard, KpiGrid, SectionTitle, Select, TableCard, Textarea, btnCls, tbl } from '@/components/ui/kit'
 import { requestNotifRefresh, useNotifRefresh } from '@/lib/use-notif-refresh'
 import {
-  MONEY_ROLE_LABEL, PROJECT_KIND_LABEL, PROJECT_STATUS_LABEL, REPEAT_LABEL, SOURCE_LABEL, periodText, sourceHref, won,
-  type MoneyLine, type MoneySummary, type ProjectKind, type ProjectRow, type ProjectStatus, type SourceType,
+  MONEY_ROLE_LABEL, PROGRESS_VERDICT_LABEL, PROJECT_KIND_LABEL, daysBetween, PROJECT_STATUS_LABEL, REPEAT_LABEL, SOURCE_LABEL, periodText, sourceHref, won,
+  type MoneyLine, type MoneySummary, type ProgressVerdict, type ProjectKind, type ProjectRow, type ProjectStatus, type SourceType,
 } from '@/lib/projects'
 import type { RelatedVendor } from '@/lib/projects-server'
 import { KIND_TONE, STATUS_TONE } from '@/components/projects/ProjectsList'
 import ProjectFormModal from '@/components/projects/ProjectFormModal'
 import LinkModal from '@/components/projects/LinkModal'
 import ScheduleTab from '@/components/projects/ScheduleTab'
+import EventDetailModal from '@/components/schedule/EventDetailModal'
+import { eventWhen } from '@/lib/schedule-events'
+import type { Tone } from '@/components/ui/kit'
+
+const VERDICT_TONE: Record<ProgressVerdict, Tone> = { ok: 'green', soon: 'amber', late: 'red', prep: 'gray', wait: 'amber', done: 'blue' }
 
 type Tab = 'posts' | 'money' | 'schedule' | 'vendors' | 'todos' | 'files' | 'rounds'
-const TABS: Tab[] = ['posts', 'money', 'schedule', 'vendors', 'todos', 'files', 'rounds']
+const TABS: Tab[] = ['schedule', 'todos', 'posts', 'money', 'vendors', 'files', 'rounds']   // 2026-12-08 일정 · 할 일을 앞으로, 기본 = 일정
 // 2026-12-04 사용자: 탭 '돈' → '금액', '일정' 탭 추가(1601)
 const TAB_LABEL: Record<Tab, string> = { posts: '진행 기록', money: '금액', schedule: '일정', vendors: '관련 업체', todos: '할 일', files: '파일', rounds: '이전 회차' }
 
@@ -38,6 +44,11 @@ interface Detail {
   vendors: RelatedVendor[]
   rounds: { id: string; name: string; round: number; start_date: string; end_date: string | null; sales: number; cost: number; profit: number; vendors: string[]; current: boolean }[]
   perms: { manage: boolean; write: boolean; link: boolean; linkTypes: SourceType[] }
+  progress?: {
+    today: string; elapsed: number; verdict: ProgressVerdict; upcoming: number
+    todo: { total: number; done: number; overdue: number; soon: number }
+    next_event: { id: string; title: string; start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null; location: string | null } | null
+  }
 }
 
 const kst = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).replace(',', '')
@@ -54,10 +65,11 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
   const router = useRouter()
   const [d, setD] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>(TABS.includes(initialTab as Tab) ? (initialTab as Tab) : 'posts')
+  const [tab, setTab] = useState<Tab>(TABS.includes(initialTab as Tab) ? (initialTab as Tab) : 'schedule')
   const [msg, setMsg] = useState<string | null>(null)
   const [edit, setEdit] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [eventId, setEventId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/me/projects/${id}`)
@@ -98,7 +110,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
           </h1>
         </div>
         <Badge tone={KIND_TONE[p.kind]} className="mt-2">{PROJECT_KIND_LABEL[p.kind]}</Badge>
-        <Badge tone={STATUS_TONE[p.status]} className="mt-2">{PROJECT_STATUS_LABEL[p.status]}</Badge>
+        {d.progress && <Badge tone={VERDICT_TONE[d.progress.verdict]} className="mt-2">{PROGRESS_VERDICT_LABEL[d.progress.verdict]}</Badge>}
         {d.perms.manage && (
           <div className="ml-auto flex gap-1.5 flex-wrap justify-end">
             <Button onClick={() => setEdit(true)}>수정</Button>
@@ -123,15 +135,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
       {p.memo && <p className="text-sm text-slate-900 mb-2 whitespace-pre-wrap">{p.memo}</p>}
       {msg && <div className={`${errBox} mb-2`}>{msg}</div>}
 
-      <KpiGrid cols={5}>
-        <KpiCard label="매출" value={won(s.sales)} sub={s.counts.order ? `주문 ${s.counts.order}건` : undefined} />
-        <KpiCard label="매입 · 비용" value={won(s.cost)} sub={`계산서 ${s.counts.tax_invoice} · 통장 ${s.counts.bank} · 카드 ${s.counts.card}`} />
-        <KpiCard label="손익" value={`${s.profit > 0 ? '+' : ''}${won(s.profit)}`} tone={s.profit < 0 ? 'red' : s.profit > 0 ? 'green' : 'default'}
-          sub={s.sales ? `이익률 ${((s.profit / s.sales) * 100).toFixed(1)}%` : undefined} />
-        <KpiCard label="받을 돈" value={won(s.receivable)} tone={s.receivable ? 'amber' : 'default'} />
-        <KpiCard label="아직 줄 돈" value={won(s.payable)} tone={s.payable ? 'red' : 'default'} sub={s.payableVendors ? `매입처 ${s.payableVendors}곳` : undefined} />
-      </KpiGrid>
-      {s.unconfirmed > 0 && <p className="mb-2 text-xs text-amber-800">계정이 확정되지 않은 통장 · 카드 {s.unconfirmed}건이 있습니다 — 금액은 들어가 있지만 회사 손익에는 확정 후에 잡힙니다(통장 · 카드 내역에서 확정).</p>}
+      {d.progress && <ProgressPanel d={d} onTab={setTab} onEvent={setEventId} />}
 
       <div className="flex gap-1 border-b border-slate-300 mb-4 overflow-x-auto">
         {TABS.map(t => (
@@ -143,7 +147,20 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
       </div>
 
       {tab === 'posts' && <PostsTab d={d} myId={myId} act={act} />}
-      {tab === 'money' && <MoneyTab d={d} act={act} onLink={() => setLinkOpen(true)} />}
+      {tab === 'money' && <>
+        <div className="flex items-center gap-2 mb-1 text-xs text-slate-700">정산 상태 <Badge tone={STATUS_TONE[p.status]}>{PROJECT_STATUS_LABEL[p.status]}</Badge></div>
+        <KpiGrid cols={5}>
+          <KpiCard label="매출" value={won(s.sales)} sub={s.counts.order ? `주문 ${s.counts.order}건` : undefined} />
+          <KpiCard label="매입 · 비용" value={won(s.cost)} sub={`계산서 ${s.counts.tax_invoice} · 통장 ${s.counts.bank} · 카드 ${s.counts.card}`} />
+          <KpiCard label="손익" value={`${s.profit > 0 ? '+' : ''}${won(s.profit)}`} tone={s.profit < 0 ? 'red' : s.profit > 0 ? 'green' : 'default'}
+            sub={s.sales ? `이익률 ${((s.profit / s.sales) * 100).toFixed(1)}%` : undefined} />
+          <KpiCard label="받을 돈" value={won(s.receivable)} tone={s.receivable ? 'amber' : 'default'} />
+          <KpiCard label="아직 줄 돈" value={won(s.payable)} tone={s.payable ? 'red' : 'default'} sub={s.payableVendors ? `매입처 ${s.payableVendors}곳` : undefined} />
+        </KpiGrid>
+        {s.unconfirmed > 0 && <p className="mb-2 text-xs text-amber-800">계정이 확정되지 않은 통장 · 카드 {s.unconfirmed}건이 있습니다 — 금액은 들어가 있지만 회사 손익에는 확정 후에 잡힙니다(통장 · 카드 내역에서 확정).</p>}
+
+        <MoneyTab d={d} act={act} onLink={() => setLinkOpen(true)} />
+      </>}
       {tab === 'schedule' && (
         <ScheduleTab projectId={p.id} projectName={`${p.name}${p.round > 1 ? ` ${p.round}회차` : ''}`} myId={myId}
           attendees={Array.from(new Set([p.owner_id, ...d.members.map(m => m.id)].filter((x): x is string => !!x)))} onChanged={load} />
@@ -158,6 +175,10 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
       )}
       {tab === 'rounds' && <RoundsTab d={d} />}
 
+      {eventId && (
+        <EventDetailModal id={eventId} onClose={() => setEventId(null)} onChanged={load}
+          onEdit={() => { setEventId(null); setTab('schedule') }} />
+      )}
       {edit && <ProjectFormModal mode="edit" myId={myId} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); load() }}
         initial={{
           id: p.id, name: p.name, kind: p.kind as ProjectKind, customer_vendor_id: p.customer_vendor_id, customer_name: p.customer_name, customer_label: p.customer_label,
@@ -232,6 +253,61 @@ function PostsTab({ d, myId, act }: { d: Detail; myId: string | null; act: Act }
 
 // ───────── 금액 ─────────
 type MoneyFilter = 'all' | 'sale' | 'cost' | 'other' | 'warn'
+// ───────── 진행 현황 (상세 맨 위, 2026-12-08) ─────────
+// 진행률 = 끝낸 할 일 ÷ 전체 할 일, 세로선 = 기간 경과(오늘). 판정 규칙은 lib/projects.ts progressVerdict(목록 진행 현황 탭과 같음).
+function ProgressPanel({ d, onTab, onEvent }: { d: Detail; onTab: (t: Tab) => void; onEvent: (id: string) => void }) {
+  const g = d.progress!
+  const p = d.project
+  const today = g.today
+  const end = p.end_date ?? p.start_date
+  const rate = g.todo.total ? g.todo.done / g.todo.total : null
+  const fill = g.verdict === 'late' ? 'bg-red-500' : g.verdict === 'soon' ? 'bg-amber-500' : 'bg-blue-500'
+  const dl = (n: number) => (n === 0 ? '오늘' : n > 0 ? `D-${n}` : `${-n}일 지남`)
+  const periodNote = p.closed_at ? '마감됨'
+    : today < p.start_date ? `시작까지 ${daysBetween(today, p.start_date)}일`
+    : today > end ? `기간 끝남 · ${daysBetween(end, today)}일 지남`
+    : `종료 ${dl(daysBetween(today, end))} · 기간 ${Math.round(g.elapsed * 100)}% 지남`
+  const ne = g.next_event
+  return (
+    <div className="grid gap-2.5 my-2.5 md:grid-cols-[2fr_1fr_1.4fr_1fr]">
+      <div className="bg-white rounded-xl px-3.5 py-2.5 border border-slate-300">
+        <div className="flex items-baseline gap-2">
+          <span className="text-xs font-bold text-slate-700">진행률</span>
+          <span className="text-xl font-extrabold tabular-nums text-slate-900">{rate === null ? '-' : `${Math.round(rate * 100)}%`}</span>
+          <span className="text-xs text-slate-600">{rate === null ? '할 일이 없습니다 — 할 일 탭에서 추가하면 진행률이 잡힙니다' : `할 일 ${g.todo.done} / ${g.todo.total} 완료`}</span>
+        </div>
+        <div className="relative mt-2 h-4 rounded-full bg-slate-100 border border-slate-300">
+          {rate !== null && <div className={`absolute inset-y-0 left-0 rounded-full ${fill}`} style={{ width: `${rate * 100}%` }} />}
+          {today >= p.start_date && !p.closed_at && <div className="absolute -top-1 -bottom-1 w-0.5 bg-slate-900" style={{ left: `calc(${g.elapsed * 100}% - 1px)` }} title="오늘(기간 경과)" />}
+        </div>
+        <div className="mt-1 text-xs text-slate-600">막대 = 할 일 완료 · 세로선 = 오늘(기간 경과)</div>
+      </div>
+      <div className="bg-white rounded-xl px-3.5 py-2.5 border border-slate-300">
+        <div className="text-xs font-bold text-slate-700">기간</div>
+        <div className="text-base font-bold text-slate-900 tabular-nums">{periodText(p)}</div>
+        <div className="text-xs text-slate-600">{periodNote}</div>
+      </div>
+      <button type="button" onClick={() => (ne ? onEvent(ne.id) : onTab('schedule'))}
+        className="text-left bg-white rounded-xl px-3.5 py-2.5 border border-slate-300 hover:border-slate-500">
+        <div className="text-xs font-bold text-slate-700">다음 일정{g.upcoming > 1 ? <span className="font-normal"> · 남은 일정 {g.upcoming}건</span> : null}</div>
+        {ne ? <>
+          <div className="text-base font-bold text-slate-900 truncate">{ne.title}</div>
+          <div className="text-xs text-slate-600">{eventWhen(ne)}{ne.location ? ` · ${ne.location}` : ''} · {dl(daysBetween(today, ne.start_date < today ? today : ne.start_date))}</div>
+        </> : <div className="text-sm text-slate-600 mt-1">남은 일정이 없습니다 — 일정 탭에서 등록</div>}
+      </button>
+      <button type="button" onClick={() => onTab('todos')}
+        className="text-left bg-white rounded-xl px-3.5 py-2.5 border border-slate-300 hover:border-slate-500">
+        <div className="text-xs font-bold text-slate-700">할 일 경고</div>
+        {g.todo.overdue || g.todo.soon ? <>
+          {g.todo.overdue > 0 && <div className="text-base font-bold text-red-700">기한 지남 {g.todo.overdue}건</div>}
+          {g.todo.soon > 0 && <div className="text-base font-bold text-amber-800">오늘 · 내일 마감 {g.todo.soon}건</div>}
+        </> : <div className="text-base font-bold text-slate-900">없음</div>}
+        <div className="text-xs text-slate-600">남은 할 일 {g.todo.total - g.todo.done}건</div>
+      </button>
+    </div>
+  )
+}
+
 function MoneyTab({ d, act, onLink }: { d: Detail; act: Act; onLink: () => void }) {
   const [f, setF] = useState<MoneyFilter>('all')
   const [confirmId, setConfirmId] = useState<string | null>(null)

@@ -3,8 +3,9 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import {
   PROJECT_COLS, PROJECT_KINDS, REPEAT_KINDS, SOURCE_LABEL, SOURCE_TYPES, canLinkProject, canManageProject, canWriteProject,
-  kstToday, linkableTypes, projectStatus, won, type ProjectKind, type ProjectRow, type RepeatKind, type SourceType,
+  addDays, elapsedRatio, kstToday, linkableTypes, progressVerdict, projectStatus, won, type ProjectKind, type ProjectRow, type RepeatKind, type SourceType,
 } from '@/lib/projects'
+import { loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
 import { HINT_1600, inChunks, isMissing1600, loadMoney, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
 
 export const dynamic = 'force-dynamic'
@@ -109,6 +110,24 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     return { id: r.id, name: r.name, round: r.round, start_date: r.start_date, end_date: r.end_date, sales: s.sales, cost: s.cost, profit: s.profit, vendors: vs, current: r.id === p.id }
   })
 
+  // 진행 현황(상세 맨 위, 2026-12-08 사용자 요청 "일정 · 진행률 같은 내용이 가장 먼저") — 목록 진행 현황 탭과 같은 판정(progressVerdict)
+  const openTodos = todos.filter(t => !t.done_at)
+  const todoStat = {
+    total: todos.length, done: todos.length - openTodos.length,
+    overdue: openTodos.filter(t => t.due_date && t.due_date < today).length,
+    soon: openTodos.filter(t => t.due_date && t.due_date >= today && t.due_date <= addDays(today, 1)).length,
+  }
+  // 다음 일정 — 이 프로젝트 일정(1601) 중 오늘 이후 가장 가까운 것(공개 범위는 일정 규칙). 1601 미적용이면 없음.
+  const evIdsRes = await admin.from('schedule_events').select('id').eq('project_id', p.id).is('cancelled_at', null).gte('end_date', today).limit(300)
+  const evIds = evIdsRes.error ? [] : (evIdsRes.data ?? []).map(r => r.id as string)
+  const upcomingEvents = evIds.length ? (await loadEvents(admin, scheduleViewerOf(me), { from: today, to: '9999-12-31', ids: evIds })).events : []
+  const ne = upcomingEvents[0] ?? null
+  const progress = {
+    today, todo: todoStat, elapsed: elapsedRatio(p, today), verdict: progressVerdict(p, todoStat, today),
+    upcoming: upcomingEvents.length,
+    next_event: ne ? { id: ne.id, title: ne.title, start_date: ne.start_date, end_date: ne.end_date, all_day: ne.all_day, start_time: ne.start_time, end_time: ne.end_time, location: ne.location } : null,
+  }
+
   const isPart = canWriteProject(v, p, members)
   if (isPart && me.employeeId) {
     await admin.from('project_reads').upsert({ project_id: p.id, employee_id: me.employeeId, seen_at: new Date().toISOString() }, { onConflict: 'project_id,employee_id' })
@@ -126,7 +145,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     members: members.map(id => ({ id, name: nm(id) })),
     posts: posts.map(x => ({ ...x, author_name: nm(x.author_id) })),
     todos: todos.map(t => ({ ...t, assignee_name: nm(t.assignee_id), done_by_name: nm(t.done_by) })),
-    summary: mine.summary, lines: mine.lines, vendors, rounds,
+    summary: mine.summary, lines: mine.lines, vendors, rounds, progress,
     perms: { manage: canManageProject(v, p), write: isPart, link: canLinkProject(v, p, members), linkTypes: canLinkProject(v, p, members) ? linkableTypes(v) : [] },
   })
 }
