@@ -643,12 +643,16 @@ export interface SourceCandidate {
   // 카드 분할 결제 묶음(2026-11-25) — 같은 카드 · ±3일 승인 여러 건의 합계 = 기록 금액. source_id 는 첫 건, amount · remaining 은 합계
   bundle?: { source_id: string; tx_date: string; approval_number: string; amount: number; void_paid?: boolean }[]
 }
+// 통장 후보 중 근거 없이 금액만 같은 입금(strength 'weak')은 화면에서 접어 둔다(2026-12-08 사용자 결정) — 확정 가능(ready) 판정에도 넣지 않는다
+export const amountOnly = (c: { source_type: string; strength: string }) => c.source_type === 'bank' && c.strength === 'weak'
 export interface QueueRow extends PayRecordView {
   vendor_name: string | null
   state: 'pending' | 'confirmed'
   candidates: SourceCandidate[]
   flag: 'ready' | 'mismatch' | 'overdue' | 'waiting' | null
   wait_days: number
+  weak_more?: number                 // 금액만 같은 입금 중 목록에 싣지 않은 건수(5건 넘는 분)
+  excluded_other?: { n: number; names: string[] }   // 다른 거래처 입금으로 보여 후보에서 뺀 것(거래처 연결 · 이름 · 키워드) — 건수와 그 거래처 이름
   invoice_linked: number | null      // 계산서 발행 기록: 주문에 연결된 홈택스 계산서 금액 합 (없으면 0)
   matched: { source_type: string; label: string; paid_date: string; amount: number }[]
   mine: boolean
@@ -805,6 +809,26 @@ const nameHit = (a: string | null | undefined, b: string | null | undefined) => 
   return x.length >= 2 && y.length >= 2 && (x.includes(y) || y.includes(x))
 }
 const dayDiff = (a: string, b: string) => Math.round((new Date(a).getTime() - new Date(b).getTime()) / 86400000)
+
+// 거래처 목록(이름 · 통장 키워드 · 청구처 가족) — 통장 후보에서 "다른 거래처 입금"을 가려내는 데 쓴다 (2026-12-08)
+// 이름 대조는 3글자 이상만(짧은 이름은 엉뚱한 입금까지 걸린다). 병합된 거래처는 뺀다. 114(청구처) · 423(통장 키워드) 미적용이면 그 칸 없이 읽는다.
+async function loadVendorDirectory(admin: SupabaseClient): Promise<{ rootOf: Map<string, string>; nameOf: Map<string, string>; list: { id: string; root: string; name: string; nameKey: string; keywords: string[] }[] } | null> {
+  type V = { id: string; name: string; status?: string | null; billing_vendor_id?: string | null; bank_keywords?: string[] | null }
+  let res = await fetchAllRows<V>((f, t) => admin.from('vendors').select('id, name, status, billing_vendor_id, bank_keywords').range(f, t))
+  if ('error' in res) res = await fetchAllRows<V>((f, t) => admin.from('vendors').select('id, name, status').range(f, t))
+  if ('error' in res) return null
+  const rootOf = new Map<string, string>(), nameOf = new Map<string, string>()
+  const list: { id: string; root: string; name: string; nameKey: string; keywords: string[] }[] = []
+  for (const v of res.data) {
+    if (v.status === 'merged') continue
+    const root = v.billing_vendor_id ?? v.id
+    rootOf.set(v.id, root); nameOf.set(v.id, v.name)
+    const nameKey = norm(v.name)
+    const keywords = (v.bank_keywords ?? []).filter(Boolean)
+    if (nameKey.length >= 3 || keywords.length) list.push({ id: v.id, root, name: v.name, nameKey: nameKey.length >= 3 ? nameKey : '', keywords })
+  }
+  return { rootOf, nameOf, list }
+}
 
 // ── 카드 분할 결제 묶음 후보 (2026-11-25 사용자 결정) ──
 // 같은 카드로 같은 날 나눠 결제(예: 50만 원 = 10만 원 × 5)하면 승인 1건 = 기록 금액이 아니라 단건 후보가 없다.
@@ -1063,6 +1087,25 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
 
   // 매출처 통장 키워드 (2026-11-25) — 입금자가 키워드에 걸리면 "키워드 일치"(강한 후보)
   const bankKw = await loadBankKeywords(admin, rows.filter(r => r.method !== 'card').map(r => r.vendor_id ?? '').filter(Boolean))
+  // 다른 거래처 입금 판정 (2026-12-08 사용자 결정) — 금액이 같아도 ① 통장 내역에서 다른 거래처로 연결됐거나 ② 입금자 표기에 다른 거래처의 이름 · 통장 키워드가 들어 있으면
+  // 후보에서 뺀다(이 기록의 매출처 쪽 근거가 하나라도 있으면 빼지 않는다). 같은 청구처 가족(114)은 다른 거래처로 보지 않는다. 뺀 건수 · 이름은 화면에 알린다.
+  const otherDir = rows.some(r => r.method !== 'card' && r.vendor_id) ? await loadVendorDirectory(admin) : null
+  const otherOf = (r: QueueRow, t: { vendor_id: string | null }, who: string): string | null => {
+    if (!otherDir || !r.vendor_id) return null
+    const myRoot = otherDir.rootOf.get(r.vendor_id) ?? r.vendor_id
+    if (t.vendor_id && (otherDir.rootOf.get(t.vendor_id) ?? t.vendor_id) !== myRoot) return otherDir.nameOf.get(t.vendor_id) ?? '다른 거래처'
+    const w = norm(who)
+    if (w.length < 3) return null
+    const mine = norm(r.vendor_name)
+    for (const v of otherDir.list) {
+      if (v.root === myRoot) continue
+      // 이 매출처 이름 안에 들어 있는 이름(예: 은행 이름만 있는 상위 거래처)은 "다른 거래처"의 근거로 쓰지 않는다 — 입금자가 은행 이름으로만 찍힌 입금을 숨기지 않게
+      if (v.nameKey && !mine.includes(v.nameKey) && w.includes(v.nameKey)) return v.name
+      const kw = keywordHit(who, v.keywords)
+      if (kw && !mine.includes(norm(kw))) return v.name
+    }
+    return null
+  }
   // 등록 카드(122)를 고른 기록 — 원본 카드번호의 앞 6 · 뒤 4와 대조한다. 대조 키는 여기서만 쓰고 화면으로 내려보내지 않는다.
   const regKeys = await loadCardKeys(admin, rows.filter(r => r.method === 'card').map(r => r.card_id))
   const cardFit = (r: QueueRow, cardNumber: string | null): 'registered' | 'tail' | 'other' | 'diff' | null => {
@@ -1144,6 +1187,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         ...(txByAmount.get(r.amount) ?? []).map(t => ({ t, split: false })),
         ...(g && g.sum !== r.amount ? (txByAmount.get(g.sum) ?? []).map(t => ({ t, split: true })) : []),
       ]
+      const otherNames: string[] = []
       for (const { t, split } of pool) {
         if (t.tx_date < from || t.tx_date > to) continue
         const own = ownOf(r, `bank:${t.id}`)
@@ -1154,6 +1198,10 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         const byVendor = !!r.vendor_id && t.vendor_id === r.vendor_id
         const kws = r.vendor_id ? bankKw.get(r.vendor_id) ?? [] : []
         const byKw = keywordHit(who, kws)
+        if (!byVendor && !byName && !byKw && own === 0) {
+          const other = otherOf(r, t, who)
+          if (other) { otherNames.push(other); continue }
+        }
         const parts = [split ? `나눠 받은 입금 — 같은 주문의 기록 ${g!.n}건 합계 ${won(g!.sum)}원과 같음 · 확정하면 이 기록 몫 ${won(r.amount)}원만 씀` : '금액 일치']
         if (own > 0) parts.push(`이 주문에 이미 ${won(own)}원 매칭됨 — 확정하면 기록에 연결`)
         if (byVendor) parts.push('거래처 일치')
@@ -1163,12 +1211,16 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
         if (r.method === 'transfer') parts.push(dd === 0 ? '같은 날' : `${Math.abs(dd)}일 ${dd > 0 ? '뒤' : '앞'}`)
         r.candidates.push({
           source_type: 'bank', source_id: t.id, tx_date: t.tx_date, label: `통장 ${who.slice(0, 20)}`.trim(),
-          amount: Number(t.amount_in ?? 0), remaining, strength: byVendor || byName || byKw ? 'strong' : 'weak', reason: parts.join(' · '),
+          amount: Number(t.amount_in ?? 0), remaining, strength: byVendor || byName || byKw || own > 0 ? 'strong' : 'weak', reason: parts.join(' · '),
           learn: r.vendor_id ? learnableKeyword(who, r.vendor_name, kws) : null,
         })
       }
-      r.candidates.sort((a, b) => (a.strength === b.strength ? Math.abs(dayDiff(a.tx_date, r.pay_date)) - Math.abs(dayDiff(b.tx_date, r.pay_date)) : a.strength === 'strong' ? -1 : 1))
-      r.candidates = r.candidates.slice(0, 5)
+      if (otherNames.length) r.excluded_other = { n: otherNames.length, names: Array.from(new Set(otherNames)).slice(0, 3) }
+      // 근거 있는 후보 5건 + 금액만 같은 입금 5건까지(가까운 날짜순) — 금액만 같은 입금은 화면에서 접어 둔다
+      const near = (a: SourceCandidate, b: SourceCandidate) => Math.abs(dayDiff(a.tx_date, r.pay_date)) - Math.abs(dayDiff(b.tx_date, r.pay_date))
+      const strongs = r.candidates.filter(c => !amountOnly(c)).sort(near), weaks = r.candidates.filter(amountOnly).sort(near)
+      if (weaks.length > 5) r.weak_more = weaks.length - 5
+      r.candidates = [...strongs.slice(0, 5), ...weaks.slice(0, 5)]
       if (r.invoice_kind_diff) for (const c of r.candidates) c.kind_diff = true
     }
 
@@ -1176,7 +1228,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     if (settledKeys.size) r.candidates = r.candidates.filter(c => !settledKeys.has(`${c.source_type}:${c.source_id}`))
     // 표시용 판정
     if (r.candidates.some(c => c.strength === 'mismatch' || c.strength === 'over' || c.kind_diff) || r.invoice_kind_diff) r.flag = 'mismatch'
-    else if (r.candidates.length) r.flag = 'ready'
+    else if (r.candidates.some(c => !amountOnly(c))) r.flag = 'ready'   // 금액만 같은 입금뿐이면 확정 가능으로 세지 않는다(2026-12-08)
     else if (r.method === 'invoice') r.flag = r.due_date && r.due_date < today ? 'overdue' : 'waiting'
     else {
       // 원본이 결제일 + 기준일 이후까지 올라와 있는데도 후보가 없으면 경과

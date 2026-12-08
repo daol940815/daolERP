@@ -35,6 +35,7 @@ interface Row {
   confirmed_by_name: string | null; confirmed_at: string | null
   orders: { order_id: string; order_no: string | null; amount: number }[]
   candidates: Cand[]; flag: 'ready' | 'mismatch' | 'overdue' | 'waiting' | null; wait_days: number
+  weak_more?: number; excluded_other?: { n: number; names: string[] }   // 금액만 같은 입금 중 싣지 않은 건수 · 다른 거래처 입금으로 보여 뺀 것(2026-12-08)
   invoice_linked: number | null
   matched: { source_type: string; label: string; paid_date: string; amount: number }[]
   mine: boolean
@@ -98,6 +99,11 @@ export default function MatchTab() {
   const [showOtherKind, setShowOtherKind] = useState(false)   // 다른 입금 찾기 — 구분이 다른 카드 매출도 보기
   // 통장 키워드 기록 체크 칸 — 기본 체크(2026-11-25 사용자 결정). 체크를 푼 후보(기록id:원본id)만 모은다
   const [noLearn, setNoLearn] = useState<Set<string>>(new Set())
+  // 금액만 같은 입금(근거 없음)은 접어 두고, 키워드 기록도 기본 해제 — 엉뚱한 입금자가 매출처 키워드로 쌓이지 않게 (2026-12-08 사용자 결정)
+  const amountOnly = (c: Cand) => c.source_type === 'bank' && c.strength === 'weak'
+  const [yesLearn, setYesLearn] = useState<Set<string>>(new Set())
+  const [openWeak, setOpenWeak] = useState<Set<string>>(new Set())
+  const learnOn = (r: Row, c: Cand) => !!c.learn && (amountOnly(c) ? yesLearn.has(`${r.id}:${c.source_id}`) : !noLearn.has(`${r.id}:${c.source_id}`))
   // 다른 입금 찾기 — 카드 승인 여러 건을 골라 함께 확정(분할 결제, 2026-11-25)
   const [multi, setMulti] = useState<Set<string>>(new Set())
   // ① 계산서 연결 창 (계산서 발행 기록, 2026-11-25)
@@ -159,7 +165,7 @@ export default function MatchTab() {
   }
   const confirmWith = async (r: Row, src: Src, excess?: Record<string, unknown>) => {
     const orders = r.orders.map(o => `${o.order_no ?? ''} ${won(o.amount)}원`).join('\n')
-    const learn = src.source_type === 'bank' && src.learn && !noLearn.has(`${r.id}:${src.source_id}`) ? src.learn : null
+    const learn = src.source_type === 'bank' && src.learn ? src.learn : null   // 체크 여부는 candSrc 가 이미 반영했다
     const what = src.parts?.length
       ? `${src.label}\n${src.parts.map(p => `  ${p.tx_date}${p.approval_number ? ` 승인 ${p.approval_number}` : ''} ${won(p.amount)}원`).join('\n')}`
       : `${src.label} ${src.tx_date}`
@@ -199,8 +205,8 @@ export default function MatchTab() {
     setMsg(res.message)
     if (res.ok) { requestNotifRefresh(); load() }
   }
-  const candSrc = (c: Cand): Src => ({
-    source_type: c.source_type, source_id: c.source_id, tx_date: c.tx_date, label: c.label, learn: c.learn,
+  const candSrc = (r: Row, c: Cand): Src => ({
+    source_type: c.source_type, source_id: c.source_id, tx_date: c.tx_date, label: c.label, learn: learnOn(r, c) ? c.learn : null,
     parts: c.bundle?.map(b => ({ source_id: b.source_id, amount: b.amount, tx_date: b.tx_date, approval_number: b.approval_number })),
   })
 
@@ -535,7 +541,22 @@ export default function MatchTab() {
                         </span>
                       ) : (
                         <div className="space-y-1">
-                          {r.candidates.map(c => (
+                          {(() => {
+                            const weak = r.candidates.filter(amountOnly)
+                            if (!weak.length) return null
+                            const open = openWeak.has(r.id), strongN = r.candidates.length - weak.length
+                            return (
+                              <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
+                                {strongN === 0 && <span>근거 있는 입금 없음(거래처 · 키워드 · 입금자 이름이 맞는 입금) —</span>}
+                                <button type="button" onClick={() => setOpenWeak(prev => { const n = new Set(prev); if (open) n.delete(r.id); else n.add(r.id); return n })}
+                                  className="px-2 py-0.5 rounded border border-slate-400 bg-white text-slate-800 hover:bg-slate-100">
+                                  {open ? '금액만 같은 입금 접기' : `금액만 같은 입금 ${weak.length + (r.weak_more ?? 0)}건 보기`}
+                                </button>
+                                {open && (r.weak_more ?? 0) > 0 && <span>가까운 날짜 {weak.length}건만 표시 — 나머지 {r.weak_more}건은 &quot;다른 입금 찾기&quot;에서</span>}
+                              </div>
+                            )
+                          })()}
+                          {r.candidates.filter(c => !amountOnly(c) || openWeak.has(r.id)).map(c => (
                             <div key={c.source_id} className={`rounded-lg border px-2 py-1.5 ${c.kind_diff || c.strength === 'mismatch' ? 'bg-red-50 border-red-200' : c.strength === 'over' ? 'bg-amber-50 border-amber-300' : c.strength === 'strong' ? 'bg-green-50 border-green-200' : 'bg-slate-50 border-slate-300'}`}>
                               <div className="flex items-center gap-2">
                                 <span className="text-slate-900">{c.label} <span className="tabular-nums">{c.tx_date}</span> <b className={`tabular-nums ${c.strength === 'mismatch' ? 'text-red-600' : ''}`}>{won(c.amount)}</b></span>
@@ -543,11 +564,11 @@ export default function MatchTab() {
                                 {c.kind && <span className={`whitespace-nowrap text-xs ${c.kind_diff ? 'text-red-700 font-semibold' : 'text-slate-600'}`}>{c.kind}</span>}
                                 {c.kind_diff && <span className="ml-auto whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700">구분 다름 · 매칭 불가</span>}
                                 {canEdit && c.strength === 'over' && !c.kind_diff && (
-                                  <button onClick={() => openOver(r, candSrc(c), c.amount, c.excess ?? 0, c.hint)} disabled={busyId === r.id}
+                                  <button onClick={() => openOver(r, candSrc(r, c), c.amount, c.excess ?? 0, c.hint)} disabled={busyId === r.id}
                                     className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">확정…</button>
                                 )}
                                 {canEdit && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
-                                  <button onClick={() => confirmWith(r, candSrc(c))} disabled={busyId === r.id}
+                                  <button onClick={() => confirmWith(r, candSrc(r, c))} disabled={busyId === r.id}
                                     className={`ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold disabled:opacity-40 ${c.strength === 'strong' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 bg-white text-slate-800 hover:bg-slate-100'}`}>
                                     {c.bundle ? `${c.bundle.length}건 함께 확정` : '확정'}
                                   </button>
@@ -564,13 +585,20 @@ export default function MatchTab() {
                               {c.hint && <div className="mt-1 text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">단서(추천만): {c.hint}</div>}
                               {canEdit && c.learn && (
                                 <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
-                                  <input type="checkbox" checked={!noLearn.has(`${r.id}:${c.source_id}`)}
-                                    onChange={e => setNoLearn(prev => { const n = new Set(prev); const k = `${r.id}:${c.source_id}`; if (e.target.checked) n.delete(k); else n.add(k); return n })} />
+                                  <input type="checkbox" checked={learnOn(r, c)}
+                                    onChange={e => { const k = `${r.id}:${c.source_id}`, on = e.target.checked
+                                      if (amountOnly(c)) setYesLearn(prev => { const n = new Set(prev); if (on) n.add(k); else n.delete(k); return n })
+                                      else setNoLearn(prev => { const n = new Set(prev); if (on) n.delete(k); else n.add(k); return n }) }} />
                                   <span>입금자 &quot;{c.learn}&quot;를 {r.vendor_name ?? '매출처'} 통장 키워드로 기록 — 다음 입금부터 &quot;키워드 일치&quot;로 추천</span>
                                 </label>
                               )}
                             </div>
                           ))}
+                        </div>
+                      )}
+                      {tab === 'pending' && r.excluded_other && (
+                        <div className="mt-1 text-xs text-slate-500" title="통장 내역에서 다른 거래처로 연결됐거나, 입금자 표기에 다른 거래처의 이름 · 통장 키워드가 들어 있는 입금입니다. 이 기록의 입금이 맞다면 &quot;다른 입금 찾기&quot;에서 골라 확정하세요.">
+                          금액은 같지만 다른 거래처 입금으로 보여 뺀 것 {r.excluded_other.n}건 ({r.excluded_other.names.join(', ')}{r.excluded_other.n > r.excluded_other.names.length ? ' 등' : ''})
                         </div>
                       )}
                     </td>
