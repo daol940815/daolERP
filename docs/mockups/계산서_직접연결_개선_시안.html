@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 계산서 직접 연결 개선</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #f1f5f9; color: #475569; } .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-teal { background: #ccfbf1; color: #0f766e; } .b-rose { background: #ffe4e6; color: #be123c; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .pane { border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+  .pane .hd { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+  .li { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; }
+  .li.sel { background: #eef2ff; } .li.dim { background: #f8fafc; color: #64748b; }
+  .l1 { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; } .r { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .recs { margin: 5px 0 0 22px; border-left: 2px solid #cbd5e1; padding-left: 8px; display: grid; gap: 3px; }
+  .rec { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; color: #334155; } .rec .a { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .meta { margin: 4px 0 0 22px; color: #475569; line-height: 1.6; } .mono { font-family: ui-monospace, Consolas, monospace; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .input { border: 1px solid #94a3b8; border-radius: 6px; padding: 5px 8px; font-size: 12px; background: #fff; }
+  .find { border: 1px dashed #93c5fd; background: #eff6ff66; border-radius: 10px; padding: 10px; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .old { opacity: .55; }
+</style></head><body><div class="wrap">
+
+<h1>계산서 직접 연결 개선 — 시안</h1>
+<p class="sub">2026-12-08 · 결제처리 트랙 · 계산서 연결 창 › 직접 연결 탭 · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  사용자 지적 3가지: ① 미연결 주문이 주문 총 금액으로만 보여, 결제 기록이 일부만 있으면 어느 금액의 계산서를 찾아야 하는지 알기 어렵다
+  ② "다른 거래처 계산서에서 찾기"가 제대로 찾지 못한다(금액 전체 · "계동" 검색에 12-03 · 12-04 계산서가 안 나옴) ③ 품목 · 금액이 같은 계산서는 날짜 말고 판단 근거가 없다.<br>
+  원인(코드 확인): 주문 금액은 주문 단위 잔액 / 검색어는 계산서의 상대 상호만 보고, 이 매출처 · 청구처 명의 계산서는 결과에서 뺀다 / 계산서 줄에 발행일 · 품목 · 남은 금액만 보인다.<br>
+  범위(사용자 결정): 지금 있는 자료로 고친다. 홈택스의 공급받는자 이메일 · 종사업장번호 저장은 하지 않는다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 직접 연결 — 주문 기록 · 계산서 근거</button>
+  <button onclick="go(1)">2. 계산서 찾기 — 검색 개선</button>
+  <button onclick="go(2)">3. 바뀌는 점 정리</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="g2">
+    <div class="pane">
+      <div class="hd">미연결 주문 (2) <input class="input" placeholder="주문번호 · 금액 검색" style="margin-left:auto;width:130px"></div>
+      <div class="li sel">
+        <div class="l1"><input type="checkbox" checked><span class="muted">2026-12-02</span><b>D261202-031</b><span class="b b-slate">면세</span>
+          <span class="r">기록 미연결 300,000 <span class="muted" style="font-weight:400">/ 주문 잔액 800,000</span></span></div>
+        <div class="recs">
+          <div class="rec"><span class="b b-amber">미연결</span>계산서 발행 기록 12-03 · 면세 · 승인 20261203-…-11112222 <span class="a"><b>300,000</b></span></div>
+          <div class="rec"><span class="b b-green">연결됨</span>계산서 발행 기록 12-01 · 면세 <span class="a">200,000</span></div>
+          <div class="rec muted">아직 결제 기록이 없는 금액 <span class="a">300,000</span></div>
+        </div>
+      </div>
+      <div class="li">
+        <div class="l1"><input type="checkbox"><span class="muted">2026-12-04</span><b>D261204-008</b><span class="b b-slate">면세</span>
+          <span class="r">기록 미연결 300,000 <span class="muted" style="font-weight:400">/ 주문 잔액 300,000</span></span></div>
+        <div class="recs">
+          <div class="rec"><span class="b b-amber">미연결</span>계산서 발행 기록 12-04 · 면세 <span class="muted">승인번호 미기재</span> <span class="a"><b>300,000</b></span></div>
+        </div>
+      </div>
+      <div class="li old">
+        <div class="l1"><b>지금 화면</b> — 2026-12-02 D261202-031 면세 <span class="r">800,000</span></div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="hd" style="color:#3730a3">미배분 계산서 (3) <button class="btn btn-line btn-sm" onclick="go(1)">계산서 찾기</button><input class="input" placeholder="품목 · 금액 · 승인번호" style="margin-left:auto;width:150px"></div>
+      <div class="li sel">
+        <div class="l1"><input type="checkbox" checked><span class="muted">2026-12-03</span><span class="b b-slate">면세</span><span>상품권 외</span>
+          <span class="b b-green">승인번호 일치</span><span class="b b-teal">발행일 같음</span><span class="b b-teal">금액 같음</span><span class="r">300,000</span></div>
+        <div class="meta">승인 <span class="mono">…-11112222</span> · (주)가나은행 다라지점 · 공급가 300,000 / 세액 0<br>비고: 12월 직원 포상 · 입금 없음</div>
+      </div>
+      <div class="li">
+        <div class="l1"><input type="checkbox"><span class="muted">2026-12-04</span><span class="b b-slate">면세</span><span>상품권 외</span>
+          <span class="b b-teal">금액 같음</span><span class="r">300,000</span></div>
+        <div class="meta">승인 <span class="mono">…-33334444</span> · (주)가나은행 다라지점 · 공급가 300,000 / 세액 0<br>비고: 없음 · 입금 12-06 가나은행다라 300,000</div>
+      </div>
+      <div class="li">
+        <div class="l1"><input type="checkbox"><span class="muted">2026-11-28</span><span class="b b-slate">면세</span><span>상품권 외</span><span class="r">150,000</span></div>
+        <div class="meta">승인 <span class="mono">…-55556666</span> · (주)가나은행 다라지점 · 공급가 150,000 / 세액 0</div>
+      </div>
+      <div class="li old">
+        <div class="l1"><b>지금 화면</b> — 2026-12-03 면세 상품권 외 <span class="r">300,000</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card explain" style="margin-top:12px">
+    <h3>주문 쪽</h3>
+    <ul>
+      <li>주문 줄 아래에 그 주문의 <b>계산서 발행 기록</b>을 건별로 보여 준다 — 발행일 · 과세 구분 · 승인번호 · 금액 · 연결됨/미연결. 기록에 잡히지 않은 금액도 한 줄로 적는다.</li>
+      <li>금액 칸은 <b>기록 미연결 금액 / 주문 잔액</b> 두 가지. 결제 기록이 없는 주문은 "기록 없음 / 주문 잔액 ○원".</li>
+      <li>주문을 체크하면 연결 금액 기본값은 <b>기록 미연결 금액</b>이다(없으면 지금처럼 주문 잔액). 아래 배분 미리보기에서 금액을 확인한다.</li>
+    </ul>
+    <h3 style="margin-top:8px">계산서 쪽</h3>
+    <ul>
+      <li>계산서 줄에 <b>승인번호 끝 8자리 · 상대 상호 · 공급가 / 세액 · 비고 · 이미 붙은 입금</b>(입금일 · 입금자 · 금액)을 함께 보여 준다.</li>
+      <li>체크한 주문의 결제 기록과 맞는 근거를 배지로 붙인다 — <b>승인번호 일치</b>(초록) · 발행일 같음 · 금액 같음. 근거가 많은 계산서가 위로 온다.</li>
+      <li>승인번호가 일치하는 계산서가 있으면 그 계산서가 미리 체크된다(확정은 사람이 누른다).</li>
+      <li>기록에 승인번호가 없으면 주문 줄에 "승인번호 미기재"로 보인다 — 품목 · 금액이 같은 계산서를 가르는 가장 확실한 근거는 승인번호다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="card">
+    <h2>계산서 찾기 <span class="muted" style="font-weight:400;font-size:12px">(전 이름: 다른 거래처 계산서에서 찾기)</span></h2>
+    <div class="find">
+      <div class="row" style="font-size:12px">
+        <b style="color:#1d4ed8">계산서 찾기</b><span>금액</span><input class="input" placeholder="전체" style="width:100px">
+        <span>발행일</span><input class="input" value="2026-11-25" style="width:110px"><span>~</span><input class="input" value="2026-12-31" style="width:110px">
+        <input class="input" value="계동" style="width:220px" placeholder="상호 · 매출처 · 품목 · 비고 · 승인번호">
+        <button class="btn btn-dark">찾기</button>
+      </div>
+      <div style="margin-top:8px;background:#fff;border:1px solid #cbd5e1;border-radius:8px">
+        <div class="li"><div class="l1"><span class="muted">2026-12-04</span><span class="b b-slate">면세</span><span>(주)가나은행</span><span class="b b-blue">이 매출처</span><span class="muted">매출처 가나은행 계동지점 · 상품권 · 승인 <span class="mono">…-77778888</span></span>
+          <span class="r">남은 금액 500,000</span><button class="btn btn-line btn-sm">목록에 추가</button></div></div>
+        <div class="li"><div class="l1"><span class="muted">2026-12-03</span><span class="b b-slate">면세</span><span>(주)가나은행</span><span class="b b-blue">이 매출처</span><span class="muted">매출처 가나은행 계동지점 · 상품권 · 승인 <span class="mono">…-99990000</span></span>
+          <span class="r">남은 금액 500,000</span><button class="btn btn-line btn-sm">목록에 추가</button></div></div>
+        <div class="li dim"><div class="l1"><span>2026-12-01</span><span class="b b-slate">면세</span><span>(주)가나은행</span><span>매출처 가나은행 계동지점 · 승인 <span class="mono">…-12121212</span></span>
+          <span class="r" style="font-weight:400">500,000</span><span class="b b-rose">이미 D261201-004에 전액 연결됨</span></div></div>
+        <div class="li dim"><div class="l1"><span>2026-11-27</span><span class="b b-slate">면세</span><span>(주)가나은행</span><span>매출처 가나은행 계동지점 · 승인 <span class="mono">…-34343434</span></span>
+          <span class="r" style="font-weight:400">200,000</span><span class="b b-rose">취소 계산서와 짝(12-02 −200,000)</span></div></div>
+      </div>
+      <p class="sub">찾은 것 4장 — 연결할 수 있는 것 2장 · 연결할 수 없는 것 2장(사유 표시)</p>
+    </div>
+  </div>
+  <div class="card explain">
+    <h3>바뀌는 점</h3>
+    <ul>
+      <li><b>검색어가 보는 곳을 넓힌다</b> — 지금은 계산서의 상대 상호만. 바뀐 뒤: 상대 상호 · <b>우리 매출처 이름</b> · 품목 · 비고 · 승인번호. 은행 지점 계산서는 상호가 법인명(예: (주)가나은행)이라 지점 이름으로 찾으려면 매출처 이름을 봐야 한다.</li>
+      <li><b>이 매출처 · 청구처 명의 계산서도 결과에 넣는다</b>("이 매출처" 표시). 지금은 다른 거래처 명의만 찾아서, 이 매출처에 붙은 계산서는 검색해도 나오지 않았다.</li>
+      <li><b>연결할 수 없는 계산서도 사유와 함께 보여 준다</b>(흐리게, 추가 버튼 없음) — 이미 다른 주문에 전액 연결됨(주문번호) · 취소 계산서와 짝 · 이전 주문분으로 표시됨 · 과세 구분 다름. "왜 안 나오는지"를 화면에서 알 수 있다.</li>
+      <li>금액을 넣으면 지금처럼 남은 금액이 같은 계산서만 찾는다. 금액을 비우면 검색어 · 기간으로 찾는다(최근 것부터 100장까지).</li>
+      <li>버튼 이름을 "계산서 찾기"로 바꾼다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>바뀌는 점 정리</h2>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr><th style="text-align:left;padding:7px 8px;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:12px;width:22%">자리</th><th style="text-align:left;padding:7px 8px;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:12px;width:36%">지금</th><th style="text-align:left;padding:7px 8px;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:12px">바뀐 뒤</th></tr></thead>
+      <tbody>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">미연결 주문 금액</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">주문 잔액 하나</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">기록 미연결 금액 / 주문 잔액 + 기록 건별 목록</td></tr>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">연결 금액 기본값</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">주문 잔액(매칭 대기에서 열 때만 기록 금액)</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">어디서 열든 기록 미연결 금액(기록 없으면 주문 잔액)</td></tr>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">계산서 줄 정보</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">발행일 · 구분 · 품목 · 남은 금액</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">+ 승인번호 끝 8자리 · 상대 상호 · 공급가/세액 · 비고 · 붙은 입금</td></tr>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">판단 근거</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">없음(날짜로 추정)</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">승인번호 일치 · 발행일 같음 · 금액 같음 배지, 근거 많은 순 정렬</td></tr>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">계산서 찾기 검색어</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">상대 상호만</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">상대 상호 · 매출처 이름 · 품목 · 비고 · 승인번호</td></tr>
+        <tr><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">계산서 찾기 대상</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">다른 거래처 명의만</td><td style="padding:7px 8px;border-bottom:1px solid #e2e8f0">이 매출처 · 청구처 명의 포함</td></tr>
+        <tr><td style="padding:7px 8px">찾기에 안 나오는 계산서</td><td style="padding:7px 8px">말없이 빠짐</td><td style="padding:7px 8px">사유와 함께 흐리게 표시</td></tr>
+      </tbody>
+    </table>
+    <p class="sub" style="margin-top:8px">마이그레이션 없음 · 계산서 원본과 연결 저장 방식은 바뀌지 않는다(보여 주는 정보와 찾는 범위만 바뀐다). 추천 조합 탭은 그대로.</p>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>
