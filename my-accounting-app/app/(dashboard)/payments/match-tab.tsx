@@ -24,6 +24,8 @@ interface Cand {
   amount: number; remaining: number; strength: 'strong' | 'weak' | 'mismatch' | 'over'; reason: string
   excess?: number; hint?: string | null   // over = 카드 금액이 기록보다 큼(1313, 2026-12-04)
   fix?: string | null                       // 확정이 막힌 이유와 푸는 방법(2026-12-08)
+  // 여러 주문 합계 입금 — 같은 매출처 대기 통장 기록 여러 건의 합계와 같은 입금. 함께 확정한다(2026-12-08, 시안 docs/mockups/통장_여러주문합계입금_시안.html)
+  multi?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null; method: Method }[]; note: string }
   via_invoice?: { id: string; issue_date: string; total: number; unpaid: number; link: number }   // 연결된 계산서 합계와 같은 입금 — 확정 = 계산서에 입금 연결(1316)
   // 같은 승인번호 결제 기록 묶음 — 개별 확정 대신 함께 확정한다(2026-12-08, 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)
   group?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null }[]; note: string; problem: string | null }
@@ -231,6 +233,20 @@ export default function MatchTab() {
       load()
     }
     setInvOver(null)
+  }
+  // 여러 주문 합계 입금 함께 확정 — 입금을 기록마다 자기 금액만큼 나눠 쓴다. 전부 되거나 전부 안 된다(서버)
+  const confirmMulti = async (r: Row, c: Cand) => {
+    const g = c.multi; if (!g) return
+    if (!(await confirmDialog(`여러 주문 합계 입금 — ${g.items.length}건을 함께 확정할까요?\n\n입금: ${c.label} ${c.tx_date} ${won(c.amount)}원\n\n${g.items.map(i => `${i.order_nos} · ${SHORT[i.method]} ${won(i.amount)}원`).join('\n')}\n합계 ${won(g.sum)}원\n\n이 입금을 주문 ${g.items.length}건에 각 기록 금액만큼 나눠 수금으로 잡습니다. 남는 금액은 없습니다.`))) return
+    setBusyId(r.id); setMsg(null)
+    const res = await fetch('/api/payment-records/confirm-multi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ record_ids: g.record_ids, source_id: c.source_id }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusyId(null)
+    if (!res.ok) { setMsg(json.error ?? '함께 확정 실패'); return }
+    setMsg(`${g.items.length}건을 함께 확정했습니다 — 입금 ${won(g.sum)}원을 주문 ${g.items.length}건에 나눠 수금으로 잡았습니다.`)
+    setFindId(null); requestNotifRefresh(); load()
   }
   // 연결된 계산서 합계와 같은 입금으로 확정 (1316) — 그 입금을 계산서에 붙인다
   const confirmVia = async (r: Row, c: Cand) => {
@@ -697,6 +713,7 @@ export default function MatchTab() {
                                 <span className="text-slate-900">{c.label} <span className="tabular-nums">{c.tx_date}</span> <b className={`tabular-nums ${c.strength === 'mismatch' ? 'text-red-600' : ''}`}>{won(c.amount)}</b></span>
                                 {c.strength === 'over' && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800">{c.group ? `남는 금액 ${won(c.excess ?? 0)}` : `금액 큼 +${won(c.excess ?? 0)}`}</span>}
                                 {c.via_invoice && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800">계산서 {c.via_invoice.unpaid === c.via_invoice.total ? '합계' : '남은 금액'}와 같음</span>}
+                                {c.multi && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800">{c.multi.items.length}건 합계와 같음</span>}
                                 {c.group && c.strength === 'strong' && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800">{c.group.items.length}건 합계 일치</span>}
                                 {c.kind && <span className={`whitespace-nowrap text-xs ${c.kind_diff ? 'text-red-700 font-semibold' : 'text-slate-600'}`}>{c.kind}</span>}
                                 {c.kind_diff && <span className="ml-auto whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700">구분 다름 · 매칭 불가</span>}
@@ -712,7 +729,11 @@ export default function MatchTab() {
                                   <button onClick={() => confirmVia(r, c)} disabled={busyId === r.id}
                                     className={`ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold disabled:opacity-40 ${c.strength === 'strong' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 bg-white text-slate-800 hover:bg-slate-100'}`}>확정</button>
                                 )}
-                                {canEdit && !c.group && !c.via_invoice && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
+                                {canEdit && c.multi && !c.kind_diff && (
+                                  <button onClick={() => confirmMulti(r, c)} disabled={busyId === r.id}
+                                    className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">{c.multi.items.length}건 함께 확정</button>
+                                )}
+                                {canEdit && !c.group && !c.via_invoice && !c.multi && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
                                   <button onClick={() => confirmWith(r, candSrc(r, c))} disabled={busyId === r.id}
                                     className={`ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold disabled:opacity-40 ${c.strength === 'strong' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 bg-white text-slate-800 hover:bg-slate-100'}`}>
                                     {c.bundle ? `${c.bundle.length}건 함께 확정` : '확정'}
@@ -732,6 +753,7 @@ export default function MatchTab() {
                                   {c.group.problem ?? c.group.note}
                                 </div>
                               )}
+                              {c.multi && <div className="mt-1 text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">{c.multi.note}</div>}
                               {c.fix && <div className="mt-1 text-xs text-orange-900 bg-orange-50 border border-orange-300 rounded px-1.5 py-0.5">{c.fix}</div>}
                               {c.hint && <div className="mt-1 text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">단서(추천만): {c.hint}</div>}
                               {canEdit && c.learn && (

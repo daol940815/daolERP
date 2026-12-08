@@ -653,6 +653,9 @@ export interface SourceCandidate {
   // 연결된 계산서의 합계(아직 입금이 안 붙은 금액)와 같은 입금 (2026-12-08, 1316 — 이전 주문과 합쳐 발행한 계산서를 한 번에 입금한 경우).
   // 확정 = 이 입금을 그 계산서에 붙이는 것 — 주문에는 연결 금액만 수금으로 넘어간다(lib/link-sync.ts). /api/payment-records/[id]/confirm-via-invoice
   via_invoice?: { id: string; issue_date: string; total: number; unpaid: number; link: number }
+  // 여러 주문 합계 입금 (2026-12-08 — 시안 docs/mockups/통장_여러주문합계입금_시안.html): 같은 매출처 대기 통장 기록 여러 건의 합계와 같은, 근거 있는 미사용 입금.
+  // 조합이 하나로 정해질 때만. 함께 확정한다(/api/payment-records/confirm-multi) — 입금을 기록마다 자기 금액만큼 나눠 쓴다
+  multi?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null; method: PayMethod }[]; note: string }
   fix?: string | null       // 확정이 막힌 이유와 푸는 방법(카드 금액이 다른 주문 · 이전 처리분에 이미 쓰임 등, 2026-12-08)
   // 같은 승인번호 결제 기록 묶음(2026-12-08 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html): 카드 1건으로 주문 여러 건을 계산하고 기록을 주문마다 따로 남긴 경우.
   // 묶음은 개별 확정 대신 함께 확정한다(남는 금액은 묶음 전체에 대해 한 번만 묻는다). excess = 카드에 남은 금액 − 묶음 합계
@@ -833,6 +836,25 @@ const nameHit = (a: string | null | undefined, b: string | null | undefined) => 
   return x.length >= 2 && y.length >= 2 && (x.includes(y) || y.includes(x))
 }
 const dayDiff = (a: string, b: string) => Math.round((new Date(a).getTime() - new Date(b).getTime()) / 86400000)
+
+// 합계가 target 인 기록 조합 찾기 — 조합이 정확히 하나이고 2건 이상일 때만 그 조합을 돌려준다(1건으로도 맞거나 조합이 둘 이상이면 null: 시스템이 정할 수 없다)
+export function findUniqueSubset<T extends { amount: number }>(items: T[], target: number, ok: (x: T) => boolean = () => true): T[] | null {
+  const list = items.filter(x => x.amount > 0 && x.amount <= target && ok(x)).sort((a, b) => b.amount - a.amount)
+  const suffix = new Array(list.length + 1).fill(0)
+  for (let i = list.length - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + list[i].amount
+  const sols: number[][] = [], pick: number[] = []
+  let nodes = 0
+  const dfs = (i: number, sum: number) => {
+    if (sols.length >= 2 || ++nodes > 50000) return
+    if (sum === target) { sols.push([...pick]); return }
+    if (i >= list.length || sum + suffix[i] < target) return
+    if (sum + list[i].amount <= target) { pick.push(i); dfs(i + 1, sum + list[i].amount); pick.pop() }
+    dfs(i + 1, sum)
+  }
+  dfs(0, 0)
+  if (nodes > 50000 || sols.length !== 1 || sols[0].length < 2) return null
+  return sols[0].map(i => list[i])
+}
 
 // 거래처 목록(이름 · 통장 키워드 · 청구처 가족) — 통장 후보에서 "다른 거래처 입금"을 가려내는 데 쓴다 (2026-12-08)
 // 이름 대조는 3글자 이상만(짧은 이름은 엉뚱한 입금까지 걸린다). 병합된 거래처는 뺀다. 114(청구처) · 423(통장 키워드) 미적용이면 그 칸 없이 읽는다.
@@ -1141,6 +1163,73 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     }
     return null
   }
+  // 여러 주문 합계 입금 (2026-12-08): 같은 매출처(청구처 가족)의 대기 통장 기록 2건 이상 — 합계와 같은, 근거 있는 미사용 입금을 찾는다
+  const multiCand = new Map<string, SourceCandidate>()
+  if (otherDir) {
+    const byRoot = new Map<string, QueueRow[]>()
+    for (const r of rows) if (r.method !== 'card' && r.vendor_id && r.amount > 0) { const k = otherDir.rootOf.get(r.vendor_id) ?? r.vendor_id; byRoot.set(k, [...(byRoot.get(k) ?? []), r]) }
+    const groups = Array.from(byRoot).filter(([, l]) => l.length >= 2)
+    if (groups.length) {
+      const all = groups.flatMap(([, l]) => l)
+      const minDate = addDays(all.reduce((m, r) => (r.pay_date < m ? r.pay_date : m), today), -3)
+      const lo = Math.min(...groups.map(([, l]) => { const a = l.map(r => r.amount).sort((x, y) => x - y); return a[0] + a[1] }))
+      const hi = Math.max(...groups.map(([, l]) => l.reduce((x, r) => x + r.amount, 0)))
+      const res = await fetchAllRows<Tx>((f, t) => admin.from('transactions')
+        .select('id, tx_date, counterparty_name, description, vendor_id, amount_in')
+        .gte('amount_in', lo).lte('amount_in', hi).gte('tx_date', minDate).is('transfer_pair_id', null).order('tx_date').range(f, t))
+      const txs = 'error' in res ? [] : res.data
+      // 근거 있는 입금만 — 그 매출처(가족)로 연결됐거나 키워드 · 입금자 이름이 맞는 입금
+      const evid: { root: string; t: Tx; who: string; why: string }[] = []
+      for (const [root, list] of groups) {
+        const total = list.reduce((x, r) => x + r.amount, 0)
+        const kws = Array.from(new Set(list.flatMap(r => bankKw.get(r.vendor_id!) ?? [])))
+        for (const t of txs) {
+          const amt = Number(t.amount_in ?? 0)
+          if (amt > total) continue
+          const who = (t.counterparty_name || t.description || '').trim()
+          const byVendor = !!t.vendor_id && (otherDir.rootOf.get(t.vendor_id) ?? t.vendor_id) === root
+          const kw = byVendor ? null : keywordHit(who, kws)
+          const byName = !byVendor && !kw && list.some(r => nameHit(who, r.vendor_name) || nameHit(who, r.depositor_name))
+          if (byVendor || kw || byName) evid.push({ root, t, who, why: byVendor ? '거래처 일치' : kw ? `키워드 일치("${kw}")` : '입금자 비슷' })
+        }
+      }
+      // 아직 어디에도 쓰이지 않은 입금만 — 주문 수금 · 이전 처리분 · 계산서 입금 없음
+      const evIds = Array.from(new Set(evid.map(e => e.t.id)))
+      const usedEv = evIds.length ? await addSettledPartials(admin, sumBySource(await matchRowsBySource(admin, evIds))) : new Map<string, number>()
+      const invPaid = new Set<string>()
+      for (const ch of chunk(evIds, 150)) {
+        const { data } = await admin.from('tax_invoice_payments').select('transaction_id').in('transaction_id', ch)
+        for (const x of data ?? []) invPaid.add(x.transaction_id as string)
+      }
+      const label = (r: QueueRow) => r.orders.map(o => o.order_no ?? '').filter(Boolean).join(', ') || '주문 미상'
+      const inWindow = (r: QueueRow, d: string) => d >= (r.method === 'invoice' ? r.pay_date : addDays(r.pay_date, -3)) && d <= addDays(r.pay_date, r.method === 'invoice' ? 120 : 14)
+      for (const [root, list] of groups) {
+        // 조합은 대기 기록 12건까지(넘으면 전체 합계만 본다) — 우연히 맞는 조합을 줄인다
+        const pool = list.length <= 12 ? list : null
+        const total = list.reduce((x, r) => x + r.amount, 0)
+        const taken = new Set<string>()   // 한 기록은 합계 후보 하나에만
+        const mine = evid.filter(e => e.root === root && !(usedEv.get(`bank:${e.t.id}`) ?? 0) && !settledKeys.has(`bank:${e.t.id}`) && !invPaid.has(e.t.id))
+          .sort((a, b) => a.t.tx_date.localeCompare(b.t.tx_date))
+        for (const e of mine) {
+          const amt = Number(e.t.amount_in ?? 0)
+          const free = list.filter(r => !taken.has(r.id))
+          const sub = pool ? findUniqueSubset(free, amt, r => inWindow(r, e.t.tx_date))
+            : amt === total && free.length === list.length && list.every(r => inWindow(r, e.t.tx_date)) ? list : null
+          if (!sub) continue
+          const items = sub.slice().sort((a, b) => a.pay_date.localeCompare(b.pay_date)).map(r => ({ record_id: r.id, order_nos: label(r), amount: r.amount, by: r.created_by_name ?? null, method: r.method }))
+          for (const r of sub) {
+            taken.add(r.id)
+            multiCand.set(r.id, {
+              source_type: 'bank', source_id: e.t.id, tx_date: e.t.tx_date, label: `통장 ${e.who.slice(0, 20)}`.trim(),
+              amount: amt, remaining: amt, strength: 'strong', reason: `${e.why} · 이 매출처 대기 기록 ${sub.length}건의 합계와 같은 입금`,
+              multi: { record_ids: items.map(i => i.record_id), sum: amt, items,
+                note: `여러 주문 합계 입금 — ${items.map(i => `${won(i.amount)}${i.record_id === r.id ? '(이 기록)' : `(${i.order_nos})`}`).join(' + ')} = ${won(amt)}원` },
+            })
+          }
+        }
+      }
+    }
+  }
   // 등록 카드(122)를 고른 기록 — 원본 카드번호의 앞 6 · 뒤 4와 대조한다. 대조 키는 여기서만 쓰고 화면으로 내려보내지 않는다.
   const regKeys = await loadCardKeys(admin, rows.filter(r => r.method === 'card').map(r => r.card_id))
   const cardFit = (r: QueueRow, cardNumber: string | null): 'registered' | 'tail' | 'other' | 'diff' | null => {
@@ -1327,6 +1416,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           ...(via ? { via_invoice: { id: vi!.id, issue_date: vi!.issue_date, total: vi!.total, unpaid: vi!.unpaid, link: vi!.link } } : {}),
         })
       }
+      { const m = multiCand.get(r.id); if (m && !r.candidates.some(c => c.source_id === m.source_id)) r.candidates.push(m) }
       if (otherNames.length) r.excluded_other = { n: otherNames.length, names: Array.from(new Set(otherNames)).slice(0, 3) }
       // 근거 있는 후보 5건 + 금액만 같은 입금 5건까지(가까운 날짜순) — 금액만 같은 입금은 화면에서 접어 둔다
       const near = (a: SourceCandidate, b: SourceCandidate) => Math.abs(dayDiff(a.tx_date, r.pay_date)) - Math.abs(dayDiff(b.tx_date, r.pay_date))
@@ -1535,20 +1625,58 @@ export async function confirmRecordGroup(admin: SupabaseClient, rawIds: unknown,
     const res = await confirmRecordInner(admin, r.id as string, [{ source_type: 'card', source_id: cardId, amount: amountOf(r.id as string, r.amount) }], editor,
       last ? excess : { kind: 'other' }, `같은 승인번호 ${list.length}건 함께 확정`)
     if ('error' in res) {
-      // 되돌림 — 앞서 확정한 기록의 매칭을 지우고 대기로 돌린다
-      for (const id of done) {
-        const { data: gone } = await admin.from('erp_payment_matches').select('id, order_id, source_type, source_id, amount, paid_date, record_id').eq('record_id', id)
-        await admin.from('erp_payment_matches').delete().eq('record_id', id)
-        await logUnmatch(admin, gone ?? [], '결제 확인 — 함께 확정 실패로 되돌림', { code: 'etc', text: '기타: 함께 확정 중 다른 기록이 막혀 자동으로 되돌림' }, editor)
-        await admin.from('order_payment_records').update({ confirmed_by: null, confirmed_by_name: null, confirmed_at: null }).eq('id', id)
-        await writeLog(admin, id, 'release', editor, '함께 확정 실패로 되돌림(자동)')
-      }
+      await rollbackConfirmed(admin, done, editor)
       return { error: `함께 확정하지 못했습니다 — ${res.error}${done.length ? ' (앞서 확정한 기록은 되돌렸습니다)' : ''}` }
     }
     done.push(r.id as string)
     if (res.warning) warning = res.warning
   }
   return { ok: true, confirmed: done, warning }
+}
+
+// 함께 확정 도중 한 건이 막혔을 때 — 앞서 확정한 기록의 매칭을 지우고 대기로 돌린다
+async function rollbackConfirmed(admin: SupabaseClient, ids: string[], editor: Editor) {
+  for (const id of ids) {
+    const { data: gone } = await admin.from('erp_payment_matches').select('id, order_id, source_type, source_id, amount, paid_date, record_id').eq('record_id', id)
+    await admin.from('erp_payment_matches').delete().eq('record_id', id)
+    await logUnmatch(admin, gone ?? [], '결제 확인 — 함께 확정 실패로 되돌림', { code: 'etc', text: '기타: 함께 확정 중 다른 기록이 막혀 자동으로 되돌림' }, editor)
+    await admin.from('order_payment_records').update({ confirmed_by: null, confirmed_by_name: null, confirmed_at: null }).eq('id', id)
+    await writeLog(admin, id, 'release', editor, '함께 확정 실패로 되돌림(자동)')
+  }
+}
+
+// 여러 주문 합계 입금 함께 확정 (2026-12-08 사용자 결정 — 시안 docs/mockups/통장_여러주문합계입금_시안.html)
+// 한 매출처가 주문 여러 건의 대금을 한 번에 입금한 경우: 통장 기록(계좌이체 · 계산서 발행) 여러 건을 입금 한 건에 함께 확정한다 — 기록마다 자기 금액만큼 그 입금에서 쓴다.
+// 기록 합계 = 입금에 남은 금액일 때만(남는 금액 없음). 전부 되거나 전부 안 된다.
+export async function confirmRecordBankGroup(admin: SupabaseClient, rawIds: unknown, txId: string, editor: Editor): Promise<{ error: string } | { ok: true; confirmed: string[] }> {
+  const ids = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).filter((x): x is string => typeof x === 'string' && !!x)))
+  if (ids.length < 2) return { error: '함께 확정할 결제 기록이 2건 이상이어야 합니다.' }
+  if (ids.length > 20) return { error: '한 번에 20건까지 함께 확정할 수 있습니다.' }
+  const { data: recs, error } = await admin.from('order_payment_records').select('id, method, amount, confirmed_at, pay_date, created_at').in('id', ids)
+  if (error) return { error: errMsg(error.message) }
+  if ((recs ?? []).length !== ids.length) return { error: '결제 기록 일부를 찾을 수 없습니다. 화면을 새로 고쳐 주세요.' }
+  const list = (recs ?? []).slice().sort((a, b) => String(a.pay_date).localeCompare(String(b.pay_date)) || String(a.created_at).localeCompare(String(b.created_at)))
+  if (list.some(r => r.method === 'card')) return { error: '카드결제 기록은 통장 입금과 함께 확정할 수 없습니다.' }
+  if (list.some(r => r.confirmed_at)) return { error: '이미 확정된 기록이 들어 있습니다. 화면을 새로 고쳐 주세요.' }
+  const { data: tx } = await admin.from('transactions').select('id, amount_in').eq('id', txId).maybeSingle()
+  if (!tx) return { error: '통장 입금 내역을 찾을 수 없습니다.' }
+  // 기록별 대조 금액 — 계좌이체는 취소 줄을 빼지 않는다(환불은 별도 마이너스 매칭, 1306), 계산서 발행은 뺀다
+  const cancels = await loadCancelLines(admin, ids)
+  const amountOf = (r: { id: unknown; method: unknown; amount: unknown }) => Number(r.amount) - (r.method === 'transfer' ? 0 : (cancels.get(r.id as string) ?? []).reduce((x, c) => x + c.amount, 0))
+  const sum = list.reduce((x, r) => x + amountOf(r), 0)
+  const used = (await addSettledPartials(admin, sumBySource(await matchRowsBySource(admin, [txId])))).get(`bank:${txId}`) ?? 0
+  const left = Number(tx.amount_in ?? 0) - used
+  if (sum !== left) return { error: `기록 ${list.length}건 합계(${won(sum)}원)가 입금에 남은 금액(${won(left)}원)과 다릅니다. 화면을 새로 고친 뒤 다시 확인하세요.` }
+  const done: string[] = []
+  for (const r of list) {
+    const res = await confirmRecordInner(admin, r.id as string, [{ source_type: 'bank', source_id: txId, amount: amountOf(r) }], editor, null, `여러 주문 합계 입금 ${list.length}건 함께 확정`)
+    if ('error' in res) {
+      await rollbackConfirmed(admin, done, editor)
+      return { error: `함께 확정하지 못했습니다 — ${res.error}${done.length ? ' (앞서 확정한 기록은 되돌렸습니다)' : ''}` }
+    }
+    done.push(r.id as string)
+  }
+  return { ok: true, confirmed: done }
 }
 
 // 통장 확정 뒤 키워드 기록(2026-11-25) — 기록의 매출처에 입금자 표기를 통장 키워드로 남기고, 거래처가 비어 있는 입금에 매출처를 붙인다.
