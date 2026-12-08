@@ -63,6 +63,7 @@ export interface Product {
 export interface ItemDraft {
   uid: number                     // 행 식별자 (옵션 연결용, 화면 전용)
   parent_uid: number | null       // 옵션(부가상품) 행이 딸린 본 상품 행의 uid
+  line_key: string                // 품목 줄 번호 (712) — 저장 · 상담→주문 전환 · 재등록 뒤에도 유지, 배송명단이 이 줄에 붙는다
   product_id: string | null
   item_code: string
   item_name: string
@@ -100,8 +101,16 @@ export interface ItemDraft {
   stock_cost_saved?: number | null  // 저장된 재고 원가 (수정 화면 표시용 — 서버는 다시 계산하지 않고 승계)
 }
 
+// 품목 줄 번호 (712) — 서버가 받지 못하면(712 미적용) 버리고 다시 만든다
+export function newLineKey(): string {
+  const c = (globalThis as { crypto?: Crypto }).crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  const h = () => Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0')
+  return `${h()}${h()}-${h()}-4${h().slice(1)}-${(8 + Math.floor(Math.random() * 4)).toString(16)}${h().slice(1)}-${h()}${h()}${h()}`
+}
+
 export const emptyItem = (uid: number): ItemDraft => ({
-  uid, parent_uid: null,
+  uid, parent_uid: null, line_key: newLineKey(),
   product_id: null, item_code: '', item_name: '', order_kind: '지점',
   purchase_vendor_name: '', sale_price: 0, quantity: 1, shipping_fee: 0,
   discount_amount: 0, discount_mode: '정액', discount_unit: 0,

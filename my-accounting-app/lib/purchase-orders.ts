@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { purchasePriceNumFmt } from '@/lib/purchase-price'
+import { docSenderName } from '@/lib/delivery-roster-server'
 
 // 발주서 공용 로직 (3단계 — 주문 단위 발주)
 // 발주서 1장 = 주문 1건 × 매입처 1곳. 품목 연결로 중복 발주를 막고
@@ -85,10 +86,13 @@ export async function nextPoNo(admin: SupabaseClient): Promise<string> {
 // 배송 참고 취합: 주문 메모 + 연결된 상담일지의 발송 정보
 export async function buildDeliveryNote(
   admin: SupabaseClient,
-  order: { memo?: string | null; consultation_id?: string | null },
+  order: { id?: string; memo?: string | null; consultation_id?: string | null },
 ): Promise<string | null> {
   const parts: string[] = []
   if (order.memo) parts.push(order.memo)
+  // 보내는분 명의 — 주문서 칸(712)이 있으면 그 값, 없으면 상담일지 값. 발송인 칸에도 들어가지만 메모만 보는 매입처를 위해 남긴다
+  const sender = order.id ? await docSenderName(admin, { orderId: order.id }).catch(() => null) : undefined
+  let senderDone = false
   if (order.consultation_id) {
     const { data: c } = await admin.from('erp_consultations')
       .select('delivery_request, greeting_card, sender_name, roster_method, option_note')
@@ -96,11 +100,14 @@ export async function buildDeliveryNote(
     if (c) {
       if (c.delivery_request) parts.push(`배송요청일 ${c.delivery_request}`)
       if (c.greeting_card) parts.push(`인사장·명함 ${c.greeting_card}`)
-      if (c.sender_name) parts.push(`보내는분 ${c.sender_name}`)
+      const sn = sender === undefined ? (c.sender_name as string | null) : sender
+      if (sn) parts.push(`보내는분 ${sn}`)
+      senderDone = true
       if (c.roster_method) parts.push(`고객명단 ${c.roster_method}`)
       if (c.option_note) parts.push(c.option_note)
     }
   }
+  if (!senderDone && sender) parts.push(`보내는분 ${sender}`)
   return parts.length ? parts.join(' · ') : null
 }
 
@@ -172,7 +179,7 @@ export async function loadPurchaseSection(admin: SupabaseClient, orderId: string
     }
   }
 
-  const deliveryNote = await buildDeliveryNote(admin, order)
+  const deliveryNote = await buildDeliveryNote(admin, { ...order, id: order.id as string })
   return { order, items: items ?? [], pos: pos ?? [], poItemMap, vendorInfo, deliveryNote }
 }
 

@@ -1,7 +1,7 @@
 // 발주서 1건의 양식 데이터 조립 — 발주서 다운로드 · 메일(route)과 업체 양식 시험 생성(매입처 양식 탭)이 같은 결과를 쓴다.
 // (2026-11-09 purchase-orders/[id]/route.ts에서 그대로 옮김 — 동작 변경 없음)
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { rosterRowsForOrder } from '@/lib/delivery-roster-server'
+import { docSenderName, rosterRowsForOrder } from '@/lib/delivery-roster-server'
 import { normalizeShipRequest, poFileName, type PoExcelData } from '@/lib/po-form'
 import type { FormExtra } from '@/lib/po-vendor-form'
 
@@ -114,10 +114,15 @@ export async function assembleForm(
   // 택배비 줄(2026-11-12): 품목 관리의 박스당 택배비 + 원 주문 품목의 실제 매입배송비도 함께 읽는다
   const roleByOrderItem = new Map<string, 'fee' | 'addon'>()
   const shipByOrderItem = new Map<string, { carton_unit: number; carton_fee: number; loose_fee: number; known: boolean; purchase: number }>()
+  const lineByOrderItem = new Map<string, string>()   // 품목 줄 번호 (712) — 배송명단이 이 번호로 붙는다
   const orderItemIds = items.map(it => it.order_item_id).filter(Boolean) as string[]
   if (orderItemIds.length) {
-    const { data: ois } = await admin.from('erp_order_items')
-      .select('id, product_id, parent_line_no, purchase_shipping').in('id', orderItemIds)
+    const OI_COLS = 'id, product_id, parent_line_no, purchase_shipping'
+    const oiFirst = await admin.from('erp_order_items').select(`${OI_COLS}, line_key`).in('id', orderItemIds)
+    const ois = (oiFirst.error
+      ? (await admin.from('erp_order_items').select(OI_COLS).in('id', orderItemIds)).data   // 712 미적용 폴백
+      : oiFirst.data) as { id: string; product_id: string | null; parent_line_no: number | null; purchase_shipping: number | null; line_key?: string | null }[] | null
+    for (const o of ois ?? []) if (o.line_key) lineByOrderItem.set(o.id, o.line_key)
     const pids = Array.from(new Set((ois ?? []).map(o => o.product_id).filter(Boolean))) as string[]
     const prodFlags = new Map<string, { fee: boolean; addon: boolean; carton_unit: number; carton_fee: number; loose_fee: number }>()
     if (pids.length) {
@@ -143,8 +148,10 @@ export async function assembleForm(
     }
   }
 
-  // 개별 배송 명단 (707) — 이 주문에 연결된 수령인 행. 미적용 DB면 빈 배열
+  // 배송명단 (707 · 712) — 이 주문에 연결된 수령인 행. 미적용 DB면 빈 배열
   const rosterRows = await rosterRowsForOrder(admin, po.order_id).catch(() => [])
+  // 보내는분 명의 (712) — 발주서 발송인. 비면 다올커머스
+  const senderName = await docSenderName(admin, { orderId: po.order_id }).catch(() => null)
 
   return {
     po_no: po.po_no,
@@ -166,7 +173,9 @@ export async function assembleForm(
       ship_addr2: (order.ship_addr2 as string | null) ?? null,
     } : null,
     roster_rows: rosterRows,
+    sender_name: senderName,
     items: items.map(it => ({
+      line_key: it.order_item_id ? lineByOrderItem.get(it.order_item_id as string) ?? null : null,
       item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind,
       quantity: it.quantity ?? 0, purchase_price: it.purchase_price ?? 0,
       purchase_shipping: it.purchase_shipping ?? 0, purchase_total: it.purchase_total ?? 0,
@@ -188,16 +197,13 @@ export type LoadedPo = NonNullable<Awaited<ReturnType<typeof loadPo>>>
 
 // 업체 양식(516)에만 필요한 값 — 상담일지 '보내는분 명의' · 발주 담당 직급 · 고객 담당자(존칭 없이)
 export async function formExtraOf(admin: SupabaseClient, data: LoadedPo, employeeId: string | null | undefined): Promise<FormExtra> {
-  const consultationId = data.order?.consultation_id ?? null
-  const [c, e] = await Promise.all([
-    consultationId
-      ? admin.from('erp_consultations').select('sender_name').eq('id', consultationId).maybeSingle()
-      : Promise.resolve({ data: null }),
+  const [sender, e] = await Promise.all([
+    // 보내는분 명의 — 주문서 칸(712) → 없으면 상담일지 값
+    docSenderName(admin, { orderId: data.po.order_id }).catch(() => null),
     employeeId || data.po.created_by
       ? admin.from('employees').select('position').eq('id', (employeeId || data.po.created_by)!).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
-  const sender = ((c.data as { sender_name?: string | null } | null)?.sender_name ?? '').trim()
   const manager = (data.order?.manager_name ?? '').replace(/\s*님$/, '').trim()
   return {
     sender_name: sender || null,

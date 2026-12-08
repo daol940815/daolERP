@@ -1,14 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import PurchaseSection from './purchase-section'
 import ContactChip from './contact-chip'
-import { hasShip, needsShip, shipText, SHIP_KINDS } from '@/lib/ship-address'
-import RosterCard from '../roster-card'
+import { hasShip, needsShip, shipText } from '@/lib/ship-address'
+import RosterCard, { useRoster, type RosterLine } from '../roster-card'
 import ReplyCard, { type ReplyData } from './reply-card'
 import ProjectCell, { type OrderProject } from './project-cell'
 import PayRecords, { type PayRecordsData } from './pay-records'
@@ -40,6 +40,8 @@ interface Item {
   is_cost?: boolean   // 비용 품목 (품목 마스터 체크) — 배송지 판정 제외
   stock_role?: 'in' | 'out' | null   // 재고 칸 (1400)
   stock_cost?: number | null         // 재고 원가 (1400, 선입선출 · 저장 시 고정)
+  line_key?: string | null           // 품목 줄 번호 (712) — 배송명단이 붙는 키
+  product_id?: string | null
 }
 interface ChangeRequest {
   id: string; request_type: string; reason: string; status: string
@@ -219,6 +221,19 @@ export default function OrderDetailPage() {
     load()
   }
 
+  // 품목별 배송명단 (712) — 명단 편집은 주문 수정 가능 여부(당일)와 별개, 취소된 주문만 잠근다
+  const rosterLines = useMemo<RosterLine[]>(() => items
+    .filter(it => !it.is_canceled && !it.is_cost && !it.parent_line_no && !it.is_prepayment && (it.item_name ?? '').trim())
+    .map(it => ({
+      line_key: it.line_key ?? it.id, item_name: (it.item_name ?? '').trim(), option: (it.memo ?? '').trim() || null,
+      order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id ?? null, item_code: it.item_code,
+    })), [items])
+  const roster = useRoster({
+    orderId: order && order.source === 'direct' ? String(id) : null,
+    lines: rosterLines, docSender: typeof order?.sender_name === 'string' && order.sender_name.trim() ? order.sender_name.trim() : null,
+    disabled: canceled,
+  })
+
   if (loading) return <div className="text-center py-16 text-slate-500">로딩 중...</div>
   if (error && !order) return <div className="px-4 py-3 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>
   if (!order) return null
@@ -345,6 +360,7 @@ export default function OrderDetailPage() {
             ['결제 카드', cardLine ?? '-'],
             ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
+            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인 다올커머스)'],
             // 프로젝트 (1600 2단계) — 행사 등 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다
             ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],
           ].map(([k, v]) => (
@@ -380,15 +396,9 @@ export default function OrderDetailPage() {
         )}
       </div>
 
-      {/* 개별 배송 명단 (707, 2026-11-09) — 개별 품목이 있는 주문. 상담 전환분은 상담 명단이 연결되어 보인다.
-          명단 편집은 주문 수정 가능 여부(당일)와 별개 — 취소된 주문만 잠근다 */}
+      {/* 품목별 배송명단 (712, 2026-12-08) — 품목 줄마다 명단 · 배송지 여러 곳. 상담 전환분은 상담 명단이 연결되어 보인다 */}
       {isDirect && (
-        <RosterCard
-          orderId={id}
-          applies={activeItems.some(it => !it.is_cost && !it.parent_line_no && !it.is_prepayment && !SHIP_KINDS.has(it.order_kind ?? '지점'))}
-          disabled={canceled}
-          subject={[order.order_no, order.order_date].filter(Boolean).map(String).join(' · ') || undefined}
-        />
+        <RosterCard roster={roster} subject={[order.order_no, order.order_date].filter(Boolean).map(String).join(' · ') || undefined} />
       )}
 
       {/* 품목 */}

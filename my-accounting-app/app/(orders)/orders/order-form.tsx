@@ -3,8 +3,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import ShipCard, { EMPTY_SHIP } from './ship-card'
 import CardPicker, { type CardDefaults } from '@/components/customer-cards/card-picker'
-import { hasShip, needsShip, SHIP_KINDS, type ShipInput } from '@/lib/ship-address'
-import RosterCard from './roster-card'
+import { hasShip, needsShip, type ShipInput } from '@/lib/ship-address'
+import RosterCard, { useRoster, type RosterLine } from './roster-card'
 import { normTel } from '@/lib/contact-phone-sync'
 import {
   CustomerHitList, FillBanner, PhoneSearchInput, SimilarHint, asgPlace, bannerBtn, bannerBtnPri, isPhoneLike, useCustomerSearch,
@@ -14,7 +14,7 @@ import { useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Combo, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText, draftExtrasFromRow, draftFromProduct,
-  emptyItem, lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, toInt, withShipUnit, won,
+  emptyItem, newLineKey, lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, toInt, withShipUnit, won,
 } from './form-shared'
 import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
 import type { ContactOpt, Employee, IndividualCustomerOpt, ItemDraft, Product, Vendor, VendorGroup } from './form-shared'
@@ -113,6 +113,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const uidRef = useRef(2)
   const nextUid = () => uidRef.current++
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem(1)])
+  const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 다올커머스
 
   // 수정 모드 정보 (당일 직접 수정만 — 익일 이후는 취소·재등록)
   const [canEdit, setCanEdit] = useState(true)
@@ -197,6 +198,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
             setOrderNo(ord.order_no)
             setCanEdit(o.can_edit)
           }
+          setSenderName(ord.sender_name ?? '')
           setOrderDate(ord.order_date)
           setVendorId(ord.vendor_id)
           keepVendor(ord.vendor_id, [ord.bank_name, ord.branch_name].filter(Boolean).join(' '))
@@ -227,6 +229,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
             const prod = prodList.find(x => x.id === it.product_id)
             return withShipUnit({
               uid: idx + 1,
+              line_key: (it.line_key as string) || newLineKey(),   // 수정 · 재등록도 같은 줄 번호 — 배송명단이 따라온다 (712)
               parent_uid: it.parent_line_no ? (lineToUid.get(it.parent_line_no as number) ?? null) : null,
               product_id: (it.product_id as string) ?? null,
               item_code: (it.item_code as string) ?? '',
@@ -290,6 +293,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setPhone(consult.phone ?? '')
           setContactTel(consult.tel ?? '')
           setMemo(consult.memo ?? '')
+          setSenderName(consult.sender_name ?? '')   // 보내는분 명의 승계 (712)
           setCardId(consult.card_id ?? null); setInvoiceEmail(consult.invoice_email ?? '')   // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122)
           // 배송지 (706): 상담에 입력한 배송지가 주문처 최근 배송지보다 우선 (사용자 확정 2026-11-06)
           if (hasShip(consult)) {
@@ -327,6 +331,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               const prod = prodList.find(x => x.id === it.product_id)
               return withShipUnit({
                 uid: idx + 1,
+                line_key: (it.line_key as string) || newLineKey(),   // 상담 품목 줄 번호 승계 — 상담 명단이 이 줄로 넘어온다 (712)
                 parent_uid: it.parent_line_no ? (realLineToUid.get(it.parent_line_no as number) ?? null) : null,
                 product_id: (it.product_id as string) ?? null,
                 item_code: (it.item_code as string) ?? '',
@@ -706,6 +711,20 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     return { total, cost, stockIn, stockCost, margin: total - (cost - stockIn) - stockCost }
   }, [items, stockPreview])
 
+  // 품목별 배송명단 (712) — 본 상품 줄(부자재 · 배송비 행 제외)에 붙는다. 주문은 메모를 옵션 자리로 쓴다
+  const rosterLines = useMemo<RosterLine[]>(() => items
+    .filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid)
+    .map(it => ({
+      line_key: it.line_key, item_name: it.item_name.trim(), option: it.memo.trim() || null,
+      order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id, item_code: it.item_code || null,
+    })), [items])
+  const roster = useRoster({
+    orderId: isEdit ? orderId : null,
+    previewConsultationId: !isEdit && consultId ? consultId : null,
+    previewOrderId: !isEdit && reissueId ? reissueId : null,
+    lines: rosterLines, docSender: senderName.trim() || null, disabled: isEdit && !canEdit,
+  })
+
   const submit = async (andContinue?: boolean) => {
     setError(null); setNotice(null)
     const payload = {
@@ -719,6 +738,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       project_id: projectId || null,
       card_id: cardId,
       invoice_email: invoiceEmail.trim() || null,
+      sender_name: senderName.trim() || null,
       ship,
       items: (() => {
         const filled = items.filter(it => it.item_name.trim())
@@ -760,10 +780,15 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         const json = await res.json()
         if (!res.ok) throw new Error(json.error ?? '저장 실패')
         if (json.warning) await alertDialog(json.warning)
+        // 저장 전에 잡아 둔 배송명단 — 주문이 생긴 뒤 저장 (712)
+        if (json.id) {
+          const rErr = await roster.flush({ orderId: json.id })
+          if (rErr) await alertDialog(rErr)
+        }
         if (andContinue && !reissueId) {
           setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
           setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId(''); setProjectMode(false)
-          setCardId(null); setInvoiceEmail(''); emailAutoRef.current = null; setEmailAuto(null)
+          setCardId(null); setInvoiceEmail(''); emailAutoRef.current = null; setEmailAuto(null); setSenderName('')
           setItems([emptyItem(nextUid())])
         } else {
           router.push(`/orders/${json.id}`)
@@ -1084,9 +1109,13 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               </>
             )
           })()}
-          <div className="col-span-2 md:col-span-6">
+          <div className="col-span-2 md:col-span-4">
             <label className={label}>메모</label>
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
+          </div>
+          <div className="col-span-2 md:col-span-2">
+            <label className={label} title="발주서 발송인 — 비우면 다올커머스. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
+            <input value={senderName} onChange={e => setSenderName(e.target.value)} className={free} placeholder="비우면 다올커머스" />
           </div>
         </div>
         {projectMode && (
@@ -1221,17 +1250,8 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
         )
       })()}
 
-      {/* 개별 배송 명단 (707, 2026-11-09) — 저장된 주문에서. 상담 전환 주문은 상담 명단이 연결되어 따라온다 */}
-      <RosterCard
-        orderId={orderId ?? null}
-        applies={items.some(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid && !SHIP_KINDS.has(it.order_kind ?? '지점'))}
-        isNew={!isEdit}
-        disabled={isEdit && !canEdit}
-        subject={[orderNo, orderDate].filter(Boolean).join(' · ') || undefined}
-        newHint={consultId
-          ? '상담일지에 올린 배송명단은 주문을 저장하면 이 주문에 포함된 품목의 행이 자동으로 연결됩니다. 직접 올리려면 저장 후 여기서 업로드하세요.'
-          : '주문을 먼저 저장하면 배송명단을 올릴 수 있습니다. 양식은 지금 내려받아 작성해두세요.'}
-      />
+      {/* 품목별 배송명단 (712, 2026-12-08) — 상담 전환 · 재등록 주문은 원래 명단을 미리 보여 주고 저장하면 이 주문으로 연결. 저장 전에 고친 명단은 주문 저장 때 함께 저장 */}
+      <RosterCard roster={roster} subject={[orderNo, orderDate].filter(Boolean).join(' · ') || undefined} />
 
       {/* 주문 상품 — 기존 컬럼 순서 그대로 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3 overflow-x-auto">
