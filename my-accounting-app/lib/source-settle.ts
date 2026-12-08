@@ -35,8 +35,28 @@ export async function addSettledPartials(admin: SupabaseClient, alloc: Map<strin
   return alloc
 }
 
-// 카드 한 건 중 남는 금액만 이전 처리분으로 표시 (1313, 2026-12-04 — 매칭 대기 "금액 큼" 확정에서 "신규 ERP 이전 주문분")
-export async function settlePartial(admin: SupabaseClient, item: SettleItem & { record_id: string }, reason: { code: string; text: string }, memo: string, editor: Editor): Promise<{ error: string } | { ok: true }> {
+// 계산서의 남는 금액 중 이전 주문분으로 표시한 금액 (1316, 2026-12-08 — 신규 ERP 이전 주문과 합쳐 발행한 계산서). 계산서 id → 금액
+// 계산서의 "남은 금액(주문에 연결할 수 있는 금액)"을 계산하는 곳마다 이 금액을 뺀다 — addInvoiceSettled.
+export const MIGRATION_1316_MSG = '1316 마이그레이션(계산서 이전 주문분)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
+export async function loadInvoiceSettled(admin: SupabaseClient, invoiceIds?: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const { partial } = await loadSettlements(admin)
+  const want = invoiceIds ? new Set(invoiceIds) : null
+  for (const [k, v] of Array.from(partial)) {
+    if (!k.startsWith('invoice:')) continue
+    const id = k.slice(8)
+    if (!want || want.has(id)) out.set(id, v)
+  }
+  return out
+}
+// 계산서별 기연결 금액(alloc: 계산서 id → 금액)에 이전 주문분 표시 금액을 더한다
+export async function addInvoiceSettled(admin: SupabaseClient, alloc: Map<string, number>): Promise<Map<string, number>> {
+  for (const [id, v] of Array.from(await loadInvoiceSettled(admin))) alloc.set(id, (alloc.get(id) ?? 0) + v)
+  return alloc
+}
+
+// 원본 한 건 중 남는 금액만 이전 처리분으로 표시 (1313, 2026-12-04 — 매칭 대기 "금액 큼" 확정에서 "신규 ERP 이전 주문분"). 계산서(1316)도 같은 함수
+export async function settlePartial(admin: SupabaseClient, item: Omit<SettleItem, 'source_type'> & { source_type: 'bank' | 'card' | 'invoice'; record_id: string }, reason: { code: string; text: string }, memo: string, editor: Editor): Promise<{ error: string } | { ok: true }> {
   if (!(item.amount > 0)) return { error: '이전 처리분으로 표시할 남는 금액이 없습니다.' }
   const { error } = await admin.from('payment_source_settlements').insert({
     source_type: item.source_type, source_id: item.source_id, amount: Math.round(item.amount), partial: true, record_id: item.record_id,
@@ -44,8 +64,9 @@ export async function settlePartial(admin: SupabaseClient, item: SettleItem & { 
     reason_code: reason.code, reason_text: reason.text, memo: memo.trim().slice(0, 300) || null,
     created_by: editor.employeeId, created_by_name: editor.employeeName,
   })
-  if (error) return { error: /partial|record_id/.test(error.message) ? '1313 마이그레이션(이전 처리분 일부 표시)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
-    : /uq_pss_active|duplicate/.test(error.message) ? '이 카드 결제는 이미 이전 처리분으로 표시돼 있습니다.' : missing(error.message) ? MIGRATION_1309_MSG : error.message }
+  if (error) return { error: /source_type_check/.test(error.message) ? MIGRATION_1316_MSG
+    : /partial|record_id/.test(error.message) ? '1313 마이그레이션(이전 처리분 일부 표시)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
+    : /uq_pss_active|duplicate/.test(error.message) ? '이 원본은 이미 이전 처리분으로 표시돼 있습니다 — 입금대장 › 이전 처리분 보기에서 먼저 해제하세요.' : missing(error.message) ? MIGRATION_1309_MSG : error.message }
   return { ok: true }
 }
 

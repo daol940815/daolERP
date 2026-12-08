@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { addInvoiceSettled } from '@/lib/source-settle'
 import { loadNonInvoiceCover } from '@/lib/invoice-cover'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -182,6 +183,7 @@ async function recheckLinks(
     for (const r of ex.data ?? []) linkedByInvoice.set(r.tax_invoice_id as string, (linkedByInvoice.get(r.tax_invoice_id as string) ?? 0) + Number(r.amount ?? 0))
   }
 
+  await addInvoiceSettled(admin, linkedByInvoice)   // 이전 주문분으로 표시한 금액(1316)은 연결할 수 있는 금액에서 뺀다
   const addOrder = new Map<string, number>(), addInvoice = new Map<string, number>()
   for (const l of links) {
     const o = orders.get(l.orderId), v = invoices.get(l.taxInvoiceId)

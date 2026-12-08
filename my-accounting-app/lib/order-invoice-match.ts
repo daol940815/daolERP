@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { addInvoiceSettled } from './source-settle'
 import { loadNonInvoiceCover } from './invoice-cover'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { MATCH_RULES } from '@/lib/matching-rules'
@@ -198,6 +199,7 @@ export async function buildInvoiceLinkCandidates(
       allocByInvoice.set(m.tax_invoice_id as string, (allocByInvoice.get(m.tax_invoice_id as string) ?? 0) + (m.amount as number))
     }
   }
+  await addInvoiceSettled(admin, allocByInvoice)   // 이전 주문분으로 표시한 금액(1316)은 연결할 수 있는 금액에서 뺀다
 
   const recVat = await loadRecordedInvoiceVat(admin, orderIds)
   // 카드 · 현금영수증으로 받은 금액은 계산서로 덮을 금액이 아니다 (2026-11-26)
@@ -352,6 +354,7 @@ export async function searchSalesInvoices(
     if (error) return { error: error.message }
     for (const m of data ?? []) alloc.set(m.tax_invoice_id as string, (alloc.get(m.tax_invoice_id as string) ?? 0) + Number(m.amount ?? 0))
   }
+  await addInvoiceSettled(admin, alloc)   // 이전 주문분으로 표시한 금액(1316)
   const vIds = Array.from(new Set(cand.map(r => r.vendor_id).filter((x): x is string => !!x)))
   const vName = new Map<string, string>()
   for (let i = 0; i < vIds.length; i += 150) {

@@ -5,6 +5,7 @@ import { can } from '@/lib/permissions'
 import { confirmRecord, releaseRecord, type ConfirmSource, type ExcessChoice } from '@/lib/payment-records'
 import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { resolveReason } from '@/lib/payment-reasons'
+import { releaseViaInvoice } from '@/lib/payment-invoice-prior'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,6 +46,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const reason = resolveReason('release', body.reason)
   if ('error' in reason) return NextResponse.json({ error: reason.error }, { status: 400 })
   const admin = createAdminClient()
+  // 계산서 합계 입금으로 확정한 기록(1316)은 계산서에 붙인 입금부터 푼다 — 다 풀려 대기로 돌아갔으면 여기서 끝
+  const via = await releaseViaInvoice(admin, params.id, reason, g.editor)
+  if (via.error) return NextResponse.json({ error: via.error }, { status: 400 })
+  if (via.handled) { await syncInvoicesOfRecord(admin, params.id); return NextResponse.json({ ok: true }) }
   const r = await releaseRecord(admin, params.id, reason, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   await syncInvoicesOfRecord(admin, params.id)
