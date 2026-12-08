@@ -1562,3 +1562,6 @@
   기본 목록: 과일 · 사과 · 배 · 한라봉 · 천일염 · 쌀 · 잡곡 · 한우정육 · 굴비 · 수산물 · 건멸치 · 마른김 · 건표고버섯 선물세트, 채소꾸러미(가공 · 조미하면 과세라는 주의 문구 포함). 고르면 품명만 바뀌고, 닫으면 품명 그대로(면세 지정 유지).
 - 2026-12-07 사용자 결정(권장안): ① 메일 칸 '거래명세서 엑셀 자동 첨부' 체크(기본 켬) — 끄면 3단계 첨부 파일만 발송, 첨부 없으면 거절, **차이 0원 규칙 유지**(가), 이력 `file_name` NULL = 자동 엑셀 미첨부 → 운영 반영.
   ② PDF = **B안(서버에서 PDF 직접 생성 — 같은 양식을 PDF 라이브러리로, 한글 글꼴 Noto Sans KR, 외부 서비스 없음)**. 엑셀과 나란히 비교한 시안 확인 후 '엑셀 · PDF 자동 첨부 선택'으로 확장 예정. (A 인쇄 화면 · C 서버 LibreOffice 변환 · 외부 변환 서비스는 제외)
+- 2026-12-08 사용자: daol45 메일 계정 등록 완료(네이버 IMAP/SMTP · Vercel `NAVER_SALES_SMTP_USER` · `NAVER_SALES_SMTP_PASS`). 시험 발송은 사용자 확인 대기.
+- 2026-12-07~08 PDF(B안) 진행: 생성기 `lib/trade-statement-pdf.ts`(pdf-lib + Noto Sans KR 서브셋 `assets/fonts/NotoSansKR-Regular.ttf` · OFL.txt, next.config `outputFileTracingIncludes`) — 작업 브랜치에만, 화면 · API 연결 전.
+  pdf-lib `subset: true`는 이 글꼴에서 글자가 빠짐(fontkit 0.0.4 · 1.1.1 모두) → 글꼴 통째(사전 서브셋 2.6MB, PDF 1장 약 1.1MB). 한자 미포함. 시안(가상 데이터 PDF · 엑셀 짝) 확인 대기 — 정할 것: 모양 · 자동 첨부 기본값(권장 PDF) · 한자 필요 여부.
