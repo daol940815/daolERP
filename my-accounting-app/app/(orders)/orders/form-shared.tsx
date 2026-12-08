@@ -540,7 +540,7 @@ export type ComboFooter = React.ReactNode | ((ctx: { q: string; close: () => voi
 const comboMatch = (o: { label: string; sub?: string; keywords?: string }, q: string, searchSub: boolean) =>
   o.label.toLowerCase().includes(q) || (o.keywords ?? '').toLowerCase().includes(q) || (searchSub && (o.sub ?? '').toLowerCase().includes(q))
 
-export function Combo({ value, display, options, onSelect, placeholder, required, footer, onQuery, searchSub = false, inputClassName }: {
+export function Combo({ value, display, options, onSelect, placeholder, required, footer, onQuery, searchSub = false, inputClassName, strict = false }: {
   value: string | null
   display: string
   options: { id: string; label: string; sub?: string; soldout?: boolean; note?: string; keywords?: string }[]
@@ -552,9 +552,19 @@ export function Combo({ value, display, options, onSelect, placeholder, required
   searchSub?: boolean
   /** 입력 칸 모양을 통째로 바꿀 때(엑셀형 입력 표의 셀) — 주면 기본 모양 대신 쓴다 */
   inputClassName?: string
+  /** 목록에서 고른 것만 인정 — 글자를 치고 고르지 않은 채 닫으면 선택을 비운다(onSelect(null)). 예전 선택으로 조용히 돌아가지 않게 (2026-12-08 선매입 매입처) */
+  strict?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
+  const pickedRef = useRef(false)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open) { pickedRef.current = false; wasOpen.current = true; return }
+    if (wasOpen.current && strict && text.trim() && !pickedRef.current) onSelect(null)
+    wasOpen.current = false
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
   const boxRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   useOutsideClose(open, [boxRef, listRef], () => setOpen(false))
@@ -567,7 +577,7 @@ export function Combo({ value, display, options, onSelect, placeholder, required
 
   // 행 길이 확대(실무자 요청): 입력칸보다 넓게 펼쳐 긴 품명이 잘리지 않게 한다(최대 34rem)
   const pos = useFloatingList(open, boxRef, { maxRem: 20, wide: true })
-  const pick = (o: { id: string }) => { onSelect(o.id); setOpen(false) }
+  const pick = (o: { id: string }) => { pickedRef.current = true; onSelect(o.id); setOpen(false) }
   const keys = useComboKeys(open, filtered, listRef, {
     pick, openList: () => { setOpen(true); setText('') }, close: () => setOpen(false),
   })

@@ -7,7 +7,7 @@ import {
   type Editor, type OrderInput, type OrderItemInput,
 } from '@/lib/orders-portal'
 import { hasShip, type ShipInput } from '@/lib/ship-address'
-import { loadLots, loadMoves, stockCancelBlock, stockPrecheck, syncOrderStock, STOCK_MIGRATION_HINT, isStockMissing } from '@/lib/stock'
+import { loadLots, loadMoves, stockPrecheck, syncOrderStock, STOCK_MIGRATION_HINT, isStockMissing } from '@/lib/stock'
 import { loadPoStatusMap } from '@/lib/orders-portal-list'
 
 // 선매입 문서 (재고 관리 트랙 — docs/inventory-track.md "선매입 입력 방식 변경", 2026-12-07 사용자 결정)
@@ -114,43 +114,105 @@ async function activePoNo(admin: SupabaseClient, docId: string): Promise<string 
 }
 
 /** 수정 — 발주서를 만들기 전에만. 이미 고객 주문에서 쓴 수량보다 적게 줄일 수 없다(쓴 배정은 새 행으로 옮겨진다) */
+// 품목 줄 내용 키 — 같으면 그 줄을 그대로 둔다(발주서 연결 유지). 바뀐 줄만 취소 + 새 줄
+const docKey = (r: Record<string, unknown>) => [r.product_id ?? '', r.purchase_vendor_name ?? '', Number(r.quantity) || 0,
+  Number(r.purchase_price) || 0, Number(r.purchase_shipping) || 0, Number(r.purchase_discount) || 0, r.memo ?? ''].join('|')
+
+/** 수정 — 발주서가 있어도 된다(2026-12-08: 일부 취소 = 수량 줄이기). 바뀐 줄만 다시 등록하고, 발주서가 있으면
+ *  발주서 화면에 '주문 수정됨'이 떠서 수정본 발송 · 수정 내용 반영으로 이어진다. 이미 고객 주문에서 쓴 수량보다 줄일 수 없다. */
 export async function editStockDoc(admin: SupabaseClient, docId: string, input: StockDocInput, editor: Editor): Promise<{ warning: string | null } | { error: string; status?: number }> {
   const snap = await loadOrderSnapshot(admin, docId)
   if (!snap || !isStockDocNo(snap.order.order_no as string)) return { error: '선매입 문서를 찾을 수 없습니다.', status: 404 }
   if (snap.order.canceled_at) return { error: '취소된 문서입니다.', status: 409 }
-  const po = await activePoNo(admin, docId)
-  if (po) return { error: `발주서 ${po}가 이미 만들어진 문서입니다 — 발주서를 먼저 취소한 뒤 고치거나, 추가분은 새 선매입 발주로 넣어 주세요.`, status: 409 }
   const block = await stockPrecheck(admin, input.items, [docId])
   if (block) return { error: block, status: 409 }
 
-  const active = (snap.items as Record<string, unknown>[]).filter(it => !it.is_canceled)
-  const canceledBase = 1000 + (snap.items as Record<string, unknown>[]).filter(it => it.is_canceled).length
-  for (let i = 0; i < active.length; i++) {
+  const items = snap.items as Record<string, unknown>[]
+  const active = items.filter(it => !it.is_canceled)
+  const rows = rowsOf(input)
+  const pool = new Map<string, Record<string, unknown>[]>()
+  for (const it of active) { const k = docKey(it); pool.set(k, [...(pool.get(k) ?? []), it]) }
+  const kept: { row: Record<string, unknown>; line_no: number }[] = []
+  const added: typeof rows = []
+  for (const nr of rows) {
+    const m = pool.get(docKey(nr as unknown as Record<string, unknown>))?.shift()
+    if (m) kept.push({ row: m, line_no: nr.line_no }); else added.push(nr)
+  }
+  const dropped = Array.from(pool.values()).flat()
+  // 줄 번호 겹침 피하기: 남길 줄을 임시 번호로 → 뺄 줄은 1000번대로 취소 → 남길 줄 최종 번호 → 새 줄 등록
+  for (const k of kept) await admin.from('erp_order_items').update({ line_no: Number(k.row.line_no) + 10000 }).eq('id', k.row.id as string)
+  const canceledBase = 1000 + items.filter(it => it.is_canceled).length
+  for (let i = 0; i < dropped.length; i++) {
     const { error } = await admin.from('erp_order_items')
-      .update({ is_canceled: true, line_no: canceledBase + i, line_outstanding: 0 }).eq('id', active[i].id as string)
+      .update({ is_canceled: true, line_no: canceledBase + i, line_outstanding: 0 }).eq('id', dropped[i].id as string)
     if (error) return { error: `품목 정리 실패: ${error.message}` }
   }
-  const err = await insertOrderItems(admin, docId, rowsOf(input))
-  if (err) return { error: `품목 저장 실패: ${err}` }
+  for (const k of kept) await admin.from('erp_order_items').update({ line_no: k.line_no }).eq('id', k.row.id as string)
+  if (added.length) {
+    const err = await insertOrderItems(admin, docId, added)
+    if (err) return { error: `품목 저장 실패: ${err}` }
+  }
   await admin.from('erp_orders').update({
     order_date: input.order_date, memo: input.memo, last_edited_at: new Date().toISOString(),
     ...(hasShip(input.ship) || 'ship_addr1' in snap.order ? input.ship : {}),
   }).eq('id', docId)
-  const warn = await syncOrderStock(admin, docId, active.map(a => a.id as string))
-  const brief = (rows: { item_name?: unknown; quantity?: unknown }[]) => rows.map(r => `${r.item_name ?? ''} ×${r.quantity ?? 0}`).join(', ')
-  const logWarn = await writeEditLogs(admin, docId, editor, [{ field: '선매입 문서 수정', before: brief(active), after: brief(input.items) }])
-  return { warning: [warn, logWarn].filter(Boolean).join(' / ') || null }
+  const warn = await syncOrderStock(admin, docId, dropped.map(a => a.id as string))
+  const brief = (rs: { item_name?: unknown; quantity?: unknown }[]) => rs.map(r => `${r.item_name ?? ''} ×${r.quantity ?? 0}`).join(', ')
+  const logWarn = dropped.length || added.length
+    ? await writeEditLogs(admin, docId, editor, [{ field: '선매입 문서 수정', before: brief(dropped), after: brief(added) }])
+    : null
+  const po = dropped.length ? await activePoNo(admin, docId) : null
+  const poWarn = po ? `발주서 ${po}에 '주문 수정됨'이 표시됩니다 — 매입처에 바뀐 내용을 알리고(수정본 발송) 발주서 화면에서 '수정 내용 반영'을 눌러 주세요.` : null
+  return { warning: [poWarn, warn, logWarn].filter(Boolean).join(' / ') || null }
 }
 
-export async function cancelStockDoc(admin: SupabaseClient, docId: string, reason: string, editor: Editor): Promise<string | null> {
+/** 취소 전 확인 — 살아 있는 발주서 · 이 문서 재고를 쓴 고객 주문(있으면 취소 불가) */
+export async function stockDocCancelCheck(admin: SupabaseClient, docId: string) {
+  const { data: pos } = await admin.from('erp_purchase_orders').select('id, po_no, sent_at, send_method')
+    .eq('order_id', docId).eq('status', 'active')
+  const { data: items } = await admin.from('erp_order_items').select('id').eq('order_id', docId).eq('stock_role', 'in').eq('is_canceled', false)
+  const ids = (items ?? []).map(i => i.id as string)
+  const users: { order_id: string; order_no: string; customer: string; quantity: number }[] = []
+  if (ids.length) {
+    const { data: mv } = await admin.from('v_erp_stock_moves').select('out_item_id, out_order_id, quantity, adjust_id').in('lot_item_id', ids)
+    const byOrder = new Map<string, number>()
+    for (const m of mv ?? []) if (m.out_order_id && m.out_order_id !== docId) byOrder.set(m.out_order_id as string, (byOrder.get(m.out_order_id as string) ?? 0) + (Number(m.quantity) || 0))
+    const oids = Array.from(byOrder.keys())
+    if (oids.length) {
+      const { data: os } = await admin.from('erp_orders').select('id, order_no, bank_name, branch_name').in('id', oids)
+      for (const o of os ?? []) users.push({ order_id: o.id as string, order_no: o.order_no as string,
+        customer: [o.bank_name, o.branch_name].filter(Boolean).join(' '), quantity: byOrder.get(o.id as string) ?? 0 })
+    }
+    // 실사 조정으로 빠진 수량(− 조정)도 쓴 것으로 본다
+    const adj = (mv ?? []).filter(m => m.adjust_id).reduce((s, m) => s + (Number(m.quantity) || 0), 0)
+    if (adj) users.push({ order_id: '', order_no: '실사 조정', customer: '재고 관리 › 확인 필요', quantity: adj })
+  }
+  return {
+    pos: (pos ?? []).map(p => ({ id: p.id as string, po_no: p.po_no as string, sent: !!p.sent_at })),
+    users,
+  }
+}
+
+/** 문서 취소 — 고객 주문이 쓴 재고가 있으면 막는다. 살아 있는 발주서는 cancelPos 일 때 함께 취소(매입처에 취소 연락은 사람이) */
+export async function cancelStockDoc(admin: SupabaseClient, docId: string, reason: string, editor: Editor, opts: { cancelPos?: boolean } = {}): Promise<string | null> {
   const { data: o } = await admin.from('erp_orders').select('id, order_no, canceled_at').eq('id', docId).maybeSingle()
   if (!o || !isStockDocNo(o.order_no as string)) return '선매입 문서를 찾을 수 없습니다.'
   if (o.canceled_at) return '이미 취소된 문서입니다.'
-  const po = await activePoNo(admin, docId)
-  if (po) return `발주서 ${po}가 살아 있습니다 — 발주서를 먼저 취소해 주세요(매입처에 보낸 발주가 남은 채 재고만 사라지지 않게).`
-  const block = await stockCancelBlock(admin, docId)
-  if (block) return block.replace('이 주문의', '이 선매입 문서의').replace('이 주문을', '이 문서를')
-  return cancelOrder(admin, docId, editor, reason)
+  const chk = await stockDocCancelCheck(admin, docId)
+  if (chk.users.length) {
+    return `이 문서의 재고를 이미 쓴 곳이 있습니다(${chk.users.map(u => `${u.order_no} ${u.quantity}개`).join(', ')}) — 그 주문 상세 발주 칸에서 [재고 사용 취소]를 먼저 해 주세요.`
+  }
+  if (chk.pos.length && !opts.cancelPos) return `발주서 ${chk.pos.map(p => p.po_no).join(', ')}가 살아 있습니다 — 발주서도 함께 취소하도록 체크해 주세요.`
+  for (const p of chk.pos) {
+    const { error } = await admin.from('erp_purchase_orders').update({ status: 'canceled' }).eq('id', p.id).eq('status', 'active')
+    if (error) return `발주서 ${p.po_no} 취소 실패: ${error.message}`
+  }
+  const err = await cancelOrder(admin, docId, editor, reason)
+  if (err) return err
+  if (chk.pos.length) {
+    await writeEditLogs(admin, docId, editor, [{ field: '발주서 함께 취소', before: chk.pos.map(p => `${p.po_no}${p.sent ? '(발송됨)' : ''}`).join(', '), after: `선매입 문서 취소 — ${reason}` }])
+  }
+  return null
 }
 
 export interface StockDocListRow {
@@ -225,7 +287,7 @@ export async function loadStockDoc(admin: SupabaseClient, docId: string) {
     }
     uses.sort((a, b) => a.date.localeCompare(b.date))
   }
-  return { order: snap.order, items: snap.items, remaining, uses, po_active: await activePoNo(admin, docId), today: kstToday() }
+  return { order: snap.order, items: snap.items, remaining, uses, po_active: await activePoNo(admin, docId), cancel_check: await stockDocCancelCheck(admin, docId), today: kstToday() }
 }
 
 /** 새 문서 배송지 기본값 — 가장 최근 선매입 문서의 배송지(사무실) */

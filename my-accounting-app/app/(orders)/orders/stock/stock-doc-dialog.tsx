@@ -9,7 +9,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button, Field, Input, fieldCls } from '@/components/ui/kit'
-import { Combo, NumInput, cartonShipping, fmtPurchasePrice, purchaseAmount, toInt, toPurchasePrice, won, type Product } from '../form-shared'
+import ProductRegisterDialog from '../product-register-dialog'
+import { Combo, ComboFree, NumInput, cartonShipping, fmtPurchasePrice, purchaseAmount, toInt, toPurchasePrice, won, type Product } from '../form-shared'
 import type { ShipInput } from '@/lib/ship-address'
 
 export interface StockDocRow {
@@ -41,6 +42,8 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
   onSaved: (id: string, orderNo?: string) => void
 }) {
   const [products, setProducts] = useState<Product[]>([])
+  const [canRegister, setCanRegister] = useState(false)          // 품목 등록 권한(영업 · 주문 수정)
+  const [registerKey, setRegisterKey] = useState<number | null>(null)   // 품목 등록 창을 연 줄
   const [date, setDate] = useState(initial?.order_date ?? today)
   const [memo, setMemo] = useState(initial?.memo ?? '')
   const [ship, setShip] = useState<ShipInput>(initial?.ship ?? lastShip ?? EMPTY_SHIP)
@@ -89,13 +92,16 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
   }, [initial, lastShip])
   useEffect(() => {
     fetch('/api/orders-portal/products').then(r => r.ok ? r.json() : null)
-      .then(j => setProducts(((j?.products ?? []) as Product[]).filter(p => p.is_active)))
+      .then(j => { setProducts(((j?.products ?? []) as Product[]).filter(p => p.is_active)); setCanRegister(j?.can_edit === true) })
       .catch(() => setErr('품목 목록을 불러오지 못했습니다.'))
   }, [])
 
   // 품목은 매입처로 좁히지 않는다 — 품목 관리 매입처가 아닌 곳에서도 산다(보조 줄 = 품목 관리 매입처)
-  const options = useMemo(() => products
-    .map(p => ({ id: p.id, label: [p.item_code, p.item_name].filter(Boolean).join(' · '), sub: `품목 관리 매입처: ${p.purchase_vendor_name ?? '-'}`, soldout: !!p.is_soldout })), [products])
+  // 품번 칸 · 품명 칸 따로 검색 (2026-12-08). 품명 칸은 타이핑도 된다 — 품목 관리에 없으면 [품목 등록]
+  const codeOptions = useMemo(() => products.filter(p => p.item_code)
+    .map(p => ({ id: p.id, label: p.item_code as string, sub: `${p.item_name} · ${p.purchase_vendor_name ?? '-'}`, soldout: !!p.is_soldout })), [products])
+  const nameOptions = useMemo(() => products
+    .map(p => ({ id: p.id, label: p.item_name, sub: [p.item_code, `품목 관리 매입처: ${p.purchase_vendor_name ?? '-'}`].filter(Boolean).join(' · ') })), [products])
   const vendorOptions = useMemo(() => vendors.map(v => ({
     id: v.vendor_id, label: v.name,
     sub: v.alias_names.filter(n => n !== v.name).join(' · ') || undefined,
@@ -108,8 +114,8 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
   }
 
   const setRow = (key: number, patch: Partial<StockDocRow>) => setRows(prev => prev.map(r => r.key === key ? { ...r, ...patch } : r))
-  const pick = (key: number, pid: string | null) => {
-    const p = products.find(x => x.id === pid)
+  const pick = (key: number, pid: string | null, given?: Product) => {
+    const p = given ?? products.find(x => x.id === pid)
     if (!p) return
     const cur = rows.find(r => r.key === key)!
     const unit = p.carton_unit ?? 0
@@ -139,12 +145,17 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
 
   const save = async () => {
     setErr(null)
+    const unregistered = rows.filter(r => !r.product_id && r.item_name.trim())
+    if (unregistered.length) {
+      setErr(`품목 관리에 없는 품목이 ${unregistered.length}개 있습니다(${unregistered.map(r => r.item_name).join(', ')}) — 재고는 품목 단위로 세므로 줄 아래 [품목 등록]으로 먼저 등록해 주세요.`)
+      return
+    }
     const items = rows.filter(r => r.product_id).map(r => ({
       product_id: r.product_id, item_code: r.item_code, item_name: r.item_name, purchase_vendor_name: r.purchase_vendor_name,
       quantity: r.quantity, purchase_price: r.purchase_price, purchase_shipping: r.purchase_shipping,
       purchase_discount: r.purchase_discount, purchase_discount_mode: '정액', memo: r.memo,
     }))
-    if (!items.length) { setErr('품목을 골라 주세요.'); return }
+    if (!items.length) { setErr('품목을 넣어 주세요.'); return }
     if (!vendorId) { setErr('매입처를 골라 주세요(매입처 관리 목록).'); return }
     setSaving(true)
     try {
@@ -171,7 +182,8 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Field label="발주일" required><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
         <Field label="매입처" required hint="매입처 관리 목록에서 검색 · 한 문서에 한 곳">
-          <Combo value={vendorId} display={vendor?.name ?? ''} options={vendorOptions} onSelect={changeVendor} placeholder="매입처 검색 (첫 품목을 고르면 기본값)" />
+          <Combo strict required value={vendorId} display={vendor?.name ?? ''} options={vendorOptions} onSelect={changeVendor} placeholder="매입처 검색 후 목록에서 선택" />
+          {!vendorId && <div className="mt-0.5 text-xs text-red-600">목록에서 골라야 합니다(직접 입력 불가)</div>}
         </Field>
         <Field label="메모"><Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="예: 설 대비" /></Field>
       </div>
@@ -180,7 +192,8 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
         <table className="w-full text-sm min-w-[52rem]">
           <thead>
             <tr>
-              <th className="px-2 py-1.5 text-left">품번 · 품명</th>
+              <th className="px-2 py-1.5 text-left w-36">품번</th>
+              <th className="px-2 py-1.5 text-left">품명</th>
               <th className="px-2 py-1.5 text-right w-20">수량</th>
               <th className="px-2 py-1.5 text-right w-28">매입가</th>
               <th className="px-2 py-1.5 text-right w-24">매입할인</th>
@@ -194,8 +207,19 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
             {rows.map(r => (
               <tr key={r.key} className="border-b border-slate-200 align-top">
                 <td className="px-2 py-1">
-                  <Combo value={r.product_id} display={r.product_id ? [r.item_code, r.item_name].filter(Boolean).join(' · ') : ''}
-                    options={options} onSelect={id => pick(r.key, id)} placeholder="품번 · 품명 검색" />
+                  <Combo value={r.product_id} display={r.item_code} options={codeOptions} onSelect={id => { if (id) pick(r.key, id) }} placeholder="품번 검색" />
+                </td>
+                <td className="px-2 py-1">
+                  <ComboFree text={r.item_name} selectedId={r.product_id} options={nameOptions} placeholder="품명 검색 · 직접 입력"
+                    onChange={({ id, text }) => id ? pick(r.key, id)
+                      : setRow(r.key, { item_name: text, product_id: null, item_code: '', master_vendor: '', master_price: undefined, price_note: null, price_warn: false })} />
+                  {!r.product_id && r.item_name.trim() && (
+                    <div className="mt-0.5 text-xs text-amber-700 flex items-center gap-1.5">품목 관리에 없는 품목
+                      {canRegister
+                        ? <button type="button" onClick={() => setRegisterKey(r.key)} className="underline font-semibold">품목 등록</button>
+                        : <span className="text-slate-600">— 품목 등록은 영업 · 주문 수정 권한자에게 요청</span>}
+                    </div>
+                  )}
                 </td>
                 <td className="px-2 py-1"><NumInput value={r.quantity || ''} onChange={e => setQty(r, toInt(e.target.value))} className={num} /></td>
                 <td className="px-2 py-1"><NumInput decimals={2} value={r.purchase_price ? fmtPurchasePrice(r.purchase_price) : ''}
@@ -215,7 +239,7 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
           </tbody>
           <tfoot>
             <tr className="bg-slate-100 font-bold">
-              <td className="px-2 py-1.5" colSpan={5}>매입합계 (매입처에 줄 돈)</td>
+              <td className="px-2 py-1.5" colSpan={6}>매입합계 (매입처에 줄 돈)</td>
               <td className="px-2 py-1.5 text-right tabular-nums">{won(total)}</td>
               <td colSpan={2} />
             </tr>
@@ -236,6 +260,23 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
         </div>
       </div>
       {err && <div className="mt-3 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{err}</div>}
+      {registerKey != null && (() => {
+        const r = rows.find(x => x.key === registerKey)
+        if (!r) return null
+        return (
+          <ProductRegisterDialog
+            seed={{ item_name: r.item_name, purchase_vendor_name: vendor?.alias_name ?? '', order_kind: '지점', sale_price: 0, purchase_price: r.purchase_price }}
+            products={products}
+            onClose={() => setRegisterKey(null)}
+            onDone={(prod, created) => {
+              if (created) setProducts(prev => [...prev, prod])
+              setRegisterKey(null)
+              const typedPrice = r.purchase_price
+              pick(r.key, prod.id, prod)
+              if (typedPrice > 0) setRow(r.key, { purchase_price: typedPrice, price_note: null, price_warn: false })
+            }} />
+        )
+      })()}
     </Modal>
   )
 }
