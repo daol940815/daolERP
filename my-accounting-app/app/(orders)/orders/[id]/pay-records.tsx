@@ -366,7 +366,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                   </label>
                 )}
                 {cardNeedText && <div className="mt-1 text-xs text-red-700">{cardNeedText}</div>}
-                {cardId && !cardHasNumber && <div className="mt-1 text-xs text-amber-700">이 카드는 가려진 번호만 저장돼 있습니다(보관 동의 없음 또는 자동 파기) — 결제에 쓸 번호는 고객에게 다시 받으세요. 보관하려면 &quot;새 카드 입력 …&quot;에서 동의를 체크하고 다시 등록합니다.</div>}
+                {cardId && !cardHasNumber && <div className="mt-1 text-xs text-amber-700">이 카드는 전체 번호가 없습니다(결제 뒤 지웠거나 기한이 지남) — 결제에 쓸 번호는 고객에게 다시 받아 &quot;새 카드 입력 …&quot;으로 등록하세요.</div>}
               </div>
             )}
             {method === 'transfer' && (

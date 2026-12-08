@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '@/components/ui/kit'
 import CardRegisterDialog, { registerDoneText } from './card-register-dialog'
+import { cardKeepText, type CardKeep } from '@/lib/card-keep'
 
 // 결제 카드 칸 — 상담일지 · 주문서 공용 (122 2단계, 시안 3 · 3-1 탭)
 //  - 고른 지점의 카드 + 고른 고객의 개인 카드를 드롭다운으로 보여 준다. 번호를 옮겨 적지 않고 "어느 카드"인지만 연결한다.
@@ -11,7 +12,7 @@ import CardRegisterDialog, { registerDoneText } from './card-register-dialog'
 //  - 지점 · 고객이 바뀌면 다시 불러오고, 그 지점 · 고객의 카드가 아니게 된 선택은 지운다.
 //  - 계산서 이메일 · 사업자등록번호 기본값도 같은 응답에 실려 온다(onDefaults).
 
-export interface FormCard { id: string; owner: 'vendor' | 'contact'; owner_name: string; name: string; masked: string | null; has_number: boolean; is_active: boolean; in_scope: boolean }
+export interface FormCard { id: string; owner: 'vendor' | 'contact'; owner_name: string; name: string; masked: string | null; has_number: boolean; is_active: boolean; in_scope: boolean; keep?: CardKeep | null; temp_until?: string | null; purged_at?: string | null; purge_reason?: string | null }
 export interface CardDefaults {
   invoice_email: { value: string; source: 'vendor' | 'billing' | 'contact'; source_name: string } | null
   biz_number: { value: string; source_name: string } | null
@@ -109,7 +110,8 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
     return <Select kind="pick" disabled className={className}><option>지점 · 고객을 먼저 고르세요</option></Select>
   }
   const cards = data?.cards ?? []
-  const text = (c: FormCard) => [c.name, c.masked ?? '', c.is_active ? '' : '(사용 중지)'].filter(Boolean).join('  ')
+  const text = (c: FormCard) => [c.name, c.masked ?? '', cardKeepText(c) ? `[${cardKeepText(c)}]` : '', c.is_active ? '' : '(사용 중지)'].filter(Boolean).join('  ')
+  const picked = cards.find(c => c.id === value)
   const vendorCards = cards.filter(c => c.in_scope && c.owner === 'vendor'), contactCards = cards.filter(c => c.in_scope && c.owner === 'contact')
   const others = cards.filter(c => !c.in_scope)
   const canAdd = !!data?.ready && !disabled && ((!!data.vendor && !data.vendor.individual) || !!data.contact)
@@ -137,7 +139,13 @@ export default function CardPicker({ vendorId, contactId, value, onChange, from,
             : <span className="text-xs text-slate-500">카드번호 불러오는 중…</span>}
         </div>
       )}
-      {allowReveal && !autoOn && data?.view === 'full' && value && cards.find(c => c.id === value)?.has_number && (
+      {picked?.keep === 'temp' && (
+        <div className="mt-1 text-xs text-amber-800">이번 결제에만 쓰는 임시 카드입니다 — {from === 'payrecord' ? '결제 기록을 저장하면' : '결제 기록을 남기면'} 전체 번호 · 유효기간이 지워집니다.</div>
+      )}
+      {picked?.keep === 'purged' && from === 'payrecord' && (
+        <div className="mt-1 text-xs text-slate-600">전체 번호가 지워진 카드입니다 — 다시 결제하려면 &quot;새 카드 입력&quot;으로 번호를 다시 받으세요.</div>
+      )}
+      {allowReveal && !autoOn && data?.view === 'full' && value && picked?.has_number && !(picked.keep === 'temp' && from !== 'payrecord') && (
         <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
           <button type="button" onClick={reveal} className="px-2 py-0.5 border border-slate-400 rounded hover:bg-slate-50 text-slate-800">{shown ? '번호 가리기' : '결제진행용 번호 보기'}</button>
           {shown ? <span className="font-mono text-slate-900">{shown.number}{shown.expiry ? ` · ${shown.expiry}` : ''}</span> : <span className="text-slate-500">열람 기록이 남습니다 · 30초 뒤 다시 가려집니다</span>}
