@@ -130,10 +130,8 @@ export async function buildStatementPdf(data: StatementData): Promise<Buffer> {
   for (const top of [t2.top, t2.top + t2.h]) { hline(t2.x, t2.x + t2.w, top - 1.2 * k); hline(t2.x, t2.x + t2.w, top + 1.2 * k) }
 
   // ── 정보 표 (4~8행) ──
-  const dateTxt = (() => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.order_date ?? '')
-    return m ? `${m[2]}-${m[3]}-${m[1].slice(2)}` : (data.order_date ?? '')   // 엑셀 표시 형식 mm-dd-yy 와 같게
-  })()
+  // 엑셀 날짜 칸 형식 'mm-dd-yy'는 '짧은 날짜' 기본 형식(14번)이라 한국어 엑셀에서는 2026-12-07로 보인다 — PDF도 그대로(2026-12-08 사용자 확인)
+  const dateTxt = data.order_date ?? ''
   const customer = [data.bank_name, data.branch_name].filter(Boolean).join(' ')
   const info: { range: string; v: string; label?: boolean; left?: boolean }[] = [
     { range: 'B4:C4', v: '일자', label: true }, { range: 'D4:G4', v: dateTxt },
