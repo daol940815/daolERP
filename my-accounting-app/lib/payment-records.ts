@@ -277,8 +277,9 @@ export function validateRecordInput(raw: unknown, requireKind = false, requireCa
     return { error: method === 'card' ? '카드 결제 방식(단말기 · 수기)과 과세 구분(과세 · 면세)을 고르세요.' : '과세 구분(과세 · 면세)을 고르세요.' }
   }
   if (method === 'card') {
-    approval = text(b.approval_number, 30)
-    if (!approval) return { error: '승인번호를 입력하세요. (2차 대조에 쓰입니다)' }
+    // 승인번호는 숫자만 저장한다(2026-12-08 사용자 결정) — 글자 · 기호가 섞이면 원본과 대조되지 않는다. 화면도 숫자만 받는다
+    approval = String(b.approval_number ?? '').replace(/\D/g, '').slice(0, 20) || null
+    if (!approval) return { error: '승인번호를 숫자로 입력하세요. (2차 대조에 쓰입니다)' }
     const digits = String(b.card_last4 ?? '').replace(/\D/g, '')
     // 카드번호 전체는 받지 않는다 — 4자리를 넘겨 붙여넣으면 저장하지 않고 돌려보낸다
     if (digits && digits.length !== 4) return { error: '카드번호는 뒤 4자리만 입력하세요. (전체 번호는 저장하지 않습니다)' }
