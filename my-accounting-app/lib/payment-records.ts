@@ -109,7 +109,9 @@ function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: I
 //   ① 기록에 적은 계산서 승인번호와 같은 계산서 → ② 발행일이 기록의 발행일과 같은 계산서 → ③ 나머지는 결제일 · 입력순으로 채운다.
 //   어느 단계든 기록 구분과 같은 계산서(구분 모름 포함)만 쓴다(구분 미기재 기록은 아무 구분이나). 다 나누고 남는 계산서는 그 구분 마지막 기록에 붙여 "기록과 다름"으로 드러낸다.
 //   취소 계산서(마이너스 연결)는 같은 구분의 원 계산서 줄에서 먼저 뺀다(금액이 같은 줄 우선).
-export async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, number>> {
+// detail 을 넘기면 주문별 기록 목록(그 주문 몫 · 연결된 금액)을 채운다 — 계산서 연결 창의 직접 연결이 쓴다 (2026-12-08)
+export interface OrderInvoiceRecord { record_id: string; pay_date: string; vat: RecVat | null; approval: string; amount: number; linked: number }
+export async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: string[], detail?: Map<string, OrderInvoiceRecord[]>): Promise<Map<string, number>> {
   const out = new Map<string, number>()
   const ids = Array.from(new Set(orderIds))
   if (!ids.length) return out
@@ -160,6 +162,7 @@ export async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: st
       for (const c of cands) { if (rest <= 0) break; const t = Math.min(c.left, rest); c.left -= t; rest -= t }
       neg.left = -rest
     }
+    const before = new Map(ls.map(l => [l.record_id, out.get(l.record_id) ?? 0]))
     const order = ls.slice().sort((a, b) => {
       const x = recInfo.get(a.record_id)!, y = recInfo.get(b.record_id)!
       return x.pay_date.localeCompare(y.pay_date) || x.created_at.localeCompare(y.created_at)
@@ -197,6 +200,14 @@ export async function loadRecordInvoiceShare(admin: SupabaseClient, orderIds: st
       if (left === 0) continue
       const rid = (k !== 'unknown' ? lastOfKind.get(k) : undefined) ?? lastOfKind.get('any') ?? Array.from(lastOfKind.values()).pop()
       if (rid) out.set(rid, (out.get(rid) ?? 0) + left)
+    }
+    if (detail) {
+      const amt = new Map<string, number>()
+      for (const l of order) amt.set(l.record_id, (amt.get(l.record_id) ?? 0) + l.amount)
+      detail.set(orderId, Array.from(amt).map(([rid, a]) => {
+        const r = recInfo.get(rid)!
+        return { record_id: rid, pay_date: r.pay_date, vat: r.vat, approval: r.appr, amount: a, linked: Math.max(0, Math.min(a, (out.get(rid) ?? 0) - (before.get(rid) ?? 0))) }
+      }))
     }
   }
   return out
