@@ -8,6 +8,7 @@ import { loadBillingFamily } from './billing'
 import { NOT_VOID_OR, isCardSaleVoided, CARD_SALE_VOID_NOTE } from '@/lib/card-sale-status'
 import { addBankKeyword, keywordHit, learnableKeyword, loadBankKeywords } from './vendor-keywords.server'
 import { insertMatches, logUnmatch } from './match-log'
+import { syncTransactionJournal } from './journal/bank-posting'
 import { hasCancelCols, loadCancelLines, loadCancelRowIds, netRecordLinks, type CancelLine } from './payment-cancel-meta'
 import { kindDiff, kindLabel, kindMissing, kindOfCardSale, CARD_ENTRY_LABEL, REC_VAT_LABEL, type CardEntry, type PayKind, type RecVat } from './payment-kind'
 import { loadVendorStaff } from './payment-overview'
@@ -1817,7 +1818,9 @@ async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources
     const vendorId = (rec?.vendor_id as string | null) ?? null
     const bankIds = sources.filter(s => s?.source_type === 'bank' && s.source_id).map(s => s.source_id)
     if (!vendorId || !bankIds.length) return null
-    await admin.from('transactions').update({ vendor_id: vendorId }).in('id', bankIds).is('vendor_id', null)
+    const { data: filled } = await admin.from('transactions').update({ vendor_id: vendorId }).in('id', bankIds).is('vendor_id', null).select('id')
+    // 이미 계정이 확정된 입금이면 분개 줄의 거래처도 맞춘다(2026-12-08 분개 점검). 미확정이면 아무 일도 없다
+    for (const t of filled ?? []) await syncTransactionJournal(admin, t.id as string).catch(() => null)
     const r = await addBankKeyword(admin, vendorId, text)
     return r.keyword
   } catch { return null }
