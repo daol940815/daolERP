@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 다른 부서 선결제 잔액으로 사용</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-blue { background: #dbeafe; color: #1d4ed8; } .b-orange { background: #ffedd5; color: #c2410c; } .b-teal { background: #ccfbf1; color: #0f766e; } .b-slate { background: #f1f5f9; color: #475569; } .b-red { background: #fee2e2; color: #b91c1c; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; }
+  td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; } th.num { text-align: right; }
+  .in { color: #1d4ed8; } .out { color: #c2410c; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sp { justify-content: space-between; }
+  .modal { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.18); padding: 18px; border: 1px solid #cbd5e1; max-width: 600px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin: 10px 0 4px; }
+  .input { border: 1px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; width: 100%; }
+  .input.auto { background: #f1f5f9; color: #334155; }
+  .opt { border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 11px; margin-bottom: 5px; display: flex; gap: 9px; align-items: center; }
+  .opt.sel { border-color: #0f172a; background: #f8fafc; } .opt .n { font-weight: 700; } .opt .bal { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .opt.dis { opacity: .5; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .warn { margin-top: 8px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
+  .err { margin-top: 6px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .req { color: #dc2626; }
+</style></head><body><div class="wrap">
+
+<h1>다른 부서 선결제 잔액으로 사용 — 시안</h1>
+<p class="sub">2026-12-08 · 결제처리 트랙 · 주문 상세 › 결제 내역 › 선결제 사용 · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  배경: A업체 B부서가 낸 선결제 200만 원 중 100만 원을, 부서끼리 협의해 A업체 C부서 주문에 쓰는 경우가 있다.<br>
+  지금: 선결제 잔액은 매출처(부서)마다 따로다. C부서 주문의 "선결제 사용"에는 C부서 잔액만 보여 B부서 잔액을 쓸 수 없다.<br>
+  바꾸는 것: C부서 주문에서 <b>같은 업체의 다른 부서 잔액을 골라 바로 사용</b>한다. 돈은 B부서 것으로 남고, B부서 원장에 "C부서 주문에 사용"으로 기록된다. 잔액을 C부서로 옮기지 않는다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 선결제 사용 창</button>
+  <button onclick="go(1)">2. 사용한 뒤 — 주문 · 양쪽 원장</button>
+  <button onclick="go(2)">3. 막는 경우 · 해제</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <h2>주문 상세 — D261208-015 · A업체 C부서 · 미수 1,000,000원</h2>
+    <div class="modal">
+      <h3>선결제 사용</h3>
+      <label>어느 잔액에서 쓰나요? <span class="req">*</span></label>
+      <div class="opt dis"><input type="radio" disabled><span><span class="n">A업체 C부서</span> <span class="b b-slate">이 주문의 매출처</span></span><span class="bal">잔액 0</span></div>
+      <div class="sub" style="margin:6px 0 4px">같은 업체의 다른 부서 잔액</div>
+      <div class="opt sel"><input type="radio" checked><span><span class="n">A업체 B부서</span></span><span class="bal">잔액 <b>2,000,000</b></span></div>
+      <div class="opt"><input type="radio"><span><span class="n">A업체 D부서</span></span><span class="bal">잔액 350,000</span></div>
+      <div class="g2">
+        <div><label>사용 금액 <span class="req">*</span></label><input class="input" value="1,000,000" style="text-align:right"><div class="sub">이 주문 미수 1,000,000 · 고른 잔액 2,000,000 중 작은 값까지</div></div>
+        <div><label>사용 후 B부서 잔액</label><input class="input auto" value="1,000,000" readonly style="text-align:right"></div>
+      </div>
+      <label>협의 내용 <span class="req">*</span> <span class="muted" style="font-weight:400">다른 부서 잔액을 쓸 때 필수 — 누구와 협의했는지</span></label>
+      <input class="input" value="B부서 김민수 과장님과 협의(12-08 통화), C부서 박지영 대리님 요청">
+      <div class="warn">A업체 <b>B부서</b>의 선결제 잔액을 A업체 <b>C부서</b> 주문에 씁니다. B부서 원장에 "C부서 주문 D261208-015에 사용"으로 남습니다.</div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-line">닫기</button><button class="btn btn-dark">사용</button></div>
+    </div>
+  </div>
+  <div class="card explain">
+    <h3>규칙</h3>
+    <ul>
+      <li>이 주문의 매출처에 잔액이 있으면 지금처럼 그 잔액이 먼저 골라져 있다. 잔액이 없거나 모자랄 때 아래의 다른 부서 잔액을 고를 수 있다.</li>
+      <li>"같은 업체의 다른 부서" 목록: <b>조직도에서 같은 업체에 속한 매출처</b>와 <b>같은 청구처(계산서 발행 법인)에 묶인 매출처</b> 중 잔액이 있는 곳. 그 밖의 매출처는 고를 수 없다.</li>
+      <li>사용 금액 상한은 지금과 같다 — 이 주문의 미수와 고른 잔액 중 작은 값.</li>
+      <li>다른 부서 잔액을 고르면 <b>협의 내용이 필수</b>다(누구와 협의했는지). 사람 · 시각과 함께 남는다.</li>
+      <li>한 주문에 잔액을 섞어 쓸 수 있다 — 예: C부서 잔액 30만 원을 먼저 쓰고, 나머지 70만 원을 B부서 잔액에서. 사용할 때마다 한 줄씩 남는다.</li>
+      <li>권한은 지금의 선결제 사용과 같다(주문 수정 권한자).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="card">
+    <h2>C부서 주문 D261208-015 — 결제 내역</h2>
+    <table>
+      <thead><tr><th>수금일</th><th>수단</th><th class="num">금액</th><th>내용</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>12-08</td><td><span class="b b-teal">선결제 사용</span> <span class="b b-orange">A업체 B부서 잔액</span></td><td class="num">1,000,000</td><td>B부서 김민수 과장님과 협의(12-08 통화), C부서 박지영 대리님 요청<div class="muted" style="font-size:12px">홍길동 12-08 15:20</div></td><td><button class="btn btn-line btn-sm">해제</button></td></tr>
+      </tbody>
+    </table>
+    <p class="sub">청구 금액 1,000,000 · 수금 1,000,000 · 미수 0</p>
+  </div>
+  <div class="card">
+    <h2>A업체 B부서 — 선결제 원장 <span class="muted" style="font-weight:400;font-size:12px">입금 2,000,000 · 사용 1,000,000 · 잔액 1,000,000</span></h2>
+    <table>
+      <thead><tr><th>일자</th><th>구분</th><th>내용</th><th class="num">입금액</th><th class="num">사용액</th><th class="num">잔액</th></tr></thead>
+      <tbody>
+        <tr><td>2026-11-20</td><td><span class="b b-blue">입금</span></td><td>주문 D261120-003 선결제</td><td class="num in">2,000,000</td><td class="num"></td><td class="num">2,000,000</td></tr>
+        <tr><td>2026-12-08</td><td><span class="b b-orange">다른 부서 사용</span></td><td><b>A업체 C부서</b> 주문 D261208-015 결제<div class="muted" style="font-size:12px">B부서 김민수 과장님과 협의(12-08 통화), C부서 박지영 대리님 요청 · 홍길동 12-08 15:20</div></td><td class="num"></td><td class="num out">1,000,000</td><td class="num">1,000,000</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>A업체 C부서 — 선결제 원장</h2>
+    <p class="sub">변화 없음. C부서에는 잔액이 들어오지도 나가지도 않는다 — B부서 잔액으로 결제했다는 사실은 C부서 주문의 결제 내역에서 본다.</p>
+  </div>
+  <div class="card explain">
+    <ul>
+      <li>B부서 원장에는 주황 "다른 부서 사용"으로 구분되고, 어느 부서의 어느 주문인지 적힌다(주문번호를 누르면 그 주문이 열린다).</li>
+      <li>매출은 C부서 주문으로 잡힌다(지금 규칙 그대로 — 매출은 주문 기준). 선결제 계산서는 B부서가 선결제할 때 발행한 것 그대로다.</li>
+      <li>B부서의 매출처 상세 KPI(선결제 잔액)와 C부서 주문의 미수가 함께 바뀐다. 분개는 만들지 않는다(지금의 선결제 사용과 같다).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>막는 경우</h2>
+    <div class="err">사용 금액(1,500,000원)이 이 주문 미수(1,000,000원)보다 큽니다.</div>
+    <div class="err">사용 금액(1,000,000원)이 A업체 D부서의 선결제 잔액(350,000원)보다 큽니다.</div>
+    <div class="err">다른 부서의 잔액을 쓸 때는 협의 내용을 적어야 합니다(누구와 협의했는지).</div>
+    <div class="err">A업체 C부서와 같은 업체가 아닌 매출처의 잔액은 쓸 수 없습니다.</div>
+  </div>
+  <div class="card">
+    <h2>해제</h2>
+    <p class="sub">C부서 주문의 결제 내역에서 그 줄의 [해제]를 누른다 — 지금의 선결제 사용 해제와 같다(사유 필수). B부서 원장의 "다른 부서 사용" 줄이 지워지고 잔액 1,000,000원이 B부서로 돌아간다. C부서 주문은 다시 미수 1,000,000원이 된다. 해제한 사람 · 시각 · 사유가 이력에 남는다.</p>
+  </div>
+  <div class="card explain">
+    <h3>저장</h3>
+    <ul>
+      <li>차감 줄은 <b>잔액을 낸 쪽(B부서)</b> 원장에 남고, 주문 연결은 C부서 주문이다. 지금 구조(원장 줄 + 주문 수금 매칭)를 그대로 쓴다.</li>
+      <li>마이그레이션 1317: 선결제 원장 줄에 "다른 부서 사용" 구분과 협의 내용 · 입력자 칸.</li>
+      <li>잔액 계산은 지금처럼 원장 줄의 매출처 기준이라 따로 고칠 곳이 없다 — B부서 잔액에서 빠지고 C부서 잔액은 그대로다.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>

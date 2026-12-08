@@ -111,6 +111,10 @@ export default function OrderDetailPage() {
   const [prepayMemo, setPrepayMemo] = useState('')
   const [prepayBusy, setPrepayBusy] = useState(false)
   const [prepayErr, setPrepayErr] = useState<string | null>(null)
+  // 다른 부서 잔액으로 사용(1317, 2026-12-08) — 창을 열 때 같은 업체의 잔액 목록을 불러온다. prepayFrom = 고른 매출처(이 주문의 매출처면 지금과 같은 사용)
+  const [prepaySources, setPrepaySources] = useState<{ vendor_id: string; name: string; balance: number; self: boolean }[] | null>(null)
+  const [prepayFrom, setPrepayFrom] = useState<string | null>(null)
+  const [prepayAgree, setPrepayAgree] = useState('')
   const [showLogs, setShowLogs] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [canReissue, setCanReissue] = useState(false)
@@ -173,16 +177,30 @@ export default function OrderDetailPage() {
   }
 
   // 선결제 사용 / 해제 (514) — 원장 차감 + 수금 매칭, 해제는 둘 다 삭제
+  const openPrepay = async (out: number) => {
+    setPrepayOpen(true); setPrepayErr(null); setPrepayAgree(''); setPrepaySources(null); setPrepayFrom(null)
+    setPrepayAmt(String(Math.max(0, Math.min(prepay?.balance ?? 0, out))))
+    const res = await fetch(`/api/orders-portal/orders/${id}/prepay`, { cache: 'no-store' })
+    const json = await res.json().catch(() => ({}))
+    const list = (json.sources ?? []) as { vendor_id: string; name: string; balance: number; self: boolean }[]
+    setPrepaySources(list)
+    // 이 주문의 매출처에 잔액이 있으면 그 잔액, 없으면 다른 부서 잔액 중 첫 곳
+    const first = list.find(x => x.self && x.balance > 0) ?? list.find(x => !x.self && x.balance > 0) ?? null
+    setPrepayFrom(first?.vendor_id ?? null)
+    if (first) setPrepayAmt(String(Math.min(first.balance, out)))
+  }
   const submitPrepay = async () => {
+    const src = prepaySources?.find(x => x.vendor_id === prepayFrom) ?? null
+    if (src && !src.self && prepayAgree.trim().length < 2) { setPrepayErr('다른 부서의 잔액을 쓸 때는 협의 내용을 적어야 합니다(누구와 협의했는지).'); return }
     setPrepayBusy(true); setPrepayErr(null)
     const res = await fetch(`/api/orders-portal/orders/${id}/prepay`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: prepayAmt.replace(/,/g, ''), memo: prepayMemo.trim() || null }),
+      body: JSON.stringify({ amount: prepayAmt.replace(/,/g, ''), memo: prepayMemo.trim() || null, ...(src && !src.self ? { from_vendor_id: src.vendor_id, agree_note: prepayAgree.trim() } : {}) }),
     })
     const json = await res.json().catch(() => ({}))
     setPrepayBusy(false)
     if (!res.ok) { setPrepayErr(json.error ?? '선결제 사용 실패'); return }
-    setPrepayOpen(false); setPrepayAmt(''); setPrepayMemo('')
+    setPrepayOpen(false); setPrepayAmt(''); setPrepayMemo(''); setPrepayAgree('')
     load()
   }
   // 통장 · 카드 수금 매칭 해제 (2026-12-03 사용자 요청) — 결제 확인 › 전체 현황과 같은 API · 사유 필수. 결제 기록 매칭분이면 그 기록은 매칭 대기로 돌아간다
@@ -529,23 +547,65 @@ export default function OrderDetailPage() {
                 선결제 잔액 <b className="tabular-nums">{won(prepay.balance)}원</b>
               </span>
               {prepay.can_use && outstanding > 0 && (
-                <button onClick={() => { setPrepayOpen(true); setPrepayErr(null); setPrepayAmt(String(Math.min(prepay.balance, outstanding))) }}
+                <button onClick={() => openPrepay(outstanding)}
                   className="text-xs px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 font-semibold hover:bg-violet-100">
                   선결제 사용
                 </button>
               )}
             </span>
           )}
+          {/* 이 매출처에 잔액이 없어도 같은 업체 다른 부서의 잔액으로 결제할 수 있다(1317) */}
+          {prepay && prepay.balance <= 0 && prepay.can_use && outstanding > 0 && (
+            <button onClick={() => openPrepay(outstanding)} title="같은 업체의 다른 부서가 낸 선결제 잔액으로 이 주문을 결제합니다(부서끼리 협의한 경우)"
+              className="text-xs px-2.5 py-1 rounded-lg border border-slate-400 bg-white text-slate-700 hover:bg-slate-50">
+              다른 부서 선결제 잔액으로 결제
+            </button>
+          )}
         </div>
-        {prepayOpen && prepay && (
+        {prepayOpen && prepay && (() => {
+          const src = prepaySources?.find(x => x.vendor_id === prepayFrom) ?? null
+          const srcBal = src ? src.balance : prepay.balance
+          const cross = !!src && !src.self
+          const cap = Math.max(0, Math.min(srcBal, outstanding))
+          const amt = Number(prepayAmt.replace(/,/g, '')) || 0
+          const others = (prepaySources ?? []).filter(x => !x.self)
+          const self = (prepaySources ?? []).find(x => x.self) ?? null
+          return (
           <div className="mb-3 p-3 border border-violet-200 bg-violet-50/40 rounded-lg">
             <div className="text-sm font-semibold text-slate-900 mb-2">
               선결제 사용 — {[order.bank_name, order.branch_name].filter(Boolean).join(' ')}
             </div>
+            {/* 어느 잔액에서 쓰나요? — 이 주문의 매출처 + 같은 업체의 다른 부서(잔액 있는 곳만) */}
+            <div className="mb-2">
+              <div className="text-xs font-semibold text-slate-700 mb-1">어느 잔액에서 쓰나요?</div>
+              {prepaySources == null ? <div className="text-xs text-slate-500">잔액 목록 불러오는 중…</div> : (
+                <div className="space-y-1">
+                  {self && (
+                    <label className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm ${prepayFrom === self.vendor_id ? 'border-slate-900 bg-white' : 'border-slate-300 bg-white'} ${self.balance <= 0 ? 'opacity-50' : 'cursor-pointer'}`}>
+                      <input type="radio" name="prepay-src" disabled={self.balance <= 0} checked={prepayFrom === self.vendor_id}
+                        onChange={() => { setPrepayFrom(self.vendor_id); setPrepayAmt(String(Math.min(self.balance, outstanding))) }} />
+                      <b className="text-slate-900">{self.name}</b><span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">이 주문의 매출처</span>
+                      <span className="ml-auto tabular-nums text-slate-800">잔액 {won(self.balance)}</span>
+                    </label>
+                  )}
+                  {others.length > 0 && <div className="text-xs text-slate-600 pt-1">같은 업체의 다른 부서 잔액 — 부서끼리 협의한 경우에만 고릅니다</div>}
+                  {others.map(x => (
+                    <label key={x.vendor_id} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm cursor-pointer bg-white ${prepayFrom === x.vendor_id ? 'border-slate-900' : 'border-slate-300'}`}>
+                      <input type="radio" name="prepay-src" checked={prepayFrom === x.vendor_id}
+                        onChange={() => { setPrepayFrom(x.vendor_id); setPrepayAmt(String(Math.min(x.balance, outstanding))) }} />
+                      <b className="text-slate-900">{x.name}</b>
+                      <span className="ml-auto tabular-nums text-slate-800">잔액 <b>{won(x.balance)}</b></span>
+                    </label>
+                  ))}
+                  {!others.length && (!self || self.balance <= 0) && <div className="text-xs text-slate-500">쓸 수 있는 선결제 잔액이 없습니다 — 이 매출처와 같은 업체의 다른 부서에도 잔액이 없습니다.</div>}
+                </div>
+              )}
+            </div>
             <div className="flex gap-4 flex-wrap text-xs text-slate-700 mb-2">
-              <span>선결제 잔액 <b className="tabular-nums text-slate-900">{won(prepay.balance)}원</b>
-                <span className="text-slate-500"> (입금 {won(prepay.deposit)} · 사용 {won(prepay.deduction)})</span></span>
+              <span>{cross ? `${src!.name} ` : ''}선결제 잔액 <b className="tabular-nums text-slate-900">{won(srcBal)}원</b>
+                {!cross && <span className="text-slate-500"> (입금 {won(prepay.deposit)} · 사용 {won(prepay.deduction)})</span>}</span>
               <span>이 주문 미수 <b className="tabular-nums text-red-600">{won(outstanding)}원</b></span>
+              {cross && <span>사용 후 {src!.name} 잔액 <b className="tabular-nums text-slate-900">{won(Math.max(0, srcBal - amt))}원</b></span>}
             </div>
             <div className="flex items-end gap-2 flex-wrap">
               <div>
@@ -553,7 +613,7 @@ export default function OrderDetailPage() {
                 <div className="flex gap-1">
                   <input value={prepayAmt} onChange={e => setPrepayAmt(e.target.value.replace(/[^\d,]/g, ''))}
                     className="w-36 border border-amber-300 bg-amber-50 rounded-lg px-2.5 py-1.5 text-sm text-right font-semibold tabular-nums" />
-                  <button type="button" onClick={() => setPrepayAmt(String(Math.min(prepay.balance, outstanding)))}
+                  <button type="button" onClick={() => setPrepayAmt(String(cap))}
                     className={btnCls('secondary', 'sm')}>전액</button>
                 </div>
               </div>
@@ -563,15 +623,25 @@ export default function OrderDetailPage() {
                   className={fieldBox()} />
               </div>
               <button onClick={() => setPrepayOpen(false)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">취소</button>
-              <button onClick={submitPrepay} disabled={prepayBusy}
+              <button onClick={submitPrepay} disabled={prepayBusy || !src || cap <= 0 || amt <= 0 || (cross && prepayAgree.trim().length < 2)}
                 className={btnCls('primary', 'md')}>
-                {prepayBusy ? '처리 중...' : `사용 (${won(Number(prepayAmt.replace(/,/g, '')) || 0)}원)`}
+                {prepayBusy ? '처리 중...' : `사용 (${won(amt)}원)`}
               </button>
             </div>
-            <div className="mt-1.5 text-xs text-slate-500">최대 {won(Math.min(prepay.balance, outstanding))}원 (잔액과 미수 중 작은 값). 사용분은 수금으로 계산되고 매출처 선결제 원장에 &lsquo;사용&rsquo;으로 남습니다.</div>
+            {cross && (
+              <div className="mt-2">
+                <label className="block text-xs text-slate-600 mb-0.5">협의 내용 <span className="text-red-600">*</span> <span className="text-slate-500">다른 부서 잔액을 쓸 때 필수 — 누구와 협의했는지</span></label>
+                <input value={prepayAgree} onChange={e => setPrepayAgree(e.target.value)} placeholder="예: B부서 ○○○ 과장님과 협의(12-08 통화)" className={fieldBox()} />
+                <div className="mt-1.5 text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                  <b>{src!.name}</b>의 선결제 잔액을 이 주문({[order.bank_name, order.branch_name].filter(Boolean).join(' ')})에 씁니다. {src!.name} 원장에 &quot;다른 부서 사용&quot;으로 남습니다.
+                </div>
+              </div>
+            )}
+            <div className="mt-1.5 text-xs text-slate-500">최대 {won(cap)}원 (고른 잔액과 미수 중 작은 값). 사용분은 수금으로 계산되고 잔액을 낸 매출처의 선결제 원장에 &lsquo;사용&rsquo;으로 남습니다.</div>
             {prepayErr && <div className="mt-1.5 text-xs text-red-600">{prepayErr}</div>}
           </div>
-        )}
+          )
+        })()}
         {/* 결제 기록 (1300) — 1차 수기 입력. 아래 목록은 실제 수금(2차 확인 · 직접 매칭)과 계산서 연결 */}
         {!canceled && <PayRecords orderId={String(id)} data={payRecords} outstanding={outstanding} onChanged={load}
           vendorId={(order.vendor_id as string | null) ?? null} contactId={(order.contact_id as string | null) ?? null} orderCardId={(order.card_id as string | null) ?? null} />}
