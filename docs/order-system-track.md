@@ -1570,3 +1570,4 @@
   메일 자동 첨부 = PDF(기본, 권장 — 사용자 답 없어 권장대로) · 엑셀 · PDF + 엑셀 · 없음(3단계 첨부 파일만) — `send` 의 `attach`(옛 `attach_excel` 호환). 이력 `file_name` = 자동 첨부 파일 이름(여럿이면 쉼표), NULL = 없음.
   한자는 글꼴에 넣지 않음(답 없어 권장대로 — 필요하면 서브셋에 CJK 한자 범위 추가). 날짜 칸: 엑셀 'mm-dd-yy'는 짧은 날짜 기본 형식이라 한국어 엑셀에서 2026-12-07로 보임 → PDF도 YYYY-MM-DD로 수정(사용자 지적).
   배포 묶음에 글꼴 포함 확인(next.config outputFileTracingIncludes → route.js.nft.json에 assets/fonts).
+- 2026-12-08 (재고 관리 트랙): `form-shared.tsx` `Combo`에 `strict` 옵션 추가(목록에서 고르지 않고 닫으면 선택을 비움). 기본값 false라 기존 화면 동작은 그대로. 선매입 발주 창 매입처 칸에서만 사용.

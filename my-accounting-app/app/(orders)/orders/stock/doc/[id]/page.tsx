@@ -6,8 +6,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { Badge, Button, Card, Page, PageHeader, SectionTitle, TableCard, tbl } from '@/components/ui/kit'
-import { useAskDialog } from '@/components/ui/ask-dialog'
+import { Badge, Button, Card, Input, Page, PageHeader, SectionTitle, TableCard, tbl } from '@/components/ui/kit'
+import { Modal } from '@/components/ui/modal'
 import PurchaseSection from '../../../[id]/purchase-section'
 import StockDocDialog, { type StockDocDraft } from '../../stock-doc-dialog'
 import { shipText, type ShipInput } from '@/lib/ship-address'
@@ -19,10 +19,13 @@ type Row = Record<string, unknown>
 export default function StockDocPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const askDlg = useAskDialog()
   const [d, setD] = useState<{ order: Row; items: Row[]; remaining: Record<string, { remaining: number; used: number; unit_cost: number }>;
     uses: { order_id: string | null; order_no: string | null; customer: string; date: string; item_name: string; quantity: number; amount: number }[];
-    po_active: string | null; today: string; can_edit: boolean } | null>(null)
+    po_active: string | null; today: string; can_edit: boolean
+    cancel_check: { pos: { id: string; po_no: string; sent: boolean }[]; users: { order_id: string; order_no: string; customer: string; quantity: number }[] } } | null>(null)
+  const [canceling, setCanceling] = useState(false)   // 취소 창
+  const [cReason, setCReason] = useState('')
+  const [cPos, setCPos] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)   // [선매입으로 발주]에서 넘어왔을 때 안내
@@ -49,13 +52,12 @@ export default function StockDocPage() {
   const total = active.reduce((s, it) => s + (Number(it.purchase_total) || 0), 0)
   const remainAll = active.reduce((s, it) => s + (d.remaining[it.id as string]?.remaining ?? 0), 0)
 
+  // 문서 취소 (2026-12-08): 고객 주문이 쓴 재고가 있으면 막고, 살아 있는 발주서는 체크하면 함께 취소
   const cancel = async () => {
-    const reason = await askDlg.ask({ title: '선매입 문서 취소', desc: '취소하면 이 문서의 재고가 사라집니다. 발주서를 먼저 취소해야 하고, 고객 주문에서 이미 쓴 재고가 있으면 취소할 수 없습니다.', label: '취소 사유', required: true, multiline: true, danger: true })
-    if (!reason) return
-    const r = await fetch(`/api/stock/docs/${id}?reason=${encodeURIComponent(String(reason))}`, { method: 'DELETE' })
+    const r = await fetch(`/api/stock/docs/${id}?reason=${encodeURIComponent(cReason.trim())}${cPos ? '&cancel_pos=1' : ''}`, { method: 'DELETE' })
     const j = await r.json()
-    if (!r.ok) { setErr(j.error ?? '취소 실패'); return }
-    load()
+    if (!r.ok) { setErr(j.error ?? '취소 실패'); setCanceling(false); return }
+    setCanceling(false); setErr(null); load()
   }
   const draft: StockDocDraft = {
     order_date: String(o.order_date), memo: String(o.memo ?? ''),
@@ -70,14 +72,13 @@ export default function StockDocPage() {
 
   return (
     <Page>
-      {askDlg.node}
       <PageHeader
         title={<span className="flex items-center gap-2 flex-wrap">선매입 문서 <span className="text-base font-normal text-slate-600 tabular-nums">{String(o.order_no)}</span>
           {canceled ? <Badge tone="red">취소됨</Badge> : <Badge tone="blue">선매입</Badge>}</span>}
         desc={<Link href="/orders/stock" className="text-blue-700 hover:underline">← 재고 관리 › 선매입 재고</Link>}
         actions={d.can_edit && !canceled ? <>
-          <Button disabled={!!d.po_active} onClick={() => setEditing(true)} title={d.po_active ? `발주서 ${d.po_active}가 있어 고칠 수 없습니다 — 발주서를 먼저 취소` : undefined}>수정</Button>
-          <Button variant="danger" onClick={cancel}>문서 취소</Button>
+          <Button onClick={() => setEditing(true)} title={d.po_active ? `발주서 ${d.po_active}가 있습니다 — 고치면 발주서에 '주문 수정됨'이 떠서 수정본을 보내야 합니다(일부 취소 = 수량 줄이기)` : '수량 · 매입가 · 품목 고치기(일부 취소 = 수량 줄이기)'}>수정</Button>
+          <Button variant="danger" onClick={() => { setCReason(''); setCPos(false); setCanceling(true) }}>문서 취소</Button>
         </> : undefined} />
 
       {notice && <div className="mb-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg">{notice}</div>}
@@ -149,6 +150,49 @@ export default function StockDocPage() {
         </table>
       </TableCard>
 
+      {canceling && (() => {
+        const ck = d.cancel_check
+        const blocked = ck.users.length > 0
+        const needPo = ck.pos.length > 0
+        return (
+          <Modal title={`선매입 문서 ${String(o.order_no)} 취소`} onClose={() => setCanceling(false)} size="lg"
+            desc="매입처 사정으로 못 받게 됐거나 잘못 넣은 문서를 취소합니다. 취소하면 이 문서의 재고가 사라지고 매입처에 줄 돈에서도 빠집니다(문서는 지우지 않고 취소 이력으로 남음)."
+            footer={<>
+              <Button onClick={() => setCanceling(false)}>닫기</Button>
+              <Button variant="danger" disabled={blocked || !cReason.trim() || (needPo && !cPos)} onClick={cancel}>문서 취소</Button>
+            </>}>
+            <div className="space-y-3 text-sm">
+              <div>
+                <div className="font-bold text-slate-900">1. 이 문서의 재고를 쓴 곳</div>
+                {blocked ? (
+                  <div className="mt-1 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-red-800">
+                    이미 쓴 곳이 있어 취소할 수 없습니다 — 아래 주문 상세 발주 칸에서 [재고 사용 취소]를 먼저 해 주세요(그 주문은 다시 매입처에 발주할 줄이 됩니다).
+                    <ul className="mt-1 list-disc pl-5">
+                      {ck.users.map((u, i) => <li key={i}>{u.order_id
+                        ? <Link href={orderHref(u.order_id, u.order_no)} className="text-blue-700 underline">{u.order_no}</Link> : u.order_no} {u.customer} · {u.quantity}개</li>)}
+                    </ul>
+                    <div className="mt-1 text-xs">일부만 취소하려면 취소 대신 [수정]에서 수량을 줄이세요(이미 쓴 수량보다 적게는 못 줄임).</div>
+                  </div>
+                ) : <div className="mt-1 text-slate-700">없음 — 취소할 수 있습니다.</div>}
+              </div>
+              <div>
+                <div className="font-bold text-slate-900">2. 발주서</div>
+                {needPo ? (
+                  <label className="mt-1 flex items-start gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">
+                    <input type="checkbox" checked={cPos} onChange={e => setCPos(e.target.checked)} className="mt-1" />
+                    <span>발주서 {ck.pos.map(p => `${p.po_no}${p.sent ? '(발송됨)' : '(발송 전)'}`).join(', ')}도 함께 취소합니다.
+                      {ck.pos.some(p => p.sent) && <b className="block">발송한 발주서는 ERP에서 취소해도 매입처에 알려지지 않습니다 — 매입처에 취소 연락을 직접 해 주세요.</b>}</span>
+                  </label>
+                ) : <div className="mt-1 text-slate-700">없음</div>}
+              </div>
+              <div>
+                <div className="font-bold text-slate-900">3. 취소 사유 <span className="text-red-600">*</span></div>
+                <Input className="mt-1" value={cReason} onChange={e => setCReason(e.target.value)} placeholder="예: 매입처 품절로 공급 불가" />
+              </div>
+            </div>
+          </Modal>
+        )
+      })()}
       {editing && (
         <StockDocDialog docId={String(id)} initial={draft} today={d.today}
           onClose={() => setEditing(false)}
