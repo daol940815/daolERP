@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로젝트 내역 첫 화면 — 일정 · 진행률 시안</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --ink3:#64748b; --line:#94a3b8; --rule:#cbd5e1; --head:#e2e8f0; --soft:#f1f5f9; --page:#f8fafc; --navy:#0f172a;
+    --red:#b91c1c; --redbg:#fee2e2; --amber:#92400e; --amberbg:#fef3c7; --green:#047857; --greenbg:#d1fae5; --blue:#1d4ed8; --bluebg:#dbeafe;
+    --violet:#6d28d9; --violetbg:#ede9fe;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+  .wrap{max-width:1360px;margin:0 auto;padding:24px 16px 80px}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--navy)}
+  .lead{color:var(--ink2);margin:0 0 14px}
+  .note{color:var(--ink2);font-size:13px;margin:6px 0 12px}
+  .note b{color:var(--ink)}
+  .app{display:grid;grid-template-columns:190px 1fr;background:var(--page);border:1px solid var(--rule);border-radius:14px;overflow:hidden}
+  .side{background:#fff;border-right:1px solid var(--rule);padding:14px 10px;font-size:13px}
+  .side .g{font-size:12px;font-weight:700;color:var(--ink3);margin:12px 8px 4px}
+  .side .i{padding:6px 8px;border-radius:8px;color:var(--ink2)}
+  .side .i.on{background:var(--navy);color:#fff;font-weight:700}
+  .main{padding:18px;overflow-x:auto;min-width:0}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .sp{flex:1}
+  .btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin:12px 0 14px}
+  .tab{padding:8px 14px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px}
+  .tab.on{color:var(--ink);border-color:var(--navy)}
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+  .kpi{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+  .kpi .l{font-size:12px;color:var(--ink2)}
+  .kpi .v{font-size:20px;font-weight:800}
+  .kpi .s{font-size:12px;color:var(--ink3)}
+  .chip{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;color:var(--ink2)}
+  .chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  .card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 14px}
+  .card h4{margin:0 0 8px;font-size:14px}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);font-size:13px}
+  th{background:var(--head);font-weight:700;font-size:12px;text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+  td{padding:8px 10px;border-bottom:1px solid var(--head);vertical-align:middle}
+  .r{text-align:right;white-space:nowrap}
+  .c{text-align:center;white-space:nowrap}
+  .sub{display:block;font-size:12px;color:var(--ink3)}
+  .bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+  .t-cust{background:var(--bluebg);color:var(--blue)}
+  .t-inner{background:var(--greenbg);color:var(--green)}
+  .t-promo{background:var(--amberbg);color:var(--amber)}
+  .s-ok{background:var(--greenbg);color:var(--green)}
+  .s-late{background:var(--redbg);color:var(--red)}
+  .s-wait{background:var(--soft);color:var(--ink2);border:1px solid var(--rule)}
+  .s-end{background:var(--amberbg);color:var(--amber)}
+  .red{color:var(--red);font-weight:700}
+  .dim{color:var(--ink3)}
+  /* 진행 막대: 채움 = 할 일 완료율, 세로선 = 기간 경과(오늘) */
+  .bar{position:relative;height:14px;background:var(--soft);border:1px solid var(--rule);border-radius:7px;width:190px}
+  .bar .f{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:#3b82f6}
+  .bar .f.late{background:#ef4444}
+  .bar .t{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+  .pct{font-size:12px;color:var(--ink2);margin-top:2px}
+  /* 일정표 (간트) */
+  .gantt{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+  .g-head,.g-row{display:grid;grid-template-columns:220px 1fr}
+  .g-head{background:var(--head);font-size:12px;font-weight:700}
+  .g-head>div,.g-row>div{border-bottom:1px solid var(--head)}
+  .g-name{padding:8px 10px;font-size:13px;border-right:1px solid var(--rule)}
+  .g-cols{position:relative;display:grid;grid-template-columns:repeat(5,1fr)}
+  .g-cols span{padding:6px 8px;border-left:1px solid var(--rule)}
+  .g-lane{position:relative;height:42px;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(20% - 1px),var(--head) calc(20% - 1px),var(--head) 20%)}
+  .g-span{position:absolute;top:13px;height:16px;border-radius:5px;background:#bfdbfe;border:1px solid #60a5fa}
+  .g-span.inner{background:#a7f3d0;border-color:#34d399}
+  .g-span.promo{background:#fde68a;border-color:#f59e0b}
+  .g-span .done{position:absolute;left:0;top:0;bottom:0;background:rgba(15,23,42,.25);border-radius:4px 0 0 4px}
+  .g-dot{position:absolute;top:8px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--violet);border:2px solid #fff;box-shadow:0 0 0 1px var(--violet)}
+  .g-dot.past{background:#fff}
+  .g-today{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:2}
+  .g-today b{position:absolute;bottom:0;left:4px;font-size:11px;color:var(--red);white-space:nowrap}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .list{margin:0;padding:0;list-style:none;font-size:13px}
+  .list li{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--head)}
+  .list .d{width:74px;flex:none;font-weight:700;white-space:nowrap}
+  .list .d.today{color:var(--red)}
+  .pj{color:var(--violet);font-size:12px;font-weight:700}
+  .legend{display:flex;gap:16px;font-size:12px;color:var(--ink2);margin:8px 0}
+  .legend i{display:inline-block;vertical-align:middle;margin-right:4px}
+  .q{background:#fff;border:2px dashed var(--blue);border-radius:12px;padding:12px 16px;margin-top:14px}
+  .q li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>프로젝트 내역 첫 화면 — 일정 · 진행률 중심 시안</h1>
+  <p class="lead">2026-12-08 사용자 요청: "첫 화면에 금액 관련 내용이 아니라 일정, 일정 진행률 관련 표기가 나왔으면 해." 오늘 = 2026-12-08로 가정한 가짜 데이터입니다.</p>
+
+  <h2>1. 첫 화면 — 탭 '진행 현황'(기본) | '목록 · 금액'</h2>
+  <p class="note">금액(매출 · 비용 · 줄 돈)은 지금 목록 그대로 <b>'목록 · 금액' 탭</b>으로 옮깁니다. 첫 화면에는 금액을 하나도 싣지 않습니다.
+  기본으로 <b>끝나지 않은 프로젝트</b>(준비 중 · 진행 중 · 기간은 끝났지만 마감 전)만 보입니다. 완료된 것은 칩 '완료 포함'으로 엽니다.</p>
+
+  <div class="app">
+    <div class="side">
+      <div class="g">내 업무</div>
+      <div class="i">내 대시보드</div>
+      <div class="i">업무 요청</div>
+      <div class="i on">프로젝트 내역</div>
+      <div class="i">일지</div>
+    </div>
+    <div class="main">
+      <div class="row"><b style="font-size:20px">프로젝트 내역</b><span class="sp"></span><span class="btn">이전 회차에서 이어 만들기</span><span class="btn pri">+ 새 프로젝트</span></div>
+      <div class="tabs"><span class="tab on">진행 현황</span><span class="tab">목록 · 금액</span></div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="l">진행 중</div><div class="v">3</div><div class="s">준비 중 1 · 마감 대기 1</div></div>
+        <div class="kpi"><div class="l">늦어지는 프로젝트</div><div class="v" style="color:var(--red)">1</div><div class="s">기한 지난 할 일 · 진행률 뒤처짐</div></div>
+        <div class="kpi"><div class="l">이번 주 일정</div><div class="v">4</div><div class="s">12-08 ~ 12-14</div></div>
+        <div class="kpi"><div class="l">기한 지난 할 일</div><div class="v" style="color:var(--red)">2</div><div class="s">내 할 일 1</div></div>
+        <div class="kpi"><div class="l">이번 주 기한 할 일</div><div class="v">5</div><div class="s">내 할 일 2</div></div>
+      </div>
+
+      <div class="row" style="margin-bottom:10px;gap:6px">
+        <span class="chip on">성격 전체</span><span class="chip">고객 의뢰</span><span class="chip">내부 행사</span><span class="chip">홍보 · 판촉</span>
+        <span style="width:1px;height:20px;background:var(--rule);margin:0 4px"></span>
+        <span class="chip">내가 참여</span><span class="chip">완료 포함</span>
+      </div>
+
+      <table>
+        <thead><tr>
+          <th>프로젝트</th><th>성격</th><th>담당</th><th>기간</th>
+          <th>진행률 <span class="dim" style="font-weight:400">(막대 = 할 일 완료 · 세로선 = 오늘)</span></th>
+          <th class="c">할 일</th><th class="c">기한 지남</th><th>다음 일정</th><th class="c">판정</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><b>27설 카탈로그 제작 · 배포</b><span class="sub">2회차 · 참여 4명</span></td>
+            <td><span class="bd t-promo">홍보 · 판촉</span></td><td>오철준</td>
+            <td style="white-space:nowrap">12-01 ~ 01-31<span class="sub">D-54 · 기간 13% 지남</span></td>
+            <td><div class="bar"><div class="f" style="width:20%"></div><div class="t" style="left:13%"></div></div><div class="pct">20% (2 / 10)</div></td>
+            <td class="c">2 / 10</td><td class="c dim">-</td>
+            <td>12-10 (수) 원가표 마감<span class="sub">D-2</span></td>
+            <td class="c"><span class="bd s-ok">순조</span></td>
+          </tr>
+          <tr>
+            <td><b>OO은행 VIP 고객 초청 행사</b><span class="sub">참여 3명</span></td>
+            <td><span class="bd t-cust">고객 의뢰</span></td><td>홍창의</td>
+            <td style="white-space:nowrap">11-20 ~ 12-12<span class="sub">D-4 · 기간 82% 지남</span></td>
+            <td><div class="bar"><div class="f late" style="width:50%"></div><div class="t" style="left:82%"></div></div><div class="pct">50% (3 / 6)</div></td>
+            <td class="c">3 / 6</td><td class="c red">2</td>
+            <td>12-11 (목) 현장 설치<span class="sub">D-3</span></td>
+            <td class="c"><span class="bd s-late">늦어짐</span></td>
+          </tr>
+          <tr>
+            <td><b>2026 송년회</b><span class="sub">참여 2명</span></td>
+            <td><span class="bd t-inner">내부 행사</span></td><td>강시현</td>
+            <td style="white-space:nowrap">12-01 ~ 12-19<span class="sub">D-11 · 기간 37% 지남</span></td>
+            <td><div class="bar"><div class="f" style="width:60%"></div><div class="t" style="left:37%"></div></div><div class="pct">60% (3 / 5)</div></td>
+            <td class="c">3 / 5</td><td class="c dim">-</td>
+            <td>12-19 (금) 송년회 당일<span class="sub">D-11</span></td>
+            <td class="c"><span class="bd s-ok">순조</span></td>
+          </tr>
+          <tr>
+            <td><b>27 상반기 박람회 부스</b><span class="sub">참여 2명</span></td>
+            <td><span class="bd t-promo">홍보 · 판촉</span></td><td>김재형</td>
+            <td style="white-space:nowrap">27-03-10 ~ 03-12<span class="sub">시작까지 92일</span></td>
+            <td><div class="bar"><div class="f" style="width:0%"></div></div><div class="pct">0% (0 / 4) · 시작 전</div></td>
+            <td class="c">0 / 4</td><td class="c dim">-</td>
+            <td>12-22 (월) 부스 신청 마감<span class="sub">D-14</span></td>
+            <td class="c"><span class="bd s-wait">준비 중</span></td>
+          </tr>
+          <tr>
+            <td><b>11월 거래처 선물 발송</b><span class="sub">참여 2명</span></td>
+            <td><span class="bd t-inner">내부 행사</span></td><td>김주연</td>
+            <td style="white-space:nowrap">11-03 ~ 11-28<span class="sub">기간 끝남 · 10일 지남</span></td>
+            <td><div class="bar"><div class="f" style="width:100%"></div><div class="t" style="left:100%"></div></div><div class="pct">100% (4 / 4)</div></td>
+            <td class="c">4 / 4</td><td class="c dim">-</td>
+            <td class="dim">남은 일정 없음</td>
+            <td class="c"><span class="bd s-end">마감 대기</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="note">줄을 누르면 프로젝트 상세(진행 기록 탭)로, '다음 일정'을 누르면 일정 상세 창, '기한 지남' 숫자를 누르면 상세의 할 일 탭으로 갑니다.</p>
+
+      <h4 style="margin:18px 0 6px">일정표 — 12월 ~ 4월</h4>
+      <div class="legend">
+        <span><i style="width:22px;height:10px;background:#bfdbfe;border:1px solid #60a5fa;border-radius:3px"></i>프로젝트 기간(색 = 성격)</span>
+        <span><i style="width:22px;height:10px;background:rgba(15,23,42,.25);border-radius:3px"></i>진행률만큼 어둡게</span>
+        <span><i style="width:10px;height:10px;border-radius:50%;background:var(--violet)"></i>프로젝트 일정(빈 점 = 지난 일정)</span>
+        <span><i style="width:2px;height:12px;background:var(--red)"></i>오늘</span>
+        <span class="sp"></span><span class="chip">이전</span><span class="chip on">5개월</span><span class="chip">다음</span>
+      </div>
+      <div class="gantt">
+        <div class="g-head"><div class="g-name">프로젝트</div><div class="g-cols"><span>2026-12</span><span>2027-01</span><span>02</span><span>03</span><span>04</span></div></div>
+        <!-- 1칸 = 1개월(20%). 12-08 ≈ 12월의 25% → 5% -->
+        <div class="g-row"><div class="g-name">27설 카탈로그 제작 · 배포</div>
+          <div class="g-lane"><div class="g-today" style="left:5%"><b>오늘</b></div>
+            <div class="g-span promo" style="left:0%;width:40%"><div class="done" style="width:20%"></div></div>
+            <div class="g-dot past" style="left:3%"></div><div class="g-dot" style="left:6%"></div><div class="g-dot" style="left:12%"></div><div class="g-dot" style="left:22%"></div><div class="g-dot" style="left:30%"></div></div></div>
+        <div class="g-row"><div class="g-name">OO은행 VIP 고객 초청 행사</div>
+          <div class="g-lane"><div class="g-today" style="left:5%"></div>
+            <div class="g-span" style="left:0%;width:8%"><div class="done" style="width:50%"></div></div>
+            <div class="g-dot" style="left:7%"></div></div></div>
+        <div class="g-row"><div class="g-name">2026 송년회</div>
+          <div class="g-lane"><div class="g-today" style="left:5%"></div>
+            <div class="g-span inner" style="left:0%;width:12%"><div class="done" style="width:60%"></div></div>
+            <div class="g-dot" style="left:12%"></div></div></div>
+        <div class="g-row"><div class="g-name">27 상반기 박람회 부스</div>
+          <div class="g-lane"><div class="g-today" style="left:5%"></div>
+            <div class="g-span promo" style="left:66%;width:2%"></div>
+            <div class="g-dot" style="left:14%"></div><div class="g-dot" style="left:46%"></div><div class="g-dot" style="left:66%"></div></div></div>
+      </div>
+      <p class="note">11월에 끝난 '거래처 선물 발송'은 기간이 화면 밖이라 일정표에 안 나옵니다(표에는 '마감 대기'로 남음). 막대 · 점을 누르면 상세 · 일정 상세 창.</p>
+
+      <div class="grid2">
+        <div class="card"><h4>다가오는 일정 (2주)</h4>
+          <ul class="list">
+            <li><span class="d today">12-08 (월)</span><span>인쇄소 시안 1차 회신<span class="sub pj">27설 카탈로그</span></span></li>
+            <li><span class="d">12-10 (수)</span><span>원가표 마감<span class="sub pj">27설 카탈로그</span></span></li>
+            <li><span class="d">12-11 (목)</span><span>현장 설치 14:00 · OO은행 본점<span class="sub pj">OO은행 VIP 행사</span></span></li>
+            <li><span class="d">12-12 (금)</span><span>행사 당일<span class="sub pj">OO은행 VIP 행사</span></span></li>
+            <li><span class="d">12-19 (금)</span><span>송년회 당일 18:30<span class="sub pj">2026 송년회</span></span></li>
+            <li><span class="d">12-22 (월)</span><span>부스 신청 마감<span class="sub pj">27 상반기 박람회</span></span></li>
+          </ul>
+        </div>
+        <div class="card"><h4>할 일 — 기한 지남 · 이번 주 <span class="chip" style="margin-left:6px">내 할 일만</span></h4>
+          <ul class="list">
+            <li><span class="d red">12-05 지남</span><span>참석자 명단 확정 · 홍창의<span class="sub pj">OO은행 VIP 행사</span></span></li>
+            <li><span class="d red">12-06 지남</span><span>답례품 수량 확인 · 오철준<span class="sub pj">OO은행 VIP 행사</span></span></li>
+            <li><span class="d">12-09 (화)</span><span>표지 사진 고르기 · 김주연<span class="sub pj">27설 카탈로그</span></span></li>
+            <li><span class="d">12-10 (수)</span><span>원가표 작성 · 오철준<span class="sub pj">27설 카탈로그</span></span></li>
+            <li><span class="d">12-12 (금)</span><span>식당 예약 확정 · 강시현<span class="sub pj">2026 송년회</span></span></li>
+          </ul>
+          <p class="note" style="margin-bottom:0">체크 칸은 두지 않습니다(완료 처리는 상세 할 일 탭에서 — 참여자 권한 그대로).</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. 진행률 · 판정 규칙</h2>
+  <ul class="note" style="line-height:1.8">
+    <li><b>진행률 = 완료한 할 일 ÷ 전체 할 일</b>(지운 할 일 제외). 할 일이 없으면 '할 일 없음'으로 표시하고 막대 대신 기간 경과만 보여 줍니다.</li>
+    <li><b>기간 경과</b> = (오늘 − 시작일) ÷ (종료일 − 시작일). 막대 위 세로선. 종료일이 없으면 하루짜리로 봅니다.</li>
+    <li><b>판정</b>(저장하지 않고 계산): 마감 → 완료 / 시작 전 → 준비 중 / 기간 끝 + 마감 안 함 → 마감 대기 /
+      기한 지난 할 일이 있거나 <b>기간 경과가 진행률보다 30%p 넘게 앞서면</b> → 늦어짐 / 그 밖 → 순조.</li>
+    <li>'다음 일정' = 이 프로젝트에 붙은 일정(일정 탭에서 등록한 것, 취소 제외) 중 오늘 이후 가장 가까운 것. 일정이 없으면 기한이 가장 가까운 할 일을 대신 보여 줍니다.</li>
+    <li>지금 상태 판정(정산 남음)은 금액 기준이라 '목록 · 금액' 탭에만 남깁니다. 첫 화면의 '마감 대기'는 금액과 관계없이 기간만 봅니다.</li>
+    <li>마이그레이션 없음 — 이미 있는 할 일(`project_todos` 기한 · 완료) · 일정(`schedule_events.project_id`)만 읽습니다.</li>
+  </ul>
+
+  <div class="q">
+    <b>확인해 주실 것</b>
+    <ol>
+      <li><b>진행률 기준</b>: 할 일 완료 비율(시안)로 할까요? 다른 안 — (나) 지난 일정 ÷ 전체 일정, (다) 담당자가 직접 % 입력(마이그레이션 필요).</li>
+      <li><b>늦어짐 기준</b>: 기한 지난 할 일 1개 이상 또는 30%p 뒤처짐 — 괜찮을까요?</li>
+      <li><b>구성</b>: 요약 카드 · 진행 표 · 일정표(간트) · 다가오는 일정 · 할 일, 다섯 덩어리 중 빼거나 순서를 바꿀 것이 있나요?</li>
+      <li><b>금액</b>: '목록 · 금액' 탭으로 옮기는 것으로 충분할까요?</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>
