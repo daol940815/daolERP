@@ -1046,5 +1046,5 @@
   `applyPrepayUse(…, { fromVendorId, agreeNote })`: 차감 줄을 잔액을 낸 매출처 별칭에 kind 'cross_use' · order_id = 이 주문 · used_for_vendor_id · agree_note · created_by 로 기록, 수금 매칭 memo "다른 부서 선결제 사용 — ○○ 잔액 · 협의: …".
   잔액 계산(`prepayBalanceOf`)은 원장 줄의 매출처 기준 그대로라 손대지 않음. 해제(`releasePrepay`)도 그대로(원장 줄 id로 지움).
   API `GET /api/orders-portal/orders/[id]/prepay`(잔액 목록) · POST에 from_vendor_id · agree_note. 화면: 주문 상세 선결제 사용 창에 "어느 잔액에서 쓰나요?" + 협의 내용, 이 매출처 잔액이 0이면 [다른 부서 선결제 잔액으로 결제] 버튼. 매출처 상세 원장에 '다른 부서 사용' 표시.
-  **마이그레이션 1317_prepay_cross_use.sql — 미실행(사용자 실행 대기)**. 미적용이면 다른 부서 잔액으로 저장할 때 1317 안내가 뜬다(같은 매출처 사용은 그대로 동작).
+  **마이그레이션 1317_prepay_cross_use.sql — 적용 2026-12-08(검증 2/0)**. 미적용이면 다른 부서 잔액으로 저장할 때 1317 안내가 뜬다(같은 매출처 사용은 그대로 동작).
   검증: 빌드 통과 — 실데이터 미검증.
