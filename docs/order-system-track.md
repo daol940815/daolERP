@@ -1566,3 +1566,7 @@
 - 2026-12-08 사용자: daol45 메일 계정 등록 완료(네이버 IMAP/SMTP · Vercel `NAVER_SALES_SMTP_USER` · `NAVER_SALES_SMTP_PASS`). 시험 발송은 사용자 확인 대기.
 - 2026-12-07~08 PDF(B안) 진행: 생성기 `lib/trade-statement-pdf.ts`(pdf-lib + Noto Sans KR 서브셋 `assets/fonts/NotoSansKR-Regular.ttf` · OFL.txt, next.config `outputFileTracingIncludes`) — 작업 브랜치에만, 화면 · API 연결 전.
   pdf-lib `subset: true`는 이 글꼴에서 글자가 빠짐(fontkit 0.0.4 · 1.1.1 모두) → 글꼴 통째(사전 서브셋 2.6MB, PDF 1장 약 1.1MB). 한자 미포함. 시안(가상 데이터 PDF · 엑셀 짝) 확인 대기 — 정할 것: 모양 · 자동 첨부 기본값(권장 PDF) · 한자 필요 여부.
+- 2026-12-08 사용자 "PDF 확인완료. 이상없어" → **PDF 운영 연결**: 발행 화면 2단계 'PDF 내려받기' · '엑셀 내려받기', 위쪽 '주문 그대로 바로 내려받기 PDF · 엑셀'(`GET .../statement?format=pdf`), 발송 이력 PDF · 엑셀(`sends/[id]?format=`).
+  메일 자동 첨부 = PDF(기본, 권장 — 사용자 답 없어 권장대로) · 엑셀 · PDF + 엑셀 · 없음(3단계 첨부 파일만) — `send` 의 `attach`(옛 `attach_excel` 호환). 이력 `file_name` = 자동 첨부 파일 이름(여럿이면 쉼표), NULL = 없음.
+  한자는 글꼴에 넣지 않음(답 없어 권장대로 — 필요하면 서브셋에 CJK 한자 범위 추가). 날짜 칸: 엑셀 'mm-dd-yy'는 짧은 날짜 기본 형식이라 한국어 엑셀에서 2026-12-07로 보임 → PDF도 YYYY-MM-DD로 수정(사용자 지적).
+  배포 묶음에 글꼴 포함 확인(next.config outputFileTracingIncludes → route.js.nft.json에 assets/fonts).
