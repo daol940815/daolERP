@@ -92,12 +92,12 @@ function ErpMatchingContent() {
   const reasonDlg = useReasonDialog()
   // 펼친 입금의 주문별 배분 입력값
   const [alloc, setAlloc]       = useState<Record<string, string>>({})
-  // 기간 밖 주문을 주문번호로 찾아 후보에 추가 (입금별)
+  // 기간 밖 · 다른 거래처 주문을 주문번호 · 은행 · 지점 · 고객 이름으로 찾아 후보에 추가 (입금별)
   const [extraCands, setExtraCands] = useState<Record<string, Candidate[]>>({})
   const [orderQ, setOrderQ] = useState('')
   const searchOrder = async (depositId: string) => {
     const q = orderQ.trim()
-    if (q.length < 3) { showMsg('주문번호를 3자 이상 입력하세요.'); return }
+    if (q.replace(/\s/g, '').length < 2) { showMsg('검색어를 2자 이상 입력하세요.'); return }
     const res = await fetch(`/api/erp-matching/order-search?q=${encodeURIComponent(q)}`)
     const json = await res.json()
     if (!res.ok) { showMsg(json.error ?? '검색 실패'); return }
@@ -109,6 +109,7 @@ function ErpMatchingContent() {
       return { ...prev, [depositId]: [...cur, ...found.filter(c => !ids.has(c.id))] }
     })
     setOrderQ('')
+    if (Number(json.total ?? 0) > found.length) showMsg(`잔액 있는 주문 ${json.total}건 중 최근 ${found.length}건만 추가했습니다. 검색어를 더 넣어 좁혀 주세요.`)
   }
   const [msg, setMsg]           = useState<string | null>(null)
 
@@ -504,9 +505,10 @@ function ErpMatchingContent() {
                             <div className="flex items-center gap-2 mb-3 text-xs">
                               <input value={orderQ} onChange={e => setOrderQ(e.target.value)}
                                 onKeyDown={e => { if (e.key === 'Enter') searchOrder(d.id) }}
-                                placeholder="주문번호로 찾기 (기간 밖·다른 거래처 주문도)"
-                                className={fieldBox({ noWidth: true, extra: 'w-64' })} />
-                              <button onClick={() => searchOrder(d.id)} className={btnCls('secondary', 'sm')}>추가</button>
+                                placeholder="주문번호 · 은행 · 지점 · 고객 이름으로 찾기 (예: 하나 계동)"
+                                className={fieldBox({ noWidth: true, extra: 'w-80' })} />
+                              <button onClick={() => searchOrder(d.id)} className={btnCls('secondary', 'sm')}>찾아서 추가</button>
+                              <span className="text-slate-600">기간 밖 · 다른 거래처 주문도 찾습니다. 띄어 쓴 낱말은 모두 맞아야 합니다.</span>
                             </div>
                             <div className="flex items-center gap-3">
                               <button
