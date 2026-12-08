@@ -1659,35 +1659,64 @@ async function rollbackConfirmed(admin: SupabaseClient, ids: string[], editor: E
 // 여러 주문 합계 입금 함께 확정 (2026-12-08 사용자 결정 — 시안 docs/mockups/통장_여러주문합계입금_시안.html)
 // 한 매출처가 주문 여러 건의 대금을 한 번에 입금한 경우: 통장 기록(계좌이체 · 계산서 발행) 여러 건을 입금 한 건에 함께 확정한다 — 기록마다 자기 금액만큼 그 입금에서 쓴다.
 // 기록 합계 = 입금에 남은 금액일 때만(남는 금액 없음). 전부 되거나 전부 안 된다.
-export async function confirmRecordBankGroup(admin: SupabaseClient, rawIds: unknown, txId: string, editor: Editor): Promise<{ error: string } | { ok: true; confirmed: string[] }> {
+// 2026-12-08 확장(사용자 요청 — 100,000원 주문 3건을 150,000원 입금 2건으로): 입금도 여러 건을 받는다.
+//   기록 1건 ↔ 입금 여러 건(나눠 입금) · 기록 여러 건 ↔ 입금 1건(합쳐 입금) · 기록 여러 건 ↔ 입금 여러 건.
+//   기록은 결제일 · 입력순, 입금은 입금일순으로 앞에서부터 채운다. 입금 합계가 모자라면 막는다.
+//   입금 합계가 더 크면 allowLeft 일 때만 — 남는 금액은 마지막 입금에 남아 입금대장에 계속 보인다. 한 푼도 쓰이지 않는 입금이 있으면 막는다.
+export async function confirmRecordBankGroup(admin: SupabaseClient, rawIds: unknown, rawTx: string | string[], editor: Editor, opts: { allowLeft?: boolean } = {}): Promise<{ error: string } | { ok: true; confirmed: string[]; left: number }> {
   const ids = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).filter((x): x is string => typeof x === 'string' && !!x)))
-  if (ids.length < 2) return { error: '함께 확정할 결제 기록이 2건 이상이어야 합니다.' }
-  if (ids.length > 20) return { error: '한 번에 20건까지 함께 확정할 수 있습니다.' }
+  const txIds = Array.from(new Set((Array.isArray(rawTx) ? rawTx : [rawTx]).filter((x): x is string => typeof x === 'string' && !!x)))
+  if (!ids.length || !txIds.length) return { error: '함께 확정할 결제 기록과 통장 입금을 고르세요.' }
+  if (ids.length + txIds.length < 3) return { error: '기록이나 입금 중 한쪽은 2건 이상이어야 합니다. 1건씩이면 [확정]을 쓰세요.' }
+  if (ids.length > 20 || txIds.length > 20) return { error: '한 번에 기록 20건 · 입금 20건까지 함께 확정할 수 있습니다.' }
   const { data: recs, error } = await admin.from('order_payment_records').select('id, method, amount, confirmed_at, pay_date, created_at').in('id', ids)
   if (error) return { error: errMsg(error.message) }
   if ((recs ?? []).length !== ids.length) return { error: '결제 기록 일부를 찾을 수 없습니다. 화면을 새로 고쳐 주세요.' }
   const list = (recs ?? []).slice().sort((a, b) => String(a.pay_date).localeCompare(String(b.pay_date)) || String(a.created_at).localeCompare(String(b.created_at)))
   if (list.some(r => r.method === 'card')) return { error: '카드결제 기록은 통장 입금과 함께 확정할 수 없습니다.' }
   if (list.some(r => r.confirmed_at)) return { error: '이미 확정된 기록이 들어 있습니다. 화면을 새로 고쳐 주세요.' }
-  const { data: tx } = await admin.from('transactions').select('id, amount_in').eq('id', txId).maybeSingle()
-  if (!tx) return { error: '통장 입금 내역을 찾을 수 없습니다.' }
+  const { data: txs } = await admin.from('transactions').select('id, tx_date, amount_in').in('id', txIds)
+  if ((txs ?? []).length !== txIds.length) return { error: '통장 입금 내역 일부를 찾을 수 없습니다.' }
   // 기록별 대조 금액 — 계좌이체는 취소 줄을 빼지 않는다(환불은 별도 마이너스 매칭, 1306), 계산서 발행은 뺀다
   const cancels = await loadCancelLines(admin, ids)
   const amountOf = (r: { id: unknown; method: unknown; amount: unknown }) => Number(r.amount) - (r.method === 'transfer' ? 0 : (cancels.get(r.id as string) ?? []).reduce((x, c) => x + c.amount, 0))
   const sum = list.reduce((x, r) => x + amountOf(r), 0)
-  const used = (await addSettledPartials(admin, sumBySource(await matchRowsBySource(admin, [txId])))).get(`bank:${txId}`) ?? 0
-  const left = Number(tx.amount_in ?? 0) - used
-  if (sum !== left) return { error: `기록 ${list.length}건 합계(${won(sum)}원)가 입금에 남은 금액(${won(left)}원)과 다릅니다. 화면을 새로 고친 뒤 다시 확인하세요.` }
-  const done: string[] = []
+  if (list.some(r => amountOf(r) <= 0)) return { error: '전액 취소된 기록이 들어 있습니다. 빼고 다시 고르세요.' }
+  const usedMap = await addSettledPartials(admin, sumBySource(await matchRowsBySource(admin, txIds)))
+  const full = await loadSettledKeys(admin)
+  const pool = (txs ?? []).slice().sort((a, b) => String(a.tx_date).localeCompare(String(b.tx_date)) || String(a.id).localeCompare(String(b.id)))
+    .map(t => ({ id: t.id as string, left: full.has(`bank:${t.id}`) ? 0 : Number(t.amount_in ?? 0) - (usedMap.get(`bank:${t.id}`) ?? 0) }))
+  const total = pool.reduce((x, t) => x + Math.max(0, t.left), 0)
+  if (total < sum) return { error: `입금에 남은 금액 합계(${won(total)}원)가 기록 ${list.length}건 합계(${won(sum)}원)보다 ${won(sum - total)}원 모자랍니다. 입금을 더 고르거나 기록을 빼세요.` }
+  if (total > sum && !opts.allowLeft) return { error: `입금에 남은 금액 합계(${won(total)}원)가 기록 합계(${won(sum)}원)보다 ${won(total - sum)}원 많습니다. 화면을 새로 고친 뒤 다시 확인하세요.` }
+  // 물 붓듯 배분 — 기록마다 어느 입금에서 얼마를 쓰는지
+  const plan: { rec: (typeof list)[number]; sources: ConfirmSource[] }[] = []
+  let ti = 0
   for (const r of list) {
-    const res = await confirmRecordInner(admin, r.id as string, [{ source_type: 'bank', source_id: txId, amount: amountOf(r) }], editor, null, `여러 주문 합계 입금 ${list.length}건 함께 확정`)
+    let need = amountOf(r)
+    const sources: ConfirmSource[] = []
+    while (need > 0 && ti < pool.length) {
+      if (pool[ti].left <= 0) { ti++; continue }
+      const use = Math.min(need, pool[ti].left)
+      sources.push({ source_type: 'bank', source_id: pool[ti].id, amount: use })
+      pool[ti].left -= use; need -= use
+    }
+    if (need > 0) return { error: '입금 금액이 모자랍니다. 화면을 새로 고친 뒤 다시 확인하세요.' }
+    plan.push({ rec: r, sources })
+  }
+  const usedTx = new Set(plan.flatMap(p => p.sources.map(x => x.source_id)))
+  if (usedTx.size !== txIds.length) return { error: '고른 입금 중 쓰이지 않는 입금이 있습니다(기록 합계를 앞의 입금으로 다 채움). 그 입금을 빼고 다시 확정하세요.' }
+  const note = `함께 확정 — 기록 ${list.length}건 · 입금 ${txIds.length}건`
+  const done: string[] = []
+  for (const p of plan) {
+    const res = await confirmRecordInner(admin, p.rec.id as string, p.sources, editor, null, note)
     if ('error' in res) {
       await rollbackConfirmed(admin, done, editor)
       return { error: `함께 확정하지 못했습니다 — ${res.error}${done.length ? ' (앞서 확정한 기록은 되돌렸습니다)' : ''}` }
     }
-    done.push(r.id as string)
+    done.push(p.rec.id as string)
   }
-  return { ok: true, confirmed: done }
+  return { ok: true, confirmed: done, left: total - sum }
 }
 
 // 통장 확정 뒤 키워드 기록(2026-11-25) — 기록의 매출처에 입금자 표기를 통장 키워드로 남기고, 거래처가 비어 있는 입금에 매출처를 붙인다.
