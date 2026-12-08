@@ -131,7 +131,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'ship_name', label: '배송지 받는분(주문)', group: '받는분', scope: 'order', example: '홍길동' },
   { key: 'ship_phone', label: '배송지 연락처(주문)', group: '받는분', scope: 'order', example: '010-0000-0000' },
 
-  { key: 'sender', label: '보내는분 명의(상담일지)', group: '보내는분 · 담당', scope: 'order', example: '가나은행 다라지점장' },
+  { key: 'sender', label: '보내는분 명의(주문서 · 상담일지)', group: '보내는분 · 담당', scope: 'order', example: '가나은행 다라지점장' },
   { key: 'manager', label: '고객 담당자(님 포함)', group: '보내는분 · 담당', scope: 'order', example: '김가나 과장님' },
   { key: 'manager_plain', label: '고객 담당자(님 없이)', group: '보내는분 · 담당', scope: 'order', example: '김가나 과장' },
   { key: 'manager_phone', label: '고객 담당자 연락처', group: '보내는분 · 담당', scope: 'order', example: '02-000-0000' },

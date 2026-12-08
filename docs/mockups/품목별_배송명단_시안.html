@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>품목별 배송명단 시안</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; background:#eef1f5; color:#1e293b; font-size:0.8125rem; }
+  .frame { max-width:1180px; margin:0 auto; padding:24px 20px 60px; }
+  h1 { font-size:1.1875rem; color:#0f172a; }
+  h2 { font-size:0.9375rem; color:#0f172a; margin:30px 0 8px; padding-left:10px; border-left:4px solid #0f172a; }
+  .desc { font-size:0.75rem; color:#64748b; margin:4px 0 14px; line-height:1.7; }
+  .panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px; margin-top:12px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .sec { font-size:0.8125rem; font-weight:bold; color:#0f172a; margin-bottom:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .sec small { font-weight:normal; color:#94a3b8; font-size:0.6875rem; }
+  .sec .r { margin-left:auto; display:flex; gap:6px; }
+  .btn { font-size:0.75rem; padding:5px 11px; border:1px solid #cbd5e1; background:#fff; border-radius:8px; color:#334155; }
+  .btn.pri { background:#0f172a; color:#fff; border-color:#0f172a; }
+  .btn.blue { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
+  .banner { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.75rem; border-radius:8px; padding:7px 12px; border:1px solid; margin-bottom:10px; }
+  .banner.green { background:#ecfdf5; border-color:#a7f3d0; color:#065f46; }
+  .banner.amber { background:#fffbeb; border-color:#fde68a; color:#92400e; }
+  .banner.blue { background:#eff6ff; border-color:#bfdbfe; color:#1e40af; }
+  .banner.gray { background:#f8fafc; border-color:#e2e8f0; color:#475569; }
+  table { width:100%; border-collapse:collapse; font-size:0.71875rem; }
+  th { background:#f1f5f9; color:#475569; font-size:0.65625rem; padding:6px 7px; text-align:left; white-space:nowrap; border-bottom:1.5px solid #d8dee6; }
+  td { padding:5px 7px; border-bottom:1px solid #eef1f5; vertical-align:middle; }
+  th.r, td.r { text-align:right; }
+  td.c, th.c { text-align:center; }
+  .cell { border:1.5px solid #e8d9a8; border-radius:6px; padding:3px 7px; background:#fffdf5; min-height:24px; }
+  .cell.auto { border-color:#e2e8f0; background:#f8fafc; color:#475569; }
+  .cell.sel { border-color:#93b8e8; background:#f5f9ff; }
+  .ph { color:#94a3b8; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:0.625rem; font-weight:600; white-space:nowrap; }
+  .b-green { background:#e7f6ec; color:#147339; }
+  .b-red { background:#fee2e2; color:#b91c1c; }
+  .b-amber { background:#fdf3df; color:#92600a; }
+  .b-gray { background:#f1f2f4; color:#6b7280; }
+  .b-blue { background:#e6effc; color:#1c5cab; }
+  .kpi { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .kpi > div { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:6px 12px; font-size:0.71875rem; color:#475569; }
+  .kpi b { color:#0f172a; font-size:0.875rem; margin-left:4px; }
+  .note { margin-top:14px; background:#fffbeb; border:1px solid #f5e6b8; border-radius:10px; padding:12px 16px; font-size:0.75rem; color:#7c5e10; line-height:1.9; }
+  .note b { color:#5c470a; }
+  .flow { margin-top:12px; background:#f0f7ff; border:1px solid #cfe3f8; border-radius:10px; padding:12px 16px; font-size:0.75rem; color:#1e4e79; line-height:1.9; }
+  .x { color:#f87171; }
+  .mini { font-size:0.65625rem; color:#94a3b8; }
+  .tpl { font-family:Consolas,monospace; font-size:0.6875rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; overflow:auto; }
+</style>
+</head>
+<body>
+<div class="frame">
+
+  <h1>품목별 배송명단 시안 — 상담일지 · 주문서 → 발주서</h1>
+  <p class="desc">
+    배송명단을 <b>품목 줄에 붙입니다</b>. A품목 줄에서 명단을 올리면 명단의 모든 줄이 A품목으로 연결되고, 발주서 배송명단 시트의 A품목 자리에 그대로 들어갑니다.
+    명단 양식은 <b>발주서 배송명단 시트와 같은 양식</b>입니다. 지점 품목에도 붙일 수 있어서 "A품목은 배송지1, B품목은 배송지2"도 같은 방식으로 처리합니다(판매가는 배송종류 그대로).
+    2026-12-08 사용자 결정: ① 양식 = 발주서 배송명단 시트 + 작성 화면에서 명단 시트 내려받기 ② 지점 품목에도 열고 '직접 추가' ③ 품목 줄 업로드가 기본, 여러 품목 한 번에 올리기는 보조로 유지 ④ 명단은 <b>품목 줄 자체</b>에 붙음(같은 상품 옵션별 두 줄 대응).<br>같은 날 추가 요청: <b>발주서 발송인 = 보내는분 명의</b>(공란이면 다올커머스) — 7번 참고. (2026-12-08 갱신)
+  </p>
+
+  <!-- 1. 양식 -->
+  <h2>1. 명단 양식 = 발주서 배송명단 시트와 같은 양식</h2>
+  <div class="panel">
+    <div class="sec">배송명단_A선물세트.xlsx <small>품목 줄의 '양식 받기'로 내려받으면 발송인 · 발송인 연락처 · 제품명이 미리 채워져 있습니다</small></div>
+    <table>
+      <thead><tr><th>NO.</th><th>발송인</th><th>발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th class="r">수량</th><th>배송메모</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td class="mini">하나은행 남서울지점</td><td class="mini">031-922-4582</td><td><span class="ph">홍길동 과장님</span></td><td><span class="ph">경기 고양시 일산서구 ○○로 1 2층 총무과</span></td><td><span class="ph">010-0000-0000</span></td><td class="mini">A 선물세트 (빨강)</td><td class="r"><span class="ph">1</span></td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px; line-height:1.8;">
+      미리 채우는 발송인 = 보내는분 명의(비면 다올커머스), 제품명 = 품목명 + 옵션. 고객이 줄마다 다른 발송인을 적어 오면 그 줄은 그 이름이 발주서로 갑니다.<br>
+      주소는 한 칸(상세주소까지 이어서)입니다. 우편번호 칸은 없습니다(주소 앞에 붙이지 않는 규칙 그대로).<br>
+      품목 줄에서 올리면 <b>제품명 칸은 보지 않고</b> 그 품목으로 연결합니다. 제품명이 품목명과 다르면 "명단의 제품명 'OO'과 품목명이 다릅니다 — 이 품목으로 연결했습니다" 안내만 합니다.<br>
+      기존 양식(NO · 수령인 · 연락처 · 우편번호 · 주소 · 상세주소 · 상품명 · 수량 · 배송메모)으로 만든 파일도 계속 받습니다(머리줄로 구분).
+    </div>
+  </div>
+
+  <!-- 2. 품목 표 -->
+  <h2>2. 상담일지 · 주문서 품목 표 — '배송명단' 칸 추가</h2>
+  <p class="desc">품목 표 오른쪽 끝(마진 옆)에 칸 하나. 그 품목의 배송지가 어디서 오는지 한눈에 보이고, 누르면 그 품목의 명단 창이 열립니다. 비용 품목(택배비) · 부자재 줄에는 칸이 비어 있습니다(배송명단에서 빠지는 규칙 그대로).</p>
+  <div class="panel">
+    <table>
+      <thead><tr><th>품번</th><th>상품명</th><th>옵션</th><th>배송종류</th><th class="r">수량</th><th class="r">판매합계</th><th>매입처</th><th>배송명단</th></tr></thead>
+      <tbody>
+        <tr><td>T-101</td><td>A 선물세트</td><td>빨강</td><td><span class="badge b-blue">개별</span></td><td class="r">100</td><td class="r">3,500,000</td><td>가상식품</td>
+          <td><span class="badge b-amber">명단 98개 / 100개</span> <span class="btn">열기</span></td></tr>
+        <tr><td>T-101</td><td>A 선물세트</td><td>파랑</td><td><span class="badge b-blue">개별</span></td><td class="r">40</td><td class="r">1,400,000</td><td>가상식품</td>
+          <td><span class="badge b-green">명단 40명 · 40개</span> <span class="btn">열기</span></td></tr>
+        <tr><td>T-205</td><td>B 타월세트</td><td></td><td><span class="badge b-gray">지점</span></td><td class="r">30</td><td class="r">540,000</td><td>가상섬유</td>
+          <td><span class="badge b-green">배송지 2곳 · 30개</span> <span class="btn">열기</span></td></tr>
+        <tr><td>T-207</td><td>C 수건 5P</td><td></td><td><span class="badge b-gray">지점</span></td><td class="r">20</td><td class="r">260,000</td><td>가상섬유</td>
+          <td><span class="mini">기본 배송지</span> <span class="btn">+ 명단</span></td></tr>
+        <tr><td>T-310</td><td>D 견과세트</td><td></td><td><span class="badge b-blue">개별</span></td><td class="r">50</td><td class="r">1,250,000</td><td>가상식품</td>
+          <td><span class="badge b-red">명단 없음</span> <span class="btn">+ 명단</span></td></tr>
+        <tr><td></td><td class="mini">택배비</td><td></td><td></td><td class="r">1</td><td class="r">20,000</td><td></td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px; line-height:1.8;">
+      칸 표시: <span class="badge b-green">명단 N명 · N개</span> 수량 맞음 / <span class="badge b-amber">명단 98개 / 100개</span> 수량 다름 / <span class="badge b-red">명단 없음</span> 개별 품목인데 명단이 없음 /
+      '기본 배송지' = 지점 · 샘플 품목이라 위 발송 정보의 배송지 1곳으로 나감(지금과 같음).<br>
+      같은 상품이 옵션별로 두 줄(A 빨강 · A 파랑)이어도 줄마다 명단이 따로 붙습니다.<br>
+      <b>새 상담(저장 전)에서도 올릴 수 있습니다</b> — 화면에 잡아 두었다가 상담 저장 때 함께 저장. (지금은 저장해야 명단 카드가 열림)
+    </div>
+  </div>
+
+  <!-- 3. 품목 명단 창 -->
+  <h2>3. 품목 명단 창 — 개별 품목 (A 선물세트 빨강, 100명)</h2>
+  <p class="desc">화면 오른쪽에서 열리는 창. 지금 명단 창(검색 · 문제 줄 필터 · 50줄 페이지)을 그대로 쓰고, 품목 하나만 보여 줍니다. 제품명 칸이 없어집니다(이 품목 고정).</p>
+  <div class="panel" style="border-left:4px solid #0f172a;">
+    <div class="sec">배송명단 — A 선물세트 (빨강) <small>개별 · 품목 수량 100</small>
+      <span class="r"><span class="btn blue">양식 받기</span><span class="btn pri">파일 올리기</span><span class="btn">+ 직접 추가</span><span class="btn">명단 시트 받기</span><span class="btn">닫기</span></span></div>
+    <div class="banner green"><span>올린 파일 — <b>하나은행_추석선물_명단.xlsx</b> 98줄 (2026-12-08 10:12, 김주연) · 원본 보관</span><span style="margin-left:auto;" class="btn">원본 받기</span></div>
+    <div class="kpi">
+      <div>수령인 <b>98</b>명</div>
+      <div>명단 수량 <b>98</b> / 품목 수량 <b>100</b> <span class="badge b-amber">2개 모자람</span></div>
+      <div>연락처 없음 <b>1</b>건 <span class="badge b-amber">확인 →</span></div>
+    </div>
+    <table>
+      <thead><tr><th class="c">NO.</th><th>발송인</th><th>수령인</th><th>주소</th><th>연락처</th><th class="r">수량</th><th>배송메모</th><th></th></tr></thead>
+      <tbody>
+        <tr><td class="c">1</td><td><div class="cell auto">하나은행 남서울지점</div></td><td><div class="cell">김민수 과장님</div></td><td><div class="cell">서울 중구 을지로 35 5층 인사부</div></td><td><div class="cell">010-1234-5678</div></td><td class="r"><div class="cell">1</div></td><td><div class="cell"></div></td><td class="x">삭제</td></tr>
+        <tr><td class="c">2</td><td><div class="cell auto">하나은행 남서울지점</div></td><td><div class="cell">박영희 대리님</div></td><td><div class="cell">경기 성남시 분당구 판교로 10</div></td><td><div class="cell">010-9876-5432</div></td><td class="r"><div class="cell">1</div></td><td><div class="cell">경비실</div></td><td class="x">삭제</td></tr>
+        <tr><td class="c" colspan="8" style="text-align:center; color:#94a3b8;">… 외 96줄</td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px; line-height:1.8;">
+      발송인 칸은 명단에 적힌 값, 비어 있으면 보내는분 명의(회색 = 자동), 그것도 없으면 다올커머스.<br>
+      다시 올리면 <b>이 품목 줄의 명단만</b> 바뀝니다(다른 품목 명단은 그대로). 바꾸기 전에 확인 창을 띄웁니다.<br>
+      '명단 시트 받기' = 지금 명단을 발주서 배송명단 시트 양식 그대로 엑셀로 내려받기(개인정보라 누가 받았는지 기록 — 지금과 같음).
+    </div>
+  </div>
+
+  <!-- 4. 지점 품목 직접 추가 -->
+  <h2>4. 품목 명단 창 — 지점 품목 (B 타월세트를 두 곳으로)</h2>
+  <p class="desc">주소 한두 곳은 파일 없이 '+ 직접 추가'로 적습니다. 주소는 지금 배송지 칸과 같은 주소 검색을 씁니다. 판매가 · 택배비는 지점 그대로입니다.</p>
+  <div class="panel" style="border-left:4px solid #0f172a;">
+    <div class="sec">배송명단 — B 타월세트 <small>지점 · 품목 수량 30</small>
+      <span class="r"><span class="btn blue">양식 받기</span><span class="btn">파일 올리기</span><span class="btn pri">+ 직접 추가</span><span class="btn">닫기</span></span></div>
+    <div class="banner blue"><span>이 품목은 위 발송 정보의 기본 배송지 대신 아래 주소로 나갑니다. 줄을 모두 지우면 다시 기본 배송지로 돌아갑니다.</span></div>
+    <table>
+      <thead><tr><th class="c">NO.</th><th>수령인</th><th>주소</th><th>연락처</th><th class="r">수량</th><th>배송메모</th><th></th></tr></thead>
+      <tbody>
+        <tr><td class="c">1</td><td><div class="cell">하나은행 강남지점 이정호 부장님</div></td><td><div class="cell">서울 강남구 테헤란로 1 1층 <span class="btn" style="padding:1px 6px;">주소 검색</span></div></td><td><div class="cell">010-5555-1212</div></td><td class="r"><div class="cell">20</div></td><td><div class="cell"></div></td><td class="x">삭제</td></tr>
+        <tr><td class="c">2</td><td><div class="cell">하나은행 본점 총무부 최은영 님</div></td><td><div class="cell">서울 중구 을지로 35 <span class="btn" style="padding:1px 6px;">주소 검색</span></div></td><td><div class="cell">010-2222-3333</div></td><td class="r"><div class="cell">10</div></td><td><div class="cell">오전 배송</div></td><td class="x">삭제</td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px;">명단 수량 30 / 품목 수량 30 — 맞음. 수량을 나눠 보내는 경우(20 + 10)도 품목을 두 줄로 쪼갤 필요가 없습니다.</div>
+  </div>
+
+  <!-- 5. 상담 단위 카드 -->
+  <h2>5. 발송 정보 아래 '배송명단' 카드 — 품목별 요약</h2>
+  <p class="desc">지금 카드 자리를 그대로 쓰되, 품목별로 한 줄씩 요약합니다. 여러 품목이 섞인 명단 한 파일은 여기서 올립니다(보조 — 제품명으로 품목을 찾아 연결, 지금 방식).</p>
+  <div class="panel">
+    <div class="sec">배송명단 <small>품목별</small>
+      <span class="r"><span class="btn">명단 시트 받기 (전체)</span><span class="btn">여러 품목 한 번에 올리기</span></span></div>
+    <table>
+      <thead><tr><th>품목</th><th>배송종류</th><th>배송지</th><th class="r">명단 수량 / 품목 수량</th><th>확인할 것</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>A 선물세트 (빨강)</td><td>개별</td><td>명단 98명</td><td class="r">98 / 100</td><td><span class="badge b-amber">2개 모자람</span> <span class="badge b-amber">연락처 없음 1</span></td><td><span class="btn">열기</span></td></tr>
+        <tr><td>A 선물세트 (파랑)</td><td>개별</td><td>명단 40명</td><td class="r">40 / 40</td><td></td><td><span class="btn">열기</span></td></tr>
+        <tr><td>B 타월세트</td><td>지점</td><td>2곳</td><td class="r">30 / 30</td><td></td><td><span class="btn">열기</span></td></tr>
+        <tr><td>C 수건 5P</td><td>지점</td><td>기본 배송지</td><td class="r">-</td><td></td><td><span class="btn">+ 명단</span></td></tr>
+        <tr><td>D 견과세트</td><td>개별</td><td>-</td><td class="r">0 / 50</td><td><span class="badge b-red">명단 없음</span></td><td><span class="btn">+ 명단</span></td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px; line-height:1.8;">
+      '여러 품목 한 번에 올리기'에서 제품명이 어느 품목과도 맞지 않는 줄은 지금처럼 '미연결'로 남고 창에서 품목을 고릅니다.<br>
+      카드는 품목이 있으면 늘 보입니다(지금은 개별 품목이 있을 때만).
+    </div>
+  </div>
+
+  <!-- 6. 발주서 -->
+  <h2>6. 발주서 배송명단 시트 (매입처 가상섬유 발주서 예시)</h2>
+  <p class="desc">품목마다: 명단이 있으면 명단 줄마다 1행 → 없으면 지점 · 샘플은 기본 배송지 1행, 개별은 빈 1행(수기). 상담일지 출력 둘째 시트도 같은 규칙입니다.</p>
+  <div class="panel">
+    <table>
+      <thead><tr><th>NO.</th><th>발송인</th><th>발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th class="r">수량</th><th>배송메모</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>하나은행 남서울지점</td><td>031-922-4582</td><td>하나은행 강남지점 이정호 부장님</td><td>서울 강남구 테헤란로 1 1층</td><td>010-5555-1212</td><td>B 타월세트</td><td class="r">20</td><td>보내는분 하나은행 남서울지점</td></tr>
+        <tr><td>2</td><td>하나은행 남서울지점</td><td>031-922-4582</td><td>하나은행 본점 총무부 최은영 님</td><td>서울 중구 을지로 35</td><td>010-2222-3333</td><td>B 타월세트</td><td class="r">10</td><td>오전 배송</td></tr>
+        <tr><td>3</td><td>하나은행 남서울지점</td><td>031-922-4582</td><td>하나은행 역삼지점 박지훈 대리님</td><td>서울 강남구 역삼로 5 (기본 배송지)</td><td>010-7777-8888</td><td>C 수건 5P</td><td class="r">20</td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px;">이 상담은 보내는분 명의 = 하나은행 남서울지점이라 발송인이 모두 그 이름입니다(명의가 비어 있으면 다올커머스). 발송인 연락처는 회사 대표번호 그대로. 첫 행 배송메모의 '보내는분' 표기는 지금처럼 남깁니다.<br>
+      A · D(가상식품)는 가상식품 발주서에 들어갑니다 — A 빨강 98행 + A 파랑 40행(제품명에 옵션 표기), D는 명단이 없어 빈 1행 + 화면 안내 "D 견과세트 배송명단 없음".</div>
+  </div>
+
+  <!-- 7. 보내는분 명의 -->
+  <h2>7. 보내는분 명의 → 발주서 발송인 (추가 요청)</h2>
+  <p class="desc">지금은 명의를 넣어도 발주서 발송인은 늘 다올커머스이고 배송메모에만 적힙니다. 바꾸면 발송인 = 명단 줄의 발송인 → 보내는분 명의 → 다올커머스 순서로 정합니다.</p>
+  <div class="panel">
+    <div class="sec">주문서 — 발송 정보 <small>새 칸: 보내는분 명의 (지금은 상담일지에만 있음)</small></div>
+    <table style="width:auto;">
+      <tbody>
+        <tr><td class="mini" style="width:110px;">보내는분 명의</td><td style="width:320px;"><div class="cell">하나은행 남서울지점</div></td>
+            <td class="mini">상담에서 전환하면 상담 값이 그대로 들어오고, 직접 넣는 주문도 적을 수 있습니다. 비우면 다올커머스.</td></tr>
+      </tbody>
+    </table>
+    <table style="margin-top:14px;">
+      <thead><tr><th>발주서 양식</th><th>지금</th><th>바뀐 뒤</th></tr></thead>
+      <tbody>
+        <tr><td>기본 발주서 (배송명단 시트)</td><td>발송인 늘 다올커머스, 명의는 첫 행 배송메모에만</td><td><b>발송인 = 명단 줄 발송인 → 명의 → 다올커머스</b>, 배송메모 표기는 유지</td></tr>
+        <tr><td>업체 양식 (명단형 등)</td><td>보내는분 칸 = 명의, 비면 빈칸 + 경고</td><td>같음 + 명단 줄 발송인이 있으면 그 값</td></tr>
+        <tr><td>대경사과 송장등록</td><td>보내는사람 = 주문처 + 담당자</td><td>명의가 있으면 명의, 없으면 지금처럼 주문처 + 담당자</td></tr>
+        <tr><td>상담일지 출력 둘째 시트</td><td>발송인 다올커머스</td><td>기본 발주서와 같은 규칙</td></tr>
+      </tbody>
+    </table>
+    <div class="mini" style="margin-top:8px;">발송인 연락처는 어느 경우든 회사 대표번호(031-922-4582) — 택배사 연락은 우리가 받습니다.</div>
+  </div>
+
+  <div class="note">
+    <b>바뀌는 규칙</b><br>
+    - 명단은 <b>품목 줄 자체</b>에 붙습니다(2026-12-08 수정 — 같은 상품을 옵션별로 두 줄 적는 경우가 있어 이름 기준 연결 대신 줄 기준). 같은 상품 · 같은 배송종류가 여러 줄이어도 줄마다 따로 명단을 붙입니다. 주문 전환 · 발주서까지 같은 줄을 따라갑니다.<br>
+    - 배송명단 시트의 제품명에 옵션을 붙여 적습니다(예: A상품 (빨강)) — 매입처가 받는 사람별로 어떤 옵션인지 알 수 있게.<br>
+    - 지점 · 샘플 품목도 명단이 있으면 기본 배송지 대신 명단 주소로 나갑니다. 판매가 · 매입배송비 계산은 배송종류 그대로입니다.<br>
+    - 상담에서 주문으로 전환하면 그 주문에 들어간 품목의 명단만 따라갑니다(나눠 전환 그대로). 상담 복사 때 명단은 복사하지 않습니다(지금과 같음).<br>
+    - 주문서(신규 · 수정 · 상세)도 같은 칸 · 같은 창입니다. 업체 자체 양식 중 명단형은 같은 명단으로 채워지고, 대경사과 송장등록 양식은 지금처럼 수기입니다.<br><br>
+    <b>DB 변경 1건(712 예정)</b>: 상담 · 주문 품목 줄에 줄 고유 번호, 명단 줄에 그 번호 · 발송인 칸, 품목별 원본 파일 기록, 주문서 보내는분 명의 칸. 기존 명단은 그대로 읽힙니다(지금 상담 단위 명단 = 제품명으로 연결된 줄).<br><br>
+    <b>정해진 것</b>: 명단의 발송인 칸 값이 있으면 그 줄은 그 발송인으로 — 7번 규칙과 같음.
+  </div>
+
+</div>
+</body>
+</html>

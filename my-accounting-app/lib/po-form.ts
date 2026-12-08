@@ -11,7 +11,7 @@
 
 import { SHIP_KINDS, hasShip, type ShipInput } from './ship-address'
 import { shipBoxes } from './ship-boxes'
-import { rosterAddr, type RosterRowInput } from './delivery-roster'
+import { ROSTER_PO_HEADERS, rosterAddr, rosterSender, type RosterRowInput } from './delivery-roster'
 
 export const COMPANY_NAME = '다올커머스'
 export const COMPANY_PHONE = '070-7007-4582'   // 직원 연락처 미등록 시 대체
@@ -46,6 +46,7 @@ export interface PoExcelData {
   delivery_note: string | null     // 배송명단 배송메모 프리필
   ship?: ShipInput | null          // 주문 배송지 (513) — 지점·샘플 품목 행에 자동 채움
   items: {
+    line_key?: string | null        // 품목 줄 번호 (712) — 배송명단이 이 줄에 붙는다
     item_code: string | null; item_name: string | null; order_kind: string | null
     quantity: number; purchase_price: number; purchase_shipping: number
     purchase_total: number; memo: string | null
@@ -63,6 +64,8 @@ export interface PoExcelData {
   sale_basis?: boolean
   // 개별 배송 명단 행 (707) — 이 주문에 연결된 수령인 행. 개별 품목 행을 수령인별로 펼친다
   roster_rows?: RosterRowInput[] | null
+  // 보내는분 명의 (712) — 배송명단 발송인. 비면 다올커머스. 명단 줄에 발송인이 적혀 있으면 그 줄은 그 값
+  sender_name?: string | null
 }
 
 // ── 시트1 '발주서' ────────────────────────────────────
@@ -236,7 +239,7 @@ export function normalizeShipRequest(raw: string | null | undefined, orderDate?:
 
 // ── 시트2 '배송명단' ──────────────────────────────────
 
-export const ROSTER_HEADERS = ['NO.', '발송인', '발송인 연락처', '수령인', '주소', '연락처', '제품명', '수량', '배송메모'] as const
+export const ROSTER_HEADERS = ROSTER_PO_HEADERS   // 배송명단 양식(올리는 명단)과 같은 머리줄 — lib/delivery-roster.ts
 
 // 상품 행별 1행 (택배비 행 제외).
 // 배송지(513)가 있는 주문: 지점·샘플 품목 행 = 주문 배송지, 개별 품목 행 = 명단(707) 또는 비움(수령인별 수기).
@@ -253,43 +256,58 @@ export function shipForItem(po: PoExcelData, orderKind: string | null | undefine
   }
 }
 
-// 개별 품목 행에 붙는 명단 행 — 연결 품목(product_id 우선, 없으면 상품명·품번)으로 고른다
+// 품목 행에 붙는 명단 행 (712) — 품목 줄 번호(line_key)가 같은 줄. 지점 · 샘플 품목도 명단이 있으면 기본 배송지 대신 명단 주소.
+// 옛 명단(줄 번호 없음, 707)은 개별 품목에만 상품명 · 품번으로 붙인다(그 줄 번호가 이 발주서의 다른 품목에 붙어 있지 않을 때).
 const normKey = (v: unknown) => String(v ?? '').replace(/\s+/g, '').toLowerCase()
 export function rosterRowsForItem(po: PoExcelData, it: PoExcelData['items'][number]): RosterRowInput[] {
   const rows = po.roster_rows ?? []
-  if (!rows.length || SHIP_KINDS.has(it.order_kind ?? '지점')) return []
+  if (!rows.length) return []
+  if (it.line_key) {
+    const byLine = rows.filter(r => r.line_key === it.line_key)
+    if (byLine.length) return byLine
+  }
+  if (SHIP_KINDS.has(it.order_kind ?? '지점')) return []
   const name = normKey(it.item_name), code = normKey(it.item_code)
-  return rows.filter(r => r.item_name && (normKey(r.item_name) === name || (code && normKey(r.item_code) === code)))
+  return rows.filter(r => !r.line_key && r.item_name && (normKey(r.item_name) === name || (code && normKey(r.item_code) === code)))
 }
 
 // 배송명단 대상 = 실제로 보내는 상품만 — 비용 품목 · 부가상품 제외 (2026-11-05 사용자 확정).
 // 품목 표(시트1)에는 그대로 남아 금액 · 수량은 빠지지 않는다.
 export const rosterItems = (po: PoExcelData) => po.items.filter(it => it.role !== 'fee' && it.role !== 'addon')
 
-// 배송명단 행 — 지점·샘플 품목 = 1행(주문 배송지), 개별 품목 = 연결된 명단 행마다 1행(707).
-// 명단이 없는 개별 품목은 기존대로 1행(수령인별 수기). 배송메모: 명단 행 메모 → 없으면 첫 행에 발주 배송메모.
+// 배송명단 제품명 — 같은 상품이 이 발주서에 두 줄 이상이면 비고(옵션)를 붙인다 (예: A상품 (빨강)) — 매입처가 받는 사람별 옵션을 알게
+export function rosterItemLabel(po: PoExcelData, it: PoExcelData['items'][number]): string {
+  const name = it.item_name ?? ''
+  const same = rosterItems(po).filter(x => normKey(x.item_name) === normKey(name)).length
+  return same > 1 && it.memo?.trim() ? `${name} (${it.memo.trim()})` : name
+}
+
+// 배송명단 행 — 품목마다: 명단이 있으면 명단 줄마다 1행 → 없으면 지점 · 샘플 = 주문 배송지 1행, 개별 = 빈 1행(수령인별 수기).
+// 발송인: 명단 줄의 발송인 → 보내는분 명의 → 다올커머스 (712, 2026-12-08 사용자 결정). 발송인 연락처는 회사 대표번호.
+// 배송메모: 명단 행 메모 → 없으면 첫 행에 발주 배송메모.
 export function poRosterRows(po: PoExcelData): (string | number)[][] {
   const out: (string | number)[][] = []
   let noteUsed = false
   const firstNote = () => { if (noteUsed) return ''; noteUsed = true; return po.delivery_note ?? '' }
   for (const it of rosterItems(po)) {
+    const label = rosterItemLabel(po, it)
     const fromRoster = rosterRowsForItem(po, it)
     if (fromRoster.length) {
       for (const r of fromRoster) {
-        out.push([out.length + 1, COMPANY_NAME, COMPANY_TEL, r.recipient_name ?? '', rosterAddr(r), r.phone ?? '',
-          it.item_name ?? '', r.quantity ?? 0, r.memo ?? firstNote()])
+        out.push([out.length + 1, rosterSender(r, po.sender_name, COMPANY_NAME), COMPANY_TEL, r.recipient_name ?? '', rosterAddr(r), r.phone ?? '',
+          label, r.quantity ?? 0, r.memo ?? firstNote()])
       }
       continue
     }
     const sh = shipForItem(po, it.order_kind)
     out.push([
       out.length + 1,
-      COMPANY_NAME,
+      rosterSender(null, po.sender_name, COMPANY_NAME),
       COMPANY_TEL,
       sh ? sh.name : po.customer_manager ?? '',
       sh ? sh.addr : '',                    // 배송지 없으면 주소 수기 · 우편번호는 넣지 않는다
       sh ? sh.phone : po.customer_phone ?? '',
-      it.item_name ?? '',
+      label,
       it.quantity ?? 0,
       firstNote(),
     ])
