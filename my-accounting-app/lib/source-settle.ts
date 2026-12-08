@@ -56,7 +56,7 @@ export async function addInvoiceSettled(admin: SupabaseClient, alloc: Map<string
 }
 
 // 원본 한 건 중 남는 금액만 이전 처리분으로 표시 (1313, 2026-12-04 — 매칭 대기 "금액 큼" 확정에서 "신규 ERP 이전 주문분"). 계산서(1316)도 같은 함수
-export async function settlePartial(admin: SupabaseClient, item: Omit<SettleItem, 'source_type'> & { source_type: 'bank' | 'card' | 'invoice'; record_id: string }, reason: { code: string; text: string }, memo: string, editor: Editor): Promise<{ error: string } | { ok: true }> {
+export async function settlePartial(admin: SupabaseClient, item: Omit<SettleItem, 'source_type'> & { source_type: 'bank' | 'card' | 'invoice'; record_id: string | null }, reason: { code: string; text: string }, memo: string, editor: Editor): Promise<{ error: string } | { ok: true }> {
   if (!(item.amount > 0)) return { error: '이전 처리분으로 표시할 남는 금액이 없습니다.' }
   const { error } = await admin.from('payment_source_settlements').insert({
     source_type: item.source_type, source_id: item.source_id, amount: Math.round(item.amount), partial: true, record_id: item.record_id,

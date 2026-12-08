@@ -65,6 +65,39 @@ export async function markInvoiceExcess(admin: SupabaseClient, recordId: string,
   return { ok: true, amount: left }
 }
 
+// ①-2 markInvoiceRemainder — 계산서 연결 창에서 바로 표시 (2026-12-08 사용자 승인). 결제 기록의 승인번호와 무관하다:
+//     승인번호를 적지 않은 기록 · 계산서를 여러 장으로 나눠 발행한 경우(국민은행 연희동지점 — 주문 2건 + 11월 이전 주문을 계산서 2장으로)에 쓴다.
+//     주문에 연결하고 남는 금액 전부를 표시한다. expect = 화면이 본 남는 금액 — 그 사이 다른 연결이 생겨 달라졌으면 거부한다.
+export async function markInvoiceRemainder(admin: SupabaseClient, invoiceId: string, expect: number, rawReason: unknown, rawMemo: unknown, editor: Editor):
+  Promise<{ error: string } | { ok: true; amount: number }> {
+  const reason = resolveReason('settle', rawReason)
+  if ('error' in reason) return reason
+  const note = String(rawMemo ?? '').trim()
+  if (note.length < 2) return { error: '메모에 어느 주문분인지 적어 주세요.' }
+  const { data: inv } = await admin.from('tax_invoices').select('id, total_amount, issue_date, approval_number, direction, vendor_id').eq('id', invoiceId).maybeSingle()
+  if (!inv || inv.direction !== 'sales' || !(Number(inv.total_amount ?? 0) > 0)) return { error: '매출 계산서를 찾을 수 없습니다.' }
+  const { data: links } = await admin.from('erp_order_invoices').select('order_id, amount').eq('tax_invoice_id', invoiceId)
+  if (!(links ?? []).length) return { error: '먼저 계산서를 주문에 연결하세요.' }
+  if ((await loadInvoiceSettled(admin, [invoiceId])).get(invoiceId)) return { error: '이 계산서는 이미 이전 주문분이 표시돼 있습니다 — 입금대장 › 이전 처리분 보기에서 확인하세요.' }
+  const total = Number(inv.total_amount ?? 0)
+  const used = (links ?? []).reduce((s, l) => s + Number(l.amount ?? 0), 0)
+  const left = total - used
+  if (left <= 0) return { error: '계산서에 남는 금액이 없습니다.' }
+  if (Math.round(expect) !== left) return { error: `계산서에 남는 금액이 ${won(left)}원으로 바뀌었습니다(화면은 ${won(Math.round(expect) || 0)}원). 화면을 새로 고쳐 다시 확인하세요.` }
+  const nos: string[] = []
+  for (const ch of chunk(Array.from(new Set((links ?? []).map(l => l.order_id as string))), 150)) {
+    const { data } = await admin.from('erp_orders').select('order_no').in('id', ch)
+    nos.push(...(data ?? []).map(o => String(o.order_no ?? '')).filter(Boolean))
+  }
+  const appr = invoiceApprovalDigits(inv.approval_number as string | null)
+  const r = await settlePartial(admin, {
+    source_type: 'invoice', source_id: invoiceId, amount: left, tx_date: String(inv.issue_date).slice(0, 10),
+    label: `계산서 ${appr.length === 24 ? `승인 ${invoiceApprovalFmt(appr)}` : String(inv.issue_date).slice(0, 10)} · 합계 ${won(total)}`, vendor_id: (inv.vendor_id as string | null) ?? null, record_id: null,
+  }, reason, `${note} · 나머지 ${won(used)}원 → ${nos.join(', ')}`, editor)
+  if ('error' in r) return r
+  return { ok: true, amount: left }
+}
+
 export async function confirmViaInvoice(admin: SupabaseClient, recordId: string, txId: string, invoiceId: string, editor: Editor):
   Promise<{ error: string } | { ok: true; warning?: string | null }> {
   const { data: rec } = await admin.from('order_payment_records').select('id, method, pay_date, approval_number, confirmed_at, vendor_id').eq('id', recordId).maybeSingle()

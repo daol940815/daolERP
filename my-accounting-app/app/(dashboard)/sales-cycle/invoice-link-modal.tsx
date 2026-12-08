@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/payments/ReasonPicker'
 import { BillingAskDialog, saveInvoiceLinks, type BillingAsk, type InvoiceLink } from './billing-ask'
 
 import { btnCls } from '@/components/ui/kit'
@@ -139,6 +140,11 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
   const [ask, setAsk] = useState<{ ask: BillingAsk; links: InvoiceLink[]; amount: number } | null>(null)
   const [showOtherInv, setShowOtherInv] = useState(false)   // 구분이 다른 계산서 펼치기
   const [showOtherOrd, setShowOtherOrd] = useState(false)   // 구분이 다른 주문 펼치기
+  // 연결하고 남는 계산서 금액을 이전 주문분으로 표시 (2026-12-08 — 11월 이전 주문과 합쳐 발행한 계산서)
+  const [priorOn, setPriorOn] = useState(false)
+  const [priorReason, setPriorReason] = useState<ReasonValue | null>(null)
+  const [priorMemo, setPriorMemo] = useState('')
+  const priorPending = useRef<{ items: { invoice_id: string; amount: number }[]; reason: ReasonValue | null; memo: string } | null>(null)
   const [recOnly, setRecOnly] = useState(true)   // 기록이 있는 주문은 기록 미연결 금액만큼만 연결 (2026-12-08)
 
   const load = () => {
@@ -250,6 +256,9 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       links, linked,
       leftOrder: os.reduce((s, o) => s + o.remaining, 0) - linked,
       capped: os.some(o => linkable(o) < o.remaining),
+      // 계산서마다 남는 금액(이번에 연결되는 계산서만) — 이전 주문분 표시 대상
+      leftByInvoice: vs.map(v => ({ invoice_id: v.id, issue_date: v.issue_date, amount: v.remaining - links.filter(l => l.taxInvoiceId === v.id).reduce((s, l) => s + l.amount, 0), any: links.some(l => l.taxInvoiceId === v.id), partial: v.remaining !== v.total_amount }))
+        .filter(x => x.any && x.amount > 0),
       leftInvoice: vs.reduce((s, v) => s + v.remaining, 0) - linked,
     }
   }, [orders, invoices, selOrders, selInvoices, recordAmount, recOnly])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -262,8 +271,16 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
     const r = await saveInvoiceLinks(links, setBillingTo ? { vendorId, billingVendorId: setBillingTo } : undefined)
     setApplying(false)
     setAsk(null)
+    const prior = priorPending.current; priorPending.current = null
     if (!r.ok) { setError(r.message); return }
-    setNotice(r.message)
+    let msg = r.message
+    if (prior?.items.length) {
+      const pr = await fetch('/api/sales-cycle/invoice-remainder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prior) })
+      const pj = await pr.json().catch(() => ({}))
+      if (pr.ok) { msg += ` · 계산서 ${pj.count}장의 남는 금액 ${won(pj.amount ?? 0)}을 이전 주문분으로 표시했습니다.${(pj.errors ?? []).length ? ` (일부 실패: ${pj.errors[0]})` : ''}`; setPriorOn(false); setPriorMemo(''); setPriorReason(null) }
+      else setError(`연결은 저장됐지만 이전 주문분 표시는 실패했습니다: ${pj.error ?? '오류'}`)
+    }
+    setNotice(msg)
     onApplied()
     load() // 모달을 닫지 않고 다음 연결을 이어서 할 수 있게 갱신
   }
@@ -310,6 +327,9 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
   const applyManual = () => {
     if (!manualPlan || !manualPlan.valid || !manualPlan.links) return
     const links = manualPlan.links.map(({ orderId, taxInvoiceId, amount, issueDate }) => ({ orderId, taxInvoiceId, amount, issueDate }))
+    const priorItems = priorOn ? (manualPlan.leftByInvoice ?? []).map(x => ({ invoice_id: x.invoice_id, amount: x.amount })) : []
+    if (priorItems.length && !(reasonReady(priorReason) && priorMemo.trim().length >= 2)) { setError('이전 주문분 표시의 사유를 고르고 메모(어느 주문분인지)를 적어 주세요.'); return }
+    priorPending.current = priorItems.length ? { items: priorItems, reason: priorReason, memo: priorMemo.trim() } : null
     // 다른 거래처 명의 계산서가 섞여 있으면 묻는 창을 띄운다 — 청구처로 지정하면 다음부터 추천에 뜬다
     const foreign = invoices.filter(v => v.foreign && links.some(l => l.taxInvoiceId === v.id))
     if (foreign.length) {
@@ -329,7 +349,7 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
       })
       return
     }
-    postLinks(links, `${links.length}건 연결(${won(manualPlan.linked ?? 0)})을 확정합니다.`)
+    postLinks(links, `${links.length}건 연결(${won(manualPlan.linked ?? 0)})을 확정합니다.${priorItems.length ? `\n계산서에 남는 ${won(priorItems.reduce((x, i) => x + i.amount, 0))}은 이전 주문분으로 표시합니다(다른 주문의 연결 후보에서 빠짐).` : ''}`)
   }
 
   const filteredOrders = orders.filter(o =>
@@ -599,6 +619,22 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
                     {(manualPlan.links ?? []).map((l, i) => <p key={i}>{l.label} · {won(l.amount)}</p>)}
                     {(manualPlan.leftOrder ?? 0) > 0 && <p className="mt-1 text-amber-700">주문 잔여 {won(manualPlan.leftOrder!)} — {manualPlan.capped ? '결제 기록에 남긴 금액만큼만 연결했습니다.' : '부분 발행으로 남습니다.'}</p>}
                     {(manualPlan.leftInvoice ?? 0) > 0 && <p className="mt-1 text-amber-700">계산서 잔여 {won(manualPlan.leftInvoice!)} — 다른 주문에 추가 배분할 수 있습니다.</p>}
+                    {(manualPlan.leftByInvoice ?? []).length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-slate-300">
+                        <label className="flex items-start gap-2 cursor-pointer text-slate-900">
+                          <input type="checkbox" className="mt-0.5" checked={priorOn} onChange={e => setPriorOn(e.target.checked)} />
+                          <span><b>남는 금액을 이전 주문분으로 표시</b> <span className="text-slate-600">— 신규 ERP에 없는 이전 주문과 합쳐 발행한 계산서일 때. 표시한 금액은 다른 주문의 연결 후보에서 빠집니다(입금대장 › 이전 처리분 보기에서 풀 수 있음).</span></span>
+                        </label>
+                        {priorOn && (
+                          <div className="mt-2 ml-5 space-y-2">
+                            {(manualPlan.leftByInvoice ?? []).map(x => <p key={x.invoice_id} className="text-slate-800">계산서 {x.issue_date.slice(0, 10)} · 이전 주문분 <b>{won(x.amount)}</b></p>)}
+                            <ReasonPicker kind="settle" value={priorReason} onChange={setPriorReason} label="이전 처리분 사유" />
+                            <input value={priorMemo} onChange={e => setPriorMemo(e.target.value)} placeholder="메모 — 어느 주문분인지 (예: 기존 ERP 10월 주문 합산 발행)"
+                              className="w-full border border-slate-400 rounded-lg px-2.5 py-1.5 text-sm bg-white" />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
