@@ -163,3 +163,5 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - 동료 휴가: `/api/me/schedule` 에 새 종류 `peer_leave`(승인분 · 본인 제외 · 이름 + '휴가', 종류 · 일수 · 사유 · 링크 없음, 아르바이트에게는 안 실음) — 사용자 결정(b). 칩 '동료 휴가' 기본 켜짐.
 - '내 일정만' 칩은 켜 둔 상태를 기억(CalendarView localStorage `daol:cal-mine-only:<api>`, 사용자 결정).
 - 2026-12-07 (사용자 결정): 프로젝트 일정 탭도 다른 직원 휴가는 **승인분만**(승인 대기는 본인 것만) — 내 일정과 같은 기준. `/api/me/projects/[id]/schedule` 조회 조건.
+
+- 2026-12-08 (프로젝트 내역 트랙): 프로젝트 일정 탭 캘린더는 회사 전체가 아니라 이 프로젝트 일정 + 관련 인원(담당 · 참여 · 만든 사람)의 휴가 · 일정만. 세부 docs/project-track.md.

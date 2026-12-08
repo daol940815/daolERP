@@ -10,8 +10,10 @@ import { viewerOf } from '@/lib/projects-server'
 export const dynamic = 'force-dynamic'
 
 // 프로젝트 일정 (1601 — docs/project-track.md) — 직접 등록 일정(schedule_events, 1500) 중 이 프로젝트에 붙은 것
-// GET ?month=YYYY-MM — 캘린더 부품(components/schedule/CalendarView)과 같은 모양: 공휴일 + 회사 일정(휴가 · 아르바이트 기간 · 규칙 · 직접 등록 일정)
-//                      이 프로젝트 일정은 project=true. 회계 관련(대출 · 세무 · 급여 · 회계 전용 규칙 · 금액) · 생일은 싣지 않는다(2026-12-04 사용자 요청)
+// GET ?month=YYYY-MM — 캘린더 부품(components/schedule/CalendarView)과 같은 모양: 공휴일 + 이 프로젝트 일정(project=true) + 관련 인원의 일정
+//                      2026-12-08 사용자 요청 "관련 인원의 일정과 이 프로젝트 일정만": 관련 인원 = 담당 · 참여 인원 · 만든 사람.
+//                      관련 인원의 휴가(다른 사람은 승인분만) · 아르바이트 근무기간 · 그 사람 규칙 일정 · 그 사람이 등록했거나 관련 인원인 직접 등록 일정.
+//                      관련 인원이 없는 회사 전체 일정(규칙 · 직접 등록)은 싣지 않는다. 회계 관련(대출 · 세무 · 급여 · 회계 전용 규칙 · 금액) · 생일도 싣지 않는다
 // GET ?list=1        — 일정표: 이 프로젝트 일정 전부(취소 포함, 날짜순)
 // 보이는 범위 · 수정 권한은 일정 규칙 그대로(canSeeEvent · canEditEvent). 등록 = 프로젝트 참여자 · 마스터.
 
@@ -50,8 +52,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!/^\d{4}-\d{2}$/.test(month)) return NextResponse.json({ error: 'month 형식은 YYYY-MM' }, { status: 400 })
   const [mStart, mEnd] = monthRange(month)
   const partViewer = sv.parttime   // 아르바이트는 본인 관련만(2026-11-30 결정) — 회사 일정을 넓혀 주지 않는다
+  // 관련 인원 (2026-12-08) — 담당 · 참여 인원 · 만든 사람
+  const related = new Set([p.owner_id, p.created_by, ...(mem ?? []).map(m => m.employee_id)].filter((x): x is string => !!x))
+  const relatedIds = Array.from(related)
+  const NONE = '00000000-0000-0000-0000-000000000000'
 
-  // 회사 일정 함께 보기 (2026-12-04 사용자 요청): 휴가 · 아르바이트 근무기간 · 규칙 일정 · 직접 등록 일정 전부.
+  // 관련 인원 일정 (2026-12-08 — 2026-12-04 '회사 일정 함께'를 좁힘): 휴가 · 아르바이트 근무기간 · 규칙 일정은 관련 인원 것만.
   // 회계 관련은 뺀다 — 대출 상환 · 세무 · 급여 규칙 · 회계 전용(finance_only) 규칙, 금액은 싣지 않는다. 생일도 싣지 않는다.
   const [{ data: hols }, leavesRes, ptRes, rulesRes, evRes] = await Promise.all([
     admin.from('attendance_holidays').select('holiday_date, name').gte('holiday_date', mStart).lte('holiday_date', mEnd),
@@ -60,17 +66,20 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       const myId = me.employeeId ?? '00000000-0000-0000-0000-000000000000'
       let q = admin.from('attendance_leaves').select('id, employee_id, leave_type, start_date, end_date, status')
         .or(`status.eq.approved,and(status.eq.requested,employee_id.eq.${myId})`).lte('start_date', mEnd).gte('end_date', mStart)
+        .in('employee_id', relatedIds.length ? relatedIds : [NONE])
       if (partViewer) q = q.eq('employee_id', myId)
       return q
     })(),
     partViewer
       ? Promise.resolve({ data: [] as PartTimeRow[], error: null })
-      : admin.from('employees').select('id, name, work_start, work_end').eq('employment_type', 'parttime').eq('is_active', true),
+      : admin.from('employees').select('id, name, work_start, work_end').eq('employment_type', 'parttime').eq('is_active', true)
+          .in('id', relatedIds.length ? relatedIds : [NONE]),
     partViewer
       ? Promise.resolve({ data: [] as RuleRow[], error: null })
       : admin.from('schedule_rules')
           .select('id, title, category, repeat_kind, repeat_day, repeat_month, on_date, end_date, holiday_shift, amount, employee_id, finance_only, active, memo')
-          .eq('active', true).eq('finance_only', false).not('category', 'in', '(payroll,tax)'),
+          .eq('active', true).eq('finance_only', false).not('category', 'in', '(payroll,tax)')
+          .in('employee_id', relatedIds.length ? relatedIds : [NONE]),
     loadEvents(admin, sv, { from: mStart, to: mEnd, includeCancelled: true }),
   ])
   const holidays: HolidayMap = {}
@@ -105,7 +114,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!rulesRes.error) events.push(...expandRules(ruleRows, month, holidays, nameById).map(e => ({ ...e, amount: null })))
 
   const projectIds = new Set(eventIds)
-  events.push(...eventsAsSchedule(evRes.events).map(e => ({ ...e, project: !!e.eventId && projectIds.has(e.eventId) })))
+  // 직접 등록 일정: 이 프로젝트 일정 + 관련 인원이 등록했거나 관련 인원으로 들어간 일정(보이는 범위는 일정 규칙 그대로)
+  const relEvents = evRes.events.filter(e => projectIds.has(e.id)
+    || (!!e.created_by && related.has(e.created_by)) || e.attendees.some(a => related.has(a.id)))
+  events.push(...eventsAsSchedule(relEvents).map(e => ({ ...e, project: !!e.eventId && projectIds.has(e.eventId) })))
 
   return NextResponse.json({
     month, today: kstToday(), holidays, events, showMoney: false,
