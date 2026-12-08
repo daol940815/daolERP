@@ -39,6 +39,13 @@ export async function GET(req: NextRequest) {
     const { data } = await admin.from('erp_products').select('id, item_code, item_name, purchase_vendor_name').in('id', ch)
     for (const p of data ?? []) products.set(p.id as string, { item_code: p.item_code as string | null, item_name: p.item_name as string, purchase_vendor_name: p.purchase_vendor_name as string | null })
   }
+  // 입고분을 산 매입처 (입고 행의 매입처 — 품목 관리 매입처와 다를 수 있다, 2026-12-08)
+  const lotVendor = new Map<string, string>()
+  const lotItemIds = lots.data.map(l => l.lot_item_id).filter(Boolean) as string[]
+  for (const ch of chunk(lotItemIds, 150)) {
+    const { data } = await admin.from('erp_order_items').select('id, purchase_vendor_name').in('id', ch)
+    for (const it of data ?? []) if (it.purchase_vendor_name) lotVendor.set(it.id as string, it.purchase_vendor_name as string)
+  }
   // 최근 실사 (그날까지)
   const takes = new Map<string, { take_date: string; counted_qty: number; computed_qty: number }>()
   const tk = await fetchAllRows<{ id: string; take_date: string; product_id: string; counted_qty: number; computed_qty: number }>((f, t) =>
@@ -64,7 +71,8 @@ export async function GET(req: NextRequest) {
     in_qty: number; out_qty: number; adj_qty: number; stock: number; value: number; avg_cost: number
     oldest_date: string | null; oldest_days: number | null
     last_take: { take_date: string; counted_qty: number; computed_qty: number } | null
-    lots: { key: string; order_id: string | null; order_no: string | null; line_no: number | null; date: string; quantity: number; unit_cost: number; remaining: number; adjust: boolean }[]
+    lots: { key: string; order_id: string | null; order_no: string | null; line_no: number | null; date: string; quantity: number; unit_cost: number; remaining: number; adjust: boolean; vendor: string | null }[]
+    vendors: string[]   // 실제로 산 매입처(입고분 기준)
   }
   const rows = new Map<string, Row>()
   let monthIn = 0, monthInCount = 0
@@ -75,7 +83,7 @@ export async function GET(req: NextRequest) {
     if (!r) {
       r = { product_id: l.product_id, item_code: p?.item_code ?? null, item_name: p?.item_name ?? '(품목 없음)', purchase_vendor_name: p?.purchase_vendor_name ?? null,
         in_qty: 0, out_qty: 0, adj_qty: 0, stock: 0, value: 0, avg_cost: 0, oldest_date: null, oldest_days: null,
-        last_take: takes.get(l.product_id) ?? null, lots: [] }
+        last_take: takes.get(l.product_id) ?? null, lots: [], vendors: [] }
       rows.set(l.product_id, r)
     }
     const key = (l.lot_item_id ?? l.lot_adjust_id) as string
@@ -86,7 +94,9 @@ export async function GET(req: NextRequest) {
     for (const m of lm) { if (m.out_item_id) r.out_qty += m.quantity; else r.adj_qty -= m.quantity }
     r.value += remaining * l.unit_cost
     if (remaining > 0 && (!r.oldest_date || l.lot_date < r.oldest_date)) r.oldest_date = l.lot_date
-    r.lots.push({ key, order_id: l.order_id, order_no: l.order_no, line_no: l.line_no, date: l.lot_date, quantity: l.quantity, unit_cost: l.unit_cost, remaining, adjust: !l.lot_item_id })
+    r.lots.push({ key, order_id: l.order_id, order_no: l.order_no, line_no: l.line_no, date: l.lot_date, quantity: l.quantity, unit_cost: l.unit_cost, remaining, adjust: !l.lot_item_id, vendor: l.lot_item_id ? lotVendor.get(l.lot_item_id) ?? null : null })
+    const lv = l.lot_item_id ? lotVendor.get(l.lot_item_id) : undefined
+    if (lv && !r.vendors.includes(lv)) r.vendors.push(lv)
     if (l.lot_item_id && l.lot_date >= monthStart) { monthIn += Math.round(l.quantity * l.unit_cost); monthInCount++ }
   }
   let monthOut = 0

@@ -3,8 +3,10 @@
 // 선매입 발주 창 (재고 관리 트랙, 2026-12-07 시안 ② — docs/mockups/재고관리_선매입발주_시안.html)
 // 미리 사 두는 상품을 발주한다. 매출처 · 담당자 · 판매가 칸이 없다. 저장 = 선매입 문서(S…) → 문서 상세의 발주 칸에서 발주서 작성 · 발송.
 // 새 문서 · 수정(발주서 만들기 전) 공용.
+// 매입처(2026-12-08 사용자 결정): 매입처 관리 목록에서만 검색 · 선택(손 입력 없음). 품목 관리 매입처와 달라도 된다(B 재고 부족 → C에서 매입).
+//   매입가 기본값 = 그 매입처에서 그 품목을 마지막으로 산 단가 → 없으면 품목 관리 매입가 + "매입가 확인" 안내. 매입처를 바꾸면 기본값을 다시 넣는다.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button, Field, Input, fieldCls } from '@/components/ui/kit'
 import { Combo, NumInput, cartonShipping, fmtPurchasePrice, purchaseAmount, toInt, toPurchasePrice, won, type Product } from '../form-shared'
@@ -15,7 +17,11 @@ export interface StockDocRow {
   product_id: string | null; item_code: string; item_name: string; purchase_vendor_name: string
   quantity: number; purchase_price: number; purchase_discount: number; purchase_shipping: number; memo: string
   carton_unit: number; carton_shipping_fee: number; loose_shipping_fee: number
+  master_vendor?: string; master_price?: number   // 품목 관리 매입처 · 매입가 (매입가 기본값 · 안내용, 화면 전용)
+  price_note?: string | null; price_warn?: boolean
 }
+interface VendorOpt { vendor_id: string; name: string; alias_name: string; alias_names: string[] }
+type LastPrices = Record<string, { price: number; date: string }>
 export interface StockDocDraft { order_date: string; memo: string; ship: ShipInput; items: StockDocRow[] }
 
 const EMPTY_SHIP: ShipInput = { ship_name: null, ship_phone: null, ship_zip: null, ship_addr1: null, ship_addr2: null }
@@ -41,6 +47,39 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
   const [rows, setRows] = useState<StockDocRow[]>(initial?.items?.length ? initial.items : [emptyRow()])
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [vendors, setVendors] = useState<VendorOpt[]>([])
+  const [vendorId, setVendorIdState] = useState<string | null>(null)
+  const vendorRef = useRef<string | null>(null)
+  const setVendorId = (v: string | null) => { vendorRef.current = v; setVendorIdState(v) }
+  const lastRef = useRef<Record<string, LastPrices>>({})   // 품목 id → 매입처별 마지막 매입가
+
+  useEffect(() => {
+    fetch('/api/stock/purchase-vendors').then(r => r.ok ? r.json() : null)
+      .then(j => {
+        const list = (j?.vendors ?? []) as VendorOpt[]
+        setVendors(list)
+        // 수정: 저장된 줄의 매입처 이름(별칭)으로 매입처를 찾는다
+        const nm = initial?.items?.[0]?.purchase_vendor_name
+        if (nm && !vendorRef.current) setVendorId(list.find(v => v.alias_names.includes(nm))?.vendor_id ?? null)
+      })
+      .catch(() => setErr('매입처 목록을 불러오지 못했습니다.'))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const vendor = vendors.find(v => v.vendor_id === vendorId) ?? null
+  const vendorOfName = (name: string | null | undefined) => vendors.find(v => !!name && v.alias_names.includes(name)) ?? null
+
+  // 매입가 기본값 — 그 매입처의 마지막 매입가 → 없으면 품목 관리 매입가(다른 매입처면 확인 안내)
+  const priceFor = (r: StockDocRow, vid: string | null): Partial<StockDocRow> => {
+    const v = vendors.find(x => x.vendor_id === vid)
+    const last = r.product_id && vid ? lastRef.current[r.product_id]?.[vid] : undefined
+    if (last) return { purchase_price: last.price, price_note: `${v?.name ?? ''} 마지막 매입가 (${last.date})`, price_warn: false }
+    const other = !!v && !!r.master_vendor && !v.alias_names.includes(r.master_vendor)
+    return {
+      purchase_price: r.master_price ?? r.purchase_price,
+      price_note: other ? `품목 관리 매입가(${r.master_vendor} 기준) — ${v!.name} 매입가를 확인하세요` : null,
+      price_warn: other,
+    }
+  }
 
   // 새 문서 배송지 기본값 — 가장 최근 선매입 문서의 배송지(사무실)
   useEffect(() => {
@@ -54,11 +93,19 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
       .catch(() => setErr('품목 목록을 불러오지 못했습니다.'))
   }, [])
 
-  // 매입처 한 곳만 (발주서 1장 = 매입처 1곳) — 첫 품목의 매입처로 목록을 좁힌다
-  const vendor = rows.find(r => r.product_id)?.purchase_vendor_name ?? ''
+  // 품목은 매입처로 좁히지 않는다 — 품목 관리 매입처가 아닌 곳에서도 산다(보조 줄 = 품목 관리 매입처)
   const options = useMemo(() => products
-    .filter(p => !vendor || p.purchase_vendor_name === vendor)
-    .map(p => ({ id: p.id, label: [p.item_code, p.item_name].filter(Boolean).join(' · '), sub: p.purchase_vendor_name ?? '', soldout: !!p.is_soldout })), [products, vendor])
+    .map(p => ({ id: p.id, label: [p.item_code, p.item_name].filter(Boolean).join(' · '), sub: `품목 관리 매입처: ${p.purchase_vendor_name ?? '-'}`, soldout: !!p.is_soldout })), [products])
+  const vendorOptions = useMemo(() => vendors.map(v => ({
+    id: v.vendor_id, label: v.name,
+    sub: v.alias_names.filter(n => n !== v.name).join(' · ') || undefined,
+    keywords: v.alias_names.join(' '),
+  })), [vendors])
+  // 매입처 변경 → 품목 줄의 매입가 기본값을 새 매입처 기준으로 다시 넣는다
+  const changeVendor = (vid: string | null) => {
+    setVendorId(vid)
+    setRows(prev => prev.map(r => r.product_id ? { ...r, ...priceFor(r, vid) } : r))
+  }
 
   const setRow = (key: number, patch: Partial<StockDocRow>) => setRows(prev => prev.map(r => r.key === key ? { ...r, ...patch } : r))
   const pick = (key: number, pid: string | null) => {
@@ -66,11 +113,24 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
     if (!p) return
     const cur = rows.find(r => r.key === key)!
     const unit = p.carton_unit ?? 0
-    setRow(key, {
-      product_id: p.id, item_code: p.item_code ?? '', item_name: p.item_name, purchase_vendor_name: p.purchase_vendor_name ?? '',
+    // 첫 품목이면 매입처 기본값 = 그 품목의 품목 관리 매입처
+    let vid = vendorRef.current
+    if (!vid) { vid = vendorOfName(p.purchase_vendor_name)?.vendor_id ?? null; if (vid) setVendorId(vid) }
+    const base: StockDocRow = {
+      ...cur, product_id: p.id, item_code: p.item_code ?? '', item_name: p.item_name, purchase_vendor_name: p.purchase_vendor_name ?? '',
+      master_vendor: p.purchase_vendor_name ?? '', master_price: p.purchase_price,
       purchase_price: p.purchase_price, carton_unit: unit, carton_shipping_fee: p.carton_shipping_fee ?? 0, loose_shipping_fee: p.loose_shipping_fee ?? 0,
       purchase_shipping: unit > 0 ? cartonShipping(unit, p.carton_shipping_fee ?? 0, p.loose_shipping_fee ?? 0, cur.quantity || 1) : 0,
-    })
+    }
+    setRow(key, { ...base, ...priceFor(base, vid) })
+    // 매입처별 마지막 매입가를 받아 기본값을 다시 맞춘다(사람이 그사이 고쳤으면 덮어쓰지 않는다)
+    if (!lastRef.current[p.id]) {
+      fetch(`/api/stock/purchase-vendors?product_id=${p.id}`).then(r => r.ok ? r.json() : null).then(j => {
+        lastRef.current[p.id] = (j?.last ?? {}) as LastPrices
+        setRows(prev => prev.map(r => r.key === key && r.product_id === p.id && r.purchase_price === base.purchase_price
+          ? { ...r, ...priceFor(r, vendorRef.current) } : r))
+      }).catch(() => {})
+    }
   }
   const setQty = (r: StockDocRow, qty: number) => setRow(r.key, {
     quantity: qty, ...(r.carton_unit > 0 ? { purchase_shipping: cartonShipping(r.carton_unit, r.carton_shipping_fee, r.loose_shipping_fee, qty) } : {}),
@@ -85,11 +145,12 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
       purchase_discount: r.purchase_discount, purchase_discount_mode: '정액', memo: r.memo,
     }))
     if (!items.length) { setErr('품목을 골라 주세요.'); return }
+    if (!vendorId) { setErr('매입처를 골라 주세요(매입처 관리 목록).'); return }
     setSaving(true)
     try {
       const res = await fetch(docId ? `/api/stock/docs/${docId}` : '/api/stock/docs', {
         method: docId ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order_date: date, memo, ship, items }),
+        body: JSON.stringify({ order_date: date, memo, ship, items, purchase_vendor_id: vendorId }),
       })
       const j = await res.json()
       if (!res.ok) throw new Error(j.error ?? '저장 실패')
@@ -109,7 +170,9 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
       </>}>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <Field label="발주일" required><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
-        <Field label="매입처" hint="품목을 고르면 자동 · 한 문서에 한 곳"><Input kind="auto" readOnly value={vendor || '품목을 고르면 채워집니다'} /></Field>
+        <Field label="매입처" required hint="매입처 관리 목록에서 검색 · 한 문서에 한 곳">
+          <Combo value={vendorId} display={vendor?.name ?? ''} options={vendorOptions} onSelect={changeVendor} placeholder="매입처 검색 (첫 품목을 고르면 기본값)" />
+        </Field>
         <Field label="메모"><Input value={memo} onChange={e => setMemo(e.target.value)} placeholder="예: 설 대비" /></Field>
       </div>
 
@@ -136,7 +199,8 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
                 </td>
                 <td className="px-2 py-1"><NumInput value={r.quantity || ''} onChange={e => setQty(r, toInt(e.target.value))} className={num} /></td>
                 <td className="px-2 py-1"><NumInput decimals={2} value={r.purchase_price ? fmtPurchasePrice(r.purchase_price) : ''}
-                  onChange={e => setRow(r.key, { purchase_price: toPurchasePrice(e.target.value) })} className={num} placeholder="0" /></td>
+                  onChange={e => setRow(r.key, { purchase_price: toPurchasePrice(e.target.value), price_note: null, price_warn: false })} className={num} placeholder="0" />
+                  {r.price_note && <div className={`text-xs mt-0.5 leading-snug ${r.price_warn ? 'text-amber-700' : 'text-slate-600'}`}>{r.price_note}</div>}</td>
                 <td className="px-2 py-1"><NumInput value={r.purchase_discount ? won(r.purchase_discount) : ''}
                   onChange={e => setRow(r.key, { purchase_discount: toInt(e.target.value) })} className={num} placeholder="0" /></td>
                 <td className="px-2 py-1"><NumInput value={r.purchase_shipping ? won(r.purchase_shipping) : ''}
@@ -158,7 +222,7 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
           </tfoot>
         </table>
         <Button size="sm" className="mt-2" onClick={() => setRows(prev => [...prev, emptyRow()])}>+ 품목 추가</Button>
-        <p className="text-xs text-slate-600 mt-1">매입가 · 매입배송비는 품목 관리 값이 자동으로 들어오고 고칠 수 있습니다. 재고 단가 = 매입합계 ÷ 수량(부가세 포함).</p>
+        <p className="text-xs text-slate-600 mt-1">매입가는 이 매입처에서 마지막으로 산 단가(없으면 품목 관리 매입가)가 들어오고 고칠 수 있습니다. 매입처를 바꾸면 기본값을 다시 넣습니다. 재고 단가 = 매입합계 ÷ 수량(부가세 포함).</p>
       </div>
 
       <div className="mt-3">

@@ -16,9 +16,9 @@ import { btnCls, chipCls, fieldBox, kpiLabelCls } from '@/components/ui/kit'
 const won = (n: number | null | undefined) => Math.round(n ?? 0).toLocaleString('ko-KR')
 const mmdd = (d: string | null) => (d ? d.slice(5).replace('-', '/') : '-')
 
-interface LotRow { key: string; order_id: string | null; order_no: string | null; line_no: number | null; date: string; quantity: number; unit_cost: number; remaining: number; adjust: boolean }
+interface LotRow { key: string; order_id: string | null; order_no: string | null; line_no: number | null; date: string; quantity: number; unit_cost: number; remaining: number; adjust: boolean; vendor?: string | null }
 interface Row {
-  product_id: string; item_code: string | null; item_name: string; purchase_vendor_name: string | null
+  product_id: string; item_code: string | null; item_name: string; purchase_vendor_name: string | null; vendors?: string[]
   in_qty: number; out_qty: number; adj_qty: number; stock: number; value: number; avg_cost: number
   oldest_date: string | null; oldest_days: number | null
   last_take: { take_date: string; counted_qty: number; computed_qty: number } | null
@@ -75,7 +75,7 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
       if (chip === 'zero' && r.stock !== 0) return false
       if (chip === 'old' && !(r.stock > 0 && (r.oldest_days ?? 0) > (data?.old_days ?? 90))) return false
       if (!t) return true
-      return [r.item_code, r.item_name, r.purchase_vendor_name].some(v => (v ?? '').toLowerCase().includes(t))
+      return [r.item_code, r.item_name, r.purchase_vendor_name, ...(r.vendors ?? [])].some(v => (v ?? '').toLowerCase().includes(t))
     })
   }, [data, q, chip])
   const chipCount = (c: Chip) => (data?.rows ?? []).filter(r =>
@@ -201,7 +201,7 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
                         </button>
                       )}
                     </td>
-                    <td className="py-2 px-2.5 text-slate-700">{r.purchase_vendor_name ?? '-'}</td>
+                    <td className="py-2 px-2.5 text-slate-700" title="입고분을 실제로 산 매입처 — 품목 관리 매입처와 다를 수 있습니다">{r.vendors?.length ? r.vendors.join(' · ') : (r.purchase_vendor_name ?? '-')}</td>
                     <td className="py-2 px-2.5 text-right tabular-nums">{won(r.in_qty)}</td>
                     <td className="py-2 px-2.5 text-right tabular-nums">{won(r.out_qty)}</td>
                     <td className={`py-2 px-2.5 text-right tabular-nums ${r.adj_qty < 0 ? 'text-red-600' : ''}`}>{r.adj_qty ? (r.adj_qty > 0 ? `+${won(r.adj_qty)}` : won(r.adj_qty)) : '0'}</td>
@@ -223,7 +223,7 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
                           <span key={l.key}>
                             {i > 0 && <span className="text-slate-400 mx-1.5">|</span>}
                             {l.order_id
-                              ? <Link href={orderHref(l.order_id, l.order_no)} className="text-blue-700 hover:underline tabular-nums">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link>
+                              ? <><Link href={orderHref(l.order_id, l.order_no)} className="text-blue-700 hover:underline tabular-nums">{l.order_no}{l.line_no ? ` #${l.line_no}` : ''}</Link>{l.vendor ? <span className="text-slate-600"> {l.vendor}</span> : null}</>
                               : <span>조정</span>}
                             {' '}<span className="tabular-nums">{mmdd(l.date)} · {won(l.quantity)}개 × {won(l.unit_cost)} · 남음 {won(l.remaining)}</span>
                           </span>
