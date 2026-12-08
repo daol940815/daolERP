@@ -636,6 +636,10 @@ export interface SourceCandidate {
   strength: 'strong' | 'weak' | 'mismatch' | 'over'   // over = 카드 금액이 기록보다 큼(1313) — 확정하려면 남는 금액이 무엇인지 고른다
   reason: string
   excess?: number           // over: 확정하고 남는 카드 금액
+  fix?: string | null       // 확정이 막힌 이유와 푸는 방법(카드 금액이 다른 주문 · 이전 처리분에 이미 쓰임 등, 2026-12-08)
+  // 같은 승인번호 결제 기록 묶음(2026-12-08 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html): 카드 1건으로 주문 여러 건을 계산하고 기록을 주문마다 따로 남긴 경우.
+  // 묶음은 개별 확정 대신 함께 확정한다(남는 금액은 묶음 전체에 대해 한 번만 묻는다). excess = 카드에 남은 금액 − 묶음 합계
+  group?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null }[]; note: string; problem: string | null }
   hint?: string | null      // over: 남는 금액과 같은 ERP 미수 주문 단서(추천만)
   kind?: string | null      // 원본에서 읽은 구분 (카드 매출)
   kind_diff?: boolean       // 기록한 구분과 다름 — 매칭 불가
@@ -1123,10 +1127,80 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
   // 승인번호로 못 찾은 카드 기록 — 같은 카드 · 같은 날 · 기록보다 큰 승인 ('금액 큼', 1313)
   const overs = await buildCardOvers(admin, rows.filter(r => r.method === 'card' && !(r.approval_number && cardNet(r.approval_number))), settledKeys, regKeys)
 
+  // 확정이 막힌 이유 (2026-12-08): 카드 금액이 다른 주문 · 이전 처리분(일부, 1313)에 이미 쓰여 남은 금액이 모자랄 때 어디에 쓰였는지와 푸는 방법
+  const partialNote = new Map<string, string>()
+  {
+    const cardIds = Array.from(new Set(rows.filter(r => r.method === 'card' && r.approval_number).map(r => cardNet(r.approval_number!)?.appr.id).filter((x): x is string => !!x)))
+    for (const ch of chunk(cardIds, 150)) {
+      const { data, error } = await admin.from('payment_source_settlements').select('source_id, amount, reason_text, created_by_name, created_at')
+        .eq('source_type', 'card').eq('partial', true).is('released_at', null).in('source_id', ch)
+      if (error) break   // 1313 미적용
+      for (const x of data ?? []) {
+        const at = new Date(new Date(String(x.created_at)).getTime() + 9 * 3600000).toISOString().slice(5, 10)
+        partialNote.set(x.source_id as string, `${won(Number(x.amount ?? 0))}원이 이전 처리분(일부)으로 표시돼 있습니다(${[x.created_by_name, at, x.reason_text].filter(Boolean).join(' · ')}) — 이 기록의 결제가 맞다면 입금대장 › 이전 처리분 보기에서 그 줄을 해제하면 확정할 수 있습니다`)
+      }
+    }
+  }
+  const blockNote = (r: QueueRow, cardId: string) => {
+    const a = otherNote(r, `card:${cardId}`), b = partialNote.get(cardId)
+    return [a ? `이 카드는 ${a}` : null, b ? `이 카드는 ${b}` : null].filter(Boolean).join(' · ') || null
+  }
+  // 같은 승인번호 결제 기록 묶음 (2026-12-08): 대기 중인 카드 기록 2건 이상이 같은 승인번호 → 한 후보로 묶어 함께 확정한다
+  const groupCand = new Map<string, SourceCandidate>()
+  {
+    const byAppr = new Map<string, QueueRow[]>()
+    for (const r of rows) if (r.method === 'card' && r.approval_number) byAppr.set(r.approval_number, [...(byAppr.get(r.approval_number) ?? []), r])
+    for (const [no, list] of Array.from(byAppr)) {
+      if (list.length < 2) continue
+      const hit = cardNet(no); if (!hit) continue
+      const key = `card:${hit.appr.id}`
+      if (list.some(r => ownOf(r, key) > 0)) continue   // 카드 내역에서 이미 직접 붙인 주문이 섞여 있으면 종전대로 기록별로 본다
+      const left = hit.net - (alloc.get(key) ?? 0)
+      const sum = list.reduce((x, r) => x + r.amount, 0)
+      const sk = cardKinds.get(hit.appr.id)
+      const day = String(hit.appr.tx_date).slice(0, 10)
+      const label = (r: QueueRow) => r.orders.map(o => o.order_no ?? '').filter(Boolean).join(', ') || '주문 미상'
+      // 묶음 중 조건에 안 맞는 기록 — 결제일 · 카드 · 구분
+      let problem: string | null = null
+      for (const r of list) {
+        const fit = cardFit(r, hit.appr.card_number)
+        const dn = diffNote(r, sk)
+        const why = r.pay_date !== day ? `결제일(${r.pay_date.slice(5)})이 카드 결제일(${day.slice(5)})과 다릅니다`
+          : fit === 'diff' || fit === 'other' ? cardFitText(fit, hit.appr.card_number) : dn.length ? dn.join(' · ') : null
+        if (why) { problem = `같은 승인번호 기록 ${list.length}건 중 ${label(r)} 기록의 ${why} — 그 기록을 고치면 함께 확정할 수 있습니다`; break }
+      }
+      if (!problem && sum > left) {
+        problem = left === hit.net
+          ? `같은 승인번호 기록 ${list.length}건 합계 ${won(sum)}원이 카드 금액 ${won(hit.net)}원보다 ${won(sum - left)}원 많습니다 — 주문 일부만 결제했다면 해당 기록의 금액을 실제 결제 금액으로 고치세요(입력자에게 요청)`
+          : `같은 승인번호 기록 ${list.length}건 합계 ${won(sum)}원이 카드에 남은 금액 ${won(Math.max(0, left))}원보다 많습니다`
+      }
+      const strength: SourceCandidate['strength'] = problem ? 'mismatch' : sum === left ? 'strong' : 'over'
+      const items = list.map(r => ({ record_id: r.id, order_nos: label(r), amount: r.amount, by: r.created_by_name ?? null }))
+      for (const r of list) {
+        const fit = cardFit(r, hit.appr.card_number); const fitText = cardFitText(fit, hit.appr.card_number)
+        const parts = ['승인번호 일치', r.pay_date === day ? '결제일 같음' : `결제일 다름(${day.slice(5)})`]
+        if (fitText) parts.push(fitText)
+        const dn = diffNote(r, sk); parts.push(...dn)
+        const note = `같은 승인번호 기록 ${list.length}건 — ${list.map(x => `${won(x.amount)}${x.id === r.id ? '(이 기록)' : `(${label(x)})`}`).join(' + ')} = ${won(sum)}원`
+          + (strength === 'strong' ? ` · 카드${left === hit.net ? '' : '에 남은'} 금액과 같음` : strength === 'over' ? ` · 카드${left === hit.net ? '' : '에 남은 금액'} ${won(left)} − 기록 합계 = 남는 금액 ${won(left - sum)}원` : '')
+        groupCand.set(r.id, {
+          kind: kindLabel(sk), kind_diff: dn.length > 0,
+          source_type: 'card', source_id: hit.appr.id, tx_date: hit.appr.tx_date, label: `카드 매출 ${hit.appr.acquirer ?? ''}`.trim(),
+          amount: hit.net, remaining: left, strength, reason: parts.join(' · '),
+          ...(strength === 'over' ? { excess: left - sum } : {}),
+          fix: strength === 'mismatch' && sum > left ? blockNote(r, hit.appr.id) : null,
+          group: { record_ids: list.map(x => x.id), sum, items, note, problem },
+        })
+      }
+    }
+  }
+
   for (const r of rows) {
     if (r.method === 'card') {
       const hit = r.approval_number ? cardNet(r.approval_number) : null
-      if (hit) {
+      if (groupCand.has(r.id)) {
+        r.candidates.push(groupCand.get(r.id)!)
+      } else if (hit) {
         const key = `card:${hit.appr.id}`
         const own = ownOf(r, key)
         const remaining = hit.net - (alloc.get(key) ?? 0) + own   // 이 기록의 주문에 이미 붙은 몫은 쓸 수 있는 잔액으로 본다
@@ -1150,6 +1224,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           source_type: 'card', source_id: hit.appr.id, tx_date: hit.appr.tx_date, label: `카드 매출 ${hit.appr.acquirer ?? ''}`.trim(),
           amount: hit.net, remaining, strength, reason: parts.join(' · '),
           ...(strength === 'over' ? { excess: remaining - r.amount } : {}),
+          fix: strength === 'mismatch' && remaining < r.amount ? blockNote(r, hit.appr.id) : null,
         })
       } else {
         for (const c of csByAmount.get(r.amount) ?? []) {
@@ -1170,7 +1245,7 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
       }
       for (const o of overs.get(r.id) ?? []) if (!r.candidates.some(c => c.source_id === o.source_id)) r.candidates.push(o)
       // 분할 결제 묶음 — 묶음에 든 승인의 단건 후보(금액 다름 · 불일치)는 뺀다
-      const b = bundles.get(r.id)
+      const b = groupCand.has(r.id) ? undefined : bundles.get(r.id)
       if (b) {
         // 승인 1건이 기록과 딱 맞는 강한 후보가 있으면 묶음은 뒤에 약한 후보로만 둔다
         if (r.candidates.some(c => c.strength === 'strong')) r.candidates.push({ ...b, strength: 'weak' })
@@ -1329,6 +1404,65 @@ export async function confirmRecord(admin: SupabaseClient, recordId: string, raw
   return { ...r, keyword: await learnFromConfirm(admin, recordId, rawSources, opts.learnKeyword) }
 }
 
+// 같은 승인번호 결제 기록 함께 확정 (2026-12-08 사용자 결정 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)
+// 카드 1건으로 주문 여러 건(+ 신규 ERP 이전 주문분)을 계산하고 결제 기록을 주문마다 따로 남긴 경우. 기록마다 따로 확정하면 첫 건에서 고른 "남는 금액"이
+// 나머지 기록 몫까지 묶어 버린다 → 묶음을 한 번에 확정하고 남는 금액은 묶음 전체에 대해 한 번만 처리한다(excess: prior = 이전 처리분 일부, other = 카드 잔액).
+// 전부 되거나 전부 안 된다 — 먼저 묶음 조건(같은 승인번호 · 대기 상태 · 카드 잔액)을 검사하고, 도중에 한 건이 막히면 앞서 확정한 건을 되돌린다.
+export async function confirmRecordGroup(admin: SupabaseClient, rawIds: unknown, cardId: string, editor: Editor, excess: ExcessChoice | null):
+  Promise<{ error: string } | { ok: true; confirmed: string[]; warning?: string | null }> {
+  const ids = Array.from(new Set((Array.isArray(rawIds) ? rawIds : []).filter((x): x is string => typeof x === 'string' && !!x)))
+  if (ids.length < 2) return { error: '함께 확정할 결제 기록이 2건 이상이어야 합니다.' }
+  if (ids.length > 20) return { error: '한 번에 20건까지 함께 확정할 수 있습니다.' }
+  if (excess?.kind === 'prior') {
+    const rr = resolveReason('settle', excess.reason)
+    if ('error' in rr) return rr
+    if (String(excess.memo ?? '').trim().length < 2) return { error: '메모에 어느 주문분인지 적어 주세요.' }
+  }
+  const { data: recs, error } = await admin.from('order_payment_records').select('id, method, amount, approval_number, confirmed_at, pay_date, created_at').in('id', ids)
+  if (error) return { error: errMsg(error.message) }
+  if ((recs ?? []).length !== ids.length) return { error: '결제 기록 일부를 찾을 수 없습니다. 화면을 새로 고쳐 주세요.' }
+  const list = (recs ?? []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  if (list.some(r => r.method !== 'card')) return { error: '카드결제 기록만 함께 확정할 수 있습니다.' }
+  if (list.some(r => r.confirmed_at)) return { error: '이미 확정된 기록이 들어 있습니다. 화면을 새로 고쳐 주세요.' }
+  const no = String(list[0].approval_number ?? '')
+  if (!no || list.some(r => String(r.approval_number ?? '') !== no)) return { error: '승인번호가 같은 기록만 함께 확정할 수 있습니다.' }
+  const { data: card } = await admin.from('card_sales').select('id, amount, approval_number, transaction_type').eq('id', cardId).maybeSingle()
+  if (!card || card.transaction_type !== 'approval' || String(card.approval_number) !== no) return { error: '이 기록들의 승인번호와 같은 카드 매출 승인 내역이 아닙니다.' }
+  // 기록별 대조 금액(취소 줄 뺌) · 카드 잔액 미리 검사
+  const cancels = await loadCancelLines(admin, ids)
+  const amountOf = (id: string, amt: unknown) => Number(amt) - (cancels.get(id) ?? []).reduce((x, c) => x + c.amount, 0)
+  const sum = list.reduce((x, r) => x + amountOf(r.id as string, r.amount), 0)
+  const { data: cc } = await admin.from('card_sales').select('amount').eq('transaction_type', 'cancel').eq('approval_number', no)
+  const net = Math.abs(Number(card.amount ?? 0)) - (cc ?? []).reduce((x, y) => x + Math.abs(Number(y.amount ?? 0)), 0)
+  const used = (await addSettledPartials(admin, sumBySource(await matchRowsBySource(admin, [cardId])))).get(`card:${cardId}`) ?? 0
+  const left = net - used
+  if (sum > left) return { error: `기록 ${list.length}건 합계(${won(sum)}원)가 카드에 남은 금액(${won(Math.max(0, left))}원)보다 많습니다. 주문 일부만 결제했다면 해당 기록의 금액을 실제 결제 금액으로 고치세요.` }
+  if (left > sum && !excess) return { error: `카드 금액이 기록 합계보다 ${won(left - sum)}원 많습니다. 남는 금액이 무엇인지 고르세요(잘못 결제가 의심되면 확정하지 마세요).` }
+
+  const done: string[] = []
+  let warning: string | null = null
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i], last = i === list.length - 1
+    // 마지막 기록에서만 실제 남는 금액을 처리한다 — 그 앞 기록들은 남는 금액을 카드 잔액으로 둔다
+    const res = await confirmRecordInner(admin, r.id as string, [{ source_type: 'card', source_id: cardId, amount: amountOf(r.id as string, r.amount) }], editor,
+      last ? excess : { kind: 'other' }, `같은 승인번호 ${list.length}건 함께 확정`)
+    if ('error' in res) {
+      // 되돌림 — 앞서 확정한 기록의 매칭을 지우고 대기로 돌린다
+      for (const id of done) {
+        const { data: gone } = await admin.from('erp_payment_matches').select('id, order_id, source_type, source_id, amount, paid_date, record_id').eq('record_id', id)
+        await admin.from('erp_payment_matches').delete().eq('record_id', id)
+        await logUnmatch(admin, gone ?? [], '결제 확인 — 함께 확정 실패로 되돌림', { code: 'etc', text: '기타: 함께 확정 중 다른 기록이 막혀 자동으로 되돌림' }, editor)
+        await admin.from('order_payment_records').update({ confirmed_by: null, confirmed_by_name: null, confirmed_at: null }).eq('id', id)
+        await writeLog(admin, id, 'release', editor, '함께 확정 실패로 되돌림(자동)')
+      }
+      return { error: `함께 확정하지 못했습니다 — ${res.error}${done.length ? ' (앞서 확정한 기록은 되돌렸습니다)' : ''}` }
+    }
+    done.push(r.id as string)
+    if (res.warning) warning = res.warning
+  }
+  return { ok: true, confirmed: done, warning }
+}
+
 // 통장 확정 뒤 키워드 기록(2026-11-25) — 기록의 매출처에 입금자 표기를 통장 키워드로 남기고, 거래처가 비어 있는 입금에 매출처를 붙인다.
 // 실패해도 확정은 그대로다. 돌려주는 값 = 새로 기록한 키워드(없으면 null)
 async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources: ConfirmSource[], text: string): Promise<string | null> {
@@ -1343,7 +1477,7 @@ async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources
   } catch { return null }
 }
 
-async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSources: ConfirmSource[], editor: Editor, excess: ExcessChoice | null): Promise<{ error: string } | { ok: true; inserted: number; warning?: string | null }> {
+async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSources: ConfirmSource[], editor: Editor, excess: ExcessChoice | null, logNote?: string | null): Promise<{ error: string } | { ok: true; inserted: number; warning?: string | null }> {
   // 남는 금액 처리를 고른 경우 — 사유 · 메모를 먼저 검사한다(확정 뒤에 막히지 않게)
   let priorReason: { code: string; text: string } | null = null
   if (excess?.kind === 'prior') {
@@ -1511,7 +1645,7 @@ async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSo
     else tail = ` · 남는 ${won(l.amount)}원 이전 처리분(${priorReason.text})`
   } else if (leftovers.length && excess?.kind === 'other') tail = ` · 남는 ${won(leftovers[0].amount)}원은 카드 잔액(다른 주문분)`
   await writeLog(admin, recordId, 'confirm', editor,
-    sources.map(s => `${s.source_type === 'bank' ? '통장' : '카드 매출'} ${paidDate.get(`${s.source_type}:${s.source_id}`)} ${won(s.amount)}원`).join(', ') + tail)
+    sources.map(s => `${s.source_type === 'bank' ? '통장' : '카드 매출'} ${paidDate.get(`${s.source_type}:${s.source_id}`)} ${won(s.amount)}원`).join(', ') + tail + (logNote ? ` · ${logNote}` : ''))
   return { ok: true, inserted: rowsToInsert.length, warning }
 }
 

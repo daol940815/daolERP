@@ -23,6 +23,9 @@ interface Cand {
   source_type: 'bank' | 'card'; source_id: string; tx_date: string; label: string
   amount: number; remaining: number; strength: 'strong' | 'weak' | 'mismatch' | 'over'; reason: string
   excess?: number; hint?: string | null   // over = 카드 금액이 기록보다 큼(1313, 2026-12-04)
+  fix?: string | null                       // 확정이 막힌 이유와 푸는 방법(2026-12-08)
+  // 같은 승인번호 결제 기록 묶음 — 개별 확정 대신 함께 확정한다(2026-12-08, 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)
+  group?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null }[]; note: string; problem: string | null }
   kind?: string | null; kind_diff?: boolean
   learn?: string | null   // 통장: 확정할 때 매출처 통장 키워드로 기록할 입금자 표기 (2026-11-25)
   bundle?: { source_id: string; tx_date: string; approval_number: string; amount: number; void_paid?: boolean }[]   // 카드 분할 결제 묶음
@@ -149,18 +152,35 @@ export default function MatchTab() {
     parts?: { source_id: string; amount: number; tx_date: string; approval_number?: string }[] }
   // 카드 금액이 기록보다 큼 (2026-12-04 — 시안 docs/mockups/카드금액큼_확정_시안.html): 남는 금액이 무엇인지 반드시 고른다(기본 선택 없음)
   type OverKind = 'prior' | 'other' | 'wrong' | 'record'
-  const [over, setOver] = useState<{ r: Row; src: Src; card: number; excess: number; hint?: string | null } | null>(null)
+  const [over, setOver] = useState<{ r: Row; src: Src; card: number; excess: number; hint?: string | null; group?: Cand['group'] } | null>(null)
   const [overKind, setOverKind] = useState<OverKind | null>(null)
   const [overReason, setOverReason] = useState<ReasonValue | null>(null)
   const [overMemo, setOverMemo] = useState('')
-  const openOver = (r: Row, src: Src, card: number, excess: number, hint?: string | null) => {
-    setOver({ r, src, card, excess, hint }); setOverKind(null); setOverReason(null); setOverMemo('')
+  const openOver = (r: Row, src: Src, card: number, excess: number, hint?: string | null, group?: Cand['group']) => {
+    setOver({ r, src, card, excess, hint, group }); setOverKind(null); setOverReason(null); setOverMemo('')
+  }
+  // 같은 승인번호 기록 함께 확정 — 전부 되거나 전부 안 된다(서버). 남는 금액이 없으면 excess 없이 부른다
+  const confirmGroup = async (r: Row, c: Cand, excess?: Record<string, unknown>) => {
+    const g = c.group; if (!g) return false
+    if (!excess && !(await confirmDialog(`같은 승인번호 결제 기록 ${g.items.length}건을 함께 확정할까요?\n\n원본: ${c.label} ${c.tx_date} ${won(c.amount)}원\n\n${g.items.map(i => `${i.order_nos} ${won(i.amount)}원`).join('\n')}\n합계 ${won(g.sum)}원`))) return false
+    setBusyId(r.id); setMsg(null)
+    const res = await fetch('/api/payment-records/confirm-group', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ record_ids: g.record_ids, source_id: c.source_id, excess: excess ?? null }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusyId(null)
+    if (!res.ok) { setMsg(json.error ?? '함께 확정 실패'); return false }
+    setMsg(`${g.items.length}건을 함께 확정했습니다 — 합계 ${won(g.sum)}원, 각 주문의 미수가 줄었습니다.${excess?.kind === 'prior' && !json.warning ? ' 남는 금액은 이전 처리분(일부)으로 표시했습니다.' : excess?.kind === 'other' ? ' 남는 금액은 카드 잔액으로 남겼습니다.' : ''}${json.warning ? ` ${json.warning}` : ''}`)
+    setFindId(null); requestNotifRefresh(); load()
+    return true
   }
   const overReady = overKind === 'other' || (overKind === 'prior' && reasonReady(overReason) && overMemo.trim().length >= 2)
   const submitOver = async () => {
     if (!over || !overReady) return
     const excess = overKind === 'prior' ? { kind: 'prior', reason: overReason, memo: overMemo } : { kind: 'other' }
-    const ok = await confirmWith(over.r, over.src, excess)
+    const gc = over.group ? over.r.candidates.find(c => c.group && c.source_id === over.src.source_id) : null
+    const ok = gc ? await confirmGroup(over.r, gc, excess) : await confirmWith(over.r, over.src, excess)
     if (ok) setOver(null)
   }
   const confirmWith = async (r: Row, src: Src, excess?: Record<string, unknown>) => {
@@ -278,15 +298,20 @@ export default function MatchTab() {
   return (
     <div className="w-full">
       {over && (() => {
-        const { r, src, card, excess } = over
-        const OPTS: { k: OverKind; t: string; d: string }[] = [
+        const { r, src, card, excess, group } = over
+        const OPTS: { k: OverKind; t: string; d: string }[] = group ? [
+          { k: 'prior', t: '신규 ERP 이전 주문분', d: `${group.items.length}건을 확정하고, 남는 ${won(excess)}원은 이전 처리분으로 표시합니다(카드 한 건 중 일부만). 메모에 어느 주문분인지 적어 주세요.` },
+          { k: 'other', t: 'ERP에 있는 다른 주문분', d: `${group.items.length}건만 확정합니다. 남는 ${won(excess)}원은 카드 잔액으로 남아 그 주문의 결제 기록에서 후보로 뜹니다(그 주문에 결제 기록을 따로 입력해야 합니다).` },
+          { k: 'wrong', t: '잘못 결제했거나 아직 모름', d: `확정하지 않습니다(${group.items.length}건 모두 매칭 대기에 남습니다).` },
+          { k: 'record', t: '결제 기록 금액을 잘못 적음', d: '확정하지 않습니다. 주문 상세에서 기록을 고치면(사유 필수) 다시 판정합니다.' },
+        ] : [
           { k: 'prior', t: '신규 ERP 이전 주문분', d: `${won(r.amount)}원을 이 주문에 확정하고, 남는 ${won(excess)}원은 이전 처리분으로 표시합니다(카드 한 건 중 일부만). 메모에 어느 주문분인지 적어 주세요.` },
           { k: 'other', t: 'ERP에 있는 다른 주문분', d: `${won(r.amount)}원만 확정합니다. 남는 ${won(excess)}원은 카드 잔액으로 남아 그 주문의 결제 기록에서 후보로 뜹니다(그 주문에 결제 기록을 따로 입력해야 합니다).` },
           { k: 'wrong', t: '잘못 결제했거나 아직 모름', d: '확정하지 않습니다. 취소 · 재결제되면 맞는 승인이 후보로 뜹니다. 그동안 주문은 미수로 남습니다.' },
           { k: 'record', t: '결제 기록 금액을 잘못 적음', d: '확정하지 않습니다. 주문 상세에서 기록을 고치면(사유 필수) 다시 판정합니다.' },
         ]
         return (
-          <Modal title="카드 결제 확정 — 남는 금액 확인" size="lg" onClose={() => setOver(null)}
+          <Modal title={group ? `카드 결제 함께 확정 — 같은 승인번호 ${group.items.length}건` : '카드 결제 확정 — 남는 금액 확인'} size="lg" onClose={() => setOver(null)}
             desc={`${src.label} ${src.tx_date} · 기록 ${SHORT[r.method]} ${r.pay_date}`}
             footer={<>
               <button onClick={() => setOver(null)} className={btnCls('secondary')}>닫기</button>
@@ -295,12 +320,24 @@ export default function MatchTab() {
               ) : overKind === 'wrong' ? (
                 <button onClick={() => setOver(null)} className={btnCls('primary')}>확정 안 함</button>
               ) : (
-                <button onClick={submitOver} disabled={!overReady || busyId === r.id} className={btnCls('primary')}>확정</button>
+                <button onClick={submitOver} disabled={!overReady || busyId === r.id} className={btnCls('primary')}>{group ? `${group.items.length}건 확정` : '확정'}</button>
               )}
             </>}>
+            {group && (
+              <table className="w-full text-sm mb-2">
+                <thead><tr className="text-left"><th className="py-1 pr-3">주문</th><th className="py-1 pr-3">기재</th><th className="py-1 text-right">기록 금액</th></tr></thead>
+                <tbody>
+                  {group.items.map(i => (
+                    <tr key={i.record_id} className="border-b border-slate-200">
+                      <td className="py-1 pr-3">{i.order_nos}</td><td className="py-1 pr-3 text-xs text-slate-600">{i.by ?? '-'}</td><td className="py-1 text-right tabular-nums">{won(i.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
             <div className="grid grid-cols-3 gap-2 text-sm">
-              <div className="border border-slate-200 rounded-lg px-2.5 py-1.5"><div className="text-xs text-slate-600">카드 금액</div><b className="tabular-nums">{won(card)}</b></div>
-              <div className="border border-slate-200 rounded-lg px-2.5 py-1.5"><div className="text-xs text-slate-600">이 기록({r.orders.map(o => o.order_no ?? '').join(', ')})</div><b className="tabular-nums">{won(r.amount)}</b></div>
+              <div className="border border-slate-200 rounded-lg px-2.5 py-1.5"><div className="text-xs text-slate-600">{group && excess + group.sum !== card ? '카드에 남은 금액' : '카드 금액'}</div><b className="tabular-nums">{won(group ? excess + group.sum : card)}</b></div>
+              <div className="border border-slate-200 rounded-lg px-2.5 py-1.5"><div className="text-xs text-slate-600">{group ? `기록 ${group.items.length}건 합계` : `이 기록(${r.orders.map(o => o.order_no ?? '').join(', ')})`}</div><b className="tabular-nums">{won(group ? group.sum : r.amount)}</b></div>
               <div className="border border-slate-200 rounded-lg px-2.5 py-1.5"><div className="text-xs text-slate-600">남는 금액</div><b className="tabular-nums text-amber-700">{won(excess)}</b></div>
             </div>
             {over.hint && <div className="mt-2 text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">단서(추천만): {over.hint}</div>}
@@ -560,14 +597,19 @@ export default function MatchTab() {
                             <div key={c.source_id} className={`rounded-lg border px-2 py-1.5 ${c.kind_diff || c.strength === 'mismatch' ? 'bg-red-50 border-red-200' : c.strength === 'over' ? 'bg-amber-50 border-amber-300' : c.strength === 'strong' ? 'bg-green-50 border-green-200' : 'bg-slate-50 border-slate-300'}`}>
                               <div className="flex items-center gap-2">
                                 <span className="text-slate-900">{c.label} <span className="tabular-nums">{c.tx_date}</span> <b className={`tabular-nums ${c.strength === 'mismatch' ? 'text-red-600' : ''}`}>{won(c.amount)}</b></span>
-                                {c.strength === 'over' && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800">금액 큼 +{won(c.excess ?? 0)}</span>}
+                                {c.strength === 'over' && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800">{c.group ? `남는 금액 ${won(c.excess ?? 0)}` : `금액 큼 +${won(c.excess ?? 0)}`}</span>}
+                                {c.group && c.strength === 'strong' && <span className="whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800">{c.group.items.length}건 합계 일치</span>}
                                 {c.kind && <span className={`whitespace-nowrap text-xs ${c.kind_diff ? 'text-red-700 font-semibold' : 'text-slate-600'}`}>{c.kind}</span>}
                                 {c.kind_diff && <span className="ml-auto whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700">구분 다름 · 매칭 불가</span>}
                                 {canEdit && c.strength === 'over' && !c.kind_diff && (
-                                  <button onClick={() => openOver(r, candSrc(r, c), c.amount, c.excess ?? 0, c.hint)} disabled={busyId === r.id}
-                                    className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">확정…</button>
+                                  <button onClick={() => openOver(r, candSrc(r, c), c.amount, c.excess ?? 0, c.hint, c.group)} disabled={busyId === r.id}
+                                    className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">{c.group ? `${c.group.items.length}건 함께 확정…` : '확정…'}</button>
                                 )}
-                                {canEdit && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
+                                {canEdit && c.group && c.strength === 'strong' && !c.kind_diff && (
+                                  <button onClick={() => confirmGroup(r, c)} disabled={busyId === r.id}
+                                    className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">{c.group.items.length}건 함께 확정</button>
+                                )}
+                                {canEdit && !c.group && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
                                   <button onClick={() => confirmWith(r, candSrc(r, c))} disabled={busyId === r.id}
                                     className={`ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold disabled:opacity-40 ${c.strength === 'strong' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 bg-white text-slate-800 hover:bg-slate-100'}`}>
                                     {c.bundle ? `${c.bundle.length}건 함께 확정` : '확정'}
@@ -582,6 +624,12 @@ export default function MatchTab() {
                                 </div>
                               )}
                               <div className="text-xs text-slate-600">{c.reason}</div>
+                              {c.group && (
+                                <div className={`mt-1 text-xs rounded px-1.5 py-0.5 border ${c.group.problem ? 'text-orange-900 bg-orange-50 border-orange-300' : 'text-blue-900 bg-blue-50 border-blue-200'}`}>
+                                  {c.group.problem ?? c.group.note}
+                                </div>
+                              )}
+                              {c.fix && <div className="mt-1 text-xs text-orange-900 bg-orange-50 border border-orange-300 rounded px-1.5 py-0.5">{c.fix}</div>}
                               {c.hint && <div className="mt-1 text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">단서(추천만): {c.hint}</div>}
                               {canEdit && c.learn && (
                                 <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
