@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   const itemInfo = new Map<string, Record<string, unknown>>()
   for (const ch of chunk(itemIds, 150)) {
     const { data } = await admin.from('erp_order_items')
-      .select('id, line_no, order_kind, order_id, erp_orders!inner(order_no, order_date, bank_name, branch_name, staff_name)').in('id', ch)
+      .select('id, line_no, order_kind, order_id, purchase_vendor_name, erp_orders!inner(order_no, order_date, bank_name, branch_name, staff_name)').in('id', ch)
     for (const r of (data ?? []) as Record<string, unknown>[]) itemInfo.set(r.id as string, r)
   }
   const adjIds = Array.from(new Set([...lots.data.map(l => l.lot_adjust_id), ...moves.data.map(m => m.adjust_id)].filter(Boolean) as string[]))
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
     if (l.lot_item_id) {
       const { r, o } = ord(l.lot_item_id)
       lines.push({ date: l.lot_date, seq: `${l.created_at}a`, kind: 'in', order_id: (r?.order_id as string) ?? null, order_no: o?.order_no ?? l.order_no,
-        line_no: l.line_no, party: [o?.bank_name, o?.branch_name].filter(Boolean).join(' '), purpose: '-',
+        line_no: l.line_no, party: String(r?.purchase_vendor_name ?? '') || [o?.bank_name, o?.branch_name].filter(Boolean).join(' '), purpose: '매입',
         quantity: l.quantity, unit_cost: l.unit_cost, amount: Math.round(l.quantity * l.unit_cost), lot: lotLabel.get(key) ?? '', staff: o?.staff_name ?? null })
     } else {
       const a = adjInfo.get(key)
