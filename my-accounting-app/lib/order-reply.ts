@@ -8,7 +8,7 @@ import { sendPush } from './push-server'
 //    로그인 계정 있는 재직 직원만 — 없으면 알림을 받을 수 없어 대상에서 뺀다 (사용자 결정 3)
 //  - 회신은 주문 수정 권한자 누구나 (사용자 결정 4 "회신은 모두 가능하게") — 책임(할 일 · 아침 알림)은 입력자
 //  - 결과: done 완료 / changed 완료(변경 있음, 메모 필수) / unable 처리 불가(메모 필수). 이력으로 쌓고 최신이 상태
-//  - 처리 불가 회신은 주문을 자동 취소하지 않는다 (취소는 기존 주문 취소로 따로)
+//  - 처리 불가 회신은 2026-12-08 폐지(새로 보낼 수 없음). 이전 기록 unable 은 이력 · 상태로 그대로 읽는다
 //  - 전환 전 처리 불가는 상담일지 회신(order_id NULL) — 요청이 요청자에게 되돌아감(order_assignee_id 비움)
 
 export const REPLY_515_HINT = '515 마이그레이션(완료 회신)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
@@ -17,6 +17,9 @@ export const REPLY_START = '2026-11-06T00:00:00+09:00'   // 적용 시작 — �
 export type ReplyResult = 'done' | 'changed' | 'unable'
 export type ReplyState = 'waiting' | ReplyResult
 export const REPLY_RESULTS: ReplyResult[] = ['done', 'changed', 'unable']
+// 새로 보낼 수 있는 결과 — 처리 불가 회신은 2026-12-08 사용자 결정으로 폐지(이전 기록은 이력 · 상태로 그대로 보인다)
+export const NEW_REPLY_RESULTS: ReplyResult[] = ['done', 'changed']
+export const UNABLE_REMOVED_MSG = '처리 불가 회신은 없어졌습니다. 진행할 수 없는 주문은 주문 취소로 처리하세요.'
 export const REPLY_LABEL: Record<ReplyState, string> = {
   waiting: '회신 대기', done: '완료', changed: '변경 있음', unable: '처리 불가',
 }
@@ -153,8 +156,9 @@ export async function notifyOrderEntered(
 
 // 메모 필수 검사
 export function replyInputError(result: unknown, memo: string | null): string | null {
-  if (typeof result !== 'string' || !REPLY_RESULTS.includes(result as ReplyResult)) return '회신 결과를 골라주세요.'
-  if (result !== 'done' && !memo) return result === 'unable' ? '처리 불가 사유를 적어주세요.' : '무엇이 바뀌었는지 회신 메모에 적어주세요.'
+  if (result === 'unable') return UNABLE_REMOVED_MSG
+  if (typeof result !== 'string' || !NEW_REPLY_RESULTS.includes(result as ReplyResult)) return '회신 결과를 골라주세요.'
+  if (result !== 'done' && !memo) return '무엇이 바뀌었는지 회신 메모에 적어주세요.'
   return null
 }
 
@@ -185,40 +189,6 @@ export async function saveOrderReply(
       body: `${where} · ${o?.order_no ?? ''} · ${REPLY_LABEL_LONG[result]}${memo ? `\n${memo.slice(0, 60)}` : ''}`,
       url: `/orders/${orderId}`,
       tag: `order_reply:${orderId}`,
-    }).catch(() => null)
-  }
-  return null
-}
-
-// 상담 회신 — 전환 전 처리 불가: 요청을 요청자에게 되돌린다
-export async function saveConsultUnable(
-  admin: SupabaseClient, consultId: string, memo: string | null,
-  me: { employeeId: string | null; employeeName: string | null },
-): Promise<string | null> {
-  if (!memo) return '처리 불가 사유를 적어주세요.'
-  const { data: c, error: ce } = await admin.from('erp_consultations')
-    .select('id, status, bank_name, branch_name, order_assignee_id, order_requested_by').eq('id', consultId).maybeSingle()
-  if (ce) return ce.message
-  if (!c) return '상담일지를 찾을 수 없습니다.'
-  if (c.status === '주문전환') return '이미 주문으로 전환된 상담입니다. 주문 상세에서 회신해주세요.'
-  if (c.status === '종결') return '요청자가 종결한 상담입니다. 회신할 필요가 없습니다.'
-  if (!c.order_assignee_id) return '주문 진행 요청이 없는 상담입니다.'
-  const { error } = await admin.from('erp_order_replies').insert({
-    consultation_id: consultId, order_id: null, result: 'unable', memo,
-    employee_id: me.employeeId, employee_name: me.employeeName,
-  })
-  if (error) return /erp_order_replies/.test(error.message) ? REPLY_515_HINT : error.message
-  // 요청자는 남기고 담당만 비움 → 요청자 화면 "처리 불가 — 다시 요청"
-  await admin.from('erp_consultations').update({ order_assignee_id: null, order_reminded_at: null }).eq('id', consultId)
-
-  if (c.order_requested_by && c.order_requested_by !== me.employeeId) {
-    const where = [c.bank_name, c.branch_name].filter(Boolean).join(' ') || '상담일지'
-    await sendPush(admin, [c.order_requested_by as string], {
-      kind: 'order_reply',
-      title: `처리 불가 회신 — ${me.employeeName ?? ''}`,
-      body: `${where}\n${memo.slice(0, 60)}`,
-      url: `/orders/consultations/${consultId}`,
-      tag: `order_unable:${consultId}`,
     }).catch(() => null)
   }
   return null
