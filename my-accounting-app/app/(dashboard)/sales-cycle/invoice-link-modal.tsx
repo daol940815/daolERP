@@ -239,8 +239,9 @@ export default function InvoiceLinkModal({ vendorId, vendorName, from, focusOrde
     }
     // 결제 기록 기준으로 열었으면 기록 금액만큼만 연결한다(남는 계산서 · 주문 금액은 그대로 둔다)
     if (recordAmount && recordAmount > 0) {
+      // 상한은 그 기록의 주문에만 건다 — 함께 고른 다른 주문(다른 기록)의 금액이 이 기록의 몫을 깎지 않게 (2026-12-08)
       let room = recordAmount
-      for (const l of links) { const a = Math.min(l.amount, room); l.amount = a; room -= a }
+      for (const l of links) { if (!focusList.includes(l.orderId)) continue; const a = Math.min(l.amount, room); l.amount = a; room -= a }
       for (let i = links.length - 1; i >= 0; i--) if (links[i].amount <= 0) links.splice(i, 1)
     }
     const linked = links.reduce((s, l) => s + l.amount, 0)
