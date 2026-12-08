@@ -9,7 +9,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 주문 · 발주를 처리한 직원이 요청자 · 상담자에게 결과를 회신한다. 회신해야 완료.
 //  - 처리 결과 요약은 주문 · 발주서에서 화면 표시 시 계산 (저장 안 함)
 //  - 회신은 이력으로 쌓이고 최신 회신이 상태. 주문 수정 권한자 누구나 회신 가능
-//  - 처리 불가 회신은 주문을 자동 취소하지 않는다
+//  - 처리 불가 회신은 2026-12-08 사용자 결정으로 폐지 — 새로 보낼 수 없고, 이전 기록은 상태 · 이력에 그대로 보인다.
+//    진행할 수 없는 주문은 주문 취소로 처리한다
 
 export type ReplyResult = 'done' | 'changed' | 'unable'
 export interface ReplyData {
@@ -30,7 +31,7 @@ const STATE_BADGE: Record<string, { label: string; cls: string }> = {
   unable: { label: '처리 불가', cls: 'bg-red-50 text-red-700 border border-red-200' },
 }
 const DOT: Record<ReplyResult, string> = { done: 'bg-emerald-500', changed: 'bg-amber-500', unable: 'bg-red-500' }
-const RESULTS: [ReplyResult, string][] = [['done', '완료'], ['changed', '완료(변경 있음)'], ['unable', '처리 불가']]
+const RESULTS: [ReplyResult, string][] = [['done', '완료'], ['changed', '완료(변경 있음)']]
 
 const won = (n: number) => (n ?? 0).toLocaleString('ko-KR')
 const when = (iso: string) => {
@@ -57,10 +58,10 @@ export default function ReplyCard({ orderId, reply, summary, onSaved }: {
   const submit = async () => {
     setErr(null)
     if (result !== 'done' && !memo.trim()) {
-      setErr(result === 'unable' ? '처리 불가 사유를 적어주세요.' : '무엇이 바뀌었는지 회신 메모에 적어주세요.')
+      setErr('무엇이 바뀌었는지 회신 메모에 적어주세요.')
       return
     }
-    if (result !== 'unable' && unsent.length
+    if (unsent.length
       && !(await confirmDialog(`아직 발송 안 된 발주서가 ${unsent.length}건 있습니다 (${unsent.map(p => p.vendor_name).join(', ')}). 그래도 회신할까요?`))) return
     setBusy(true)
     const res = await fetch(`/api/orders-portal/orders/${orderId}/reply`, {
@@ -111,18 +112,15 @@ export default function ReplyCard({ orderId, reply, summary, onSaved }: {
             {RESULTS.map(([k, l]) => (
               <button key={k} type="button" onClick={() => setResult(k)}
                 className={`px-3 py-1.5 rounded-lg text-xs border ${result === k
-                  ? (k === 'unable' ? 'border-red-500 bg-red-50 text-red-700 font-semibold' : 'border-slate-900 bg-slate-50 text-slate-900 font-semibold')
+                  ? 'border-slate-900 bg-slate-50 text-slate-900 font-semibold'
                   : 'border-slate-400 text-slate-700 hover:border-slate-400'}`}>
                 {l}
               </button>
             ))}
           </div>
           <textarea value={memo} onChange={e => setMemo(e.target.value)} rows={3}
-            placeholder={result === 'done' ? '회신 메모 (선택) — 예: 발주 완료, 11/7 도착 예정' : result === 'changed' ? '무엇이 바뀌었는지 (필수) — 예: A품목 품절로 B로 대체, 고객 확인 완료' : '처리 불가 사유 (필수)'}
+            placeholder={result === 'done' ? '회신 메모 (선택) — 예: 발주 완료, 11/7 도착 예정' : '무엇이 바뀌었는지 (필수) — 예: A품목 품절로 B로 대체, 고객 확인 완료'}
             className={fieldBox({ area: true, extra: 'mt-2' })} />
-          {result === 'unable' && (
-            <div className="mt-1 text-xs text-red-600">처리 불가 회신은 주문을 자동으로 취소하지 않습니다. 취소가 필요하면 위의 주문 취소로 따로 처리하세요.</div>
-          )}
           {err && <div className="mt-1.5 text-xs text-red-600">{err}</div>}
           <div className="mt-2 flex justify-end gap-2">
             {reply.replies.length > 0 && (

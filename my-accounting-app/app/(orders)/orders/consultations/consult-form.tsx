@@ -128,9 +128,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [employees, setEmployees] = useState<{ id: string; name: string; team: string | null; position: string | null; employment_type?: string | null }[]>([])
   const [reqAssignee, setReqAssignee] = useState('')
   const [reqMemo, setReqMemo] = useState('')
-  // 완료 회신 (515): 요청 진행 상태 · 전환 전 처리 불가 회신
+  // 완료 회신 (515): 요청 진행 상태 (전환 전 처리 불가 회신은 2026-12-08 폐지 — 이전에 되돌아온 요청은 그대로 보인다)
   const [requestStatus, setRequestStatus] = useState<{ state: string; label: string; memo: string | null; by: string | null; at: string | null; requested_by_name: string | null } | null>(null)
-  const [canUnable, setCanUnable] = useState(false)
   // 요청 흐름 (711, 2026-11-26): 전달 · 재요청 · 요청 취소 + 진행 이력, 상태 · 주문일
   const [canTransfer, setCanTransfer] = useState(false)
   const [canRerequest, setCanRerequest] = useState(false)
@@ -139,24 +138,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [statusInfo, setStatusInfo] = useState<{ label: string; date: string | null; kind: string; order_date: string | null; order_count: number; order_nos: string[] } | null>(null)
   const [reqDialog, setReqDialog] = useState<'transfer' | 'rerequest' | 'cancel' | null>(null)
   const [reqBusy, setReqBusy] = useState(false)
-  const [unableOpen, setUnableOpen] = useState(false)
-  const [unableMemo, setUnableMemo] = useState('')
-  const [unableBusy, setUnableBusy] = useState(false)
-
-  // 처리 불가 회신 (515) — 요청이 요청자에게 되돌아가고, 요청받은 직원은 이 상담을 더 열 수 없다
-  const submitUnable = async () => {
-    if (!unableMemo.trim()) { setError('처리 불가 사유를 적어주세요.'); return }
-    setUnableBusy(true); setError(null)
-    const res = await fetch(`/api/orders-portal/consultations/${consultId}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'unable', memo: unableMemo.trim() }),
-    })
-    const json = await res.json().catch(() => ({}))
-    setUnableBusy(false)
-    if (!res.ok) { setError(json.error ?? '처리 불가 회신 실패'); return }
-    await alertDialog('처리 불가 회신을 보냈습니다. 요청이 요청자에게 되돌아갔습니다.')
-    router.push('/orders/requests')
-  }
 
   // 종결 · 삭제 기록 (709, 2026-11-10 사용자 결정 — 사유 필수, 종결 상담 수정 잠금, 숨김 삭제)
   const [closeInfo, setCloseInfo] = useState<{ reason: string | null; by: string | null; at: string | null } | null>(null)
@@ -279,7 +260,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           setIsAssignee(c.is_assignee === true)
           setOrderRequest(c.order_request ?? null)
           setRequestStatus(c.request_status ?? null)
-          setCanUnable(c.can_unable === true)
           setCanTransfer(c.can_transfer === true)
           setCanRerequest(c.can_rerequest === true)
           setRequestedByName(c.requested_by_name ?? null)
@@ -949,29 +929,12 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
             <div className="mt-2 p-2.5 bg-white rounded-lg border border-blue-200"><RequestHistory items={history} /></div>
           )}
           {!canEdit && <div className="mt-1 text-xs text-blue-700">상담 내용은 수정할 수 없고, 아래 &lsquo;주문서로 전환&rsquo;으로 주문을 입력합니다. 고칠 부분은 주문서에서 바꾸세요. 주문 입력 후 주문 상세에서 &lsquo;완료 회신&rsquo;을 보내야 요청이 완료됩니다.</div>}
-          {canUnable && (unableOpen ? (
-            <div className="mt-2">
-              <textarea value={unableMemo} onChange={e => setUnableMemo(e.target.value)} rows={2}
-                placeholder="처리 불가 사유 (필수) — 예: 요청 품목 전부 품절, 대체 상품 고객 확인 필요"
-                className="w-full border border-red-300 rounded-lg px-3 py-2 text-sm bg-white text-slate-900" />
-              <div className="mt-1 flex items-center gap-2">
-                <span className="text-xs text-blue-700">보내면 요청이 {orderRequest.requested_by_name ?? '요청자'}에게 되돌아가고, 내 목록에서 빠집니다.</span>
-                <span className="flex-1" />
-                <button type="button" onClick={() => setUnableOpen(false)} className="px-2.5 py-1 text-xs text-slate-600">취소</button>
-                <button type="button" onClick={submitUnable} disabled={unableBusy}
-                  className="px-3 py-1 text-xs rounded-lg bg-red-600 text-white disabled:opacity-50">{unableBusy ? '보내는 중...' : '처리 불가 회신 보내기'}</button>
-              </div>
-            </div>
-          ) : (
+          {canTransfer && (
             <div className="mt-2 flex justify-end gap-1.5">
-              <button type="button" onClick={() => setUnableOpen(true)}
-                className={btnCls('danger', 'sm')}>처리 불가 회신</button>
-              {canTransfer && (
-                <button type="button" onClick={() => setReqDialog('transfer')}
-                  className={btnCls('secondary', 'sm')}>다른 직원에게 전달</button>
-              )}
+              <button type="button" onClick={() => setReqDialog('transfer')}
+                className={btnCls('secondary', 'sm')}>다른 직원에게 전달</button>
             </div>
-          ))}
+          )}
         </div>
       )}
       {/* 요청자가 보는 주문 진행 요청 — 진행 이력 + 재요청 · 요청 취소 (711, 2026-11-26) */}

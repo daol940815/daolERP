@@ -259,7 +259,7 @@ export async function notifyOrderRequestDone(
 // ── 주문 취소로 상담 재개 (2026-12-02 사용자 결정 — 권장안 + 요청은 (나)안) ──
 // 재등록 없이 주문을 취소해 그 상담의 유효 주문(취소 안 된)이 0건이 되면 상담을 '주문전환' → '진행중'으로 되돌린다.
 // 전에는 '주문전환'에 묶여 종결 · 삭제 · 수정 · 재개가 모두 막혔다(D261119-009 문의). 취소 주문과 상담의 연결은 그대로(이력 보존).
-// 주문 진행 요청이 있던 상담은 요청을 그대로 두어 진행자의 '나에게 요청됨'에 다시 올린다 — 진행자가 처리 불가 회신 또는 다른 직원에게 전달.
+// 주문 진행 요청이 있던 상담은 요청을 그대로 두어 진행자의 '나에게 요청됨'에 다시 올린다 — 진행자가 다시 진행하거나 다른 직원에게 전달.
 export async function reopenConsultAfterOrderCancel(
   admin: SupabaseClient, consultationId: string, orderNo: string, reason: string,
   me: { employeeId: string | null; employeeName: string | null },
@@ -281,7 +281,7 @@ export async function reopenConsultAfterOrderCancel(
       await sendPush(admin, [assignee], {
         kind: 'order_req',
         title: `주문 취소 — 요청이 다시 돌아왔습니다 (${me.employeeName ?? ''})`,
-        body: `${where} · ${orderNo}\n취소 사유: ${reason.slice(0, 50)}\n다시 진행하거나 처리 불가 회신 · 다른 직원에게 전달하세요.`,
+        body: `${where} · ${orderNo}\n취소 사유: ${reason.slice(0, 50)}\n다시 진행하거나 다른 직원에게 전달하세요.`,
         url: `/orders/consultations/${consultationId}`,
         tag: `order_req:${consultationId}`,
       }).catch(() => null)

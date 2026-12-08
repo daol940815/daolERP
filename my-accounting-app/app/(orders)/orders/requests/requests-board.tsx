@@ -10,7 +10,7 @@ import { useNotifRefresh } from '@/lib/use-notif-refresh'
 import type { ReqListRow, ReqListGroup, ReqTab } from '@/lib/order-request-list'
 
 // 주문 진행 요청 목록 — 한 요청 = 한 줄(상담 단위). 요약 카드 클릭 = 필터. 줄 클릭 = 상담일지 상세
-// (처리 불가 회신 · 전달 · 재요청 · 요청 취소는 상세에서 사유와 함께 — 711).
+// (전달 · 재요청 · 요청 취소는 상세에서 사유와 함께 — 711. 처리 불가 회신은 2026-12-08 폐지, 이전에 되돌아온 요청은 보낸 탭 '처리 불가' 카드에 남는다).
 
 type Card = 'requested' | 'unable' | 'waiting' | 'done_month' | 'all'
 const CARDS: Record<ReqTab, { key: Card; label: string; tone?: 'amber' | 'red' | 'green' }[]> = {
@@ -188,8 +188,8 @@ export default function RequestsBoard({ tab, initialCard }: { tab: ReqTab; initi
         )}
       </TableCard>
       <p className="text-xs text-slate-600 mt-2">
-        줄을 누르면 상담일지 상세가 열립니다. 처리 불가 회신 · 다른 직원에게 전달 · 다시 요청 · 요청 취소는 상세에서 사유와 함께 합니다.
-        {inbox ? ' 처리 불가로 돌려보내거나 전달한 요청은 이 목록에서 빠집니다.' : ' 요청을 취소하면 이 목록에서 빠집니다.'}
+        줄을 누르면 상담일지 상세가 열립니다. 다른 직원에게 전달 · 다시 요청 · 요청 취소는 상세에서 사유와 함께 합니다.
+        {inbox ? ' 다른 직원에게 전달한 요청은 이 목록에서 빠집니다.' : ' 요청을 취소하면 이 목록에서 빠집니다.'}
       </p>
     </div>
   )
