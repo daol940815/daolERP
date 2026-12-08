@@ -2,7 +2,7 @@
 
 // 프로젝트 상세 › 일정 탭 (1601, 2026-12-04 사용자 요청 — docs/project-track.md)
 // 일정은 회사 직접 등록 일정(schedule_events, 1500)에 프로젝트 칸만 붙여 저장한다 → 스케줄 · 내 일정 캘린더에도 그대로 보인다.
-// 위: 캘린더(월 · 기간 타임라인, 공용 부품 CalendarView) — 회사 일정(직원 휴가 · 다른 업무 일정)도 함께 보이고 이 프로젝트 일정은 보라 테두리.
+// 위: 캘린더(월 · 기간 타임라인, 공용 부품 CalendarView) — 관련 인원(담당 · 참여 · 만든 사람)의 휴가 · 다른 일정도 함께(2026-12-08 회사 전체 → 관련 인원으로 좁힘), 이 프로젝트 일정은 보라 테두리.
 //     회계 관련(대출 · 세무 · 급여 · 회계 전용 규칙)은 싣지 않는다(2026-12-04 사용자 요청, 서버가 뺀다).
 // 아래: 일정표(이 프로젝트 일정만). 일정을 누르면 상세 창.
 // 알림 · 공개 범위 · 수정 · 취소 권한은 일정 규칙 그대로(lib/schedule-events.ts). 등록은 프로젝트 참여자 · 마스터.
@@ -53,7 +53,7 @@ export default function ScheduleTab({ projectId, projectName, attendees, myId, o
       {list?.hint && <div className="px-4 py-2.5 bg-amber-50 text-amber-900 text-sm rounded-lg">{list.hint}</div>}
 
       <p className="text-xs text-slate-600">
-        캘린더에는 직원 휴가와 다른 업무 일정도 함께 보입니다(회계 관련 일정은 제외). 보라 테두리가 이 프로젝트 일정이고, &ldquo;이 프로젝트 일정만&rdquo; 칩으로 좁힐 수 있습니다.
+        캘린더에는 이 프로젝트 일정과 관련 인원(담당 · 참여 인원)의 휴가 · 다른 일정이 함께 보입니다(회계 관련 일정 제외). 보라 테두리가 이 프로젝트 일정이고, &ldquo;이 프로젝트 일정만&rdquo; 칩으로 좁힐 수 있습니다.
       </p>
       <CalendarView key={calKey} api={api} myId={myId} project={project} onChanged={changed}
         notReadyText="프로젝트 일정은 1601 마이그레이션(프로젝트 일정)을 실행한 뒤 등록할 수 있습니다." />
