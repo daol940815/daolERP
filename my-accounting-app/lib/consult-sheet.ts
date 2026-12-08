@@ -34,6 +34,7 @@ export interface ConsultSheetItem {
   status: string | null
   memo: string | null
   option_note: string | null
+  line_key?: string | null            // 품목 줄 번호 (712) — 배송명단 연결
 }
 
 export interface ConsultSheetData {
@@ -151,8 +152,8 @@ export async function buildConsultSheetExcel(d: ConsultSheetData): Promise<Buffe
   ws.pageSetup.printArea = `A1:P${top - 1}`
 
   // ── 시트2 배송명단 — 발주서 시트2와 완전히 동일 (addPoRosterSheet · poRosterRows 공용, 2026-11-16 사용자 요청):
-  //    지점 · 샘플 품목 = 상담 배송지(706) 1행, 개별 품목 = 연결된 명단(707) 행마다 1행(없으면 빈 1행), 비용 · 부자재 행 제외,
-  //    발송인 = 다올커머스 · 회사 TEL, 배송지 없으면 수령인 · 연락처는 담당자. 발주서는 매입처별 품목만, 여기는 상담 품목 전체.
+  //    품목마다 명단(712 품목 줄 단위)이 있으면 명단 줄마다 1행, 없으면 지점 · 샘플 = 상담 배송지(706) 1행, 개별 = 빈 1행, 비용 · 부자재 행 제외,
+  //    발송인 = 명단 줄 발송인 → 보내는분 명의 → 다올커머스 · 회사 TEL, 배송지 없으면 수령인 · 연락처는 담당자. 발주서는 매입처별 품목만, 여기는 상담 품목 전체.
   const rosterItems = items.filter(it => !it.parent_line_no && !it.is_shipping && it.item_name)
   if (rosterItems.length) {
     const poLike: PoExcelData = {
@@ -160,9 +161,12 @@ export async function buildConsultSheetExcel(d: ConsultSheetData): Promise<Buffe
       customer_bank: d.bank_name, customer_branch: d.branch_name, customer_manager: d.manager_name, customer_phone: d.phone ?? d.tel,
       staff_name: d.writer, staff_phone: null, total_amount: 0, delivery_note: null, ship: d.ship,
       roster_rows: d.roster_rows ?? null,
+      sender_name: d.sender_name,
       items: items.map(it => ({
+        line_key: it.line_key ?? null,
         item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind, quantity: it.quantity,
-        purchase_price: it.purchase_price, purchase_shipping: it.purchase_shipping, purchase_total: it.purchase_total, memo: it.memo,
+        // 배송명단 제품명 옵션 표기(같은 상품 두 줄일 때)는 상담의 옵션 칸을 쓴다
+        purchase_price: it.purchase_price, purchase_shipping: it.purchase_shipping, purchase_total: it.purchase_total, memo: it.option_note || it.memo,
         role: it.is_shipping ? 'fee' : it.parent_line_no ? 'addon' : null,
       })),
     }

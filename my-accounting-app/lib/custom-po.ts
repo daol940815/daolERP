@@ -4,12 +4,14 @@
 // 매칭은 발주서 스냅샷의 매입처 표기(vendor_name) 기준 — 매입처 표기를 바꾸면
 // 연결이 끊기므로 개명 시 이 목록도 함께 갱신할 것.
 import type { PoExcelData } from './po-form'
-import { COMPANY_TEL, shipForItem } from './po-form'
+import { COMPANY_TEL, rosterRowsForItem, shipForItem } from './po-form'
+import { rosterAddr } from './delivery-roster'
 
 // ── 대경사과원예농협: '송장등록' 리스트 (위탁 직배송 접수 양식) ──
 // 실발송 예시(2026-09-17) 기준 매핑:
-//  보내는사람 = 주문처 + 담당자(존칭 '님' 제거 관례), 연락처1 = 다올 TEL
-//  받는사람·연락처·우편번호·주소 = 주문 배송지(513, 지점·샘플 품목) 자동 / 개별 배송·미입력은 수기 (행을 늘려 작성)
+//  보내는사람 = 보내는분 명의(712, 2026-12-08 — 있으면) → 없으면 주문처 + 담당자(존칭 '님' 제거 관례), 연락처1 = 다올 TEL
+//  받는사람·연락처·우편번호·주소 = 품목 줄 배송명단(712)이 있으면 명단 줄마다 1행(수량 = 명단 수량, 발송인 칸이 있으면 그 값)
+//    → 없으면 주문 배송지(513, 지점·샘플 품목) 자동 / 개별 배송·미입력은 수기 (행을 늘려 작성)
 //  상품명·수량 = 품목별 1행, 공급가 = 매입 단가, 판매가·등록명·쇼핑몰·산지 = 공란
 //  주문번호1 = 발주번호(회신 대조용), 배송메세지 = 발주 배송 참고 프리필
 async function buildDaekyungInvoice(po: PoExcelData): Promise<Buffer> {
@@ -27,31 +29,42 @@ async function buildDaekyungInvoice(po: PoExcelData): Promise<Buffer> {
     c.value = h
     c.font = FONT
   })
-  const sender = [po.customer, (po.customer_manager ?? '').replace(/님$/, '').trim()]
+  const sender = po.sender_name?.trim() || [po.customer, (po.customer_manager ?? '').replace(/님$/, '').trim()]
     .filter(Boolean).join(' ')
   // 송장등록 = 배송 건 목록 → 비용 품목은 제외. 부가상품은 이 양식이 유일한 발주 문서라 남긴다(빠지면 매입처가 모름)
-  po.items.filter(it => it.role !== 'fee').forEach((it, i) => {
-    const r = i + 2
-    const sh = shipForItem(po, it.order_kind)
-    const values: (string | number)[] = [
-      '',                       // 송장번호 — 매입처 기입
-      po.po_no,                 // 주문번호1 = 발주번호
-      sender, COMPANY_TEL, '',
-      sh?.name ?? '', sh?.phone ?? '', '',   // 받는사람·연락처1·연락처2
-      sh?.zip ?? '', sh?.addr ?? '',          // 우편번호·주소 (배송지 없으면 수기)
-      it.item_name ?? '',
-      '',                       // 등록명 (공란 — 사용자 확정)
-      it.quantity ?? 0,
-      '',                       // 판매가 (실발송 예시 기준 공란)
-      it.purchase_price ?? 0,   // 공급가 = 매입 단가
-      po.delivery_note ?? '',
-      '', '',                   // 쇼핑몰·산지 (공란 — 사용자 확정)
-    ]
+  let r = 1
+  const put = (values: (string | number)[]) => {
+    r += 1
     values.forEach((v, ci) => {
       const c = ws.getCell(r, ci + 1)
       c.value = v
       c.font = FONT
     })
+  }
+  po.items.filter(it => it.role !== 'fee').forEach(it => {
+    // 송장번호(매입처 기입) · 주문번호1 = 발주번호 · 등록명 · 판매가 · 쇼핑몰 · 산지는 공란(사용자 확정)
+    const roster = it.role === 'addon' ? [] : rosterRowsForItem(po, it)
+    if (roster.length) {
+      for (const x of roster) {
+        put([
+          '', po.po_no, x.sender_name?.trim() || sender, COMPANY_TEL, '',
+          x.recipient_name ?? '', x.phone ?? '', '',
+          x.zip ?? '', rosterAddr(x),
+          it.item_name ?? '', '', x.quantity ?? 0, '', it.purchase_price ?? 0,
+          x.memo ?? po.delivery_note ?? '', '', '',
+        ])
+      }
+      return
+    }
+    const sh = shipForItem(po, it.order_kind)
+    put([
+      '', po.po_no, sender, COMPANY_TEL, '',
+      sh?.name ?? '', sh?.phone ?? '', '',   // 받는사람·연락처1·연락처2
+      sh?.zip ?? '', sh?.addr ?? '',          // 우편번호·주소 (배송지 없으면 수기)
+      it.item_name ?? '', '', it.quantity ?? 0, '',
+      it.purchase_price ?? 0,   // 공급가 = 매입 단가
+      po.delivery_note ?? '', '', '',
+    ])
   })
   return Buffer.from(await wb.xlsx.writeBuffer())
 }

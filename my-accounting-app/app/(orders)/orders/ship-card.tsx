@@ -22,7 +22,7 @@ declare global {
   }
 }
 const POSTCODE_SRC = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'
-function loadPostcode(): Promise<void> {
+export function loadPostcode(): Promise<void> {
   if (typeof window === 'undefined' || window.daum?.Postcode) return Promise.resolve()
   return new Promise((resolve, reject) => {
     const exist = document.querySelector(`script[src="${POSTCODE_SRC}"]`) as HTMLScriptElement | null

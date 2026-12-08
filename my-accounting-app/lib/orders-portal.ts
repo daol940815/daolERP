@@ -1,10 +1,12 @@
+import { without712 } from '@/lib/delivery-roster'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { contactLabel } from '@/lib/contact-label'
 import { existingCardId } from '@/lib/customer-cards'
 import { isLegalTail } from '@/lib/vendor-group-names'
 import { hasShip, shipText, type ShipInput } from './ship-address'
-import { MIGRATION_708_HINT, parsePurchaseDiscount } from './consultations'
+import { MIGRATION_708_HINT, parsePurchaseDiscount, toLineKey } from './consultations'
+import { moveRosterToOrder } from './delivery-roster-server'
 import { normalizeSeason } from './order-season'
 import { toStockRole, type StockRole } from './stock-cost'
 import { isStockMissing, STOCK_MIGRATION_HINT } from './stock'
@@ -42,6 +44,7 @@ export interface OrderItemInput {
   memo?: string | null
   parent_line_no?: number | null      // 옵션(부가상품) 행이 딸린 본 상품 행 번호
   stock_role?: StockRole | null       // 재고 칸 (1400): in 선매입 입고 / out 재고 출고 / null 없음
+  line_key?: string | null            // 품목 줄 고유 번호 (712) — 상담에서 승계 · 배송명단 연결 키
 }
 
 export interface OrderInput {
@@ -56,6 +59,8 @@ export interface OrderInput {
   supervisor_contact?: string | null
   memo?: string | null
   ship?: ShipInput                    // 배송지 (513 — 지점·샘플 배송용, 선택 항목)
+  // 보내는분 명의 (712) — 발주서 발송인. 요청에 칸이 있을 때만 값이 온다(undefined = 손대지 않음)
+  sender_name?: string | null
   // 결제 카드 · 계산서 이메일 (122) — 요청에 그 칸이 있을 때만 값이 온다(undefined = 손대지 않음: 이 칸을 모르는 화면 · 예전 수정 요청이 값을 지우지 않게)
   card_id?: string | null
   invoice_email?: string | null
@@ -111,6 +116,7 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       memo: String(r.memo ?? '').trim() || null,
       parent_line_no: toInt(r.parent_line_no) > 0 ? toInt(r.parent_line_no) : null,
       stock_role: stockRole,
+      line_key: toLineKey(r.line_key),
     })
     // 재고 칸 규칙 (2026-11-23 확정 — 서버에서 다시 고정한다)
     //  선매입 입고는 주문 입력에서 받지 않는다(위에서 거부 — 선매입 문서 lib/stock-doc.ts 가 판매 쪽 0으로 만든다).
@@ -119,6 +125,13 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
     if (stockRole === 'out') Object.assign(last, { purchase_price: 0, purchase_shipping: 0, purchase_discount: 0, purchase_discount_mode: '정액', purchase_discount_unit: 0 })
   }
   if (!items.length) return { error: '품목을 1개 이상 입력해주세요.' }
+  // 같은 줄 번호가 두 번 오면 뒤 줄은 새 번호를 받게 비운다
+  const seenKeys = new Set<string>()
+  for (const it of items) {
+    if (!it.line_key) continue
+    if (seenKeys.has(it.line_key)) it.line_key = null
+    else seenKeys.add(it.line_key)
+  }
 
   return {
     input: {
@@ -134,6 +147,7 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       memo: String(b.memo ?? '').trim() || null,
       ...('card_id' in b ? { card_id: (typeof b.card_id === 'string' && b.card_id) || null } : {}),
       ...('invoice_email' in b ? { invoice_email: String(b.invoice_email ?? '').trim() || null } : {}),
+      ...('sender_name' in b ? { sender_name: String(b.sender_name ?? '').trim().slice(0, 100) || null } : {}),
       ship: (() => {
         const sh = (b.ship ?? {}) as Record<string, unknown>
         const t = (v: unknown) => String(v ?? '').trim() || null
@@ -290,6 +304,7 @@ export function buildOrderRows(input: OrderInput, ctx: ApplyContext) {
     memo: input.memo,
     ...(input.card_id !== undefined ? { card_id: input.card_id } : {}),
     ...(input.invoice_email !== undefined ? { invoice_email: input.invoice_email } : {}),
+    ...(input.sender_name !== undefined ? { sender_name: input.sender_name } : {}),
     total_amount: total,
   }
   // 배송지는 별도로 돌려준다 — 513 미적용 DB에서도 배송지 없이 저장되도록 호출 측이 조건부로 펼친다
@@ -329,6 +344,7 @@ export function buildOrderRows(input: OrderInput, ctx: ApplyContext) {
     channel: ctx.counselorName,
     memo: it.memo ?? null,
     stock_role: it.stock_role ?? null,
+    line_key: it.line_key ?? null,
   }))
   return { orderFields, shipFields, itemRows, total }
 }
@@ -354,10 +370,11 @@ export async function insertOrderItems(
       : null
     const {
       parent_line_no, discount_mode, discount_unit,
-      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, stock_role, ...rest
+      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, stock_role, line_key, ...rest
     } = it
     rows.push({
       ...rest,
+      ...(line_key ? { line_key } : {}),
       ...(hasStock ? { stock_role } : {}),
       ...(has708 ? { purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season } : {}),
       ...(hasParent ? { parent_line_no } : {}),
@@ -366,7 +383,11 @@ export async function insertOrderItems(
       purchase_alias_id: aliasId,
     })
   }
-  const { error } = await admin.from('erp_order_items').insert(rows)
+  let { error } = await admin.from('erp_order_items').insert(rows)
+  // 712 미적용 — 품목 줄 번호 없이 다시 (배송명단은 상품명 연결로 동작)
+  if (error && /line_key/i.test(error.message)) {
+    ;({ error } = await admin.from('erp_order_items').insert(rows.map(r => without712(r as Record<string, unknown>))))
+  }
   if (error && isStockMissing(error.message)) return STOCK_MIGRATION_HINT
   if (error && /purchase_discount|order_season/i.test(error.message)) return MIGRATION_708_HINT
   if (error && /parent_line_no/i.test(error.message)) {
@@ -448,6 +469,8 @@ function headerDiffs(
     ['연락처', before.contact, after.orderFields.contact],
     ['핸드폰', before.phone, after.orderFields.phone],
     ['메모', before.memo, after.orderFields.memo],
+    ...('sender_name' in after.orderFields && 'sender_name' in before
+      ? [['보내는분 명의', before.sender_name, after.orderFields.sender_name] as [string, unknown, unknown]] : []),
     ...(after.ship ? [['배송지', shipText(before), shipText(after.ship)] as [string, unknown, unknown]] : []),
   ]
   return pairs
@@ -483,8 +506,11 @@ export async function applyOrderEdit(
   if ('error' in names) return { error: names.error }
   const aliasId = await ensureAlias(admin, 'customer', names.aliasName, input.vendor_id)
 
+  // 보내는분 명의(712) — 칸이 없는 DB(712 미적용)면 값이 있을 때만 보내서 안내, 없으면 뺀다
+  const fieldsToWrite: AnyRow = { ...orderFields }
+  if (!('sender_name' in (snap.order as AnyRow)) && !fieldsToWrite.sender_name) delete fieldsToWrite.sender_name
   const { error: upErr } = await admin.from('erp_orders').update({
-    ...orderFields,
+    ...fieldsToWrite,
     ...(writeShip ? shipFields : {}),
     bank_name: names.bankName,
     branch_name: names.branchName,
@@ -492,6 +518,9 @@ export async function applyOrderEdit(
     outstanding_amount: outstanding,
     collect_status: collectStatus,
   }).eq('id', orderId)
+  if (upErr && /sender_name/.test(upErr.message)) {
+    return { error: '712 마이그레이션(품목별 배송명단 · 보내는분 명의)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.' }
+  }
   if (upErr) {
     return { error: /ship_/.test(upErr.message)
       ? '513 마이그레이션(배송지)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
@@ -534,6 +563,8 @@ export async function applyOrderEdit(
       parent_line_no: newRow.parent_line_no,
       channel: newRow.channel,
       settlement_month: newRow.settlement_month,
+      // 품목 줄 번호 (712) — 화면이 보낸 번호로 맞춘다(칸이 있는 DB에서만 — row 에 칸이 있으면 적용된 DB)
+      ...(newRow.line_key && 'line_key' in row && row.line_key !== newRow.line_key ? { line_key: newRow.line_key } : {}),
     }).eq('id', row.id as string)
     if (error) return { error: `품목 갱신 실패: ${error.message}` }
   }
@@ -679,6 +710,9 @@ export async function inheritToReissued(
     admin.from('erp_order_replies').update({ order_id: newOrderId }).eq('order_id', origOrder.id as string),
     admin.from('erp_order_reply_reminders').update({ order_id: newOrderId }).eq('order_id', origOrder.id as string),
   ])
+
+  // 배송명단(707 · 712) 이관 — 원래 주문에 붙은 명단 줄 · 직접 올린 명단 · 원본 파일 기록
+  await moveRosterToOrder(admin, origOrder.id as string, newOrderId)
 
   // 발주서 이관
   const { data: pos } = await admin.from('erp_purchase_orders')

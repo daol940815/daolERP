@@ -119,7 +119,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     purchase_discount: n(it.purchase_discount), purchase_discount_mode: s(it.purchase_discount_mode), purchase_discount_unit: n(it.purchase_discount_unit),
     // purchase_total 컬럼이 없는(구) 환경 대비 — 708 정의로 재계산
     purchase_total: it.purchase_total != null ? n(it.purchase_total) : purchaseAmount(n(it.purchase_price), n(it.quantity)) + n(it.purchase_shipping) - n(it.purchase_discount),
-    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note),
+    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note), line_key: s(it.line_key),
   }))
 
   const hasShip = ['ship_name', 'ship_phone', 'ship_zip', 'ship_addr1', 'ship_addr2'].some(k => s(c[k]))

@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem,
+  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem, newLineKey,
   lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, savedBeforeShipColumn, splitByGroupPrefix, toInt, withShipUnit, won,
 } from '../form-shared'
 import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
@@ -19,8 +19,8 @@ import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendo
 import { contactLabel } from '@/lib/contact-label'
 import ShipCard, { EMPTY_SHIP } from '../ship-card'
 import CardPicker, { type CardDefaults } from '@/components/customer-cards/card-picker'
-import { needsShip, SHIP_KINDS, type ShipInput } from '@/lib/ship-address'
-import RosterCard from '../roster-card'
+import { needsShip, type ShipInput } from '@/lib/ship-address'
+import RosterCard, { RosterLineChip, useRoster, type RosterLine } from '../roster-card'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from '../inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from '../bank-branch-hits'
 import ReasonPicker from '@/components/ui/ReasonPicker'
@@ -177,6 +177,15 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   // 전환 후 수정 잠금(이력 보존) · 종결 · 삭제된 상담 잠금 · 요청받은 직원 읽기 전용
   const locked = converted || (isEdit && (closed || deleted || !canEdit))
 
+  // 품목별 배송명단 (712) — 본 상품 줄(부자재 · 배송비 행 제외)에 붙는다
+  const rosterLines = useMemo<RosterLine[]>(() => items
+    .filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid)
+    .map(it => ({
+      line_key: it.line_key, item_name: it.item_name.trim(), option: it.option_note.trim() || null,
+      order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id, item_code: it.item_code || null,
+    })), [items])
+  const roster = useRoster({ consultationId: isEdit ? consultId : null, lines: rosterLines, docSender: senderName.trim() || null, disabled: locked })
+
   // 계산서 이메일 · 사업자등록번호 자동 입력(122): 카드 칸이 지점 · 고객의 기본값을 함께 받아 온다.
   // 비어 있거나 직전에 자동으로 넣은 값일 때만 채운다 — 사람이 적은 값은 건드리지 않는다. 열람 전용이면 채우지 않는다.
   const [cardDefaults, setCardDefaults] = useState<CardDefaults | null>(null)
@@ -276,6 +285,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               const prod = prodList.find(x => x.id === it.product_id)
               return {
                 ...emptyItem(idx + 1),
+                line_key: (it.line_key as string) || newLineKey(),
                 parent_uid: it.parent_line_no ? (lineToUid.get(it.parent_line_no as number) ?? null) : null,
                 product_id: (it.product_id as string) ?? null,
                 item_code: (it.item_code as string) ?? '',
@@ -761,6 +771,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error ?? '저장 실패')
       const id = isEdit ? consultId : json.id
+      // 저장 전 상담에서 잡아 둔 배송명단 — 상담이 생긴 뒤 저장 (712)
+      if (!isEdit && id) {
+        const rErr = await roster.flush({ consultationId: id })
+        if (rErr) await alertDialog(rErr)
+      }
       // 상담은 저장됐지만 주문 진행 요청이 막힌 경우 (아르바이트 · 마스터 미연결 등)
       if (json.request_error) await alertDialog(`상담은 저장됐지만 주문 진행 요청은 하지 못했습니다.\n${json.request_error}`)
       if (convertAfter) {
@@ -1670,6 +1685,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                     <input value={it.memo} disabled={locked}
                       onChange={e => setItem(i, { memo: e.target.value })}
                       className={cellCls('item', { short: true, noWidth: true, extra: 'flex-1 min-w-40' })} />
+                    {!it.is_shipping && !it.parent_uid && (
+                      <span className="ml-2"><RosterLineChip roster={roster} line={rosterLines.find(l => l.line_key === it.line_key) ?? null} /></span>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -1799,15 +1817,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           )
         })()}
 
-        {/* 개별 배송 명단 (707, 2026-11-09) — 개별 품목이 있을 때만. 저장된 상담에서 업로드, 전환 시 주문에 연결 */}
-        <RosterCard
-          consultationId={consultId ?? null}
-          applies={items.some(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid && !SHIP_KINDS.has(it.order_kind ?? '지점'))}
-          isNew={!isEdit}
-          disabled={locked}
-          subject={[bankText, branchText].filter(Boolean).join(' ') + ' 상담' || undefined}
-          newHint={copyId ? '복사한 상담을 저장하면 배송명단을 새로 올릴 수 있습니다(명단은 복사되지 않습니다).' : undefined}
-        />
+        {/* 품목별 배송명단 (712, 2026-12-08) — 품목 줄의 '배송명단' 버튼으로 연다. 저장 전 상담은 상담 저장 때 함께 저장, 상담 복사 시 명단은 복사되지 않는다 */}
+        <RosterCard roster={roster} subject={[bankText, branchText].filter(Boolean).join(' ') + ' 상담' || undefined} />
 
         {/* 주문 진행 요청 (705, 2026-11-05) — 상담만 하고 주문 입력은 다른 직원에게. 비우면 내가 직접 진행 */}
         {!locked && !reqExists && (() => {

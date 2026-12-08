@@ -107,6 +107,9 @@ export async function POST(req: NextRequest) {
     managerName: names.managerName,
     counselorName: names.counselorName,
   })
+  // 품목 줄 번호 (712) — 화면이 보내지 않은 줄은 여기서 만든다(상담 명단 연결 · 발주서 배송명단이 이 번호를 쓴다)
+  for (const r of itemRows) if (!r.line_key) r.line_key = crypto.randomUUID()
+  const insertFields: Record<string, unknown> = { ...orderFields }
 
   // 주문번호 발번 — 동시 입력 충돌 시 재시도
   let orderId: string | null = null
@@ -114,7 +117,7 @@ export async function POST(req: NextRequest) {
   for (let attempt = 0; attempt < 5 && !orderId; attempt++) {
     orderNo = await nextOrderNo(admin, input.order_date)
     const { data, error } = await admin.from('erp_orders').insert({
-      ...orderFields,
+      ...insertFields,
       ...(hasShip(shipFields) ? shipFields : {}),   // 513 미적용 DB에서도 배송지 없이 저장되도록
       order_no: orderNo,
       source: 'direct',
@@ -128,6 +131,8 @@ export async function POST(req: NextRequest) {
       ...(consultationId ? { consultation_id: consultationId } : {}),
     }).select('id').single()
     if (!error) { orderId = data.id as string; break }
+    // 712 미적용 — 보내는분 명의 칸 없이 다시 (상담 값은 발주서가 상담에서 읽는다)
+    if (/sender_name/.test(error.message) && 'sender_name' in insertFields) { delete insertFields.sender_name; attempt--; continue }
     if (/ship_/.test(error.message)) {
       return NextResponse.json({ error: '513 마이그레이션(배송지)이 아직 적용되지 않았습니다. SQL 편집기에서 실행하거나, 배송지를 비우고 저장해주세요.' }, { status: 500 })
     }
@@ -185,7 +190,7 @@ export async function POST(req: NextRequest) {
     await admin.from('erp_consultations').update({ status: '주문전환' }).eq('id', consultationId)
     // 개별 배송 명단(707) — 상담 명단 행 중 이 주문에 들어간 품목의 행을 주문에 연결 (분할 전환 대응)
     rosterAttached = (await attachRosterToOrder(admin, consultationId, orderId,
-      itemRows.map(r => ({ product_id: (r as Record<string, unknown>).product_id as string | null, item_name: (r as Record<string, unknown>).item_name as string | null })))
+      itemRows.map(r => ({ line_key: r.line_key, product_id: r.product_id, item_name: r.item_name, parent_line_no: r.parent_line_no })))
       .catch(() => ({ attached: 0 }))).attached
   }
   // "주문 입력됨" PC 알림 (2026-11-06 A안): 요청자 + 상담자 − 입력자 — 회신 받는 사람과 같은 기준. 신규 저장만(재등록 제외).
