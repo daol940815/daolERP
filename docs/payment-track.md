@@ -1023,4 +1023,4 @@
   · 해제: confirm DELETE 라우트가 `releaseViaInvoice`를 먼저 부른다.
   · lib/payment-invoice-prior.ts 신설(순환 import 방지 — payment-records · tax-invoice-payments.server 양쪽을 쓰는 코드는 여기에).
   남은 것: 계산서를 연결 창에서 직접(승인번호 없이) 연결한 경우 남는 금액을 이전 주문분으로 표시하는 버튼은 없음(승인번호를 적은 기록만). 계산서 연결을 해제해도 계산서 쪽 이전 주문분 표시는 자동으로 풀리지 않음(입금대장에서 해제).
-  검증: 승인번호 판정 가상 데이터 6가지 통과 · 빌드 통과 — 실데이터 미검증. **마이그레이션 1316_invoice_prior_portion.sql — 미실행(사용자 실행 대기)**.
+  검증: 승인번호 판정 가상 데이터 6가지 통과 · 빌드 통과 — 실데이터 미검증. **마이그레이션 1316_invoice_prior_portion.sql — 적용 2026-12-08(검증: source_type bank · card · invoice / col_added 1 / invoice_rows 0)**.
