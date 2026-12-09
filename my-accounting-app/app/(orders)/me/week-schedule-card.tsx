@@ -7,11 +7,11 @@ import { SCHEDULE_COLOR, sortEvents, spreadByDate, type ScheduleEvent } from '@/
 import { useNotifRefresh } from '@/lib/use-notif-refresh'
 
 // 내 대시보드 › 요약 — 이번 주 일정 (2026-12-09 사용자 결정: 주간 칸 모양, 월~금만)
-// 원천은 일정 탭 캘린더와 같은 /api/me/schedule — 보이는 범위(동료 휴가 승인분만 · 회계 일정 권한 등)도 그대로.
-// 일정 탭의 '내 일정만'을 켜 두면 여기도 내 일정만(같은 저장 키). 토 · 일에는 다음 주 월~금을 보여 준다.
+// 원천은 일정 탭 캘린더와 같은 /api/me/schedule. 2026-12-09 사용자 결정: 요약에는 **내 계정과 관련된 일정만** —
+// 내가 등록 · 관련 인원인 일정, 내 휴가(승인 대기 포함), 나를 대상으로 한 규칙 일정(mine) + 대상 없는 회사 공통 규칙 일정(forAll).
+// 동료 휴가 · 생일 · 아르바이트 기간 · 다른 직원 대상 일정은 일정 탭에서만. 공휴일은 날짜 줄에 이름으로. 토 · 일에는 다음 주 월~금.
 
 const API = '/api/me/schedule'
-const MINE_KEY = `daol:cal-mine-only:${API}`   // CalendarView 와 같은 키
 const MAX_PER_DAY = 4
 
 interface Res { month: string; holidays: HolidayMap; events: ScheduleEvent[] }
@@ -28,8 +28,6 @@ export default function WeekScheduleCard() {
   const nextWeek = days[0] > today
   const [res, setRes] = useState<Res[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [mineOnly, setMineOnly] = useState(false)
-  useEffect(() => { try { setMineOnly(localStorage.getItem(MINE_KEY) === '1') } catch { /* 기본값 */ } }, [])
 
   const load = useCallback(async () => {
     const months = Array.from(new Set([days[0].slice(0, 7), days[4].slice(0, 7)]))
@@ -52,12 +50,12 @@ export default function WeekScheduleCard() {
     const hol: HolidayMap = {}
     for (const r of res ?? []) {
       Object.assign(hol, r.holidays)
-      const shown = r.events.filter(e => e.kind !== 'holiday' && !e.cancelled && (!mineOnly || e.mine))
+      const shown = r.events.filter(e => e.kind !== 'holiday' && !e.cancelled && (e.mine || e.forAll))
       for (const [d, evs] of Object.entries(spreadByDate(shown, r.month, r.holidays))) (map[d] ??= []).push(...evs)
     }
     for (const d of Object.keys(map)) map[d].sort(sortEvents)
     return { byDate: map, holidays: hol }
-  }, [res, mineOnly])
+  }, [res])
 
   const md = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8, 10))}`
 
@@ -67,7 +65,6 @@ export default function WeekScheduleCard() {
         <h2 className="text-sm font-semibold text-slate-900">
           {nextWeek ? '다음 주 일정' : '이번 주 일정'}
           <span className="ml-2 text-xs font-normal text-slate-500 tabular-nums">{md(days[0])} ~ {md(days[4])}</span>
-          {mineOnly && <span className="ml-2 text-xs font-normal text-slate-600">내 일정만 (일정 탭 설정)</span>}
         </h2>
         <Link href="/me?tab=schedule" className="text-xs text-slate-600 hover:text-slate-900 shrink-0">일정 탭 ›</Link>
       </div>
