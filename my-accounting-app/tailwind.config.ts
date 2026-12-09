@@ -5,6 +5,7 @@ const config: Config = {
     "./pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    "./lib/**/*.{js,ts,jsx,tsx}",   // lib 안 색 표(lib/schedule.ts SCHEDULE_COLOR 등)도 클래스로 살린다
   ],
   theme: {
     extend: {

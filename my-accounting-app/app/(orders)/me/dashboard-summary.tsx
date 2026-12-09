@@ -7,6 +7,7 @@ import { TodoPanel } from '@/components/layout/NotificationCenter'
 import type { NotifData } from '@/lib/notifications'
 import { useNotifRefresh } from '@/lib/use-notif-refresh'
 import { MY_BRANCHES_HREF, MY_CUSTOMERS_HREF } from '@/lib/my-customers'
+import WeekScheduleCard from './week-schedule-card'
 
 // 내 대시보드 (직원 개인화면 홈)
 // 본인 관련 정보만 모아 보여준다 — 이번 달 내 주문 · 미수 · 담당 거래처 ·
@@ -197,6 +198,9 @@ export default function DashboardSummary() {
           )
         })}
       </div>
+
+      {/* 이번 주 일정 — 월~금 칸 (2026-12-09) */}
+      <WeekScheduleCard />
 
       <div className="grid lg:grid-cols-3 gap-4 mt-4 items-start">
         {/* 오늘 근태 */}

@@ -307,10 +307,16 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
     <aside className="w-64 bg-slate-900 flex flex-col shrink-0">
       <div className="px-6 py-5 border-b border-slate-700">
         <h1 className="text-white font-bold text-lg tracking-tight">{areaLabel}</h1>
-        {/* 내 이름 → 내 정보 (2026-12-07 — 내 업무 메뉴에서 '내 정보'를 빼고 이리로 옮김) */}
+        {/* 내 이름 → 내 정보 (2026-12-07 — 내 업무 메뉴에서 '내 정보'를 빼고 이리로 옮김.
+            2026-12-09 사용자 결정: 옅은 글자 한 줄이라 안 보여서 테두리 버튼으로 — 동그라미 없이 이름 · 팀 + '내 정보 ›') */}
         <Link href="/me/profile" title="내 정보 · 비밀번호 · 알림 · 화면 설정"
-          className={`inline-flex items-center gap-1 text-xs mt-0.5 rounded hover:text-white hover:underline ${pathname.startsWith('/me/profile') ? 'text-white' : 'text-slate-400'}`}>
-          {userName}{userSub ? ` · ${userSub}` : ''}<span aria-hidden>›</span>
+          className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${pathname.startsWith('/me/profile')
+            ? 'border-slate-200 bg-slate-700' : 'border-slate-600 bg-slate-800 hover:border-slate-400 hover:bg-slate-700'}`}>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-white truncate">{userName}</span>
+            {userSub && <span className="block text-xs text-slate-400 truncate">{userSub}</span>}
+          </span>
+          <span className="ml-auto shrink-0 text-xs text-slate-300">내 정보 ›</span>
         </Link>
       </div>
       {/* 출근·퇴근 체크 — 어느 영역에서든 같은 자리 (2026-10-01). 비대상 직원에게는 비표시 */}
