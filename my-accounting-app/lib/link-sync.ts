@@ -288,17 +288,18 @@ export async function syncInvoicePaymentsFromOrders(admin: SupabaseClient, invoi
 
     // 차이만 고친다
     const touched = new Set<string>()
+    const touchedTx = new Set<string>()   // 계산서 입금이 바뀐 통장 입금 — 분개(계산서 몫 분할)를 다시 맞춘다
     for (const d of derived) {
       const k = `${d.tax_invoice_id}|${d.transaction_id}`
       const w = want.get(k)
-      if (!w) { await admin.from('tax_invoice_payments').delete().eq('id', d.id).eq('from_order_sync', true); out.removed++; touched.add(d.tax_invoice_id); continue }
-      if (d.amount !== w) { await admin.from('tax_invoice_payments').update({ amount: w }).eq('id', d.id).eq('from_order_sync', true); touched.add(d.tax_invoice_id) }
+      if (!w) { await admin.from('tax_invoice_payments').delete().eq('id', d.id).eq('from_order_sync', true); out.removed++; touched.add(d.tax_invoice_id); touchedTx.add(d.transaction_id); continue }
+      if (d.amount !== w) { await admin.from('tax_invoice_payments').update({ amount: w }).eq('id', d.id).eq('from_order_sync', true); touched.add(d.tax_invoice_id); touchedTx.add(d.transaction_id) }
       want.delete(k)
     }
     const inserts = Array.from(want, ([k, amount]) => { const [tax_invoice_id, transaction_id] = k.split('|'); return { tax_invoice_id, transaction_id, amount, from_order_sync: true } })
     if (inserts.length) {
       const { error } = await admin.from('tax_invoice_payments').insert(inserts)
-      if (!error) { out.created = inserts.length; for (const r of inserts) touched.add(r.tax_invoice_id) }
+      if (!error) { out.created = inserts.length; for (const r of inserts) { touched.add(r.tax_invoice_id); touchedTx.add(r.transaction_id) } }
     }
 
     // 계산서 상태 재계산 (부분 확인 · 확인됨). 순환 import 를 피하려고 필요할 때 불러온다
@@ -306,6 +307,10 @@ export async function syncInvoicePaymentsFromOrders(admin: SupabaseClient, invoi
     if (out.invoiceIds.length) {
       const { recalcInvoiceStatus } = await import('./tax-invoice-payments.server')
       for (const id of out.invoiceIds) await recalcInvoiceStatus(admin, id)
+    }
+    if (touchedTx.size) {
+      const { resyncBankJournals } = await import('./journal/bank-posting')
+      await resyncBankJournals(admin, Array.from(touchedTx))
     }
   } catch { /* 동기화 실패는 원래 조작(수금 매칭 · 계산서 연결)에 영향을 주지 않는다 */ }
   return out
