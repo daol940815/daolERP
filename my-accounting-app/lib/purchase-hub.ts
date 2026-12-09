@@ -36,8 +36,11 @@ export const DORMANT_MONTHS = 6
 //                              다른 상태 판정보다 우선하고, 구매 규모 지표만 의미를 갖는다.
 //   expense 경비성            — 발주 대상은 아니지만 지급 의무는 있으므로
 //                              미지급 상태 판정·KPI는 정상대로 유지한다.
-export type PurchaseHubStatus = 'normal' | 'unpaid' | 'over90' | 'overpaid' | 'dormant' | 'retail'
+// prepaid(608) = 일정산 매입처의 음수 잔액 — 선입금 후출고라 돈이 먼저 나간 것이 정상이므로 '과다지급'이 아니라 '선입금 잔액'
+export type PurchaseHubStatus = 'normal' | 'unpaid' | 'over90' | 'overpaid' | 'prepaid' | 'dormant' | 'retail'
 export type PurchaseKind = 'partner' | 'retail' | 'expense'
+// 608: 매입 정산유형 — monthly 월정산 / advance 일정산(선입금 후출고). 미적용 환경이면 전부 monthly
+export type SettlementType = 'monthly' | 'advance'
 
 export interface PurchaseHubListRow {
   vendor_id: string
@@ -45,6 +48,7 @@ export interface PurchaseHubListRow {
   biz_number: string | null
   email: string | null      // 발주서 발송용 (원가표 적재 508 · vendors.email)
   purchase_kind: PurchaseKind
+  settlement_type: SettlementType
   alias_names: string[]     // ERP 매입처 표기 검색용
   alias_count: number
   staff_primary: string | null
@@ -233,12 +237,13 @@ function periodUnpaidOf(
 function judgeStatus(
   outstanding: number, over90: number, last: string | null, dormantBefore: string,
   kind: PurchaseKind = 'partner',
+  settlement: SettlementType = 'monthly',
 ): PurchaseHubStatus {
   // 별도 구매처는 즉시 결제라 미지급 개념이 없어 구분 자체가 상태다 (602).
   // 경비성은 지급 의무가 있으므로 아래 일반 판정을 그대로 탄다.
   if (kind === 'retail') return 'retail'
   if (!last || last < dormantBefore) return 'dormant'
-  if (outstanding < 0) return 'overpaid'
+  if (outstanding < 0) return settlement === 'advance' ? 'prepaid' : 'overpaid'
   if (over90 > 0) return 'over90'
   if (outstanding > 0) return 'unpaid'
   return 'normal'
@@ -289,6 +294,9 @@ export async function buildPurchaseHubList(
     // 매입처 구분 (602) — 미적용 환경이면 오류를 삼키고 전부 partner로 동작
     fetchAllRows<{ id: string; purchase_kind: string }>((f, t) =>
       admin.from('vendors').select('id, purchase_kind').neq('purchase_kind', 'partner').range(f, t)),
+    // 정산유형 (608) — 일정산만 읽는다. 미적용 환경이면 오류를 삼키고 전부 월정산
+    fetchAllRows<{ id: string }>((f, t) =>
+      admin.from('vendors').select('id').eq('settlement_type', 'advance').range(f, t)),
     fetchAllRows<{ vendor_id: string; is_primary: boolean; employees: unknown }>((f, t) =>
       admin.from('vendor_staff').select('vendor_id, is_primary, employees(name)')
         .is('ended_at', null).range(f, t)),
@@ -332,7 +340,8 @@ export async function buildPurchaseHubList(
     for (const r of fb.data) acc.set(r.vendor_id, r)
   }
 
-  const [aliasResult, vendorsResult, onlineResult, staffResult, contactResult, unlinkedItemsRes] = await sidePromise
+  const [aliasResult, vendorsResult, onlineResult, advanceResult, staffResult, contactResult, unlinkedItemsRes] = await sidePromise
+  const advanceSet = new Set('error' in advanceResult ? [] : advanceResult.data.map(v => v.id))
   // 지급율의 '기간 발행분 미지급'에서 기초 잔여를 빼려면 기초원장 기준일이 필요하다 (401행, 한 번 조회)
   const openingsForRatio = periodBasis ? await loadOpenings(admin) : new Map<string, OpeningRow>()
   const inPeriodList = (d: string | null) => !!d && (!fromDate || d >= fromDate) && (!toDate || d <= toDate)
@@ -386,6 +395,7 @@ export async function buildPurchaseHubList(
       biz_number: v?.biz_number ?? null,
       email: v?.email ?? null,
       purchase_kind: kind,
+      settlement_type: advanceSet.has(vid) ? 'advance' : 'monthly',
       alias_names: aliasNames.get(vid) ?? [],
       alias_count: aliasCount.get(vid) ?? 0,
       staff_primary: st?.primary ?? null,
@@ -405,7 +415,7 @@ export async function buildPurchaseHubList(
         ? Math.max(0, a.period_outstanding - (inPeriodList(openingsForRatio.get(vid)?.as_of_date ?? null) ? a.opening_remain : 0))
         : Math.max(0, a.invoice_total - a.paid_amount),
       last_purchase_date: a.last_purchase_date,
-      status: judgeStatus(a.outstanding, a.over90, a.last_purchase_date, dormantBefore, kind),
+      status: judgeStatus(a.outstanding, a.over90, a.last_purchase_date, dormantBefore, kind, advanceSet.has(vid) ? 'advance' : 'monthly'),
     })
   }
   rows.sort((x, y) => y.invoice_total - x.invoice_total || y.outstanding - x.outstanding)
@@ -681,6 +691,7 @@ export interface PurchaseHubDetail {
   vendor: {
     id: string; name: string; biz_number: string | null; email: string | null
     note: string | null; purchase_kind: PurchaseKind; is_active: boolean
+    settlement_type: SettlementType
   }
   links: {
     alias_count: number
@@ -763,6 +774,9 @@ export async function buildPurchaseHubDetail(
   const kindRes = await admin.from('vendors').select('purchase_kind').eq('id', vendorId).maybeSingle()
   const rawKind = kindRes.error ? null : (kindRes.data as { purchase_kind?: string } | null)?.purchase_kind
   const purchaseKind: PurchaseKind = (rawKind === 'retail' || rawKind === 'expense') ? rawKind : 'partner'
+  // 정산유형 (608) — 미적용 환경이면 월정산
+  const stRes = await admin.from('vendors').select('settlement_type').eq('id', vendorId).maybeSingle()
+  const settlementType: SettlementType = !stRes.error && (stRes.data as { settlement_type?: string } | null)?.settlement_type === 'advance' ? 'advance' : 'monthly'
 
   // 매입 계산서 (전체 — 기간 필터는 메모리)
   const invR = await fetchAllRows<{ id: string; issue_date: string; tax_type: string | null; supply_amount: number | null; total_amount: number | null; payment_status: string }>((f, t) =>
@@ -1091,12 +1105,13 @@ export async function buildPurchaseHubDetail(
   }
 
   const dormantBefore = addDays(t0, -DORMANT_MONTHS * 30)
-  const status = judgeStatus(fifo.outstanding, fifo.over90, lastPurchase, dormantBefore, purchaseKind)
+  const status = judgeStatus(fifo.outstanding, fifo.over90, lastPurchase, dormantBefore, purchaseKind, settlementType)
 
   return {
     vendor: {
       id: vendor.id, name: vendor.name, biz_number: vendor.biz_number, email: vendor.email,
       note: vendor.note, purchase_kind: purchaseKind, is_active: vendor.is_active !== false,
+      settlement_type: settlementType,
     },
     links: { alias_count: aliasIds.length, opening },
     keywords: { invoice: invoiceKeywords, bank: bankKeywords, bank_column: hasBankCol },

@@ -21,6 +21,7 @@ interface Row {
   biz_number: string | null
   email: string | null
   purchase_kind: 'partner' | 'retail' | 'expense'
+  settlement_type: 'monthly' | 'advance'   // 608 정산유형: 월정산 / 일정산(선입금 후출고)
   alias_names: string[]
   alias_count: number
   staff_primary: string | null
@@ -53,6 +54,15 @@ interface Summary {
 }
 
 const won = (n: number) => n.toLocaleString('ko-KR')
+
+// 일정산(선입금 후출고) 매입처는 계산서가 남아 있으면 '입금해야 출고되는' 상태라 미지급 대신 '입금 필요'로 부른다 (608)
+const statusMetaOf = (r: { status: string; settlement_type: string }) => {
+  const m = STATUS_META[r.status] ?? STATUS_META.normal
+  if (r.settlement_type !== 'advance') return m
+  if (r.status === 'unpaid') return { ...m, label: '입금 필요' }
+  if (r.status === 'over90') return { ...m, label: '입금 필요 90일 초과' }
+  return m
+}
 // 카드 금액은 1,000,000원 형식 그대로 — '2.78억' 축약은 정확한 금액 확인이 어려워 폐기 (2026-11-11 사용자 요청)
 const eok = (n: number) => `${won(n)}원`
 
@@ -60,6 +70,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   normal:   { label: '정상',            cls: 'bg-green-100 text-green-700' },
   unpaid:   { label: '미지급',          cls: 'bg-amber-100 text-amber-700' },
   over90:   { label: '미지급 90일 초과', cls: 'bg-red-100 text-red-700' },
+  prepaid:  { label: '선입금 잔액',      cls: 'bg-sky-100 text-sky-700' },
   overpaid: { label: '과다지급',        cls: 'bg-violet-100 text-violet-700' },
   dormant:  { label: '휴면 전환',       cls: 'bg-slate-100 text-slate-600' },
   retail:   { label: '별도 구매처',      cls: 'bg-sky-100 text-sky-700' },
@@ -86,7 +97,7 @@ function NewVendorModal({ onClose, onCreated, showKind }: {
   const [form, setForm] = useState({
     group_name: '', branch_name: '',
     contact_name: '', contact_phone: '', contact_title: '',
-    biz_number: '', email: '', purchase_kind: 'partner',
+    biz_number: '', email: '', purchase_kind: 'partner', settlement_type: 'monthly',
   })
   const [more, setMore] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -164,6 +175,13 @@ function NewVendorModal({ onClose, onCreated, showKind }: {
                 <label className={label}>발주 이메일</label>
                 <input value={form.email} onChange={set('email')} placeholder="example@company.com" className={field} />
               </div>
+              <div>
+                <label className={label}>정산유형</label>
+                <select value={form.settlement_type} onChange={set('settlement_type')} className={`${field} bg-white`}>
+                  <option value="monthly">월정산 (월말 계산서 → 다음 달 지급)</option>
+                  <option value="advance">일정산 (선입금 후출고)</option>
+                </select>
+              </div>
               {showKind && (
                 <div>
                   <label className={label}>구분</label>
@@ -224,6 +242,7 @@ export default function PurchaseHubList({ basePath, perms }: {
   const [outstandingOnly, setOutstandingOnly] = useState(false)
   // 매입처 구분 분리(602) — 기본은 상품 매입처만. 경비성·별도 구매처는 성격이 달라 같은 표에 섞지 않는다.
   const [kindFilter, setKindFilter] = useState<'' | 'partner' | 'expense' | 'retail'>('partner')
+  const [settleFilter, setSettleFilter] = useState<'' | 'monthly' | 'advance'>('')   // 608 정산유형
   const [showNew, setShowNew] = useState(false)
   // 결제 예외 배지 (매입 사이클, 최근 12개월 · 주의 이상) — 수금·정산 조회 권한자만 조회 (2026-09-30 통합 7)
   const [exceptionCount, setExceptionCount] = useState<Map<string, number>>(new Map())
@@ -279,8 +298,9 @@ export default function PurchaseHubList({ basePath, perms }: {
     if (erpOnly && r.erp_amount <= 0) return false
     if (outstandingOnly && r.period_outstanding <= 0) return false
     if (kindFilter && r.purchase_kind !== kindFilter) return false
+    if (settleFilter && (r.settlement_type ?? 'monthly') !== settleFilter) return false
     return true
-  }), [rows, search, staffFilter, statusFilter, erpOnly, outstandingOnly, kindFilter])
+  }), [rows, search, staffFilter, statusFilter, erpOnly, outstandingOnly, kindFilter, settleFilter])
 
   // 구분 선택은 '필터'가 아니라 화면의 기본 범위다 — KPI의 (필터 적용) 표시는 그 외 조건에만 붙인다
   const filterActive = !!(search || staffFilter || statusFilter || erpOnly || outstandingOnly)
@@ -371,6 +391,12 @@ export default function PurchaseHubList({ basePath, perms }: {
           <option value="">상태: 전체</option>
           {Object.entries(STATUS_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
+        <select value={settleFilter} onChange={e => setSettleFilter(e.target.value as '' | 'monthly' | 'advance')}
+          className="border border-slate-400 rounded px-2 py-1 text-xs" title="월정산 = 월말 계산서 → 다음 달 지급 / 일정산 = 입금해야 출고(선입금 후출고)">
+          <option value="">정산유형: 전체</option>
+          <option value="monthly">월정산</option>
+          <option value="advance">일정산 (선입금)</option>
+        </select>
         <label className="text-xs text-slate-700 flex items-center gap-1">
           <input type="checkbox" checked={erpOnly} onChange={e => setErpOnly(e.target.checked)} /> ERP 발주 있는 곳
         </label>
@@ -453,12 +479,16 @@ export default function PurchaseHubList({ basePath, perms }: {
               {visible.slice(0, 300).map(r => {
                 // 지급율 = 기간 발행 계산서 중 갚아진 비율 (지급일 무관, 2026-11-13)
                 const ratio = r.invoice_total > 0 ? Math.min(1, Math.max(0, r.invoice_total - r.period_inv_unpaid) / r.invoice_total) : 1
-                const meta = STATUS_META[r.status] ?? STATUS_META.normal
+                const meta = statusMetaOf(r)
+                const advance = r.settlement_type === 'advance'
                 return (
                   <tr key={r.vendor_id} className="border-b border-slate-200 hover:bg-blue-50/40">
                     <td className="py-2 px-3">
                       <Link href={`${basePath}/${r.vendor_id}?from=${from}&to=${to}`} className="block">
-                        <div className="font-semibold text-slate-900">{r.vendor_name}</div>
+                        <div className="font-semibold text-slate-900">
+                          {r.vendor_name}
+                          {advance && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-xs font-medium align-middle" title="일정산 — 입금해야 출고(선입금 후출고)">일정산</span>}
+                        </div>
                         <div className="text-xs text-slate-500">
                           {r.purchase_kind === 'expense' && <span className="text-amber-700 font-medium">경비성 · </span>}
                           별칭 {r.alias_count || '-'}{r.opening_remain > 0 ? ` · 기초이월 ${eok(r.opening_remain)}` : ''}
@@ -493,9 +523,10 @@ export default function PurchaseHubList({ basePath, perms }: {
                     </td>
                     <td className="py-2 px-3 text-right tabular-nums text-slate-600">{r.erp_amount > 0 ? won(r.erp_amount) : <span className="text-slate-400">-</span>}</td>
                     {/* 기간 미지급. 과다지급(음수 잔액)은 특정 기간 몫이 아니라 기간과 무관하게 현재 잔액으로 보여 준다 */}
-                    <td className={`py-2 px-3 text-right tabular-nums ${r.purchase_kind === 'retail' ? 'text-slate-400' : r.outstanding < 0 ? 'text-violet-600 font-medium' : r.period_outstanding > 0 ? 'text-red-600 font-medium' : 'text-slate-500'}`}
+                    <td className={`py-2 px-3 text-right tabular-nums ${r.purchase_kind === 'retail' ? 'text-slate-400' : r.outstanding < 0 ? (advance ? 'text-sky-700 font-medium' : 'text-violet-600 font-medium') : r.period_outstanding > 0 ? 'text-red-600 font-medium' : 'text-slate-500'}`}
                       title={r.purchase_kind === 'retail' ? '별도 구매처 — 즉시 결제라 미지급 관리 대상이 아닙니다'
-                        : r.outstanding < 0 ? '과다지급 — 기간과 무관한 현재 잔액입니다'
+                        : r.outstanding < 0 ? (advance ? '선입금 잔액 — 일정산 매입처라 먼저 입금한 금액입니다(기간과 무관한 현재 잔액)' : '과다지급 — 기간과 무관한 현재 잔액입니다')
+                        : advance && r.period_outstanding > 0 ? '일정산 — 계산서는 왔는데 아직 입금하지 않은 금액입니다(입금해야 출고)'
                         : r.outstanding !== r.period_outstanding ? `누적 미지급 잔액 ${won(r.outstanding)}` : undefined}>
                       {won(r.outstanding < 0 ? r.outstanding : r.period_outstanding)}
                     </td>

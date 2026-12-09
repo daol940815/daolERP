@@ -26,6 +26,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   unpaid:   { label: '미지급',          cls: 'bg-amber-100 text-amber-700' },
   over90:   { label: '미지급 90일 초과', cls: 'bg-red-100 text-red-700' },
   overpaid: { label: '과다지급',        cls: 'bg-violet-100 text-violet-700' },
+  prepaid:  { label: '선입금 잔액',      cls: 'bg-sky-100 text-sky-700' },
   dormant:  { label: '휴면 전환',       cls: 'bg-slate-100 text-slate-600' },
   retail:   { label: '별도 구매처',      cls: 'bg-sky-100 text-sky-700' },
 }
@@ -199,6 +200,14 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
     if (ok) load()
   }
 
+  // 정산유형 변경 (608) — 월정산 / 일정산(선입금 후출고). 매입 별칭의 결제방식도 서버가 함께 맞춘다
+  const changeSettlement = async (next: string) => {
+    if (next === data?.vendor.settlement_type) return
+    const { ok, json } = await patch({ settlement_type: next })
+    flash(ok ? `${next === 'advance' ? '일정산(선입금 후출고)' : '월정산'}으로 변경됨` : (json.error ?? '변경 실패'))
+    if (ok) load()
+  }
+
   const saveInfo = async () => {
     const { ok, json } = await patch({ name: infoForm.name, biz_number: infoForm.biz })
     flash(ok ? '거래처 정보 저장됨' : (json.error ?? '저장 실패'))
@@ -258,7 +267,11 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
   if (loading && !data) return <div className="text-center py-24 text-slate-500">매입처 데이터를 모으는 중...</div>
   if (error) return <div className="mt-8 px-4 py-3 bg-red-50 text-red-700 rounded-lg text-sm">{error}</div>
   if (!data) return null
-  const meta = STATUS_META[data.status] ?? STATUS_META.normal
+  const advance = data.vendor.settlement_type === 'advance'
+  // 일정산(608): 남은 계산서는 '입금 필요'(입금해야 출고), 음수 잔액은 '선입금 잔액'
+  const baseMeta = STATUS_META[data.status] ?? STATUS_META.normal
+  const meta = advance && data.status === 'unpaid' ? { ...baseMeta, label: '입금 필요' }
+    : advance && data.status === 'over90' ? { ...baseMeta, label: '입금 필요 90일 초과' } : baseMeta
 
   return (
     <div>
@@ -295,6 +308,12 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
               <option value="partner">상품 매입처</option>
               <option value="retail">별도 구매처</option>
               <option value="expense">경비성</option>
+            </select>
+            <select value={data.vendor.settlement_type ?? 'monthly'} onChange={e => changeSettlement(e.target.value)} disabled={!perms.edit}
+              title="월정산 = 월말 계산서 → 다음 달 지급 / 일정산 = 입금해야 출고(선입금 후출고) — 일정산은 먼저 입금한 금액을 '선입금 잔액', 남은 계산서를 '입금 필요'로 봅니다"
+              className="border border-slate-400 rounded px-1.5 py-0.5 text-xs text-slate-700">
+              <option value="monthly">월정산</option>
+              <option value="advance">일정산 (선입금 후출고)</option>
             </select>
           </div>
           {infoForm.open ? (
@@ -524,7 +543,7 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
           { tag: '기간', label: '지급액', value: eok(data.kpi.paid_total), sub: '이 매입처로 나간 통장 출금 (계산서 연결 여부 무관)', cls: '' },
           // 605: 미지급도 기간 기준(기간 안에 발행된 계산서 중 미지급). 과다지급은 기간 몫이 아니라 현재 잔액으로 보여 준다
           (data.kpi.period_outstanding === undefined || data.kpi.outstanding < 0)
-            ? { tag: '누적', label: '미지급 잔액', value: eok(data.kpi.outstanding), sub: data.kpi.outstanding < 0 ? '음수 = 과다지급 (기간 무관)' : `기초이월 ${eok(data.kpi.opening_remain)} 포함`, cls: data.kpi.outstanding > 0 ? 'text-red-600' : data.kpi.outstanding < 0 ? 'text-violet-600' : '' }
+            ? { tag: '누적', label: advance && data.kpi.outstanding < 0 ? '선입금 잔액' : '미지급 잔액', value: eok(advance && data.kpi.outstanding < 0 ? -data.kpi.outstanding : data.kpi.outstanding), sub: data.kpi.outstanding < 0 ? (advance ? '일정산 — 먼저 입금하고 아직 계산서가 오지 않은 금액 (기간 무관)' : '음수 = 과다지급 (기간 무관)') : `기초이월 ${eok(data.kpi.opening_remain)} 포함`, cls: data.kpi.outstanding > 0 ? 'text-red-600' : data.kpi.outstanding < 0 ? (advance ? 'text-sky-700' : 'text-violet-600') : '' }
             : { tag: '기간', label: '미지급 (기간 발행분)', value: eok(data.kpi.period_outstanding), sub: `누적 잔액 ${eok(data.kpi.outstanding)} · 90일 초과 ${eok(data.kpi.period_over90)}`, cls: data.kpi.period_outstanding > 0 ? 'text-red-600' : '' },
           { tag: '기간', label: 'ERP 발주', value: eok(data.kpi.erp_amount), sub: '품목 매입가 합 (취소 제외)', cls: '' },
           { tag: '기간', label: '카드 매입', value: eok(data.kpi.card_total), sub: '가맹점 사업자번호 매칭 (참고)', cls: '' },

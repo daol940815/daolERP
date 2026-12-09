@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({})) as {
     group_id?: string; group_name?: string; branch_name?: string
     contact_name?: string; contact_phone?: string; contact_title?: string
-    biz_number?: string; email?: string; purchase_kind?: string; note?: string
+    biz_number?: string; email?: string; purchase_kind?: string; settlement_type?: string; note?: string
     force?: boolean
   }
 
@@ -146,6 +146,8 @@ export async function POST(req: NextRequest) {
     note: (body.note ?? '').trim() || null,
   }
   if (groupId) insert.group_id = groupId
+  // 정산유형 (608) — 일정산을 골랐을 때만 넣는다(기본값 monthly라 608 미적용 환경에서도 등록이 깨지지 않게)
+  if (body.settlement_type === 'advance') insert.settlement_type = 'advance'
   const { data: created, error } = await admin.from('vendors').insert(insert).select('id, name').single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
