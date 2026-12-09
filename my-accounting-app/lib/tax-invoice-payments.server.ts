@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { syncTransactionJournal } from '@/lib/journal/bank-posting'
 import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
 import { FROM_ORDER_BLOCK, syncInvoicePaymentsFromOrders, syncOrderMatchesFromInvoices } from '@/lib/link-sync'
 import { logLink } from './match-log'
@@ -97,6 +98,8 @@ async function learnFromPaymentLink(admin: Admin, invoiceId: string, transaction
     // ① 거래내역 거래처 태깅 (비어 있을 때만 — 수동 지정 존중)
     if (!tx.vendor_id) {
       await admin.from('transactions').update({ vendor_id: inv.vendor_id }).eq('id', transactionId)
+      // 이미 계정이 확정된 입금이면 분개 줄의 거래처도 맞춘다(2026-12-08 분개 점검 — 채우기만 하면 분개에는 거래처가 빈 채로 남았다). 미확정이면 아무 일도 없다
+      await syncTransactionJournal(admin, transactionId).catch(() => null)
     }
 
     // 423: 통장 적요 표현은 통장 키워드(bank_keywords)에 학습한다 — 계산서 키워드와 섞지 않는다. 컬럼 없으면 옛 칸.

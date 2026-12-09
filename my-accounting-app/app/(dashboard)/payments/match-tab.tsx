@@ -25,6 +25,7 @@ interface Cand {
   excess?: number; hint?: string | null   // over = 카드 금액이 기록보다 큼(1313, 2026-12-04)
   fix?: string | null                       // 확정이 막힌 이유와 푸는 방법(2026-12-08)
   // 여러 주문 합계 입금 — 같은 매출처 대기 통장 기록 여러 건의 합계와 같은 입금. 함께 확정한다(2026-12-08, 시안 docs/mockups/통장_여러주문합계입금_시안.html)
+  rest?: number   // 일부 입금이 붙은 기록의 남은 금액과 같은 입금 — '붙이기'로 처리
   multi?: { record_ids: string[]; sum: number; items: { record_id: string; order_nos: string; amount: number; by: string | null; method: Method }[]; note: string }
   via_invoice?: { id: string; issue_date: string; total: number; unpaid: number; link: number }   // 연결된 계산서 합계와 같은 입금 — 확정 = 계산서에 입금 연결(1316)
   // 같은 승인번호 결제 기록 묶음 — 개별 확정 대신 함께 확정한다(2026-12-08, 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)
@@ -37,6 +38,7 @@ interface Row {
   id: string; method: Method; pay_date: string; amount: number
   approval_number: string | null; card_last4: string | null; depositor_name: string | null; due_date: string | null
   card_name?: string | null   // 등록 카드 이름(122)
+  partial_paid?: number   // 이미 직접 붙어 있는 통장 수금(일부 입금)
   memo: string | null; vendor_id?: string | null; vendor_name: string | null; created_by_name: string | null; created_at: string
   confirmed_by_name: string | null; confirmed_at: string | null
   orders: { order_id: string; order_no: string | null; amount: number }[]
@@ -250,6 +252,18 @@ export default function MatchTab() {
     setMsg(`${g.items.length}건을 함께 확정했습니다 — 입금 ${won(g.sum)}원을 주문 ${g.items.length}건에 나눠 수금으로 잡았습니다.`)
     setFindId(null); requestNotifRefresh(); load()
   }
+  // 일부 입금으로 붙이기 — 입금에 남은 금액만큼(기록의 남은 금액까지) 기록의 주문에 직접 수금으로 붙인다. 다 차면 기록이 자동 확정된다
+  const attachPart = async (r: Row, src: { id: string; tx_date: string; label: string; remaining: number }) => {
+    const rest = r.amount - (r.partial_paid ?? 0), use = Math.min(rest, src.remaining)
+    if (!(await confirmDialog(`이 입금을 기록에 붙일까요?\n\n기록: ${SHORT[r.method]} ${r.pay_date} ${won(r.amount)}원${r.partial_paid ? ` (이미 ${won(r.partial_paid)}원 붙음)` : ''}\n입금: ${src.label} ${src.tx_date} ${won(src.remaining)}원\n\n붙이는 금액 ${won(use)}원 — 주문 미수가 그만큼 줄어듭니다.\n${use >= rest ? '남은 금액이 모두 채워져 기록이 확정됩니다.' : `남은 ${won(rest - use)}원이 들어올 때까지 기록은 매칭 대기에 남습니다.`}`))) return
+    setBusyId(r.id); setMsg(null)
+    const res = await fetch(`/api/payment-records/${r.id}/attach`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source_id: src.id }) })
+    const json = await res.json().catch(() => ({}))
+    setBusyId(null)
+    if (!res.ok) { setMsg(json.error ?? '붙이기 실패'); return }
+    setMsg(json.confirmed ? `입금 ${won(json.attached ?? 0)}원을 붙였고 기록 금액이 모두 채워져 확정했습니다.` : `일부 입금 ${won(json.attached ?? 0)}원을 붙였습니다 — 남은 ${won(json.rest ?? 0)}원. 기록은 매칭 대기에 남습니다.`)
+    setFindId(null); setMulti(new Set()); setWithRecs(new Set()); requestNotifRefresh(); load()
+  }
   // 기록 여러 건 ↔ 통장 입금 여러 건 함께 확정 — 기록은 결제일순, 입금은 입금일순으로 앞에서부터 채운다(서버). 전부 되거나 전부 안 된다
   const confirmBundle = async (r: Row, recs: Row[], pick: Found[], left: number) => {
     const recSum = recs.reduce((x, y) => x + y.amount, 0)
@@ -342,6 +356,7 @@ export default function MatchTab() {
     const p = new URLSearchParams()
     if (q.trim()) p.set('q', q.trim())
     if (!useAmount) p.set('amount', '')
+    else if (r.partial_paid) p.set('amount', String(r.amount - r.partial_paid))   // 일부 입금이 붙은 기록은 남은 금액으로 찾는다
     const res = await fetch(`/api/payment-records/${r.id}/sources?${p}`)
     const json = await res.json().catch(() => ({}))
     setFinding(false)
@@ -634,7 +649,10 @@ export default function MatchTab() {
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-xs whitespace-nowrap">{r.staff_names?.length ? r.staff_names.join(', ') : <span className="text-slate-500">담당 미지정</span>}</td>
-                    <td className="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap">{won(r.amount)}</td>
+                    <td className="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap">
+                      {won(r.amount)}
+                      {!!r.partial_paid && <div className="text-xs font-normal text-amber-700">일부 입금 {won(r.partial_paid)} · 남은 {won(r.amount - r.partial_paid)}</div>}
+                    </td>
                     <td className="py-2.5 px-3 text-xs text-slate-800">
                       {clue(r)}
                       {r.method === 'invoice' && r.invoice_linked != null && (
@@ -750,7 +768,11 @@ export default function MatchTab() {
                                   <button onClick={() => confirmMulti(r, c)} disabled={busyId === r.id}
                                     className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">{c.multi.items.length}건 함께 확정</button>
                                 )}
-                                {canEdit && !c.group && !c.via_invoice && !c.multi && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
+                                {canEdit && c.rest && !c.kind_diff && (
+                                  <button onClick={() => attachPart(r, { id: c.source_id, tx_date: c.tx_date, label: c.label, remaining: c.remaining })} disabled={busyId === r.id}
+                                    className="ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-40">남은 금액 붙이기</button>
+                                )}
+                                {canEdit && !c.rest && !c.group && !c.via_invoice && !c.multi && c.strength !== 'mismatch' && c.strength !== 'over' && !c.kind_diff && (
                                   <button onClick={() => confirmWith(r, candSrc(r, c))} disabled={busyId === r.id}
                                     className={`ml-auto whitespace-nowrap px-2 py-0.5 rounded text-xs font-semibold disabled:opacity-40 ${c.strength === 'strong' ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 bg-white text-slate-800 hover:bg-slate-100'}`}>
                                     {c.bundle ? `${c.bundle.length}건 함께 확정` : '확정'}
@@ -837,7 +859,7 @@ export default function MatchTab() {
                             className={fieldBox({ size: 'sm', noWidth: true, extra: 'w-52' })} />
                           <label className="text-xs text-slate-700 flex items-center gap-1">
                             <input type="checkbox" checked={findAmount} onChange={e => { setFindAmount(e.target.checked); runFind(r, findQ, e.target.checked) }} />
-                            금액 {won(r.amount)}원만
+                            금액 {won(r.amount - (r.partial_paid ?? 0))}원만{!!r.partial_paid && ' (남은 금액)'}
                           </label>
                           <button onClick={() => runFind(r)} className={btnCls('primary', 'sm')}>찾기</button>
                           <span className="text-xs text-slate-500">결제일 7일 전부터 · 아직 주문에 배분되지 않은 것만{r.method === 'card' ? ' · 분할 결제는 승인 여러 건을 "묶기"로 골라 함께 확정' : ' · 나눠 들어온 입금 · 여러 주문을 합친 입금은 "묶기"로 골라 함께 확정(금액 칸의 체크를 풀면 다른 금액 입금도 보입니다)'}</span>
@@ -886,6 +908,11 @@ export default function MatchTab() {
                                     : c.source_type === 'card' && c.remaining > r.amount ? (
                                       <button onClick={() => openOver(r, { source_type: 'card', source_id: c.id, tx_date: c.tx_date, label: c.label }, c.amount, c.remaining - r.amount)} disabled={busyId === r.id}
                                         className={btnCls('primary', 'sm')}>확정… (금액 큼 +{won(c.remaining - r.amount)})</button>
+                                    ) : c.source_type === 'bank' && r.method !== 'card' && (!!r.partial_paid || c.remaining < r.amount) ? (
+                                      // 일부 입금 — 기록 금액보다 작은 입금, 또는 이미 일부가 붙은 기록의 다음 입금
+                                      c.remaining > 0
+                                        ? <button onClick={() => attachPart(r, c)} disabled={busyId === r.id} className={btnCls('secondary', 'sm')}>{c.remaining >= r.amount - (r.partial_paid ?? 0) ? '남은 금액 붙이기' : `일부 입금으로 붙이기 (${won(c.remaining)})`}</button>
+                                        : <span className="text-slate-500">잔액 없음</span>
                                     ) : c.remaining >= r.amount ? (
                                       <button onClick={() => confirmWith(r, { source_type: c.source_type, source_id: c.id, tx_date: c.tx_date, label: c.label })} disabled={busyId === r.id}
                                         className={btnCls('primary', 'sm')}>이 원본으로 확정</button>
