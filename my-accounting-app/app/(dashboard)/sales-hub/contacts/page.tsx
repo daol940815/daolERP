@@ -101,7 +101,8 @@ export default function ContactManagerPage() {
   }, [])
   const [staffMore, setStaffMore] = useState(false)
   const [page, setPage] = useState(1)
-  const PAGE_SIZE = 50
+  // 한 페이지 줄 수 — 기본 300명(2026-12-09 사용자 결정, 매출처 목록과 같게), 50 · 100 · 300 중 선택
+  const [pageSize, setPageSize] = useState(300)
   // 담당 공백 거래처 표 — 상위 200곳만 보이던 제한을 페이지 넘김으로(2026-12-09)
   const [gapPage, setGapPage] = useState(1)
   const GAP_PAGE_SIZE = 100
@@ -204,7 +205,8 @@ export default function ContactManagerPage() {
     return { ...bundle.kpi, total: filtered.length, attention90: a90, attention180: a180, recent_moves: moves }
   }, [bundle, filtered, filterActive])
 
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const listPg = pageSlice(filtered.length, pageSize, page)
+  const pageRows = filtered.slice(listPg.start, listPg.end)
   const gapPg = pageSlice(bundle?.gaps.length ?? 0, GAP_PAGE_SIZE, gapPage)
   const staffChips = useMemo(() => {
     if (!bundle) return []
@@ -456,7 +458,7 @@ export default function ContactManagerPage() {
             </table>
           </div>
 
-          <Pager className="mt-4" page={page} total={filtered.length} pageSize={PAGE_SIZE} unit="명"
+          <Pager className="mt-4" page={listPg.cur} total={filtered.length} pageSize={pageSize} unit="명" sizes={[50, 100, 300]} onSize={n => { setPageSize(n); setPage(1) }}
             onPage={n => { setPage(n); listRef.current?.scrollIntoView({ block: 'start' }) }} />
         </>
       ) : tab === 'gaps' ? (
