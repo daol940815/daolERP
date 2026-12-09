@@ -75,6 +75,8 @@ export const MENU: MenuGroup[] = [
     { label: '품목 관리', href: '/orders/products' },
     // 재고 관리 (1400, 2026-11-23) — 선매입 재고 / 샘플 재고 탭. 옛 주소 /orders/sample-stock 은 리다이렉트 스텁
     { label: '재고 관리', href: '/orders/stock' },
+    // 보고자료 출력 (docs/report-print-track.md, 2026-12-09) — 일일 매출정산. 회계 · 재무에도 같은 화면(주문 · 발주 조회 권한). 매입가 · 마진이 보여 아르바이트 제외
+    { label: '보고자료 출력', href: '/reports/print', noParttime: true },
   ]},
   { key: 'collections', area: 'sales', label: '수금 · 정산 작업', items: [
     // 결제 확인 — 탭 5개(2026-11-18): 전체 현황 / 매칭 대기 / 결제 안내 대상 / 입금대장(전 기록 없는 입금 · 입금 매칭) / 계산서 확인. 이전 설명: 매칭 대기 / 기록 없는 입금(전 입금 매칭) / 결제 안내 대상(전 수금 대상) / 계산서 확인(전 계산서 발행 대상)
@@ -102,6 +104,7 @@ export const MENU: MenuGroup[] = [
     { label: '미지급금 관리', href: '/reports/payables-aging' },
     { label: '매출처 관리', href: '/sales-hub' },
     { label: '매입처 관리', href: '/purchase-hub' },
+    { label: '보고자료 출력', href: '/reports/print', requires: 'orders', noParttime: true },   // 영업 · 주문과 같은 화면 (2026-12-09)
   ]},
   { key: 'closing', area: 'finance', label: '결산 · 세무 자료', foldDefault: true, items: [
     { label: '월별 손익현황', href: '/reports/monthly-pl' },
@@ -259,6 +262,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/sample-stock', group: 'orders' },
   { prefix: '/api/stock', group: 'orders' },   // 재고 관리 — 선매입 재고 (1400)
   { prefix: '/api/erp-items', group: 'orders' },
+  { prefix: '/api/reports/print', group: 'orders' },   // 보고자료 출력 (아르바이트는 라우트에서 막음)
   // 수금 · 정산 작업
   { prefix: '/api/erp-matching', group: 'collections' },
   { prefix: '/api/payment-records', group: 'collections' },   // 결제 확인(2차). 1차 기록은 /api/orders-portal/orders/[id]/pay-records (주문 · 발주)

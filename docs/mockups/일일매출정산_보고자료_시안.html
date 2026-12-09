@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 보고자료 출력 · 일일 매출정산</title>
+<style>
+/* VOICE 사무 보고서 — 차분하고 정확하게
+   IDEA  A4 정산 내역서 · 지급 요청서
+   PICTURE 출력 양식 견본 자체
+   COLOUR/TYPE 프로젝트 시안 공통(slate 한 계열 + 의미 색), Pretendard/맑은 고딕
+   LAYOUT 탭 5개: 설계 요약 / 조건 화면 / 월 정산 출력 / 일 정산 출력 / 결정 필요 */
+  * { margin: 0; padding: 0; box-sizing: border-box; min-width: 0; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; line-height: 1.6; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; font-family: inherit; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 15px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .card p, .card li { color: #334155; } .card ul, .card ol { padding-left: 18px; } .card li { margin: 3px 0; }
+  .b { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #e2e8f0; color: #334155; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: inherit; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 6px 7px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; white-space: nowrap; }
+  td { padding: 6px 7px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } th.num { text-align: right; }
+  .tot td { font-weight: 700; background: #f8fafc; border-top: 1px solid #94a3b8; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+  .scroll { overflow-x: auto; }
+  .flow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  .flow span.s { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 9px; font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  .fld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #334155; }
+  .fld input, .fld select { border: 1px solid #94a3b8; border-radius: 8px; padding: 6px 8px; font-size: 13px; font-family: inherit; background: #fff; }
+  .chip { border: 1px solid #94a3b8; border-radius: 999px; padding: 4px 10px; font-size: 12px; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .rcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .rcard { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .rcard.on { border: 2px solid #0f172a; } .rcard.off { opacity: .55; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 10px; background: #fff; }
+  .kpi .l { font-size: 12px; color: #475569; } .kpi .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* A4 종이 */
+  .paper { background: #fff; width: 100%; max-width: 820px; margin: 0 auto 18px; padding: 34px 38px; box-shadow: 0 1px 3px rgba(15,23,42,.18); font-size: 12px; }
+  .paper.land { max-width: 1100px; }
+  .paper h1 { font-size: 20px; text-align: center; letter-spacing: 6px; margin-bottom: 4px; }
+  .paper .meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 10px; font-size: 12px; color: #334155; }
+  .paper table th { background: #f1f5f9; border: 1px solid #94a3b8; font-size: 11.5px; }
+  .paper table td { border: 1px solid #cbd5e1; font-size: 11.5px; padding: 4px 6px; }
+  .sign { border-collapse: collapse; width: auto; margin-left: auto; }
+  .sign th, .sign td { border: 1px solid #475569 !important; text-align: center; width: 62px; }
+  .sign td { height: 46px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .box { border: 1px solid #475569; padding: 8px 10px; margin-top: 10px; }
+  .box table td, .box table th { border: 0; border-bottom: 1px solid #e2e8f0; }
+  .ann { font-size: 11.5px; color: #64748b; margin-top: 6px; }
+  .mark { background: #fef9c3; }
+  .hide { color: #94a3b8; font-style: italic; }
+  .dense td, .dense th { font-size: 10.5px !important; padding: 3px 4px !important; white-space: nowrap; }
+  .dense td.wrap { white-space: normal; min-width: 90px; }
+  @media (max-width: 760px) { body { padding: 12px; } .grid2 { grid-template-columns: minmax(0,1fr); } .paper { padding: 18px 14px; } }
+  @media print { body { background: #fff; padding: 0; } .tabs, .note, .noprint { display: none !important; } .paper { box-shadow: none; max-width: none; page-break-after: always; } }
+</style></head><body><div class="wrap">
+
+<h1>보고자료 출력 — 일일 매출정산 (설계 시안)</h1>
+<div class="sub">2026-12-09 · 화면 신설 루틴 1단계(시안 → 사용자 확인 → 구현). 기존 엑셀 「매입매출현황표」(작성 김보현 주임)를 ERP 주문 원본에서 바로 뽑는 형태로 옮긴 것입니다. 업체 · 금액은 모두 가상 데이터입니다.</div>
+<div style="height:12px"></div>
+
+<div class="tabs" id="tabs">
+  <button class="on" data-t="s1">설계 요약</button>
+  <button data-t="s2">조건 선택 화면</button>
+  <button data-t="s3">출력 견본 (A4 가로)</button>
+  <button data-t="s4">결정해 주실 것</button>
+</div>
+
+<!-- 1. 설계 요약 -->
+<section class="screen on" id="s1">
+  <div class="card">
+    <h2>한 줄 요약</h2>
+    <p>'보고자료 출력'의 첫 보고서로 <b>일일 매출정산</b>을 넣습니다. 기준일(기본 = 어제)을 고르면 그날 주문 품목을 상담자 묶음(영업지원팀 · 홍창의 · 옥광일 · 김재형)별로 모아
+    <b>월별 총괄 → 묶음별 당일 · 월 누적 → 묶음별 품목 명세</b> 순서로 A4 가로에 출력합니다. 손 입력 · 전날 시트 붙여넣기가 없어집니다.</p>
+  </div>
+  <div class="card">
+    <h2>엑셀 → ERP 대응</h2>
+    <div class="scroll"><table>
+      <tr><th>엑셀</th><th>ERP에서는</th></tr>
+      <tr><td>상시-총괄표(올해 · 작년 월별)</td><td>주문 품목을 월별로 합산. <b>2026년 10월 이전은 빈칸</b>(ERP 기록 전, 사용자 결정 2026-12-09). 작년 대비는 <b>같은 기간</b>(이번 달은 1일~기준일끼리) — 작년 ERP 기록이 없어 당분간 비어 있고, 기록이 쌓이면 자동으로 채워집니다.</td></tr>
+      <tr><td>월 누적(21행 붙여넣기 + 당일)</td><td>그달 1일 ~ 기준일 주문을 매번 다시 계산. 어느 날짜든 다시 뽑아도 같은 숫자.</td></tr>
+      <tr><td>묶음별 명세(매출합계 손 입력)</td><td>주문 품목 그대로: 매출합계 = 품목 합계금액, 매입합계 = 매입가 × 수량 + 매입배송비(+ 재고 출고 품목은 재고 원가). 매입단가 소수점(예: 453.2원)도 그대로 계산.</td></tr>
+      <tr><td>상품권(매출 0으로 입력)</td><td>명세에는 그대로 적되 <span class="b b-violet">상품권 · 집계 제외</span> 표시, 합계 · 누적 · 총괄에서 뺌(사용자 결정 2026-12-09: 기록만 하고 매출 집계 안 함).</td></tr>
+      <tr><td>샘플 · 선매입 칸</td><td>배송 종류 '샘플' 품목, 선매입 입고 품목을 각각 별도 칸에 모으고 합계에서 뺌(엑셀과 같음).</td></tr>
+      <tr><td>마이너스 수량(반품)</td><td>반품 주문의 주문일에 마이너스로 잡히고 <span class="b b-slate">반품</span> 표시.</td></tr>
+      <tr><td>부자재(판매가 &lt; 매입가)</td><td>서비스로 보는 정상 건(사용자 확인) — 경고 표시하지 않음.</td></tr>
+    </table></div>
+  </div>
+  <div class="card">
+    <h2>숫자의 출처 (전부 기존 원본, 저장하지 않음)</h2>
+    <ul>
+      <li>대상: 주문일 = 기준일인 주문 품목. 취소 · VIP · 선결제 품목 제외(주문 순매출과 같은 기준) + 상품권 제외.</li>
+      <li>매출 = 품목 합계금액 / 매입 = 마진 원가(<code>marginCostOf</code> — 매입합계 + 재고 원가, 선매입 입고 제외) / 이익 = 매출 − 매입 / 마진율 = 이익 ÷ 매출.</li>
+      <li>묶음 = 품목의 상담자. 처리자 = 주문을 입력한 직원.</li>
+      <li>주의: 이 보고서의 매출은 상품권을 빼므로, 주문 화면 · 결제 확인의 순매출(상품권 포함)과 다를 수 있습니다.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>구현 범위 (승인 후)</h2>
+    <ul>
+      <li><code>lib/report-daily-sales.ts</code>(계산) + API <code>/api/reports/print/daily-sales</code></li>
+      <li>화면 <code>/reports/print</code> — 보고서 카드 · 조건 · A4 미리보기(주문번호 클릭 = 주문 미리보기, 인쇄본엔 링크 없음) · 인쇄 · PDF(브라우저 인쇄) · 엑셀</li>
+      <li>메뉴 · API 권한 등록, 도움말 항목, 트랙 문서. DB 변경(마이그레이션) 없음.</li>
+      <li>매입처 정산 보고서는 같은 화면에 다음 순서로 추가.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 2. 조건 선택 화면 -->
+<section class="screen" id="s2">
+  <h1>보고자료 출력</h1><div class="sub">보고서를 고르고 조건을 정한 뒤 미리보기에서 인쇄하거나 엑셀로 받습니다.</div>
+  <div style="height:10px"></div>
+  <div class="rcards">
+    <div class="rcard on"><b>일일 매출정산</b><div class="sub">상담자 묶음별 당일 · 월 누적</div></div>
+    <div class="rcard off"><b>매입처 정산</b><div class="sub">월 정산 · 선입금 일 정산 — 준비 중</div></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <div class="row">
+      <label class="fld">기준일<input type="date" value="2026-12-04"></label>
+      <button class="btn btn-line">어제</button><button class="btn btn-line">전 영업일</button>
+      <label class="fld">출력 구성<select><option>총괄 + 묶음 요약 + 품목 명세</option><option>총괄 + 묶음 요약만</option></select></label>
+      <label class="fld">묶음<select><option>전체</option><option>영업지원팀</option><option>홍창의</option><option>옥광일</option><option>김재형</option></select></label>
+      <span style="flex:1"></span>
+      <button class="btn btn-line">엑셀</button><button class="btn btn-dark">인쇄 · PDF</button>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">당일 매출</div><div class="v">3,191,700</div></div>
+    <div class="kpi"><div class="l">당일 이익 · 마진</div><div class="v">679,720 · 21.3%</div></div>
+    <div class="kpi"><div class="l">월 누적 매출</div><div class="v">44,328,300</div></div>
+    <div class="kpi"><div class="l">월 누적 이익 · 마진</div><div class="v">8,663,906 · 19.5%</div></div>
+    <div class="kpi"><div class="l">집계 제외(상품권)</div><div class="v">1건 1,150,000</div></div>
+  </div>
+  <p class="ann">아래에 '출력 견본' 탭의 A4 종이 모양이 그대로 미리보기로 들어갑니다. 주말 · 공휴일에 주문이 있었으면 '전 영업일'이 그 날짜까지 묶을지는 결정 6.</p>
+</section>
+
+<!-- 3. 출력 견본 -->
+<section class="screen" id="s3">
+  <p class="ann noprint" style="margin-bottom:8px">A4 가로. 1쪽 = 총괄 + 묶음 요약, 2쪽부터 묶음별 품목 명세(묶음이 길면 다음 쪽으로 이어짐, 머리줄 반복 · 쪽 번호).</p>
+  <div class="paper land">
+    <div class="head">
+      <div style="flex:1">
+        <h1 style="text-align:left;letter-spacing:2px">일일 매출정산 (매입매출현황표)</h1>
+        <div class="sub">기준일 <b>2026년 12월 4일 (금)</b> · 묶음: 영업지원팀 / 홍창의 / 옥광일 / 김재형</div>
+      </div>
+      <table class="sign"><tr><th rowspan="2" style="width:28px">결<br>재</th><th>부 장</th><th>대 표</th><th>대 표</th></tr><tr><td></td><td></td><td></td></tr></table>
+    </div>
+    <div class="meta"><span>작성자 : 김보현 주임 · 출력 2026-12-05 09:10</span><span>단위: 원 · 상품권 · 샘플 · 선매입 입고 제외</span></div>
+
+    <h3>1. 월별 총괄</h3>
+    <table>
+      <tr><th>2026년</th><th class="num">1~10월</th><th class="num">11월</th><th class="num">12월 (1~4일)</th><th class="num">합계</th></tr>
+      <tr><td>매출</td><td class="num hide">ERP 기록 전</td><td class="num">248,120,500</td><td class="num">44,328,300</td><td class="num">292,448,800</td></tr>
+      <tr><td>매입</td><td class="num hide">-</td><td class="num">201,960,300</td><td class="num">35,664,394</td><td class="num">237,624,694</td></tr>
+      <tr><td>이익</td><td class="num hide">-</td><td class="num">46,160,200</td><td class="num">8,663,906</td><td class="num">54,824,106</td></tr>
+      <tr><td>마진율</td><td class="num hide">-</td><td class="num">18.6%</td><td class="num">19.5%</td><td class="num">18.7%</td></tr>
+      <tr><th>작년 같은 기간</th><th class="num">1~10월</th><th class="num">11월</th><th class="num">12월 1~4일</th><th class="num">합계</th></tr>
+      <tr><td>이익 (증감)</td><td class="num hide">-</td><td class="num hide">ERP 기록 없음</td><td class="num hide">ERP 기록 없음</td><td class="num hide">-</td></tr>
+    </table>
+    <p class="ann">1~10월 열은 실제 출력에선 달마다 한 칸씩(1월 ~ 10월) 빈칸으로 둡니다. 작년 같은 기간은 ERP에 작년 기록이 생기는 2027년 11월부터 숫자가 채워집니다.</p>
+
+    <h3>2. 묶음별 당일 · 월 누적</h3>
+    <table>
+      <tr><th rowspan="2">묶음</th><th colspan="4" style="text-align:center">당일 (12-04)</th><th colspan="4" style="text-align:center">월 누적 (12-01 ~ 12-04)</th></tr>
+      <tr><th class="num">매출</th><th class="num">매입</th><th class="num">이익</th><th class="num">마진</th><th class="num">매출</th><th class="num">매입</th><th class="num">이익</th><th class="num">마진</th></tr>
+      <tr><td><b>영업지원팀</b></td><td class="num">1,275,000</td><td class="num">1,030,520</td><td class="num">244,480</td><td class="num">19.2%</td><td class="num">10,394,600</td><td class="num">8,212,000</td><td class="num">2,182,600</td><td class="num">21.0%</td></tr>
+      <tr><td style="padding-left:16px">김보현</td><td class="num">1,275,000</td><td class="num">1,030,520</td><td class="num">244,480</td><td class="num">19.2%</td><td class="num">9,820,600</td><td class="num">7,760,000</td><td class="num">2,060,600</td><td class="num">21.0%</td></tr>
+      <tr><td style="padding-left:16px">김승현</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">-</td><td class="num">574,000</td><td class="num">452,000</td><td class="num">122,000</td><td class="num">21.3%</td></tr>
+      <tr><td><b>홍창의</b></td><td class="num">170,500</td><td class="num">140,360</td><td class="num">30,140</td><td class="num">17.7%</td><td class="num">7,171,300</td><td class="num">5,636,680</td><td class="num">1,534,620</td><td class="num">21.4%</td></tr>
+      <tr><td><b>옥광일</b></td><td class="num">597,800</td><td class="num">459,100</td><td class="num">138,700</td><td class="num">23.2%</td><td class="num">21,344,400</td><td class="num">17,552,870</td><td class="num">3,791,530</td><td class="num">17.8%</td></tr>
+      <tr><td><b>김재형</b></td><td class="num">1,148,400</td><td class="num">882,000</td><td class="num">266,400</td><td class="num">23.2%</td><td class="num">5,418,000</td><td class="num">4,262,844</td><td class="num">1,155,156</td><td class="num">21.3%</td></tr>
+      <tr class="tot"><td>합계</td><td class="num">3,191,700</td><td class="num">2,511,980</td><td class="num">679,720</td><td class="num">21.3%</td><td class="num">44,328,300</td><td class="num">35,664,394</td><td class="num">8,663,906</td><td class="num">19.5%</td></tr>
+    </table>
+    <p class="ann">영업지원팀은 상담자별 줄을 아래에 함께 보여 줍니다(결정 3). 상품권 1건 1,150,000(옥광일)은 집계 제외.</p>
+  </div>
+
+  <div class="paper land">
+    <div class="meta" style="margin-top:0"><span><b>3. 묶음별 품목 명세</b> · 2026-12-04</span><span>2 / 3쪽</span></div>
+    <table class="dense">
+      <tr><th>No.</th><th>주문번호</th><th>매출처</th><th>담당자</th><th>신규</th><th>상담자</th><th>처리자</th><th>품명</th><th class="num">수량</th><th class="num">할인</th><th class="num">판매가</th><th class="num">배송비</th><th class="num">매출합계</th><th>매입처</th><th class="num">매입배송비</th><th class="num">매입단가</th><th class="num">매입합계</th><th class="num">이익</th><th class="num">마진</th><th>비고</th></tr>
+      <tr><td colspan="20"><b>&lt;영업지원팀&gt;</b></td></tr>
+      <tr><td>1</td><td class="mark">D261204-003</td><td class="wrap">가나은행 이촌VIP지점</td><td>이○○ 부장님</td><td>신규</td><td>김보현</td><td>김보현</td><td>가죽 만년필 파우치</td><td class="num">120</td><td class="num">0</td><td class="num">8,500</td><td class="num">0</td><td class="num">1,020,000</td><td>가온상사</td><td class="num">0</td><td class="num">7,000</td><td class="num">840,000</td><td class="num">180,000</td><td class="num">17.6%</td><td></td></tr>
+      <tr><td>2</td><td class="mark">D261204-007</td><td class="wrap">가나은행 서울숲지점</td><td>임○○ 대리님</td><td></td><td>김보현</td><td>단○○</td><td>뱀부 고리수건</td><td class="num">50</td><td class="num">0</td><td class="num">3,900</td><td class="num">0</td><td class="num">195,000</td><td>나래타올</td><td class="num">0</td><td class="num">2,904</td><td class="num">145,200</td><td class="num">49,800</td><td class="num">25.5%</td><td></td></tr>
+      <tr><td>3</td><td class="mark">D261204-007</td><td class="wrap">가나은행 서울숲지점</td><td>임○○ 대리님</td><td></td><td>김보현</td><td>단○○</td><td>키친타올 70매</td><td class="num">100</td><td class="num">0</td><td class="num">600</td><td class="num">0</td><td class="num">60,000</td><td>다솜유통</td><td class="num">0</td><td class="num">453.2</td><td class="num">45,320</td><td class="num">14,680</td><td class="num">24.5%</td><td></td></tr>
+      <tr class="tot"><td colspan="12">소계 3줄</td><td class="num">1,275,000</td><td></td><td></td><td></td><td class="num">1,030,520</td><td class="num">244,480</td><td class="num">19.2%</td><td></td></tr>
+      <tr><td colspan="20"><b>&lt;홍창의&gt;</b></td></tr>
+      <tr><td>1</td><td class="mark">D261204-011</td><td class="wrap">다라은행 황금동지점</td><td>최○○ 과장님</td><td></td><td>홍창의</td><td>김승현</td><td>테라피 핸드크림 2종</td><td class="num">25</td><td class="num">0</td><td class="num">3,700</td><td class="num">0</td><td class="num">92,500</td><td>라온코리아</td><td class="num">4,000</td><td class="num">2,816</td><td class="num">74,400</td><td class="num">18,100</td><td class="num">19.6%</td><td></td></tr>
+      <tr><td>2</td><td class="mark">D261204-011</td><td class="wrap">다라은행 황금동지점</td><td>최○○ 과장님</td><td></td><td>홍창의</td><td>김승현</td><td>매실 용기 1P</td><td class="num">60</td><td class="num">0</td><td class="num">2,300</td><td class="num">0</td><td class="num">138,000</td><td>라온코리아</td><td class="num">0</td><td class="num">1,716</td><td class="num">102,960</td><td class="num">35,040</td><td class="num">25.4%</td><td></td></tr>
+      <tr><td>3</td><td class="mark">D261204-015</td><td class="wrap">마바은행 강화출장소</td><td>김○○ 차장님</td><td></td><td>홍창의</td><td>단○○</td><td>바디로션 300ml</td><td class="num">-10</td><td class="num">0</td><td class="num">7,000</td><td class="num">0</td><td class="num">-70,000</td><td>요아럽</td><td class="num">0</td><td class="num">4,800</td><td class="num">-48,000</td><td class="num">-22,000</td><td class="num">-31.4%</td><td><span class="b b-slate">반품</span></td></tr>
+      <tr><td>4</td><td class="mark">D261204-015</td><td class="wrap">마바은행 강화출장소</td><td>김○○ 차장님</td><td></td><td>홍창의</td><td>단○○</td><td>선물포장</td><td class="num">20</td><td class="num">0</td><td class="num">500</td><td class="num">0</td><td class="num">10,000</td><td>요아럽</td><td class="num">0</td><td class="num">550</td><td class="num">11,000</td><td class="num">-1,000</td><td class="num">-10.0%</td><td></td></tr>
+      <tr class="tot"><td colspan="12">소계 4줄</td><td class="num">170,500</td><td></td><td></td><td></td><td class="num">140,360</td><td class="num">30,140</td><td class="num">17.7%</td><td></td></tr>
+      <tr><td colspan="20"><b>&lt;옥광일&gt;</b></td></tr>
+      <tr><td>1</td><td class="mark">D261204-002</td><td class="wrap">사아손해보험 강북GA지점</td><td>김○○ 지점장님</td><td></td><td>옥광일</td><td>김승현</td><td>베개 커버세트</td><td class="num">4</td><td class="num">0</td><td class="num">24,500</td><td class="num">0</td><td class="num">98,000</td><td>도담</td><td class="num">4,300</td><td class="num">18,000</td><td class="num">76,300</td><td class="num">21,700</td><td class="num">22.1%</td><td></td></tr>
+      <tr><td>2</td><td class="mark">D261204-009</td><td class="wrap">ROTC ○○기 동기회 </td><td>김○○ 회장님</td><td>신규</td><td>옥광일</td><td>단○○</td><td>수첩(노트식)</td><td class="num">60</td><td class="num">0</td><td class="num">8,330</td><td class="num">0</td><td class="num">499,800</td><td>리멤버</td><td class="num">0</td><td class="num">4,180</td><td class="num">250,800</td><td class="num">249,000</td><td class="num">49.8%</td><td class="wrap">소개자 : ○○ 회원</td></tr>
+      <tr><td>3</td><td class="mark">D261204-009</td><td class="wrap">ROTC ○○기 동기회 </td><td>김○○ 회장님</td><td>신규</td><td>옥광일</td><td>단○○</td><td>조각 및 박비</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>리멤버</td><td class="num">0</td><td class="num">132,000</td><td class="num">132,000</td><td class="num">-132,000</td><td class="num">-</td><td></td></tr>
+      <tr style="color:#64748b"><td>4</td><td class="mark">D261204-013</td><td class="wrap">자아손해보험 경원GA지점</td><td>이○○ 지점장님</td><td></td><td>옥광일</td><td>한○○</td><td>백화점 상품권 10만원권</td><td class="num">10</td><td class="num">0</td><td class="num">115,000</td><td class="num">0</td><td class="num">(1,150,000)</td><td>세일티켓</td><td class="num">0</td><td class="num">100,000</td><td class="num">(1,000,000)</td><td class="num">-</td><td class="num">-</td><td class="wrap"><span class="b b-violet">상품권 제외</span></td></tr>
+      <tr class="tot"><td colspan="12">소계 3줄 (상품권 1줄 제외)</td><td class="num">597,800</td><td></td><td></td><td></td><td class="num">459,100</td><td class="num">138,700</td><td class="num">23.2%</td><td></td></tr>
+      <tr><td colspan="20"><b>&lt;김재형&gt;</b></td></tr>
+      <tr><td>1</td><td class="mark">D261204-005</td><td class="wrap">다라은행 영등포금융센터</td><td>윤○○ 팀장님</td><td></td><td>김재형</td><td>김승현</td><td>3단 자동 우산</td><td class="num">60</td><td class="num">0</td><td class="num">12,900</td><td class="num">0</td><td class="num">774,000</td><td>신성</td><td class="num">0</td><td class="num">9,900</td><td class="num">594,000</td><td class="num">180,000</td><td class="num">23.3%</td><td></td></tr>
+      <tr><td>2</td><td class="mark">D261204-005</td><td class="wrap">다라은행 영등포금융센터</td><td>윤○○ 팀장님</td><td></td><td>김재형</td><td>김승현</td><td>하루견과 30입</td><td class="num">24</td><td class="num">0</td><td class="num">15,600</td><td class="num">0</td><td class="num">374,400</td><td>선명농산</td><td class="num">0</td><td class="num">12,000</td><td class="num">288,000</td><td class="num">86,400</td><td class="num">23.1%</td><td></td></tr>
+      <tr class="tot"><td colspan="12">소계 2줄</td><td class="num">1,148,400</td><td></td><td></td><td></td><td class="num">882,000</td><td class="num">266,400</td><td class="num">23.2%</td><td></td></tr>
+      <tr><td colspan="20"><b>&lt;샘플&gt;</b> · <b>&lt;선매입 입고&gt;</b> — 이날 없음 (합계 제외 칸)</td></tr>
+    </table>
+    <p class="ann">노란 칸(주문번호)은 미리보기에서 누르면 주문 미리보기가 열립니다(인쇄본엔 링크 없음). 마진 = 이익 ÷ |매출|(엑셀과 같은 식). 배송 종류는 '지점'이 아닐 때만 비고에 표시. 판매가 0인 부자재 줄의 마진은 '-'.</p>
+  </div>
+</section>
+
+<!-- 4. 결정 -->
+<section class="screen" id="s4">
+  <div class="card">
+    <h2>결정해 주실 것 (괄호 = 제 권장)</h2>
+    <div class="scroll"><table>
+      <tr><th>#</th><th>질문</th><th>권장 · 근거</th></tr>
+      <tr><td>1</td><td>상품권을 어떻게 알아볼지</td><td><b>품명에 '상품권'이 들어가면 상품권</b>으로 봄. ERP에 상품권 표시 칸이 없어서. 대안: 품목 관리에서 분류를 '상품권'으로 지정한 품목만(정확하지만 품목 등록이 필요)</td></tr>
+      <tr><td>2</td><td>샘플 · 선매입 입고</td><td><b>엑셀처럼 별도 칸, 합계 제외</b>. 재고에서 나간 품목(재고 출고)은 매입에 재고 원가를 넣어 정상 집계</td></tr>
+      <tr><td>3</td><td>상담자 묶음</td><td>김재형 · 옥광일 대표, 홍창의 부장은 각자 묶음, <b>그 밖의 직원 상담 건은 전부 '영업지원팀'</b>(아래에 상담자별 줄). 직원이 아닌 상담자(예: '사장님')는 <b>'기타' 묶음</b>으로 따로 — 12월 3일 엑셀에선 샘플 칸에 들어가 있었음</td></tr>
+      <tr><td>4</td><td>'신규' 표시</td><td><b>자동</b>: 그 매출처(지점)의 첫 주문이면 신규. ERP에 신규 입력 칸이 없음. 대안: 칸을 뺌</td></tr>
+      <tr><td>5</td><td>처리자</td><td><b>주문을 입력한 직원</b>(로그인 계정 자동 기록). 업로드 옛 주문은 주문의 '다올직원' 칸</td></tr>
+      <tr><td>6</td><td>주말 · 공휴일 주문</td><td><b>기준일 하나</b>(기본 어제). 월요일엔 '전 영업일' 버튼이 금요일을 고르고, 토 · 일 주문이 있으면 금~일을 묶어 한 장으로(기준 '12-05 ~ 12-07' 표시)</td></tr>
+      <tr><td>7</td><td>메뉴 위치 · 볼 수 있는 사람</td><td>'보고자료 출력'을 <b>영업 · 주문 영역(주문 · 발주 그룹)과 회계 · 재무 영역 양쪽</b>에. 이 보고서는 주문 · 발주 조회 권한, <b>아르바이트 제외</b>(매입가 · 마진이 보임)</td></tr>
+      <tr><td>8</td><td>결재란</td><td>엑셀 그대로 <b>부장 · 대표 · 대표</b> 3칸. 작성자 = 출력한 사람</td></tr>
+      <tr><td>9</td><td>날짜 기준</td><td><b>주문일</b>. 반품은 반품 주문의 주문일에 마이너스로</td></tr>
+    </table></div>
+  </div>
+</section>
+</div>
+<script>
+{
+  const tabs = document.querySelectorAll('#tabs button')
+  tabs.forEach(b => b.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.toggle('on', x === b))
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.t))
+  }))
+}
+</script>
+</body></html>
