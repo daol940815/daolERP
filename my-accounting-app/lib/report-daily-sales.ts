@@ -1,7 +1,8 @@
 // 일일 매출정산 (보고자료 출력 트랙, docs/report-print-track.md — 2026-12-09 사용자 결정)
 //
 // 옛 엑셀 「매입매출현황표」(매일 전날 매출을 상담자 묶음별로 보는 문서)를 ERP 주문 원본에서 바로 계산한다. 저장하지 않는다.
-//   대상    = 주문일이 기간 안인 주문 품목. 취소(품목 · 주문) · VIP · 선결제 품목은 아예 뺀다(순매출과 같은 기준).
+//   대상    = 주문일이 기간 안인 주문 품목. 취소(품목 · 주문) · VIP · 선결제 품목은 집계에서 뺀다(순매출과 같은 기준) —
+//             기간 안 것은 '집계 제외 내역'에 구분과 함께 보여 준다(2026-12-09 사용자 요청: 빠진 것이 보여야 확인할 수 있다).
 //   매출    = 품목 합계금액(line_total) / 매입 = 마진 원가 marginCostOf(매입합계 + 재고 원가, 선매입 입고 제외)
 //   마진율  = 이익 ÷ |매출| (엑셀과 같은 식, 매출 0이면 없음)
 //   상품권  = 품명에 '상품권' — 명세에는 적되 집계에서 뺀다(사용자 결정: 기록만, 매출 집계 안 함)
@@ -36,7 +37,11 @@ const add = (s: Sum, sales: number, cost: number) => { s.sales += sales; s.cost 
 export const profitOf = (s: { sales: number; cost: number }) => s.sales - s.cost
 export const marginOf = (sales: number, cost: number): number | null => (sales ? (sales - cost) / Math.abs(sales) : null)
 
-export type LineFlag = 'gift' | 'sample' | 'stock_in' | null
+export type LineFlag = 'gift' | 'sample' | 'stock_in' | 'vip' | 'prepay' | 'canceled' | null
+export const FLAG_LABEL: Record<Exclude<LineFlag, null>, string> = {
+  gift: '상품권', sample: '샘플', stock_in: '선매입 입고', vip: 'VIP', prepay: '선결제', canceled: '취소',
+}
+const EXCLUDED_ORDER: Exclude<LineFlag, null>[] = ['canceled', 'vip', 'prepay', 'sample', 'stock_in']
 
 export interface DailyLine {
   order_id: string
@@ -84,8 +89,7 @@ export interface DailySalesReport {
   day: Sum
   mtd: Sum
   gift: { count: number; sales: number }
-  samples: DailyLine[]
-  stockIn: DailyLine[]
+  excluded: DailyLine[]     // 집계 제외 내역(상품권은 묶음 명세에 표시) — 취소 · VIP · 선결제 · 샘플 · 선매입 입고 순
   monthly: { year: number; months: MonthCell[]; cur: Sum; prev: Sum; prevFrom: string; prevTo: string }
 }
 
@@ -157,12 +161,12 @@ async function loadItems(admin: SupabaseClient, from: string, to: string) {
     .gte('erp_orders.order_date', from).lte('erp_orders.order_date', to)
     .order('id').range(f, t))
   if ('error' in r) return r
-  const out: { it: RawItem; o: RawOrder }[] = []
+  const out: { it: RawItem; o: RawOrder; drop: 'canceled' | 'vip' | 'prepay' | null }[] = []
   for (const it of r.data) {
     const o = (Array.isArray(it.erp_orders) ? it.erp_orders[0] : it.erp_orders) as RawOrder | null
-    if (!o || o.canceled_at) continue
-    if (it.is_canceled || it.is_vip || it.is_prepayment) continue
-    out.push({ it, o })
+    if (!o) continue
+    const drop = o.canceled_at || it.is_canceled ? 'canceled' : it.is_vip ? 'vip' : it.is_prepayment ? 'prepay' : null
+    out.push({ it, o, drop })
   }
   return { data: out }
 }
@@ -208,14 +212,14 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   // ── 월별 총괄 (상품권 · 샘플 · 선매입 입고 제외) ──
   const monthCur = new Map<number, Sum>()
   const monthPrev = new Map<number, Sum>()
-  for (const { it, o } of cur.data) {
-    if (o.order_date < yearStart || kindOf(it) !== 'main') continue
+  for (const { it, o, drop } of cur.data) {
+    if (drop || o.order_date < yearStart || kindOf(it) !== 'main') continue
     const m = Number(o.order_date.slice(5, 7))
     if (!monthCur.has(m)) monthCur.set(m, zero())
     add(monthCur.get(m)!, n(it.line_total), marginCostOf(it))
   }
-  for (const { it, o } of prev.data) {
-    if (kindOf(it) !== 'main') continue
+  for (const { it, o, drop } of prev.data) {
+    if (drop || kindOf(it) !== 'main') continue
     const m = Number(o.order_date.slice(5, 7))
     if (!monthPrev.has(m)) monthPrev.set(m, zero())
     add(monthPrev.get(m)!, n(it.line_total), marginCostOf(it))
@@ -232,7 +236,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   }
 
   // ── 신규 판정 준비: 기간 안 주문의 매출처 ──
-  const inRange = cur.data.filter(x => x.o.order_date >= from && x.o.order_date <= to)
+  const inRange = cur.data.filter(x => !x.drop && x.o.order_date >= from && x.o.order_date <= to)
   const aliasIds = Array.from(new Set(inRange.map(x => x.o.customer_alias_id).filter(Boolean) as string[]))
   const aliasVendor = new Map<string, string>()
   for (const ch of chunk(aliasIds, 150)) {
@@ -291,11 +295,11 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   }
   const day = zero(); const mtd = zero()
   const gift = { count: 0, sales: 0 }
-  const samples: DailyLine[] = []; const stockIn: DailyLine[] = []
+  const excluded: DailyLine[] = []
 
   const sorted = [...cur.data].sort((a, b) =>
     a.o.order_date.localeCompare(b.o.order_date) || a.o.order_no.localeCompare(b.o.order_no) || n(a.it.line_no) - n(b.it.line_no))
-  for (const { it, o } of sorted) {
+  for (const { it, o, drop } of sorted) {
     if (o.order_date < monthStart && o.order_date < from) continue
     const kind = kindOf(it)
     const counselor = counselorOf(it, o) || '(상담자 없음)'
@@ -305,7 +309,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     const inDay = o.order_date >= from && o.order_date <= to
     const inMtd = o.order_date >= monthStart && o.order_date <= to
 
-    if (kind === 'main') {
+    if (kind === 'main' && !drop) {
       const g = getGroup(gk)
       const pName = baseName(counselor) || counselor
       if (inMtd) { add(g.mtd, sales, cost); add(mtd, sales, cost); if (gk === 'support' || gk === 'etc') add(person(g, pName).mtd, sales, cost) }
@@ -317,23 +321,23 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     const kindText = (it.order_kind ?? '').trim()
     const line: DailyLine = {
       order_id: it.order_id, order_no: o.order_no, order_date: o.order_date,
-      customer, manager: honorify(o.manager_name), is_new: isNewOrder(o),
+      customer, manager: honorify(o.manager_name), is_new: drop ? false : isNewOrder(o),
       counselor, processor, item_name: it.item_name ?? '', kind: kindText,
       qty: n(it.quantity), discount: n(it.discount_amount), sale_price: n(it.sale_price), shipping: n(it.shipping_fee), sales,
       purchase_vendor: (it.purchase_vendor_name ?? '').trim(), purchase_shipping: n(it.purchase_shipping),
       purchase_price: n(it.purchase_price), cost,
       profit: sales - cost, margin: marginOf(sales, cost),
       memo: [kindText && kindText !== '지점' ? kindText : '', (it.memo ?? '').trim()].filter(Boolean).join(' · '),
-      flag: kind === 'main' ? null : kind,
+      flag: drop ?? (kind === 'main' ? null : kind),
       cost_pending: stockCostPending(it),
     }
-    if (kind === 'sample') samples.push(line)
-    else if (kind === 'stock_in') stockIn.push(line)
+    if (drop || kind === 'sample' || kind === 'stock_in') excluded.push(line)
     else {
       if (kind === 'gift') { gift.count += 1; gift.sales += sales }
       getGroup(gk).lines.push(line)
     }
   }
+  excluded.sort((a, b) => EXCLUDED_ORDER.indexOf(a.flag as Exclude<LineFlag, null>) - EXCLUDED_ORDER.indexOf(b.flag as Exclude<LineFlag, null>))   // 안정 정렬 — 같은 구분 안은 주문일 · 주문번호 순
   for (const g of Array.from(groups.values())) g.people.sort((a, b) => b.mtd.sales - a.mtd.sales || a.name.localeCompare(b.name))
   // 고정 네 묶음은 실적이 없어도 보여 준다(엑셀과 같게). 기타는 있을 때만.
   for (const k of ['support', 'hong', 'ok', 'kim'] as GroupKey[]) getGroup(k)
@@ -341,7 +345,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   return {
     from, to, monthStart,
     groups: GROUP_ORDER.filter(k => groups.has(k)).map(k => groups.get(k)!),
-    day, mtd, gift, samples, stockIn,
+    day, mtd, gift, excluded,
     monthly: { year, months, cur: curTot, prev: prevTot, prevFrom, prevTo },
   }
 }

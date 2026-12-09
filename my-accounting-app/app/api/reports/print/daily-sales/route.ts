@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { kstToday } from '@/lib/orders-portal'
 import {
-  buildDailySales, marginOf, prevBizRange, yesterdayOf,
+  FLAG_LABEL, buildDailySales, marginOf, prevBizRange, yesterdayOf,
   type DailyLine, type DailySalesReport, type Sum,
 } from '@/lib/report-daily-sales'
 
@@ -62,10 +62,10 @@ async function xlsxResponse(rep: DailySalesReport, writer: string) {
   const period = rep.from === rep.to ? rep.to : `${rep.from} ~ ${rep.to}`
 
   ws.addRow(['일일 매출정산 (매입매출현황표)']).font = { bold: true, size: 14 }
-  ws.addRow([`기준일 ${period} · 작성자 ${writer} · 단위: 원 · 상품권 · 샘플 · 선매입 입고 제외`])
+  ws.addRow([`기준일 ${period} · 작성자 ${writer} · 단위: 원 · 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제 집계 제외`])
   ws.addRow([])
 
-  ws.addRow(['1. 월별 총괄']).font = bold
+  ws.addRow(['1. 년정산 (월별)']).font = bold
   const mh = ws.addRow([`${rep.monthly.year}년`, ...rep.monthly.months.map(m => `${m.month}월${m.partial ? ` (~${rep.to.slice(8)}일)` : ''}`), '합계']); head(mh)
   const line = (label: string, pick: (s: Sum) => number | null, src: 'cur' | 'prev', fmt: string) => {
     const r = ws.addRow([label, ...rep.monthly.months.map(m => { const s = m[src]; return s ? pick(s) : null }), (rep.monthly[src].count ? pick(rep.monthly[src]) : null)])
@@ -76,42 +76,50 @@ async function xlsxResponse(rep: DailySalesReport, writer: string) {
   line('작년 같은 기간 매출', s => s.sales, 'prev', NUM); line('작년 같은 기간 이익', s => s.sales - s.cost, 'prev', NUM)
   ws.addRow([])
 
-  ws.addRow(['2. 묶음별 당일 · 월 누적']).font = bold
-  head(ws.addRow(['묶음', '당일 매출', '당일 매입', '당일 이익', '당일 마진', '월 누적 매출', '월 누적 매입', '월 누적 이익', '월 누적 마진']))
-  const sumRow = (label: string, d: Sum, m: Sum, isBold = false) => {
-    const r = ws.addRow([label, d.sales, d.cost, d.sales - d.cost, pct(d), m.sales, m.cost, m.sales - m.cost, pct(m)])
-    r.eachCell((c, i) => { if (i > 1) c.numFmt = i === 5 || i === 9 ? PCT : NUM })
-    if (isBold) r.font = bold
+  // 2. 월정산 · 3. 일정산 — 묶음 줄 아래 사람 줄(영업지원팀 · 기타)
+  const sumTable = (title: string, pickSum: (x: { day: Sum; mtd: Sum }) => Sum) => {
+    ws.addRow([title]).font = bold
+    head(ws.addRow(['묶음', '매출', '매입', '이익', '마진']))
+    const sumRow = (label: string, s: Sum, isBold = false) => {
+      const r = ws.addRow([label, s.sales, s.cost, s.sales - s.cost, pct(s)])
+      r.eachCell((c, i) => { if (i > 1) c.numFmt = i === 5 ? PCT : NUM })
+      if (isBold) r.font = bold
+    }
+    for (const g of rep.groups) {
+      sumRow(g.label, pickSum(g), true)
+      if (g.key === 'support' || g.key === 'etc') for (const p of g.people) sumRow(`  ${p.name}`, pickSum(p))
+    }
+    sumRow('합계', pickSum(rep), true)
+    ws.addRow([])
   }
-  for (const g of rep.groups) {
-    sumRow(g.label, g.day, g.mtd, true)
-    if (g.people.length > 1 || g.key === 'etc') for (const p of g.people) sumRow(`  ${p.name}`, p.day, p.mtd)
-  }
-  sumRow('합계', rep.day, rep.mtd, true)
-  ws.addRow([])
+  sumTable(`2. 월정산 (${rep.monthStart} ~ ${rep.to})`, x => x.mtd)
+  sumTable(`3. 일정산 (${period})`, x => x.day)
 
-  ws.addRow(['3. 묶음별 품목 명세']).font = bold
+  ws.addRow([`4. 일정산 내역 (${period})`]).font = { bold: true, size: 12 }
+  ws.addRow([])
   const cols = ['주문일', '주문번호', '매출처', '담당자', '신규', '상담자', '처리자', '품명', '수량', '할인', '판매가', '배송비', '매출합계', '매입처', '매입배송비', '매입단가', '매입합계', '이익', '마진', '비고']
   const detail = (title: string, lines: DailyLine[], counted: boolean) => {
-    ws.addRow([`<${title}>`]).font = bold
+    ws.addRow([`<${title}>`]).font = { bold: true, size: 12 }
     head(ws.addRow(cols))
+    if (!lines.length) ws.addRow(['이 기간 없음'])
     for (const l of lines) {
+      const tag = l.flag ? (l.flag === 'gift' ? '상품권 · 집계 제외' : FLAG_LABEL[l.flag]) : ''
       const r = ws.addRow([l.order_date, l.order_no, l.customer, l.manager, l.is_new ? '신규' : '', l.counselor, l.processor, l.item_name,
         l.qty, l.discount, l.sale_price, l.shipping, l.sales, l.purchase_vendor, l.purchase_shipping, l.purchase_price, l.cost,
-        l.profit, l.margin, [l.flag === 'gift' ? '상품권 · 집계 제외' : '', l.qty < 0 ? '반품' : '', l.cost_pending ? '재고 원가 미정' : '', l.memo].filter(Boolean).join(' · ')])
+        l.flag ? null : l.profit, l.flag ? null : l.margin, [tag, l.qty < 0 ? '반품' : '', l.cost_pending ? '재고 원가 미정' : '', l.memo].filter(Boolean).join(' · ')])
       r.eachCell((c, i) => { if (i >= 9 && i <= 18 && i !== 14) c.numFmt = i === 16 ? '#,##0.##' : NUM; if (i === 19) c.numFmt = PCT })
     }
-    if (counted) {
+    if (counted && lines.length) {
       const inc = lines.filter(l => !l.flag)
       const s = inc.reduce((a, l) => ({ sales: a.sales + l.sales, cost: a.cost + l.cost }), { sales: 0, cost: 0 })
       const r = ws.addRow(['소계', `${inc.length}줄`, '', '', '', '', '', '', '', '', '', '', s.sales, '', '', '', s.cost, s.sales - s.cost, marginOf(s.sales, s.cost)])
       r.font = bold
       r.eachCell((c, i) => { if (i >= 13 && i <= 18) c.numFmt = NUM; if (i === 19) c.numFmt = PCT })
     }
+    ws.addRow([]); ws.addRow([])
   }
   for (const g of rep.groups) detail(g.label, g.lines, true)
-  if (rep.samples.length) detail('샘플 (집계 제외)', rep.samples, false)
-  if (rep.stockIn.length) detail('선매입 입고 (집계 제외)', rep.stockIn, false)
+  if (rep.excluded.length) detail('집계 제외 내역 (취소 · VIP · 선결제 · 샘플 · 선매입 입고 — 비고에 구분)', rep.excluded, false)
 
   ws.getColumn(1).width = 14
   for (let i = 2; i <= 20; i++) ws.getColumn(i).width = i === 3 || i === 8 ? 26 : 12
