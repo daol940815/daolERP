@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
 import { createAdminClient } from '@/lib/supabase-server'
 import { TAX_INVOICE_SELECT, addInvoicePayment, removeInvoicePayment, clearInvoicePayments } from '@/lib/tax-invoice-payments.server'
 import { logLink } from '@/lib/match-log'
@@ -53,7 +54,9 @@ export async function POST(
   const { data, error } = await admin.from('tax_invoices').select(TAX_INVOICE_SELECT).eq('id', id).single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  return NextResponse.json({ data })
+  // 계산서 대금이 입금 · 출금의 일부면 화면이 창을 띄워 나머지 금액의 계정을 받는다(1319)
+  const need_rest = await loadInvoiceRest(admin, [body.transactionId])
+  return NextResponse.json({ data, need_rest })
 }
 
 // 매출 계산서의 입금 해제는 사유 필수(1307, 2026-11-18) — body.reason { code, text }. 매입 계산서는 받지 않는다(결제처리 범위 밖).
