@@ -12,7 +12,7 @@ import {
   type HolidayMap,
 } from '@/lib/attendance'
 import {
-  KIND_LABEL, SOURCE_LABEL, eventSegments, sortEvents, spreadByDate,
+  KIND_LABEL, SCHEDULE_COLOR, SOURCE_LABEL, eventSegments, sortEvents, spreadByDate,
   type ScheduleEvent, type ScheduleKind,
 } from '@/lib/schedule'
 
@@ -34,22 +34,7 @@ interface Res {
   myId?: string | null
 }
 
-const COLOR: Record<ScheduleKind, string> = {
-  leave: 'bg-red-100 text-red-700',
-  leave_pending: 'bg-red-50 text-red-400 border border-dashed border-red-200',
-  peer_leave: 'bg-slate-100 text-slate-700 border border-dashed border-slate-400',
-  parttime: 'bg-violet-100 text-violet-700',
-  loan: 'bg-amber-100 text-amber-700',
-  payroll: 'bg-yellow-100 text-yellow-800',
-  tax: 'bg-sky-100 text-sky-700',
-  company: 'bg-emerald-100 text-emerald-700',
-  meeting: 'bg-orange-100 text-orange-700',
-  other: 'bg-slate-100 text-slate-700',
-  visit: 'bg-teal-100 text-teal-700',
-  education: 'bg-indigo-100 text-indigo-700',
-  birthday: 'bg-fuchsia-100 text-fuchsia-700',
-  holiday: 'bg-rose-100 text-rose-600',
-}
+const COLOR = SCHEDULE_COLOR
 const DOT: Record<ScheduleKind, string> = {
   leave: 'bg-red-500', leave_pending: 'bg-red-200', peer_leave: 'bg-slate-400', parttime: 'bg-violet-500',
   loan: 'bg-amber-500', payroll: 'bg-yellow-500', tax: 'bg-sky-500',

@@ -51,6 +51,24 @@ export interface ScheduleEvent {
   project?: boolean          // 프로젝트 일정 탭에서 그 프로젝트에 붙은 일정 ("이 프로젝트 일정만" 칩 · 보라 테두리, 1601)
 }
 
+/** 종류별 칸 색 — 캘린더(CalendarView) · 내 대시보드 요약의 이번 주 일정 카드가 같이 쓴다 */
+export const SCHEDULE_COLOR: Record<ScheduleKind, string> = {
+  leave: 'bg-red-100 text-red-700',
+  leave_pending: 'bg-red-50 text-red-400 border border-dashed border-red-200',
+  peer_leave: 'bg-slate-100 text-slate-700 border border-dashed border-slate-400',
+  parttime: 'bg-violet-100 text-violet-700',
+  loan: 'bg-amber-100 text-amber-700',
+  payroll: 'bg-yellow-100 text-yellow-800',
+  tax: 'bg-sky-100 text-sky-700',
+  company: 'bg-emerald-100 text-emerald-700',
+  meeting: 'bg-orange-100 text-orange-700',
+  other: 'bg-slate-100 text-slate-700',
+  visit: 'bg-teal-100 text-teal-700',
+  education: 'bg-indigo-100 text-indigo-700',
+  birthday: 'bg-fuchsia-100 text-fuchsia-700',
+  holiday: 'bg-rose-100 text-rose-600',
+}
+
 /** 일정 종류별 원본 화면. 서버에서 pathAccessible 로 걸러 붙인다(접근 못 하는 화면 링크는 주지 않음). */
 export const SOURCE_HREF: Partial<Record<ScheduleKind, string>> = {
   leave: '/hr/leaves', leave_pending: '/hr/leaves',

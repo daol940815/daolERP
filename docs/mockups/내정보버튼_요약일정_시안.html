@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 내 정보 버튼 · 요약 탭 일정</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .cap { font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+  .cap.new { color: #b45309; }
+
+  /* 사이드바 머리 */
+  .side { background: #0f172a; border-radius: 12px; overflow: hidden; width: 256px; }
+  .side .head { padding: 18px 20px; border-bottom: 1px solid #334155; }
+  .side .area { color: #fff; font-weight: 700; font-size: 17px; }
+  .side .old { display: inline-block; margin-top: 2px; font-size: 12px; color: #94a3b8; }
+  .side .rest { padding: 10px 20px 14px; color: #64748b; font-size: 12px; line-height: 2; }
+  .mebtn { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #475569; border-radius: 8px; background: #1e293b; }
+  .mebtn.hov { border-color: #94a3b8; background: #334155; }
+  .mebtn.on { border-color: #e2e8f0; background: #334155; }
+  .av { width: 28px; height: 28px; border-radius: 999px; background: #475569; color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .mebtn .nm { color: #fff; font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .mebtn .sb { color: #94a3b8; font-size: 12px; line-height: 1.3; }
+  .mebtn .go { margin-left: auto; color: #cbd5e1; font-size: 12px; white-space: nowrap; }
+
+  /* 대시보드 */
+  .page { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px 18px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin: 10px 0 12px; }
+  .tab { padding: 7px 14px; font-size: 13px; color: #475569; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: #0f172a; font-weight: 700; border-color: #0f172a; }
+  .sub { font-size: 13px; color: #475569; }
+  .todo { margin-top: 10px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; color: #92400e; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 14px; }
+  .kpi .l { font-size: 12px; font-weight: 700; color: #334155; }
+  .kpi .v { font-size: 20px; font-weight: 800; }
+  .kpi .s { font-size: 12px; color: #64748b; }
+  .grid3 { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; margin-top: 14px; align-items: start; }
+  .card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; }
+  .card.new { outline: 2px dashed #f59e0b; outline-offset: 2px; }
+  .ch { display: flex; align-items: center; justify-content: space-between; }
+  .ch h3 { font-size: 13.5px; font-weight: 700; }
+  .ch a { font-size: 12px; color: #475569; }
+  .card p { font-size: 13px; color: #1e293b; }
+  .muted { color: #64748b !important; font-size: 12px !important; }
+  .ghost { margin-top: 14px; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 14px; font-size: 12.5px; color: #64748b; text-align: center; }
+
+  /* 일정 목록 (A) */
+  .day { display: grid; grid-template-columns: 76px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid #e2e8f0; }
+  .day:first-of-type { border-top: 0; }
+  .dl { font-size: 12.5px; font-weight: 700; color: #334155; }
+  .dl small { display: block; font-weight: 500; color: #64748b; font-size: 12px; }
+  .dl.today { color: #1d4ed8; }
+  .dl.off { color: #dc2626; }
+  .ev { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.7; }
+  .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+  .t { color: #64748b; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 36px; }
+  .who { color: #64748b; font-size: 12px; }
+  .b { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+  .b.wait { background: #fef3c7; color: #b45309; }
+  .b.prj { background: #e0e7ff; color: #3730a3; }
+  .more { font-size: 12px; color: #475569; margin-top: 6px; }
+
+  /* 주간 칸 (B) */
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; margin-top: 8px; }
+  .wd { border-left: 1px solid #e2e8f0; padding: 6px; min-height: 120px; font-size: 12px; }
+  .wd:first-child { border-left: 0; }
+  .wd .n { font-weight: 700; color: #334155; margin-bottom: 4px; }
+  .wd.today { background: #eff6ff; }
+  .wd.off .n { color: #dc2626; }
+  .pill { display: block; border-radius: 4px; padding: 1px 5px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 2건 (2026-12-09)</b> — ① 사이드바 이름 줄을 '내 정보' 버튼으로 보이게 ② 내 대시보드 › 요약 탭에 일정 카드 추가.<br>
+  주황 점선 = 이번에 바뀌는 곳. 일정 데이터는 이미 있는 <b>내 일정 API</b>(일정 탭 캘린더와 같은 원천)를 그대로 읽는다 — 새 저장 · 마이그레이션 없음.
+</div>
+
+<h2>① 사이드바 '내 정보' 버튼 <small>자리는 그대로(영역 이름 아래), 모양만 버튼으로</small></h2>
+<div class="cols">
+  <div>
+    <p class="cap">지금 — 옅은 글자 한 줄</p>
+    <div class="side">
+      <div class="head">
+        <div class="area">영업 · 주문</div>
+        <span class="old">홍길동 · 영업지원팀 ›</span>
+      </div>
+      <div class="rest">출근 체크<br>알림<br>내 업무 …</div>
+    </div>
+  </div>
+  <div>
+    <p class="cap new">바뀐 뒤 — 평소</p>
+    <div class="side">
+      <div class="head">
+        <div class="area">영업 · 주문</div>
+        <div class="mebtn">
+          <span class="av">홍</span>
+          <span><span class="nm">홍길동</span><br><span class="sb">영업지원팀 · 주임</span></span>
+          <span class="go">내 정보 ›</span>
+        </div>
+      </div>
+      <div class="rest">출근 체크<br>알림<br>내 업무 …</div>
+    </div>
+  </div>
+  <div>
+    <p class="cap new">마우스를 올렸을 때 · 내 정보 화면에 있을 때</p>
+    <div class="side">
+      <div class="head">
+        <div class="area">영업 · 주문</div>
+        <div class="mebtn hov">
+          <span class="av">홍</span>
+          <span><span class="nm">홍길동</span><br><span class="sb">영업지원팀 · 주임</span></span>
+          <span class="go">내 정보 ›</span>
+        </div>
+        <div class="mebtn on">
+          <span class="av">홍</span>
+          <span><span class="nm">홍길동</span><br><span class="sb">영업지원팀 · 주임</span></span>
+          <span class="go">내 정보 ›</span>
+        </div>
+      </div>
+      <div class="rest">출근 체크<br>알림<br>내 업무 …</div>
+    </div>
+  </div>
+</div>
+<div class="note" style="margin-top:12px">
+  동그라미 = 이름 첫 글자(사진 없음). 둘째 줄은 지금처럼 팀 · 직급. 마우스를 올리면 '내 정보 · 비밀번호 · 알림 · 화면 설정' 설명이 뜬다.
+  높이가 한 줄 → 두 줄로 늘어 메뉴가 약 20px 내려간다.
+</div>
+
+<h2>② 요약 탭에 일정 카드 <small>권장 A — 오늘부터 7일, 날짜별 목록</small></h2>
+<div class="page">
+  <h1>내 대시보드</h1>
+  <div class="tabs"><span class="tab on">요약</span><span class="tab">일정</span><span class="tab">근태</span><span class="tab">내 연차</span></div>
+  <p class="sub">홍길동 · 2026-12</p>
+  <div class="todo">확인할 것 3건 — 결재 대기 1 · 받은 업무 요청 2</div>
+  <div class="kpis">
+    <div class="kpi"><p class="l">내 작성 주문</p><p class="v">14건</p><p class="s">진행 중 3건</p></div>
+    <div class="kpi"><p class="l">내 담당 지점 주문</p><p class="v">22건</p><p class="s">담당 지점 9곳</p></div>
+    <div class="kpi"><p class="l">남은 연차</p><p class="v">7.5일</p><p class="s">승인 대기 1건</p></div>
+    <div class="kpi"><p class="l">이번 달 업무일지</p><p class="v">18건</p></div>
+  </div>
+
+  <div class="grid3">
+    <div class="card">
+      <div class="ch"><h3>오늘 근태</h3><a>근태 탭</a></div>
+      <p style="margin-top:10px">출근 <b>08:52</b></p>
+      <p class="muted" style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px">승인 대기 휴가 1건<br>12-15 연차 <span class="b wait">결재 대기</span></p>
+    </div>
+
+    <div class="card new">
+      <div class="ch"><h3>다가오는 일정 <span class="muted" style="font-weight:500">오늘부터 7일</span></h3><a>일정 탭 ›</a></div>
+      <div style="margin-top:6px">
+        <div class="day"><div class="dl today">12-09 수<small>오늘</small></div><div>
+          <div class="ev"><span class="dot" style="background:#2563eb"></span><span class="t">14:00</span>농협 본점 방문 <span class="who">· 김재형 외 1</span></div>
+          <div class="ev"><span class="dot" style="background:#94a3b8"></span><span class="t"></span>한정호 휴가 <span class="who">· 동료 휴가</span></div>
+        </div></div>
+        <div class="day"><div class="dl">12-10 목</div><div>
+          <div class="ev"><span class="dot" style="background:#7c3aed"></span><span class="t">10:00</span>송년 행사 준비 회의 <span class="b prj">프로젝트</span></div>
+        </div></div>
+        <div class="day"><div class="dl">12-11 금</div><div>
+          <div class="ev"><span class="dot" style="background:#0d9488"></span><span class="t"></span>신입 교육 (상담일지 작성)</div>
+        </div></div>
+        <div class="day"><div class="dl off">12-14 월</div><div>
+          <div class="ev"><span class="dot" style="background:#db2777"></span><span class="t"></span>김보현 생일</div>
+        </div></div>
+        <div class="day"><div class="dl">12-15 화</div><div>
+          <div class="ev"><span class="dot" style="background:#f59e0b"></span><span class="t"></span>내 연차 <span class="b wait">결재 대기</span></div>
+        </div></div>
+      </div>
+      <p class="more">일정 없는 날은 줄을 만들지 않음 · 7일 안에 8건이 넘으면 "외 3건 — 일정 탭에서 보기"</p>
+    </div>
+  </div>
+
+  <div class="ghost">최근 내 작성 주문 (지금 오른쪽 2칸 자리 → 아래로 한 줄 내려 전체 폭)</div>
+  <div class="ghost">최근 업무일지 · 최근 영업일지 (그대로)</div>
+</div>
+
+<div class="note" style="margin-top:12px">
+  <b>보이는 범위</b>는 일정 탭 캘린더와 같다 — 내 일정 + 회사 일정(공휴일 · 회의 · 행사 · 교육 등) + 동료 휴가(이름 + '휴가'만, 승인분만) + 내 휴가(승인 대기 포함).
+  회계 관련 일정(대출 · 세무 · 급여)은 그 권한이 있는 사람에게만 보이는 규칙도 그대로. 줄을 누르면 일정 탭의 해당 일정 상세가 열린다.
+  일정이 하나도 없으면 "7일 안에 일정이 없습니다. [일정 등록]".
+</div>
+
+<h2>(비교) B안 — 이번 주 칸 7개 <small>캘린더 한 줄 모양</small></h2>
+<div class="page">
+  <div class="ch"><h3 style="font-size:13.5px">이번 주 일정</h3><a style="font-size:12px;color:#475569">일정 탭 ›</a></div>
+  <div class="week">
+    <div class="wd"><div class="n">12-07 월</div></div>
+    <div class="wd"><div class="n">12-08 화</div><span class="pill" style="background:#dbeafe">10:00 주간 회의</span></div>
+    <div class="wd today"><div class="n">12-09 수 · 오늘</div><span class="pill" style="background:#dbeafe">14:00 농협 본점 방문</span><span class="pill" style="background:#e2e8f0">한정호 휴가</span></div>
+    <div class="wd"><div class="n">12-10 목</div><span class="pill" style="background:#ede9fe">10:00 송년 행사 준비</span></div>
+    <div class="wd"><div class="n">12-11 금</div><span class="pill" style="background:#ccfbf1">신입 교육</span></div>
+    <div class="wd off"><div class="n">12-12 토</div></div>
+    <div class="wd off"><div class="n">12-13 일</div></div>
+  </div>
+  <p class="muted" style="margin-top:8px">한눈에 주 모양이 보이지만, 칸이 좁아 제목이 잘리고 하루 3건이 넘으면 넘친다. 수요일 이후엔 지난 날이 절반을 차지한다.</p>
+</div>
+
+<div class="note ask" style="margin-top:16px">
+  <b>확인할 것</b><br>
+  1. ① 버튼 모양 이대로 진행할지<br>
+  2. ② A안(오늘부터 7일 목록, 권장) / B안(이번 주 칸 7개) 중 어느 것<br>
+  3. 요약 카드에도 일정 탭의 '내 일정만' 설정을 따를지(권장 — 따름. 일정 탭에서 켜 두면 요약에도 내 일정만)
+</div>
+
+</div>
+</body>
+</html>

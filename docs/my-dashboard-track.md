@@ -103,3 +103,9 @@
   - 내 정보: 사이드바 **위쪽** 기존 이름 줄을 링크로 바꿈(시안은 아래쪽이었으나 이름이 이미 위에 있어 그 자리를 씀 — 사용자에게 보고).
   - 도움말: `/me` 항목 갱신, `/hr/attendance` · `/me/schedule` 항목을 `/me?tab=attendance` · `/me?tab=schedule` 로, `/me?tab=leave` 항목 신설, `/hr/leaves` 대상 문구, HELP_PENDING `/me/logs`.
   - 확인 못 한 것: 실제 화면(로컬에 Supabase 키 없음) — 배포 후 사용자 확인 필요. 프로젝트 일정 탭도 다른 직원 휴가는 승인분만으로 맞춤(2026-12-07 사용자 결정, 승인 대기는 본인 것만).
+- 2026-12-09 (사용자 질문 "내 정보 목록은 어디로?" → 결정): 사이드바 위 이름 줄이 옅은 글자라 눈에 안 띔 → **테두리 버튼**(이름 · 팀 두 줄 + 오른쪽 '내 정보 ›', 동그라미 없음 — 사용자 지시), 자리는 그대로.
+  시안: docs/mockups/내정보버튼_요약일정_시안.html. 구현 `components/layout/AreaSidebar.tsx`.
+- 2026-12-09 (사용자 요청 · 결정): 요약 탭에 일정 — **B안 주간 칸, 월~금만**(A안 7일 목록 아님). `app/(orders)/me/week-schedule-card.tsx`, KPI 카드 바로 아래 전체 폭.
+  원천 `/api/me/schedule`(일정 탭과 같음 — 두 달에 걸친 주는 두 달 조회), 토 · 일에는 다음 주 월~금, 하루 4건 넘으면 '외 N건', 줄 클릭 = `/me?tab=schedule&event=`.
+  '내 일정만'은 일정 탭 저장값(localStorage `daol:cal-mine-only:/api/me/schedule`)을 따름 — 시안 질문 3에 답이 없어 권장안으로 진행(사용자에게 보고).
+  색 표는 `lib/schedule.ts` `SCHEDULE_COLOR` 로 옮겨 캘린더와 공유(그래서 `tailwind.config.ts` content 에 `./lib/**` 추가).
