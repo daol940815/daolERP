@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>프로젝트 일정 탭 — 보기 칩 시안</title>
+<style>
+:root{--ink:#0f172a;--ink2:#334155;--ink3:#64748b;--line:#94a3b8;--rule:#cbd5e1;--head:#e2e8f0;--soft:#f1f5f9}
+*{box-sizing:border-box}body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+.wrap{max-width:1280px;margin:0 auto;padding:24px 16px 80px}h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:32px 0 6px;padding-top:12px;border-top:3px solid var(--ink)}
+.note{color:var(--ink2);font-size:13px;margin:6px 0 12px}.note b{color:var(--ink)}
+.box{background:#fff;border:1px solid var(--rule);border-radius:14px;padding:16px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:12px}.tab{padding:7px 14px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px}.tab.on{color:var(--ink);border-color:var(--ink)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}.m{font-size:16px}
+.seg,.seg2{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px;font-weight:600}
+.seg span,.seg2 span{padding:6px 12px;background:#fff;color:var(--ink2)}.seg span+span,.seg2 span+span{border-left:1px solid var(--line)}
+.seg span.on{background:#6d28d9;color:#fff}.seg2 span.on{background:var(--ink);color:#fff}
+.btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);font-size:13px;font-weight:600}.btn.pri{background:var(--ink);color:#fff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0}.lbl{font-size:12px;color:var(--ink3);font-weight:700}
+.chip{height:28px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;color:var(--ink2)}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.dot{width:8px;height:8px;border-radius:2px;display:inline-block}
+.d-leave{background:#22c55e}.d-meet{background:#f97316}.d-visit{background:#14b8a6}.d-co{background:#10b981}.d-pt{background:#a855f7}
+.cal{border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.dow{display:grid;grid-template-columns:repeat(7,1fr);background:var(--head);font-size:12px;font-weight:700}.dow span{padding:5px 8px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr)}
+.day{min-height:92px;border-top:1px solid var(--head);border-left:1px solid var(--head);padding:4px 5px;font-size:12px}
+.day b{font-size:12px}.day.out{background:var(--soft);color:var(--ink3)}.day.sun b{color:#dc2626}.day em{font-style:normal;color:#dc2626;font-size:12px;margin-left:4px}
+.day.today{background:#eff6ff}
+.ev{display:block;font-style:normal;border-radius:4px;padding:1px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pj{box-shadow:inset 0 0 0 2px #8b5cf6;font-weight:700}
+.k-meet{background:#ffedd5;color:#9a3412}.k-etc{background:#f1f5f9;color:#334155}.k-co{background:#d1fae5;color:#065f46}.k-visit{background:#ccfbf1;color:#115e59}
+.k-leave{background:#dcfce7;color:#166534}.k-leavep{background:#fef9c3;color:#854d0e;border:1px dashed #ca8a04}.k-pt{background:#f3e8ff;color:#6b21a8}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}th,td{border:1px solid var(--rule);padding:6px 10px;text-align:left;vertical-align:top}th{background:var(--head)}
+.q{background:#fff;border:2px dashed #1d4ed8;border-radius:12px;padding:12px 16px;margin-top:14px}
+</style></head><body><div class="wrap">
+<h1>프로젝트 상세 › 일정 탭 — 보기 칩 시안</h1>
+<p class="note">2026-12-09 사용자 요청. 가짜 데이터 — 프로젝트 '27설 카탈로그 제작 · 배포', 관련 인원 오철준(담당) · 김주연 · 홍창의 · 김승현(아르바이트), 오늘 = 12-09.
+보라 테두리 = 이 프로젝트 일정. 공휴일은 날짜 옆 빨간 글씨로 늘 보인다(칩 없음).</p>
+
+<h2>A. 기본 — '이 프로젝트 일정만'</h2>
+<p class="note">이 프로젝트 일정 + 관련 인원의 휴가(다른 사람은 승인분만, 내 것은 대기 포함)만. 관련 인원이 들어간 <b>다른 프로젝트(송년회) 일정 · 회의 · 아르바이트 근무기간은 안 보인다.</b>
+종류 칩 건수는 지금 보기 기준. '기타' · '공휴일' 칩 없음(기타 일정 '원가표 마감'은 캘린더에 그대로 보임). '내 일정만' 칩 없음.</p>
+<div class="box"><div class="tabs"><span class="tab on">일정</span><span class="tab">할 일</span><span class="tab">진행 기록</span><span class="tab">금액</span><span class="tab">관련 업체</span><span class="tab">파일</span><span class="tab">이전 회차</span></div>
+<div class="bar"><span class="seg2"><span class="on">월</span><span>기간</span></span><b class="m">‹ 2026년 12월 ›</b><span class="sp"></span><span class="seg"><span class="on">이 프로젝트 일정만</span><span class="">전체 보기</span></span><span class="btn pri">+ 일정 등록</span></div>
+<div class="chips"><span class="lbl">종류</span><span class="chip on"><span class="dot d-leave"></span>휴가 4</span><span class="chip on"><span class="dot d-meet"></span>회의 2</span><span class="chip on"><span class="dot d-visit"></span>외근·방문 1</span><span class="chip on"><span class="dot d-co"></span>회사 행사 1</span><span class="chip">취소된 일정 1</span></div><div class="cal"><div class="dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="grid"><div class="day out sun"><b>29</b></div><div class="day out"><b>30</b></div><div class="day"><b>1</b></div><div class="day"><b>2</b></div><div class="day"><b>3</b></div><div class="day"><b>4</b></div><div class="day"><b>5</b></div><div class="day sun"><b>6</b></div><div class="day"><b>7</b></div><div class="day"><b>8</b><i class="ev k-meet pj">인쇄소 시안 1차 회신</i></div><div class="day today"><b>9</b></div><div class="day"><b>10</b><i class="ev k-etc pj">원가표 마감</i></div><div class="day"><b>11</b><i class="ev k-leave">김주연 휴가</i></div><div class="day"><b>12</b></div><div class="day sun"><b>13</b></div><div class="day"><b>14</b></div><div class="day"><b>15</b><i class="ev k-meet pj">카탈로그 최종 교정 14:00</i></div><div class="day"><b>16</b></div><div class="day"><b>17</b><i class="ev k-leave">오철준 오후 반차</i></div><div class="day"><b>18</b></div><div class="day"><b>19</b></div><div class="day sun"><b>20</b></div><div class="day"><b>21</b></div><div class="day"><b>22</b><i class="ev k-co pj">인쇄 입고</i></div><div class="day"><b>23</b></div><div class="day"><b>24</b><i class="ev k-leave">홍창의 휴가</i></div><div class="day sun"><b>25</b><em>성탄절</em></div><div class="day"><b>26</b></div><div class="day sun"><b>27</b></div><div class="day"><b>28</b><i class="ev k-visit pj">매출처 발송 시작</i></div><div class="day"><b>29</b></div><div class="day"><b>30</b></div><div class="day"><b>31</b><i class="ev k-leavep">김주연 휴가(대기)</i></div><div class="day out"><b>1</b></div><div class="day out"><b>2</b></div></div></div></div>
+
+<h2>B. '전체 보기'를 누른 상태</h2>
+<p class="note">관련 인원의 전체 일정 — 다른 프로젝트 일정(송년회) · 회의 · 외근 · 아르바이트 근무기간까지. 이 프로젝트 일정은 계속 보라 테두리라 구분된다.</p>
+<div class="box"><div class="bar"><span class="seg2"><span class="on">월</span><span>기간</span></span><b class="m">‹ 2026년 12월 ›</b><span class="sp"></span><span class="seg"><span class="">이 프로젝트 일정만</span><span class="on">전체 보기</span></span><span class="btn pri">+ 일정 등록</span></div>
+<div class="chips"><span class="lbl">종류</span><span class="chip on"><span class="dot d-leave"></span>휴가 4</span><span class="chip on"><span class="dot d-meet"></span>회의 3</span><span class="chip on"><span class="dot d-visit"></span>외근·방문 2</span><span class="chip on"><span class="dot d-co"></span>회사 행사 3</span><span class="chip on"><span class="dot d-pt"></span>아르바이트 1</span><span class="chip">취소된 일정 1</span></div><div class="cal"><div class="dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="grid"><div class="day out sun"><b>29</b></div><div class="day out"><b>30</b></div><div class="day"><b>1</b></div><div class="day"><b>2</b></div><div class="day"><b>3</b><i class="ev k-visit">OO은행 방문</i></div><div class="day"><b>4</b></div><div class="day"><b>5</b></div><div class="day sun"><b>6</b></div><div class="day"><b>7</b><i class="ev k-pt">김승현 아르바이트 근무</i></div><div class="day"><b>8</b><i class="ev k-meet pj">인쇄소 시안 1차 회신</i></div><div class="day today"><b>9</b><i class="ev k-co">[송년회] 식당 답사</i></div><div class="day"><b>10</b><i class="ev k-etc pj">원가표 마감</i></div><div class="day"><b>11</b><i class="ev k-leave">김주연 휴가</i></div><div class="day"><b>12</b></div><div class="day sun"><b>13</b></div><div class="day"><b>14</b></div><div class="day"><b>15</b><i class="ev k-meet pj">카탈로그 최종 교정 14:00</i></div><div class="day"><b>16</b><i class="ev k-meet">주간 영업 회의 10:00</i></div><div class="day"><b>17</b><i class="ev k-leave">오철준 오후 반차</i></div><div class="day"><b>18</b></div><div class="day"><b>19</b><i class="ev k-co">[송년회] 당일 18:30</i></div><div class="day sun"><b>20</b></div><div class="day"><b>21</b></div><div class="day"><b>22</b><i class="ev k-co pj">인쇄 입고</i></div><div class="day"><b>23</b></div><div class="day"><b>24</b><i class="ev k-leave">홍창의 휴가</i></div><div class="day sun"><b>25</b><em>성탄절</em></div><div class="day"><b>26</b></div><div class="day sun"><b>27</b></div><div class="day"><b>28</b><i class="ev k-visit pj">매출처 발송 시작</i></div><div class="day"><b>29</b></div><div class="day"><b>30</b></div><div class="day"><b>31</b><i class="ev k-leavep">김주연 휴가(대기)</i></div><div class="day out"><b>1</b></div><div class="day out"><b>2</b></div></div></div></div>
+
+<h2>C. 칩 정리</h2>
+<table>
+<tr><th style="width:200px">칩</th><th>동작</th><th style="width:170px">기본</th></tr>
+<tr><td>이 프로젝트 일정만 | 전체 보기</td><td>둘 중 하나만 고르는 칸. 위 A · B. 탭을 열 때마다 '이 프로젝트 일정만'으로 시작(마지막 선택 기억 안 함)</td><td>이 프로젝트 일정만</td></tr>
+<tr><td>종류 칩 (휴가 · 회의 · 외근·방문 · 교육 · 회사 행사 · 아르바이트)</td><td>누르면 그 종류를 숨김. 옆 숫자 = 지금 보기에서의 건수. 0건 종류는 칩을 숨김(휴가 · 회의는 늘 표시). 휴가(대기)는 '휴가' 칩에 합침</td><td>전부 켜짐</td></tr>
+<tr><td>취소된 일정 N</td><td>취소된 일정을 줄 그어 함께 표시(있을 때만 나옴)</td><td>꺼짐</td></tr>
+<tr><td>(뺌) 기타 · 공휴일</td><td>칩만 없앰 — 기타 일정 · 공휴일은 캘린더에 늘 보임</td><td>-</td></tr>
+<tr><td>(뺌) 내 일정만</td><td>프로젝트 일정 탭에서만 뺌(내 일정은 내 대시보드 › 일정 탭). 스케줄 · 내 일정 캘린더는 그대로</td><td>-</td></tr>
+</table>
+
+<div class="q"><b>확인해 주실 것</b><ol>
+<li>보기를 두 칩 중 하나만 고르는 칸으로(위 오른쪽 보라 칸)</li>
+<li>휴가 범위 = 휴가 종류 전부(연차 · 반차 · 병가 · 공가 …) — 다른 사람 것은 '휴가'로만 · 승인분만</li>
+<li>기타 · 공휴일은 칩만 빼고 캘린더에는 계속 보이게</li>
+<li>'내 일정만' 칩 빼기 · 휴가(대기)를 '휴가' 칩에 합치기</li>
+</ol></div>
+</div></body></html>
