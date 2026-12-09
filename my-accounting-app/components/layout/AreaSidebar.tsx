@@ -47,11 +47,12 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
 
   // ── 그룹 접기 (localStorage 유지 + 현재 화면 그룹 자동 열기) ──
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(groups.map(g => [g.key, !g.foldDefault])))
+    Object.fromEntries(groups.map(g => [g.id ?? g.key, !g.foldDefault])))
   useEffect(() => {
     let saved: Record<string, boolean> = {}
     try { saved = JSON.parse(localStorage.getItem('sidebar-groups-v2') ?? '{}') } catch { /* 무시 */ }
-    const active = groups.find(g => g.items.some(it => isActive(it)))?.key
+    const activeG = groups.find(g => g.items.some(it => isActive(it)))
+    const active = activeG ? (activeG.id ?? activeG.key) : undefined
     setOpen(o => ({ ...o, ...saved, ...(active ? { [active]: true } : {}) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
@@ -325,13 +326,13 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
 
       <nav className="flex-1 px-3 py-4 overflow-y-auto">
         {groups.map(g => (
-          <div key={g.key} className="mb-5">
-            <button onClick={() => toggle(g.key)}
+          <div key={g.id ?? g.key} className="mb-5">
+            <button onClick={() => toggle(g.id ?? g.key)}
               className="w-full flex items-center justify-between px-3 mb-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-slate-300 transition-colors">
               <span>{g.label}</span>
-              <span className="opacity-60">{open[g.key] ? '▾' : '▸'}</span>
+              <span className="opacity-60">{open[g.id ?? g.key] ? '▾' : '▸'}</span>
             </button>
-            {open[g.key] && (
+            {open[g.id ?? g.key] && (
               <>
                 {g.items.map(renderItem)}
               </>
