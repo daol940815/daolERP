@@ -1460,3 +1460,4 @@ ERP 주문은 계획대로 교체(erp-reload-track). 결정 대기.
 - 통장 입금을 수익 계정(`accounts.type = 'income'`)으로 확정했는데 그 입금에 매출 계산서 입금(`tax_invoice_payments`)이 붙어 있으면, 분개가 계산서 몫 = (대) 외상매출금 1101 / 나머지 = (대) 확정 계정으로 나뉜다(`lib/journal/bank-posting.ts`).
   계산서 입금이 붙거나 풀리면 `resyncBankJournals` 가 다시 전기한다. 미리보기도 같다. 확정 계정이 수익이 아니면 나누지 않는다.
 - 기존 분개는 다시 전기해야 나뉜다(사용자 승인 대기) — 대상 조회 `supabase/checks/bank_invoice_split_check.sql`. 상세: docs/payment-track.md '통장 분개 금액 분할'.
+- 2026-12-09 기존분 재전기 완료(사용자 실행 · 검증): 농협손해보험 9건(4004 → 1101, 17,320,000) + 피알앤디리볼트 1건(4006 → 1101, 42,400,000 — 2025-06 영업외수익 42,400,000 감소). 상세 docs/payment-track.md.
