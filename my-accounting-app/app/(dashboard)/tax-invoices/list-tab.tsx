@@ -12,6 +12,7 @@ import { lagDays } from '@/lib/matching-rules'
 import CancelPairsModal from './cancel-pairs-modal'
 import InvoiceLinkModal from '../sales-cycle/invoice-link-modal'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
@@ -615,6 +616,21 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [invoices, setInvoices]       = useState<TaxInvoice[]>([])
   // 주문 연결 (2026-11-17) — 매출 계산서가 어느 주문에 연결돼 있는지 · 연결 창 · 미연결 필터
   const [orderLinks, setOrderLinks]   = useState<Record<string, { order_id: string; order_no: string | null; amount: number }[]>>({})
+  // 이전 주문분으로 표시한 금액(1316) · 표시 창(사유 + 메모) — 주문에 연결하고 남는 계산서 금액이 신규 ERP 이전 주문분일 때 (2026-12-09)
+  const [priorAmt, setPriorAmt] = useState<Record<string, number>>({})
+  const priorReasonDlg = useReasonDialog()
+  const priorMemoDlg = useAskDialog()
+  const markPrior = async (inv: TaxInvoice, left: number) => {
+    const reason = await priorReasonDlg.ask('settle', '남는 금액을 이전 주문분으로 표시', `${inv.counterparty_name ?? ''} ${inv.issue_date} 계산서 — 주문에 연결하고 남는 ${left.toLocaleString('ko-KR')}원을 신규 ERP 이전 주문분으로 표시합니다.\n다른 주문의 연결 후보에서 빠지고, 결제 확인 › 입금대장 › 이전 처리분 보기에서 풀 수 있습니다.`)
+    if (!reason) return
+    const memo = await priorMemoDlg.ask({ title: '어느 주문분인가요?', desc: '나중에 알아볼 수 있게 적어 주세요.', label: '메모', placeholder: '예: 기존 ERP 10월 주문 합산 발행', required: true })
+    if (memo === null) return
+    const res = await fetch('/api/sales-cycle/invoice-remainder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ invoice_id: inv.id, amount: left }], reason, memo }) })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { showMsg(j.error ?? '이전 주문분으로 표시하지 못했습니다.'); return }
+    showMsg(`남는 ${Number(j.amount ?? left).toLocaleString('ko-KR')}원을 이전 주문분으로 표시했습니다.`)
+    load()
+  }
   const [canLinkOrder, setCanLinkOrder] = useState(false)
   const [orderLinkFor, setOrderLinkFor] = useState<TaxInvoice | null>(null)
   const [noOrderOnly, setNoOrderOnly] = useState(false)
@@ -678,6 +694,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     const json = await res.json()
     if (Array.isArray(json.data)) setInvoices(json.data)
     setOrderLinks(json.order_links ?? {})
+    setPriorAmt(json.prior ?? {})
     setCanLinkOrder(!!json.can_link_order)
     setLoading(false)
   }, [valid, direction, taxType, statusFilter, dateFrom, dateTo, vendorIdFilter])
@@ -931,6 +948,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   return (
     <div>
       {unlinkDlg.node}
+      {priorReasonDlg.node}
+      {priorMemoDlg.node}
       <div className="flex items-center gap-2 flex-wrap mb-3">
         <span className="text-xs text-slate-500">구분</span>
         {DIR_CHIPS.map(d => <button key={d.key} onClick={() => switchKind(d.key, taxType)} className={chipCls(d.key === direction)}>{d.label}</button>)}
@@ -1301,7 +1320,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                   {direction === 'sales' && (() => {
                     const ls = orderLinks[inv.id] ?? []
                     const linked = ls.reduce((s, l) => s + l.amount, 0)
-                    const left = inv.total_amount - linked
+                    const prior = priorAmt[inv.id] ?? 0
+                    const left = inv.total_amount - linked - prior
                     return (
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                         {inv.total_amount <= 0 ? <span className="text-slate-400">—</span> : (<>
@@ -1311,9 +1331,17 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                               <span className="text-slate-600 tabular-nums"> {l.amount.toLocaleString('ko-KR')}</span>
                             </div>
                           ))}
+                          {prior > 0 && <div className="text-xs text-slate-600 tabular-nums" title="신규 ERP 이전 주문분으로 표시한 금액 — 결제 확인 › 입금대장 › 이전 처리분 보기에서 풀 수 있습니다">이전 주문분 {prior.toLocaleString('ko-KR')}</div>}
                           {ls.length > 0 && (left > 0
                             ? <div className="text-xs text-amber-700 tabular-nums">{left.toLocaleString('ko-KR')} 남음</div>
-                            : <div className="text-xs text-slate-500">전액 연결{ls.length > 1 ? ` · 주문 ${ls.length}건` : ''}</div>)}
+                            : <div className="text-xs text-slate-500">{prior > 0 ? '남는 금액 없음' : `전액 연결${ls.length > 1 ? ` · 주문 ${ls.length}건` : ''}`}</div>)}
+                          {canLinkOrder && ls.length > 0 && left > 0 && prior === 0 && (
+                            <button onClick={() => markPrior(inv, left)}
+                              title="주문에 연결하고 남는 금액이 신규 ERP에 없는 이전 주문분일 때 — 다른 주문의 연결 후보에서 빠집니다"
+                              className="mt-0.5 mr-1 px-2 py-0.5 rounded border border-slate-400 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50">
+                              이전 주문분
+                            </button>
+                          )}
                           {canLinkOrder && left > 0 && (
                             <button onClick={() => setOrderLinkFor(inv)} disabled={!inv.vendor_id}
                               title={inv.vendor_id ? '이 계산서를 주문과 연결합니다 (결제 확인 › 계산서 확인과 같은 창)' : '거래처가 연결되지 않은 계산서입니다. 거래처를 먼저 연결하세요.'}
