@@ -23,6 +23,15 @@ import type { GroupKey, PermLevel } from '@/lib/permissions'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 interface CardAccountItem { id: string; card_company: string; card_number: string; alias: string | null }
 
+// 접기 · 펼치기 화살표 — 글자 화살표(▾ ▸)가 작고 흐려 안 보인다는 의견으로 굵은 선 화살표로 바꿈(2026-12-09)
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 20 20" className={`w-4 h-4 transition-transform ${open ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M7 4l6 6-6 6" />
+    </svg>
+  )
+}
+
 export interface AreaSidebarProps {
   area: AreaKey
   areaLabel: string
@@ -274,8 +283,9 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
             <Link href={it.href} className={`flex-1 min-w-0 ${linkCls(isActive(it) && !childActive)}`}>
               <span className="truncate">{it.label}</span>
             </Link>
-            <button onClick={() => setIsOpen(!isOpen)} className="shrink-0 px-2 py-2 text-xs text-slate-500 hover:text-white" title={isOpen ? '접기' : '펼치기'}>
-              {isOpen ? '▾' : '▸'}
+            <button onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}
+              className="shrink-0 ml-1 w-7 h-7 flex items-center justify-center rounded-md text-slate-300 hover:text-white hover:bg-slate-700" title={isOpen ? '접기' : '펼치기'}>
+              <Chevron open={isOpen} />
             </button>
           </div>
           {isOpen && it.dynamic === 'banks' && renderBanks()}
@@ -325,20 +335,21 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
       <div className="pt-2 border-b border-slate-800"><PushBanner /><NotificationBell data={notif.data} seenAt={notif.seenAt} onSeen={notif.markAllSeen} live={notif.live} /></div>
 
       <nav className="flex-1 px-3 py-4 overflow-y-auto">
-        {groups.map(g => (
-          <div key={g.id ?? g.key} className="mb-5">
-            <button onClick={() => toggle(g.id ?? g.key)}
-              className="w-full flex items-center justify-between px-3 mb-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-slate-300 transition-colors">
+        {groups.map(g => { const gk = g.id ?? g.key; return (
+          <div key={gk} className="mb-5">
+            <button onClick={() => toggle(gk)}
+              aria-expanded={!!open[gk]} title={open[gk] ? '접기' : '펼치기'}
+              className="group/grp w-full flex items-center justify-between pl-3 mb-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-slate-300 transition-colors">
               <span>{g.label}</span>
-              <span className="opacity-60">{open[g.id ?? g.key] ? '▾' : '▸'}</span>
+              <span className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 group-hover/grp:text-white group-hover/grp:bg-slate-700"><Chevron open={!!open[gk]} /></span>
             </button>
-            {open[g.id ?? g.key] && (
+            {open[gk] && (
               <>
                 {g.items.map(renderItem)}
               </>
             )}
           </div>
-        ))}
+        ) })}
       </nav>
 
       {/* 하단 고정 — 업무 선택(영역 2개 이상)·로그아웃은 메뉴가 길어도 항상 보이도록 */}
