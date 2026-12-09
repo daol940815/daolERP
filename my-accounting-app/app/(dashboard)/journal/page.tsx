@@ -2,6 +2,7 @@
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BankSplitCard from './bank-split-card'
 import { getPeriodRange } from '@/lib/period-presets'
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
@@ -108,6 +109,7 @@ export default function JournalPage() {
       </div>
 
       {msg && <div className="mb-3 mt-2 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
+      <BankSplitCard onDone={load} />
 
       {/* 기간 빠른 선택 */}
       <PeriodPresets from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t) }} className="mb-2" />
