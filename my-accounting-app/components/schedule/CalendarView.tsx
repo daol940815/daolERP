@@ -62,6 +62,7 @@ const MONEY_KINDS: ScheduleKind[] = ['loan', 'tax']
 const ALL_KINDS: ScheduleKind[] = [
   'leave', 'leave_pending', 'peer_leave', 'birthday', 'meeting', 'visit', 'education', 'parttime', 'payroll', 'loan', 'tax', 'company', 'other', 'holiday',
 ]
+const LEAVE_KINDS: ScheduleKind[] = ['leave', 'leave_pending', 'peer_leave']   // 프로젝트 일정 탭 '휴가' 칩 묶음
 const CANCEL_CLS = 'bg-slate-100 text-slate-500 line-through'
 const won = (n: number) => n.toLocaleString('ko-KR')
 
@@ -90,7 +91,11 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
     try { localStorage.setItem(mineKey, nv ? '1' : '0') } catch { /* 무시 */ }
     return nv
   })
-  const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 일정 탭 — 이 프로젝트 일정만
+  // 프로젝트 일정 탭 보기 (2026-12-09 사용자 결정 — 시안 docs/mockups/프로젝트일정탭_보기칩_시안.html):
+  //  'project' = 이 프로젝트 일정 + 관련 인원 휴가(기본, 기억 안 함) / 'all' = 관련 인원 전체 일정(서버가 내려 준 것 전부).
+  //  프로젝트 모드에서는 '내 일정만' · '기타' · '공휴일' 칩을 두지 않고(기타 · 공휴일은 늘 보임), 휴가(대기)는 '휴가' 칩에 합친다.
+  const [projView, setProjView] = useState<'project' | 'all'>('project')
+  const projectOnly = !!project && projView === 'project'
   const [detailId, setDetailId] = useState<string | null>(initialEventId ?? null)
   const [form, setForm] = useState<{ initial?: EventView | null; date?: string | null } | null>(null)
 
@@ -109,20 +114,26 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
 
   const toggle = (k: ScheduleKind) =>
     setOff(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
+  // 프로젝트 모드의 '휴가' 칩 = 휴가 + 휴가(대기)를 함께 켜고 끈다
+  const toggleMany = (ks: ScheduleKind[]) =>
+    setOff(s => ks.every(k => s.includes(k)) ? s.filter(x => !ks.includes(x)) : Array.from(new Set([...s, ...ks])))
 
+  // 보기(프로젝트 모드)까지 걸린 범위 — 종류 칩 건수도 이 기준
+  const scoped = useMemo(
+    () => (data?.events ?? []).filter(e => (project || !mineOnly || e.mine || e.kind === 'holiday')
+      && (!projectOnly || e.project || e.kind === 'holiday' || LEAVE_KINDS.includes(e.kind))),
+    [data, mineOnly, projectOnly, project])
   const shown = useMemo(
-    () => (data?.events ?? []).filter(e => !off.includes(e.kind)
-      && (showCancelled || !e.cancelled) && (!mineOnly || e.mine || e.kind === 'holiday')
-      && (!projectOnly || e.project || e.kind === 'holiday')),
-    [data, off, showCancelled, mineOnly, projectOnly])
+    () => scoped.filter(e => !off.includes(e.kind) && (showCancelled || !e.cancelled)),
+    [scoped, off, showCancelled])
   const byDate = useMemo(
     () => data ? spreadByDate(shown, data.month, data.holidays) : {},
     [shown, data])
   const counts = useMemo(() => {
     const c: Partial<Record<ScheduleKind, number>> = {}
-    for (const e of data?.events ?? []) if (!e.cancelled) c[e.kind] = (c[e.kind] ?? 0) + 1
+    for (const e of scoped) if (!e.cancelled) c[e.kind] = (c[e.kind] ?? 0) + 1
     return c
-  }, [data])
+  }, [scoped])
 
   // 다가오는 일정 — 오늘부터 14일 (달을 열지 않아도 바로 보이도록)
   const upcoming = useMemo(() => {
@@ -179,8 +190,16 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
           <button onClick={() => setView('timeline')}
             className={`px-3 py-1.5 ${view === 'timeline' ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'}`}>기간 타임라인</button>
         </div>
+        {project && (
+          <div className="ml-auto flex border border-slate-400 rounded-lg overflow-hidden text-sm font-semibold" title="이 프로젝트 일정만 = 이 프로젝트 일정 + 관련 인원 휴가 / 전체 보기 = 관련 인원의 전체 일정">
+            <button onClick={() => setProjView('project')}
+              className={`px-3 py-1.5 ${projView === 'project' ? 'bg-violet-700 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>이 프로젝트 일정만</button>
+            <button onClick={() => setProjView('all')}
+              className={`px-3 py-1.5 border-l border-slate-400 ${projView === 'all' ? 'bg-violet-700 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>전체 보기</button>
+          </div>
+        )}
         {canCreate && (
-          <button onClick={() => openCreate()} className={btnCls('primary', 'md', 'ml-auto')}>+ 일정 등록</button>
+          <button onClick={() => openCreate()} className={btnCls('primary', 'md', project ? '' : 'ml-auto')}>+ 일정 등록</button>
         )}
       </div>
       {data && data.eventsReady === false && (
@@ -194,12 +213,14 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
       {/* 항목 필터 */}
       <div className="flex gap-1.5 flex-wrap my-3">
         {ALL_KINDS.map(k => {
-          const n = counts[k] ?? 0
-          const on = !off.includes(k)
+          if (project && (k === 'other' || k === 'holiday' || k === 'leave_pending' || k === 'peer_leave')) return null   // 프로젝트 모드: 기타 · 공휴일 칩 없음, 휴가(대기)는 '휴가'에 합침
+          const group = project && k === 'leave' ? LEAVE_KINDS : [k]
+          const n = group.reduce((a, x) => a + (counts[x] ?? 0), 0)
+          const on = !group.every(x => off.includes(x))
           if (!data?.showMoney && MONEY_KINDS.includes(k)) return null
           if (n === 0 && !['leave', 'meeting'].includes(k)) return null   // 없는 종류는 칩을 숨겨 줄을 짧게
           return (
-            <button key={k} onClick={() => toggle(k)}
+            <button key={k} onClick={() => (group.length > 1 ? toggleMany(group) : toggle(k))}
               className={chipCls(on)}>
               <span className={`w-2 h-2 rounded-sm ${DOT[k]}`} />
               {KIND_LABEL[k]} {n}
@@ -211,12 +232,7 @@ export default function CalendarView({ api = '/api/schedule', initialEventId, my
             <span className="w-2 h-2 rounded-sm bg-slate-300" />취소된 일정 {cancelledCount}
           </button>
         )}
-        <button onClick={() => setMineOnly(v => !v)} className={chipCls(mineOnly)}>내 일정만</button>
-        {project && (
-          <button onClick={() => setProjectOnly(v => !v)} className={chipCls(projectOnly)}>
-            <span className="w-2 h-2 rounded-sm ring-2 ring-violet-500" />이 프로젝트 일정만
-          </button>
-        )}
+        {!project && <button onClick={() => setMineOnly(v => !v)} className={chipCls(mineOnly)}>내 일정만</button>}
       </div>
 
       {loading ? <div className="text-center py-20 text-slate-500">로딩 중...</div> : data && (
