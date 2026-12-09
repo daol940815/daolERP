@@ -1,3 +1,4 @@
+import { vendorNameByAlias } from '@/lib/stock-vendor'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
@@ -43,8 +44,12 @@ export async function GET(req: NextRequest) {
   const lotVendor = new Map<string, string>()
   const lotItemIds = lots.data.map(l => l.lot_item_id).filter(Boolean) as string[]
   for (const ch of chunk(lotItemIds, 150)) {
-    const { data } = await admin.from('erp_order_items').select('id, purchase_vendor_name').in('id', ch)
-    for (const it of data ?? []) if (it.purchase_vendor_name) lotVendor.set(it.id as string, it.purchase_vendor_name as string)
+    const { data } = await admin.from('erp_order_items').select('id, purchase_vendor_name, purchase_alias_id').in('id', ch)
+    const vname = await vendorNameByAlias(admin, (data ?? []).map(it => it.purchase_alias_id as string | null))   // 매입처 관리 이름으로 표시
+    for (const it of data ?? []) {
+      const n = (it.purchase_alias_id && vname.get(it.purchase_alias_id as string)) || (it.purchase_vendor_name as string | null)
+      if (n) lotVendor.set(it.id as string, n)
+    }
   }
   // 최근 실사 (그날까지)
   const takes = new Map<string, { take_date: string; counted_qty: number; computed_qty: number }>()

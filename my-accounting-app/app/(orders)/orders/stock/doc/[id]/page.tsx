@@ -19,7 +19,7 @@ type Row = Record<string, unknown>
 export default function StockDocPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
-  const [d, setD] = useState<{ order: Row; items: Row[]; remaining: Record<string, { remaining: number; used: number; unit_cost: number }>;
+  const [d, setD] = useState<{ order: Row; items: Row[]; vendor_name?: string | null; remaining: Record<string, { remaining: number; used: number; unit_cost: number }>;
     uses: { order_id: string | null; order_no: string | null; customer: string; date: string; item_name: string; quantity: number; amount: number }[];
     po_active: string | null; today: string; can_edit: boolean
     cancel_check: StockDocCancelCheck } | null>(null)
@@ -46,7 +46,7 @@ export default function StockDocPage() {
   const o = d.order
   const canceled = !!o.canceled_at
   const active = d.items.filter(it => !it.is_canceled)
-  const vendor = String(active[0]?.purchase_vendor_name ?? '-')
+  const vendor = d.vendor_name || String(active[0]?.purchase_vendor_name ?? '-')   // 매입처 관리 이름(별칭 글자 아님)
   const total = active.reduce((s, it) => s + (Number(it.purchase_total) || 0), 0)
   const remainAll = active.reduce((s, it) => s + (d.remaining[it.id as string]?.remaining ?? 0), 0)
 
