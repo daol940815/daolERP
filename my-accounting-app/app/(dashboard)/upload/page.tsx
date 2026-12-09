@@ -50,20 +50,29 @@ const digitsOf = (v: string | null | undefined) => String(v ?? '').replace(/[^0-
 
 // 통합계좌 파일에서 실제로 올릴 행만 고른다.
 //  · 제외한 계좌는 빼고
-//  · '기존 마지막 거래일 이후만'이 켜져 있으면 그 날짜 이후 거래만
+//  · '기존 마지막 거래일 이후만'이 켜져 있으면 그 날짜 이후 거래 + **그 이전 구간에서 ERP에 없는 행(빠진 행)**
+//    (2026-12-09 — 과거 업로드에서 한 번 빠진 행이 이후에도 계속 제외되던 문제. 빠진 행은 서버가 일자 · 시각 · 금액 · 잔액으로 대조해 알려 준다)
 // 단일 계좌 파일은 전체를 그대로 올린다.
+function missingSet(item: QueueItem): Set<number> {
+  return new Set((item.previews ?? []).flatMap(p => p.missing ?? []))
+}
 function selectedRows(item: QueueItem): ParsedRow[] {
   const all = item.parseResult?.rows ?? []
   if (!isMultiAccount(item)) return all
   const lastByDigits = new Map<string, string | null>()
   for (const p of item.previews ?? []) lastByDigits.set(p.digits, p.last_tx_date)
-  return all.filter(r => {
+  const miss = missingSet(item)
+  return all.filter((r, i) => {
     const d = digitsOf(r.account_number)
     if (!d || item.excluded.includes(d)) return false
     if (!item.skipExisting) return true
     const last = lastByDigits.get(d)
-    return !last || r.tx_date > last
+    return !last || r.tx_date > last || miss.has(i)
   })
+}
+// 계좌의 빠진 행 건수(기존 기간)
+function accountMissing(item: QueueItem, digits: string): number {
+  return (item.previews ?? []).find(p => p.digits === digits)?.missing?.length ?? 0
 }
 
 function isMultiAccount(item: QueueItem): boolean {
@@ -73,8 +82,9 @@ function isMultiAccount(item: QueueItem): boolean {
 // 계좌별로 올릴 건수 (화면 표에 쓴다)
 function accountRowCount(item: QueueItem, digits: string): number {
   const last = (item.previews ?? []).find(p => p.digits === digits)?.last_tx_date ?? null
-  return (item.parseResult?.rows ?? []).filter(r =>
-    digitsOf(r.account_number) === digits && (!item.skipExisting || !last || r.tx_date > last),
+  const miss = missingSet(item)
+  return (item.parseResult?.rows ?? []).filter((r, i) =>
+    digitsOf(r.account_number) === digits && (!item.skipExisting || !last || r.tx_date > last || miss.has(i)),
   ).length
 }
 
@@ -129,7 +139,11 @@ export default function UploadPage() {
         const res = await fetch('/api/upload/accounts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ digits: result.accounts.map(a => a.digits) }),
+          // 행의 대조 키도 함께 보낸다 — 마지막 거래일 이전 구간에서 ERP에 없는 행(빠진 행)을 찾아 함께 올린다 (2026-12-09)
+          body: JSON.stringify({
+            digits: result.accounts.map(a => a.digits),
+            rows: result.rows.map((r, i) => ({ i, digits: digitsOf(r.account_number), d: r.tx_date, t: r.tx_time ?? null, in: r.amount_in, out: r.amount_out, bal: r.balance ?? null })),
+          }),
         })
         const data = await res.json().catch(() => ({}))
         patchItem(id, { previews: (data.accounts ?? []) as AccountPreview[] })
@@ -559,8 +573,13 @@ export default function UploadPage() {
                             이미 올라온 마지막 거래일 이후만 올리기
                           </label>
                           <span className="text-xs text-slate-500">
-                            체크를 끄면 파일 전체를 올립니다 (중복 키가 같은 행은 자동으로 건너뜁니다)
+                            그 이전 기간에서 ERP에 없는 행(빠진 행)은 함께 올립니다. 체크를 끄면 파일 전체를 올립니다 (중복 키가 같은 행은 자동으로 건너뜁니다)
                           </span>
+                          {item.skipExisting && missingSet(item).size > 0 && (
+                            <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.5">
+                              기존 기간에서 빠진 행 {won(missingSet(item).size)}건을 함께 올립니다
+                            </span>
+                          )}
                         </div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs">
@@ -612,6 +631,9 @@ export default function UploadPage() {
                                     </td>
                                     <td className={`py-1.5 px-2 text-right font-medium ${cnt > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
                                       {won(cnt)}
+                                      {!off && item.skipExisting && accountMissing(item, a.digits) > 0 && (
+                                        <span className="ml-1 font-normal text-amber-800">(빠진 행 {won(accountMissing(item, a.digits))})</span>
+                                      )}
                                     </td>
                                   </tr>
                                 )

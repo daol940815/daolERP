@@ -53,6 +53,8 @@ export interface AccountPreview {
   db_account_type: string | null
   last_tx_date: string | null   // 이 계좌에 이미 들어온 마지막 거래일
   tx_count: number
+  // 기존 기간(마지막 거래일 이전)에서 DB에 없는 파일 행의 번호(파싱한 행 배열의 위치) — 업로드할 때 함께 올린다 (2026-12-09)
+  missing?: number[]
 }
 
 // 업로드 진행 단계
