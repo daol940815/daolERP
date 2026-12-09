@@ -336,10 +336,10 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
 
       <nav className="flex-1 px-3 py-4 overflow-y-auto">
         {groups.map(g => { const gk = g.id ?? g.key; return (
-          <div key={gk} className="mb-5">
+          <div key={gk} className="pt-2.5 pb-2 border-t border-slate-500 first:border-t-0 first:pt-0">
             <button onClick={() => toggle(gk)}
               aria-expanded={!!open[gk]} title={open[gk] ? '접기' : '펼치기'}
-              className="group/grp w-full flex items-center justify-between pl-3 mb-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-slate-300 transition-colors">
+              className="group/grp w-full flex items-center justify-between pl-3 mb-0.5 text-sm font-bold text-white">
               <span>{g.label}</span>
               <span className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 group-hover/grp:text-white group-hover/grp:bg-slate-700"><Chevron open={!!open[gk]} /></span>
             </button>
