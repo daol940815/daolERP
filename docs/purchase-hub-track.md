@@ -569,3 +569,12 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
   KPI '선입금 잔액'. 등록 모달 — 정산유형 선택(기본 월정산). API — PATCH `settlement_type`(별칭 payment_term도 함께), POST 등록 시 advance.
   발주 단계(주문 상세 발주 · 발주서 화면, 주문시스템 트랙 화면) — 'monthly/advance' 영어 표시를 '월정산' · '일정산 — 입금 후 출고'(주황 배지)로.
   도움말 3곳 갱신. 608 미적용이면 전부 월정산으로 동작(오류 없음).
+
+## 609 별칭 병합이 뒤에 생긴 연결 칸도 옮김 (2026-12-09, 재고 관리 트랙 세션에서 사용자 요청 "별칭 병합화면 문제도 고쳐줘")
+
+- 발견 경위: GB컴퍼 → GB컴퍼니 별칭 정리(docs/inventory-track.md "매입처 표기 차이") 중 `merge_erp_alias`(055)가 erp_orders · erp_order_items · erp_prepayments 만 옮긴다는 것을 확인.
+  품목 관리(`erp_products.purchase_alias_id`) · 발주서(`erp_purchase_orders.purchase_alias_id` — 수정본 판정이 별칭 id 로 대조) · 매입처 월 정산(`erp_purchase_settlements`)은 흡수된 별칭에 남았다.
+- 쓰는 화면: 거래처 중복 정리 `/vendor-dedup` → `/api/vendor-master/merge`(kind erp_alias).
+- 조치: `609_merge_erp_alias_all_refs.sql` — 함수 재정의로 세 칸도 옮김, 이력 moved_refs 에 건수 추가. 매입처 월 정산이 두 별칭에 같은 달로 있으면 병합을 막고 사유를 띄운다(돈 기록 임의 합산 금지). 앱 코드 변경 없음.
+- **새 테이블에 별칭 연결 칸(`*_alias_id`)을 만들면 이 함수에도 추가할 것.**
+- 적용: **사용자 실행 대기**. 실행 뒤 파일 끝 [점검] 쿼리로 이미 병합된 별칭에 남은 연결 확인(GB컴퍼 건은 수동 SQL 로 정리 완료).

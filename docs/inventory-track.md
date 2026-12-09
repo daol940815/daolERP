@@ -235,5 +235,5 @@
   1차(이름 변경판) 실행 → 'GB컴퍼니' 별칭이 이미 있어 스스로 중단, 변경 없음(2026-12-09). 앞서 "별칭은 GB컴퍼뿐"이라고 한 것은 추정이었고 틀렸음.
   2차(병합판)로 교체: 기존 `merge_erp_alias`(055 — 주문 · 주문 품목 · 선결제 연결 이전 + 병합 표시 + vendor_merge_logs)로 'GB컴퍼'를 'GB컴퍼니'에 병합하고,
   함수가 모르는 뒤에 생긴 칸(품목 관리 · 발주서 · 매입 정산의 purchase_alias_id)도 옮긴 뒤 표기 글자를 맞춘다. 같은 달 매입 정산 충돌 · 다른 매입처 연결 · 이미 병합된 대표면 중단.
-  참고(미결): `merge_erp_alias` 가 erp_products · erp_purchase_orders · erp_purchase_settlements 의 별칭 연결을 옮기지 않음 — 화면의 별칭 병합(`/api/vendor-master/merge`, kind erp_alias)도 이 함수를 써서 같은 문제가 있음. 매입처 허브 트랙에 알릴 것.
+  참고: `merge_erp_alias` 가 erp_products · erp_purchase_orders · erp_purchase_settlements 의 별칭 연결을 옮기지 않던 문제 → 609 로 수정(docs/purchase-hub-track.md "609", 사용자 실행 대기).
   **2차 실행 완료(2026-12-09 04:49 UTC)** — 병합 기록: GB컴퍼 → GB컴퍼니, 이전 erp_order_items 1 · erp_orders 0 · erp_prepayments 0. 검증 통과 — 3-1: GB컴퍼(병합 → GB컴퍼니) · GB컴퍼니(대표) 둘 다 (주)지비컴퍼니(GB Company). 3-2: 옛 별칭에 남은 주문 품목 · 품목 관리 · 발주서 연결 0, 옛 글자 남은 품목 관리 · 연결 주문 품목 0. 종결.
