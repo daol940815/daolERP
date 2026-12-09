@@ -7,9 +7,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { STOCK_VAT_NOTE } from '@/lib/stock-cost'
-import { useRouter } from 'next/navigation'
-import StockDocDialog from './stock-doc-dialog'
-import StockDocList from './stock-doc-list'
 import { orderHref } from '@/lib/stock-doc-no'
 
 import { btnCls, chipCls, fieldBox, kpiLabelCls } from '@/components/ui/kit'
@@ -50,9 +47,6 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
   const [ledgerOf, setLedgerOf] = useState<string | null>(productId)
   const [taking, setTaking] = useState(false)   // 실사 입력 창
   const [takeMsg, setTakeMsg] = useState<string | null>(null)
-  const [view, setView] = useState<'items' | 'docs'>('items')   // 품목별 재고 | 선매입 문서 (2026-12-07)
-  const [buying, setBuying] = useState(false)                   // 선매입 발주 창
-  const router = useRouter()
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -95,18 +89,18 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
           className="border border-slate-300 rounded-lg px-2 py-1 text-[0.8125rem]" />
         {asof && <button type="button" onClick={() => setAsof('')} className="text-slate-600 underline">오늘로</button>}
         {isPast && <span className="text-amber-700">{data!.asof} 말 기준 재고입니다{yearEnd ? ' — 연말 재고(세무사에게 넘길 기말 재고자산)' : ''}.</span>}
-        <span className="ml-auto text-slate-500 text-xs">선매입은 [+ 선매입 발주]로, 고객 주문에서 꺼내 쓸 때는 주문 품목 행 &quot;재고&quot; 칸 · 발주 칸에서</span>
+        <span className="ml-auto" />
         {data?.can_edit && (data?.rows.length ?? 0) > 0 && (
           <button type="button" onClick={() => { setTaking(true); setTakeMsg(null) }}
             className="px-3 py-1.5 border border-slate-400 bg-white rounded-lg text-[0.8125rem] font-semibold text-slate-800 hover:bg-slate-50">실사 입력</button>
         )}
-        {data?.can_edit && <button type="button" onClick={() => setBuying(true)} className={btnCls('primary', 'md')}>+ 선매입 발주</button>}
       </div>
 
-      {buying && data && (
-        <StockDocDialog today={data.today} onClose={() => setBuying(false)}
-          onSaved={id => { setBuying(false); router.push(`/orders/stock/doc/${id}`) }} />
-      )}
+      <div className="mb-3 px-4 py-2.5 bg-slate-50 border border-slate-300 text-slate-800 text-[0.8125rem] rounded-lg">
+        <b>선매입 재고</b> — 선매입 문서(입고)와 고객 주문의 재고 사용(출고)에서 <b>자동으로 계산된</b> 품목별 남은 수량 · 금액입니다. 여기서는 고치거나 지우지 않습니다.
+        수량 · 매입가를 고치거나 발주를 취소하려면 <Link href="/orders/stock" className="text-blue-700 underline font-semibold">선매입 발주</Link> 탭의 문서에서 [수정] · [취소]를 누르세요.
+        실제 수량이 다르면 [실사 입력].
+      </div>
       {takeMsg && <div className="mb-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg">{takeMsg}</div>}
       {taking && data && (
         <StocktakeDialog rows={data.rows} today={data.today} onClose={() => setTaking(false)}
@@ -144,12 +138,6 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 mb-2">
-        <button type="button" onClick={() => setView('items')} className={chipCls(view === 'items')}>품목별 재고</button>
-        <button type="button" onClick={() => setView('docs')} className={chipCls(view === 'docs')}>선매입 문서</button>
-      </div>
-      {view === 'docs' && <StockDocList />}
-      <div className={view === 'docs' ? 'hidden' : ''}>
       <div className="flex items-center gap-2 flex-wrap mb-2">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="품번 · 품명 · 매입처 검색"
           className="border border-slate-300 rounded-lg px-3 py-1.5 text-[0.8125rem] w-64" />
@@ -253,7 +241,6 @@ export default function PreStockView({ asof: asofParam, productId }: { asof: str
         · 재고 금액 = 남은 입고분 수량 × 각 입고 단가(입고 행 매입합계 ÷ 수량, 부가세 포함). 세무사 자료가 오기 전 내부 확인용 기말 재고 금액으로도 씁니다.<br />
         · 기존에 배송종류 &quot;샘플&quot;로 넣은 선매입 건은 기초재고를 넣기 전까지 여기에 나오지 않습니다(확인 중).
       </p>
-      </div>
 
       {ledgerOf && <Ledger productId={ledgerOf} asof={data?.asof ?? null} onClose={() => setLedgerOf(null)} />}
     </div>

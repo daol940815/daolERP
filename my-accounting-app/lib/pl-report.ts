@@ -227,7 +227,7 @@ export async function buildMonthlyPL(
       if (closing.some(v => v !== 0) || delta.some(v => v !== 0)) {
         const hrefs = ends.map(d => `/orders/stock?asof=${d}`)
         stockLines.push(line('cogs_stock_delta', '재고 증감 (월초 재고 − 월말 재고, 선매입)', delta, {
-          cell_hrefs: hrefs, href: '/orders/stock',
+          cell_hrefs: hrefs, href: '/orders/stock?tab=pre',
           note: `재고가 늘면 원가에서 빠지고(−) 줄면 더해집니다 · ${STOCK_VAT_NOTE}`,
         }))
         stockClosing = { closing, hrefs, ends }

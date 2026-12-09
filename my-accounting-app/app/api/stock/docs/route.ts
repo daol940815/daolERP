@@ -4,6 +4,7 @@ import { resolvePurchaseVendor } from '@/lib/stock-vendor'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { createStockDoc, lastStockShip, listStockDocs, validateStockDocInput } from '@/lib/stock-doc'
+import { kstToday } from '@/lib/orders-portal'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient()
   const r = await listStockDocs(admin, { includeCanceled: new URL(req.url).searchParams.get('canceled') === '1' })
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 500 })
-  return NextResponse.json({ rows: r.rows, last_ship: await lastStockShip(admin), can_edit: can(me, 'orders', 'edit') })
+  return NextResponse.json({ rows: r.rows, last_ship: await lastStockShip(admin), can_edit: can(me, 'orders', 'edit'), today: kstToday() })
 }
 
 export async function POST(req: NextRequest) {
