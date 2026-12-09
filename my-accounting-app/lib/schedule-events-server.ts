@@ -135,5 +135,7 @@ export function eventsAsSchedule(evs: EventView[]): ScheduleEvent[] {
     eventId: e.id,
     cancelled: !!e.cancelled_at,
     mine: e.mine,
+    // 전체 공개 회사 행사(관련 인원 없이 모두에게) = 회사 공통 — 내 대시보드 요약 카드에도 보인다 (2026-12-09)
+    forAll: e.category === 'company' && e.visibility === 'all' && e.attendees.length === 0,
   }))
 }

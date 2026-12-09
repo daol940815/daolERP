@@ -74,8 +74,15 @@ export async function GET(req: NextRequest) {
   }
   // 규칙 일정 — 금액은 싣지 않는다(일반 직원 화면), 대상 직원 이름도 생략
   if (!rulesRes.error) {
-    events.push(...expandRules(((rulesRes.data ?? []) as RuleRow[]).filter(r => r.repeat_kind !== 'once'), month, holidays)
-      .map(e => ({ ...e, amount: null, who: null })))
+    // 대상 직원이 나인 규칙 = 내 일정, 대상 없는 규칙 = 회사 공통(forAll), 다른 직원 대상 = 그 밖(요약 카드에는 안 보임, 2026-12-09)
+    const rules = ((rulesRes.data ?? []) as RuleRow[]).filter(r => r.repeat_kind !== 'once')
+    const tag = (rs: RuleRow[], extra: Partial<ScheduleEvent>) =>
+      expandRules(rs, month, holidays).map(e => ({ ...e, amount: null, who: null, ...extra }))
+    events.push(
+      ...tag(rules.filter(r => !r.employee_id), { forAll: true }),
+      ...tag(rules.filter(r => !!r.employee_id && r.employee_id === me.employeeId), { mine: true }),
+      ...tag(rules.filter(r => !!r.employee_id && r.employee_id !== me.employeeId), {}),
+    )
   }
   events.push(...eventsAsSchedule(evRes.events))
 
