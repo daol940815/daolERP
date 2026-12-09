@@ -13,6 +13,7 @@ import type { ContactFlag, KpiCategory, KpiFlags } from '../_components/Customer
 import ContactRegisterDialog, { type RegisterPreset } from './contact-register-dialog'
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import Pager from '@/components/ui/pager'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
 
@@ -110,6 +111,7 @@ export default function ContactManagerPage() {
   const canEdit = !!bundle?.can_edit
 
   const urlStaffApplied = useRef(false)
+  const listRef = useRef<HTMLDivElement>(null)   // 페이지를 넘기면 표 머리로 올린다
   const load = useCallback(async () => {
     setLoading(true)
     const res = await fetch('/api/contact-manager')
@@ -198,7 +200,6 @@ export default function ContactManagerPage() {
     return { ...bundle.kpi, total: filtered.length, attention90: a90, attention180: a180, recent_moves: moves }
   }, [bundle, filtered, filterActive])
 
-  const totalPages = Math.max(Math.ceil(filtered.length / PAGE_SIZE), 1)
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
   const staffChips = useMemo(() => {
     if (!bundle) return []
@@ -372,7 +373,7 @@ export default function ContactManagerPage() {
             )}
           </div>
 
-          <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
+          <div ref={listRef} className="bg-white border border-slate-300 rounded-xl overflow-x-auto scroll-mt-3">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
@@ -450,18 +451,8 @@ export default function ContactManagerPage() {
             </table>
           </div>
 
-          <div className="flex items-center justify-between mt-4 text-sm">
-            <p className="text-slate-500 text-xs">
-              {filtered.length ? `${((page - 1) * PAGE_SIZE + 1).toLocaleString()}–${Math.min(page * PAGE_SIZE, filtered.length).toLocaleString()}` : 0} / {filtered.length.toLocaleString()}명
-            </p>
-            <div className="flex items-center gap-1">
-              <button onClick={() => setPage(p => Math.max(p - 1, 1))} disabled={page <= 1}
-                className="px-3 py-1.5 border border-slate-400 rounded-lg text-slate-700 hover:bg-slate-50 disabled:opacity-30">← 이전</button>
-              <span className="px-3 text-slate-600 text-xs">{page} / {totalPages}</span>
-              <button onClick={() => setPage(p => Math.min(p + 1, totalPages))} disabled={page >= totalPages}
-                className={btnCls('secondary', 'md')}>다음 →</button>
-            </div>
-          </div>
+          <Pager className="mt-4" page={page} total={filtered.length} pageSize={PAGE_SIZE} unit="명"
+            onPage={n => { setPage(n); listRef.current?.scrollIntoView({ block: 'start' }) }} />
         </>
       ) : tab === 'gaps' ? (
         <>
