@@ -296,7 +296,7 @@ export async function confirmCancel(admin: SupabaseClient, cancelId: string, raw
     const { data: payRows } = await admin.from('tax_invoice_payments').select('id, transaction_id, amount').eq('tax_invoice_id', posId)
     const payCount = payRows?.length ?? 0
     await admin.from('tax_invoice_payments').delete().eq('tax_invoice_id', posId)
-    { const { resyncBankJournals } = await import('./journal/bank-posting'); await resyncBankJournals(admin, (payRows ?? []).map(p => p.transaction_id as string)) }   // 계산서 몫 분할을 푼다
+    { const { reconcileInvoiceLinked } = await import('./journal/bank-invoice-confirm'); await reconcileInvoiceLinked(admin, (payRows ?? []).map(p => p.transaction_id as string)) }   // 계산서 몫 분할 · 자동 확정을 푼다
     await logLink(admin, 'unmatch', (payRows ?? []).map(p => ({ id: p.id, source_type: 'invoice_payment', source_id: p.transaction_id, amount: p.amount })), '계산서 취소 — 원 계산서 입금 해제', why, editor)
     const { syncOrderMatchesFromInvoices } = await import('./link-sync')
     const { recalcInvoiceStatus } = await import('./tax-invoice-payments.server')

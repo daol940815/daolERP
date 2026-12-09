@@ -1,6 +1,7 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
+import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
 import { Fragment, Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { DATA_START, getPeriodRange } from '@/lib/period-presets'
@@ -93,6 +94,7 @@ function ErpMatchingContent() {
   // 펼친 입금의 주문별 배분 입력값
   const [alloc, setAlloc]       = useState<Record<string, string>>({})
   // 기간 밖 · 다른 거래처 주문을 주문번호 · 은행 · 지점 · 고객 이름으로 찾아 후보에 추가 (입금별)
+  const restDlg = useInvoiceRestDialog()   // 계산서 대금이 입금의 일부일 때 나머지 금액의 계정을 묻는 창 (1319)
   const [extraCands, setExtraCands] = useState<Record<string, Candidate[]>>({})
   const [orderQ, setOrderQ] = useState('')
   const searchOrder = async (depositId: string) => {
@@ -236,6 +238,7 @@ function ErpMatchingContent() {
     setWorking(false)
     if (!res.ok) { showMsg(json.error ?? '배분 실패'); return }
     showMsg(`${allocations.length}건 배분 완료 (${won(sum)})${json.keyword ? ` · 통장 키워드 "${json.keyword}" 기록` : ''}`)
+    restDlg.ask(json.need_rest)
     load()
   }
 
@@ -266,6 +269,7 @@ function ErpMatchingContent() {
   return (
     <div className="w-full">
       {reasonDlg.node}
+      {restDlg.node}
       <div className="mb-2 flex items-start justify-between gap-3 flex-wrap">
         <p className="text-sm text-slate-600">
           결제 기록 없이 들어온 통장 입금 · 카드결제를 주문에 붙입니다. 같은 거래처 · 금액 같음 · 날짜 가까움 · 후보가 하나뿐이면 <b className="text-slate-800">추천</b>으로 표시하고, 확정은 직접 누릅니다.

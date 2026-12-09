@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { resyncBankJournals, syncTransactionJournal } from '@/lib/journal/bank-posting'
+import { syncTransactionJournal } from '@/lib/journal/bank-posting'
+import { reconcileInvoiceLinked } from '@/lib/journal/bank-invoice-confirm'
 import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
 import { FROM_ORDER_BLOCK, syncInvoicePaymentsFromOrders, syncOrderMatchesFromInvoices } from '@/lib/link-sync'
 import { logLink } from './match-log'
@@ -136,6 +137,8 @@ async function learnFromPaymentLink(admin: Admin, invoiceId: string, transaction
 // 같은 출금에 함께 연결하면 거래 배분 합이 실제 출금액과 일치한다 (063).
 export async function addInvoicePayment(
   admin: Admin, invoiceId: string, transactionId: string, amount: number,
+  // auto = 시스템이 붙인 것(자동 매칭) — 계정 자동 확정을 하지 않고 추천만 채운다. 사람이 붙였으면 전액 계산서 대금인 내역의 계정을 확정한다(1319)
+  opts: { auto?: boolean; userId?: string | null } = {},
 ): Promise<Result> {
   if (!Number.isFinite(amount) || amount === 0) {
     return { ok: false, error: '연결할 금액은 0이 될 수 없습니다.' }
@@ -187,9 +190,8 @@ export async function addInvoicePayment(
   // 이 계산서가 주문에 연결돼 있으면 붙인 입금을 주문 수금으로도 넘긴다 (1302 — 매출 계산서만, 내부에서 판정)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 연결')
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])   // 직접 붙인 것과 겹치는 넘어온 행을 정리
-  await resyncBankJournals(admin, [transactionId])   // 수익 계정으로 확정된 입금이면 계산서 몫을 외상매출금 회수로 나눠 다시 전기
-  // 아직 계정이 없는 내역이면 추천을 채운다(거래 내역 화면에 '외상매출금' 추천으로 보인다 — 확정은 사람)
-  { const { suggestInvoiceLinked } = await import('./classifier.server'); await suggestInvoiceLinked(admin, [transactionId]).catch(() => 0) }
+  // 계정 자동 확정(전액 계산서 대금 · 사람이 붙인 경우) · 분개 재전기(계산서 몫 분할) · 추천 채우기
+  await reconcileInvoiceLinked(admin, [transactionId], { autoConfirm: !opts.auto, userId: opts.userId ?? null })
   return { ok: true }
 }
 
@@ -204,7 +206,7 @@ export async function removeInvoicePayment(admin: Admin, invoiceId: string, paym
   await recalcInvoiceStatus(admin, invoiceId)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 해제', reason)   // 넘어갔던 주문 수금도 함께 푼다
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])                       // 직접 행이 빠진 자리를 주문 수금이 채울 수 있으면 채운다
-  await resyncBankJournals(admin, [row?.transaction_id as string | undefined])
+  await reconcileInvoiceLinked(admin, [row?.transaction_id as string | undefined])   // 자동 확정했던 내역이면 미분류로 되돌린다
   return { ok: true }
 }
 
@@ -216,7 +218,7 @@ export async function clearInvoicePayments(admin: Admin, invoiceId: string, reas
   await recalcInvoiceStatus(admin, invoiceId)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 해제', reason)
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])
-  await resyncBankJournals(admin, (rows ?? []).map(r => r.transaction_id as string))
+  await reconcileInvoiceLinked(admin, (rows ?? []).map(r => r.transaction_id as string))
   const { count } = await admin.from('tax_invoice_payments').select('id', { count: 'exact', head: true }).eq('tax_invoice_id', invoiceId).eq('from_order_sync', true)
   return (count ?? 0) > 0 ? { ok: false, error: `직접 붙인 입금은 해제했습니다. 남은 ${count}건은 ${FROM_ORDER_BLOCK}` } : { ok: true }
 }

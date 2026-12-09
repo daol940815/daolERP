@@ -309,10 +309,9 @@ export async function syncInvoicePaymentsFromOrders(admin: SupabaseClient, invoi
       for (const id of out.invoiceIds) await recalcInvoiceStatus(admin, id)
     }
     if (touchedTx.size) {
-      const { resyncBankJournals } = await import('./journal/bank-posting')
-      await resyncBankJournals(admin, Array.from(touchedTx))
-      const { suggestInvoiceLinked } = await import('./classifier.server')
-      await suggestInvoiceLinked(admin, Array.from(touchedTx)).catch(() => 0)   // 넘어온 계산서 입금이 생긴 내역에도 계정 추천
+      // 넘어온 계산서 입금은 사람이 주문 수금을 확정 · 배분한 결과다 → 전액 계산서 대금이면 계정 확정, 풀렸으면 되돌림, 분개 재전기, 추천(1319)
+      const { reconcileInvoiceLinked } = await import('./journal/bank-invoice-confirm')
+      await reconcileInvoiceLinked(admin, Array.from(touchedTx), { autoConfirm: true })
     }
   } catch { /* 동기화 실패는 원래 조작(수금 매칭 · 계산서 연결)에 영향을 주지 않는다 */ }
   return out

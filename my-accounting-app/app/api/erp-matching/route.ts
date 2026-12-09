@@ -137,7 +137,8 @@ export async function POST(req: NextRequest) {
 
   const learned = body.source_type === 'bank' && typeof body.learn_keyword === 'string' && source.vendor_id
     ? (await addBankKeyword(admin, source.vendor_id, body.learn_keyword).catch(() => ({ keyword: null }))).keyword : null
-  return NextResponse.json({ ok: true, inserted: rows.length, records_confirmed: sync.confirmed, records_released: sync.released, keyword: learned })
+  const need_rest = body.source_type === 'bank' ? await (await import('@/lib/journal/bank-invoice-confirm')).loadInvoiceRest(admin, [body.source_id]) : []
+  return NextResponse.json({ ok: true, inserted: rows.length, records_confirmed: sync.confirmed, records_released: sync.released, keyword: learned, need_rest })
 }
 
 // DELETE /api/erp-matching?id=  { reason: { code, text } } — 매칭 해제. 사유 필수(1307, 2026-11-18) — 해제 이력에 사유 · 사람 · 시각이 남는다

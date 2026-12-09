@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
 import Link from 'next/link'
 import { useNotifRefresh, requestNotifRefresh } from '@/lib/use-notif-refresh'
 import ReasonPicker, { reasonReady, type ReasonValue } from '@/components/payments/ReasonPicker'
@@ -120,6 +121,8 @@ export default function MatchTab() {
   const [withRecs, setWithRecs] = useState<Set<string>>(new Set())
   // ① 계산서 연결 창 (계산서 발행 기록, 2026-11-25)
   const [linkFor, setLinkFor] = useState<Row | null>(null)
+  // 계산서 대금이 입금의 일부일 때 나머지 금액의 계정을 묻는 창 (1319)
+  const restDlg = useInvoiceRestDialog()
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -181,7 +184,7 @@ export default function MatchTab() {
     setBusyId(null)
     if (!res.ok) { setMsg(json.error ?? '함께 확정 실패'); return false }
     setMsg(`${g.items.length}건을 함께 확정했습니다 — 합계 ${won(g.sum)}원, 각 주문의 미수가 줄었습니다.${excess?.kind === 'prior' && !json.warning ? ' 남는 금액은 이전 처리분(일부)으로 표시했습니다.' : excess?.kind === 'other' ? ' 남는 금액은 카드 잔액으로 남겼습니다.' : ''}${json.warning ? ` ${json.warning}` : ''}`)
-    setFindId(null); requestNotifRefresh(); load()
+    restDlg.ask(json.need_rest); setFindId(null); requestNotifRefresh(); load()
     return true
   }
   const overReady = overKind === 'other' || (overKind === 'prior' && reasonReady(overReason) && overMemo.trim().length >= 2)
@@ -211,7 +214,7 @@ export default function MatchTab() {
     setBusyId(null)
     if (!res.ok) { setMsg(json.error ?? '확정 실패'); return false }
     setMsg(`확정했습니다 — ${r.vendor_name ?? ''} ${won(r.amount)}원, 주문 ${r.orders.length}건의 미수가 줄었습니다.${excess?.kind === 'prior' && !json.warning ? ' 남는 금액은 이전 처리분(일부)으로 표시했습니다.' : excess?.kind === 'other' ? ' 남는 금액은 카드 잔액으로 남겼습니다.' : ''}${json.keyword ? ` 통장 키워드 "${json.keyword}"를 기록했습니다.` : ''}${json.warning ? ` ${json.warning}` : ''}`)
-    setFindId(null); setMulti(new Set()); requestNotifRefresh(); load()
+    restDlg.ask(json.need_rest); setFindId(null); setMulti(new Set()); requestNotifRefresh(); load()
     return true
   }
   // 승인번호 일치 계산서 바로 연결 (2026-12-03) — 기록의 주문별 금액대로, 계산서 남은 금액 · 기록 남은 몫까지만
@@ -250,7 +253,7 @@ export default function MatchTab() {
     setBusyId(null)
     if (!res.ok) { setMsg(json.error ?? '함께 확정 실패'); return }
     setMsg(`${g.items.length}건을 함께 확정했습니다 — 입금 ${won(g.sum)}원을 주문 ${g.items.length}건에 나눠 수금으로 잡았습니다.`)
-    setFindId(null); requestNotifRefresh(); load()
+    restDlg.ask(json.need_rest); setFindId(null); requestNotifRefresh(); load()
   }
   // 일부 입금으로 붙이기 — 입금에 남은 금액만큼(기록의 남은 금액까지) 기록의 주문에 직접 수금으로 붙인다. 다 차면 기록이 자동 확정된다
   const attachPart = async (r: Row, src: { id: string; tx_date: string; label: string; remaining: number }) => {
@@ -262,7 +265,7 @@ export default function MatchTab() {
     setBusyId(null)
     if (!res.ok) { setMsg(json.error ?? '붙이기 실패'); return }
     setMsg(json.confirmed ? `입금 ${won(json.attached ?? 0)}원을 붙였고 기록 금액이 모두 채워져 확정했습니다.` : `일부 입금 ${won(json.attached ?? 0)}원을 붙였습니다 — 남은 ${won(json.rest ?? 0)}원. 기록은 매칭 대기에 남습니다.`)
-    setFindId(null); setMulti(new Set()); setWithRecs(new Set()); requestNotifRefresh(); load()
+    restDlg.ask(json.need_rest); setFindId(null); setMulti(new Set()); setWithRecs(new Set()); requestNotifRefresh(); load()
   }
   // 기록 여러 건 ↔ 통장 입금 여러 건 함께 확정 — 기록은 결제일순, 입금은 입금일순으로 앞에서부터 채운다(서버). 전부 되거나 전부 안 된다
   const confirmBundle = async (r: Row, recs: Row[], pick: Found[], left: number) => {
@@ -277,7 +280,7 @@ export default function MatchTab() {
     setBusyId(null)
     if (!res.ok) { setMsg(json.error ?? '함께 확정 실패'); return }
     setMsg(`기록 ${recs.length}건을 통장 입금 ${pick.length}건으로 함께 확정했습니다 — ${won(recSum)}원.${left > 0 ? ` 입금에 남은 ${won(left)}원은 입금대장에 남습니다.` : ''}`)
-    setFindId(null); setMulti(new Set()); setWithRecs(new Set()); requestNotifRefresh(); load()
+    restDlg.ask(json.need_rest); setFindId(null); setMulti(new Set()); setWithRecs(new Set()); requestNotifRefresh(); load()
   }
   // 연결된 계산서 합계와 같은 입금으로 확정 (1316) — 그 입금을 계산서에 붙인다
   const confirmVia = async (r: Row, c: Cand) => {
@@ -982,6 +985,7 @@ export default function MatchTab() {
         </div>
       )}
 
+      {restDlg.node}
       {linkFor && linkFor.vendor_id && (
         <InvoiceLinkModal vendorId={linkFor.vendor_id} vendorName={linkFor.vendor_name ?? ''}
           focusOrderIds={linkFor.orders.map(o => o.order_id)}

@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
       if (lagOf(dated[1]) - nearestLag < AUTO_MARGIN_DAYS) continue
     }
 
-    const result = await addInvoicePayment(admin, inv.id as string, nearest.id as string, inv.total_amount as number)
+    const result = await addInvoicePayment(admin, inv.id as string, nearest.id as string, inv.total_amount as number, { auto: true })   // 자동 매칭 — 계정은 확정하지 않고 추천만
     if (result.ok) { matched++; usedTx.add(nearest.id) }
   }
 
