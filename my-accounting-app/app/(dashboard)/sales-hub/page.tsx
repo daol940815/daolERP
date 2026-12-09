@@ -1,7 +1,7 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
@@ -12,6 +12,11 @@ import type { KpiCategory, KpiFlags, VendorFlag } from './_components/CustomerKp
 
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
+import Pager, { pageSlice } from '@/components/ui/pager'
+
+// 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
+const PAGE_SIZES = [50, 100, 300]
+const PAGE_SIZE_DEFAULT = 100
 // 매출처 관리 허브 — 목록(A)
 // 기간 매출·수금·미수·담당·상태를 매출처 단위로 요약하고, 행 클릭 시 360° 상세로 드릴다운.
 
@@ -84,6 +89,10 @@ export default function SalesHubPage() {
   const [showInactive, setShowInactive] = useState(false)   // 비활성 거래처는 기본 숨김
   const [view, setView] = useState<'list' | 'tree'>('list')   // 조직도 보기 (하위 조직 120, 2026-11-20)
   const [indFilter, setIndFilter] = useState<'' | 'only' | 'exclude'>('')   // 개인 고객 (115)
+  // 쪽 넘김: 목록은 이미 전부 받아 와 있고 화면에서 나눠 보인다. 쪽 · 한 쪽 줄 수는 주소에 남겨 상세에 갔다 와도 그대로
+  const [page, setPage] = useState(() => Math.max(parseInt(sp.get('page') ?? '1', 10) || 1, 1))
+  const [pageSize, setPageSize] = useState(() => { const n = parseInt(sp.get('size') ?? '', 10); return PAGE_SIZES.includes(n) ? n : PAGE_SIZE_DEFAULT })
+  const listRef = useRef<HTMLDivElement>(null)
 
   // 고객관리 집계 (108 RPC) — 기간 필터와 독립, 기준연도 자동
   const [kpiFlags, setKpiFlags] = useState<KpiFlags | null>(null)
@@ -152,7 +161,7 @@ export default function SalesHubPage() {
   useEffect(() => {
     if (spKey) return
     const d = getPeriodRange('당년')
-    setFrom(d.from); setTo(d.to); setStaffFilter('')
+    setFrom(d.from); setTo(d.to); setStaffFilter(''); setPage(1); setPageSize(PAGE_SIZE_DEFAULT)
   }, [spKey])
 
   // 필터를 주소에 남긴다 — 상세에 갔다가 뒤로 와도 기간 · 담당직원이 그대로 (화면 재조회 없이 주소만 바꿈)
@@ -160,9 +169,11 @@ export default function SalesHubPage() {
     if (staffFilter === 'me') return
     const p = new URLSearchParams({ from, to })
     if (staffFilter) p.set('staff', staffFilter)
+    if (page > 1) p.set('page', String(page))
+    if (pageSize !== PAGE_SIZE_DEFAULT) p.set('size', String(pageSize))
     const url = `/sales-hub?${p}`
     if (window.location.pathname + window.location.search !== url) window.history.replaceState(window.history.state, '', url)
-  }, [from, to, staffFilter])
+  }, [from, to, staffFilter, page, pageSize])
 
 
   // 담당직원 목록 = 주 · 보조 담당 전원 (2026-12-03 — 보조로 맡은 지점도 걸리게)
@@ -231,6 +242,37 @@ export default function SalesHubPage() {
     for (const r of roots) walk(r, 0)
     return out
   }, [view, hasOrg, visible, rowById])
+
+  // 조건(검색 · 필터 · 기간 · 보기 · 한 쪽 줄 수)이 바뀌면 1쪽으로. 첫 조회와 staff=me 치환이 끝나기 전에는 주소의 쪽을 그대로 둔다
+  const filterKey = [search, staffFilter, statusFilter, vipOnly, outstandingOnly, showInactive, view, indFilter, catFilter ?? '', from, to, pageSize].join('|')
+  const filterKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (loading || staffFilter === 'me') return
+    if (filterKeyRef.current !== null && filterKeyRef.current !== filterKey) setPage(1)
+    filterKeyRef.current = filterKey
+  }, [filterKey, loading, staffFilter])
+
+  const pg = pageSlice(display.length, pageSize, page)
+  const pageRows = useMemo(() => display.slice(pg.start, pg.end), [display, pg.start, pg.end])
+  // 조직도 보기에서 쪽이 하위 조직 줄부터 시작하면, 어느 상위 조직의 이어지는 줄인지 맨 위에 알려 준다
+  const carryOver = useMemo(() => {
+    const first = pageRows[0]
+    if (!first || first.depth === 0) return null
+    const names: string[] = []
+    let p = first.r.parent_vendor_id, guard = 0
+    while (p && rowById.has(p) && guard++ < 10) { names.unshift(rowById.get(p)!.vendor_name); p = rowById.get(p)!.parent_vendor_id }
+    return names.length ? names.join(' › ') : null
+  }, [pageRows, rowById])
+  const pageSum = useMemo(() => {
+    const own = pageRows.filter(d => !d.context)
+    return { count: own.length, net: own.reduce((t, d) => t + d.r.net, 0), collected: own.reduce((t, d) => t + d.r.collected, 0), outstanding: own.reduce((t, d) => t + d.r.outstanding, 0) }
+  }, [pageRows])
+  const goPage = (n: number) => { setPage(n); listRef.current?.scrollIntoView({ block: 'start' }) }
+  const contextCount = display.length - visible.length   // 조직도 보기에서 맥락으로 함께 보이는 상위 조직
+  const pager = (extra?: string) => (
+    <Pager page={pg.cur} total={display.length} pageSize={pageSize} unit="곳" onPage={goPage} sizes={PAGE_SIZES} onSize={setPageSize} className={extra}
+      note={contextCount > 0 ? <span className="text-slate-500">조건에 맞는 {visible.length.toLocaleString()}곳 + 상위 조직 {contextCount.toLocaleString()}곳</span> : undefined} />
+  )
 
   const filterActive = !!(search || (staffFilter && staffFilter !== 'me') || statusFilter || vipOnly || outstandingOnly || catFilter || indFilter)
   const individualCount = useMemo(() => rows.filter(r => r.individual && (showInactive || r.is_active !== false)).length, [rows, showInactive])
@@ -512,8 +554,9 @@ export default function SalesHubPage() {
 
       {error && <div className="mt-4 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
 
-      {/* 목록 */}
-      <div className="bg-white border border-slate-300 rounded-xl mt-4 overflow-x-auto">
+      {/* 목록 — 쪽 넘김은 표 위 · 아래 두 곳 */}
+      <div ref={listRef} className="scroll-mt-3">{!loading && display.length > 0 && pager('mt-4')}</div>
+      <div className="bg-white border border-slate-300 rounded-xl mt-2 overflow-x-auto">
         {loading ? (
           <div className="text-center py-20 text-slate-500">집계 중...</div>
         ) : (
@@ -534,7 +577,12 @@ export default function SalesHubPage() {
               </tr>
             </thead>
             <tbody>
-              {display.slice(0, 300).map(({ r, depth, kids, subNet, subOut, context }) => {
+              {carryOver && (
+                <tr className="border-b border-slate-200 bg-slate-50">
+                  <td colSpan={(kpiFlags ? 10 : 9) + (canEdit ? 1 : 0)} className="py-1.5 px-3 text-xs text-slate-600">앞 페이지에서 이어짐 — 상위: <b className="text-slate-800">{carryOver}</b></td>
+                </tr>
+              )}
+              {pageRows.map(({ r, depth, kids, subNet, subOut, context }) => {
                 const ratio = r.net > 0 ? r.collected / r.net : 1
                 const parentName = r.parent_vendor_id ? rowById.get(r.parent_vendor_id)?.vendor_name ?? null : null
                 const meta = STATUS_META[r.status] ?? STATUS_META.normal
@@ -635,11 +683,27 @@ export default function SalesHubPage() {
                 <tr><td colSpan={(kpiFlags ? 10 : 9) + (canEdit ? 1 : 0)} className="text-center py-14 text-slate-500 text-sm">조건에 맞는 매출처가 없습니다.</td></tr>
               )}
             </tbody>
+            {/* 이 페이지 소계 — 지금 보이는 줄만 더한 것(위 요약 카드는 전체 기준). 조직도 보기의 맥락 줄(흐린 상위 조직)은 뺀다 */}
+            {pg.pages > 1 && pageSum.count > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
+                  <td colSpan={3 + (kpiFlags ? 1 : 0)} className="py-2 px-3">
+                    이 페이지 소계 <span className="font-normal text-slate-600">{pageSum.count.toLocaleString()}곳 · 전체 합계는 위 요약 카드</span>
+                  </td>
+                  <td className="py-2 px-3 text-right tabular-nums">{won(pageSum.net)}</td>
+                  <td className="py-2 px-3 text-right tabular-nums">{won(pageSum.collected)}</td>
+                  <td className="py-2 px-3 tabular-nums text-xs">{pageSum.net > 0 ? `${((pageSum.collected / pageSum.net) * 100).toFixed(0)}%` : '-'}</td>
+                  <td className={`py-2 px-3 text-right tabular-nums ${pageSum.outstanding > 0 ? 'text-red-600' : ''}`}>{won(pageSum.outstanding)}</td>
+                  <td colSpan={2 + (canEdit ? 1 : 0)} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         )}
       </div>
+      {!loading && pg.pages > 1 && pager('mt-3')}
       <p className="text-xs text-slate-500 mt-2">
-        {display.length > 300 ? `상위 300곳만 표시 중 (전체 ${display.length.toLocaleString()}곳 — 검색·필터로 좁혀주세요) · ` : `${visible.length.toLocaleString()}곳 · `}
+        {`${visible.length.toLocaleString()}곳 · `}
         매출·미수는 ERP 원본(주문·미수금) 기준 · 휴면 = 최근 6개월 주문 없음
       </p>
     </div>
