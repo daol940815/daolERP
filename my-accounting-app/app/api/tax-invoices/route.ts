@@ -59,7 +59,13 @@ export async function GET(req: NextRequest) {
   }
   // 주문 연결 버튼 — 수금 · 정산 작업 수정 권한자만 (다른 연결 창구와 같음)
   const me = await getCurrentUser()
-  return NextResponse.json({ data: result.data, order_links, can_link_order: !!me && can(me, 'collections', 'edit') })
+  // 이전 주문분으로 표시한 금액(1316) — 주문에 연결할 금액에서 빠진다. 계산서 id → 금액
+  const prior: Record<string, number> = {}
+  if (Object.keys(order_links).length) {
+    const { loadInvoiceSettled } = await import('@/lib/source-settle')
+    for (const [id, amt] of Array.from(await loadInvoiceSettled(admin, Object.keys(order_links)).catch(() => new Map<string, number>()))) prior[id] = amt
+  }
+  return NextResponse.json({ data: result.data, order_links, prior, can_link_order: !!me && can(me, 'collections', 'edit') })
 }
 
 // DELETE /api/tax-invoices — body: { ids: string[] }
