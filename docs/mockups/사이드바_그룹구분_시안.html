@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>사이드바 그룹 구분 시안</title>
+<style>
+body{margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#0f172a}
+h1{font-size:20px;margin:0 0 4px} .lead{font-size:13px;color:#475569;margin:0 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:20px}
+.col{width:256px} .cap{font-size:14px;font-weight:700;margin-bottom:2px} .sub{font-size:12px;color:#475569;margin-bottom:8px;min-height:34px;line-height:1.4}
+.sb{background:#0f172a;border-radius:10px;padding:14px 12px;min-height:560px;box-sizing:border-box}
+.it{display:flex;align-items:center;padding:8px 12px;border-radius:8px;font-size:14px;color:#cbd5e1;margin-bottom:2px}
+.it.on{background:#334155;color:#fff;font-weight:600}
+.kid{margin-left:12px;padding-left:10px;border-left:1px solid #334155}
+.kid .it{font-size:13px;color:#94a3b8;padding:6px 10px}
+.gh{display:flex;align-items:center;justify-content:space-between;cursor:default}
+.chev{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:#cbd5e1}
+.chev svg{width:16px;height:16px} .chev.open svg{transform:rotate(90deg)}
+.g{margin-bottom:20px}
+/* 현재 */
+.cur .gh{padding-left:12px;font-size:12px;color:#64748b;margin-bottom:4px}
+/* A 제목 띠 */
+.A .g{margin-bottom:14px}
+.A .gh{padding-left:12px;font-size:13px;font-weight:700;color:#f1f5f9;background:#1e293b;border-radius:6px;margin-bottom:6px}
+/* B 박스 */
+.B .g{border:1px solid #475569;border-radius:10px;padding:4px 6px 6px;margin-bottom:12px}
+.B .gh{padding-left:8px;font-size:13px;font-weight:700;color:#f1f5f9}
+.B .it{padding:8px 8px}
+/* C 색 막대 */
+.C .g{margin-bottom:16px}
+.C .gh{padding-left:10px;font-size:13px;font-weight:700;color:#fff;border-left:4px solid var(--c);margin-bottom:4px}
+.C .body{border-left:4px solid color-mix(in srgb,var(--c) 30%,transparent)}
+/* D 구분선 + 큰 제목 */
+.D .g{margin-bottom:0;padding:10px 0 8px;border-top:1px solid #475569}
+.D .g:first-child{border-top:0;padding-top:0}
+.D .gh{padding-left:12px;font-size:14px;font-weight:700;color:#fff;margin-bottom:2px}
+/* E 바탕 면 */
+.E .g{background:#1a2438;border-radius:10px;padding:4px 6px 6px;margin-bottom:10px}
+.E .gh{padding-left:8px;font-size:13px;font-weight:700;color:#f1f5f9}
+.E .it{padding:8px 8px} .E .it.on{background:#3b4a63}
+table{border-collapse:collapse;margin-top:28px;font-size:13px;background:#fff}
+td,th{border:1px solid #cbd5e1;padding:7px 10px;text-align:left;vertical-align:top} th{background:#e2e8f0}
+</style></head><body>
+<h1>사이드바 그룹 구분 시안</h1>
+<p class="lead">같은 메뉴(내 업무 펼침 · 회계 · 재무 펼침 + 통장 내역 선택 · 거래처 관리 접힘)를 방안별로 그렸습니다. 색은 기본 테마 기준입니다.</p>
+<div class="row" id="row"></div>
+<table>
+<tr><th>방안</th><th>구분 뚜렷함</th><th>메뉴 폭</th><th>선택 표시와 충돌</th><th>접었을 때</th><th>비고</th></tr>
+<tr><td>A 제목 띠</td><td>좋음</td><td>그대로</td><td>약간(띠와 선택 박스가 비슷한 모양)</td><td>띠만 남아 깔끔</td><td>변화가 가장 작음 — 그려 보니 띠가 선택된 메뉴와 헷갈림</td></tr>
+<tr><td>B 테두리 박스</td><td>가장 좋음</td><td>약 14px 줄어듦</td><td>작음(그룹은 선, 선택은 칠이라 구분됨)</td><td>버튼처럼 보여 무난</td><td>권장 — 처음 제안하신 안</td></tr>
+<tr><td>C 색 막대</td><td>좋음</td><td>약 4px 줄어듦</td><td>없음</td><td>막대 + 제목만</td><td>그룹마다 색 — 색 뜻을 새로 정해야 함</td></tr>
+<tr><td>D 구분선 + 큰 제목</td><td>보통</td><td>그대로</td><td>없음</td><td>줄 간격이 촘촘해짐</td><td>가장 담백</td></tr>
+<tr><td>E 바탕 면</td><td>좋음</td><td>약 12px 줄어듦</td><td>약간(면 위의 선택 박스 대비 낮아짐)</td><td>작은 면이 쌓임</td><td>B보다 부드러움</td></tr>
+</table>
+<script>
+const chev=o=>`<span class="chev ${o?'open':''}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l6 6-6 6"/></svg></span>`;
+const groups=[
+ {n:'내 업무',c:'#38bdf8',open:1,items:['내 대시보드','업무 요청','프로젝트 내역','일지']},
+ {n:'회계 · 재무',c:'#fbbf24',open:1,items:['파일 업로드',{n:'통장 내역',on:1,kids:['SC제일은행','국민은행']},'카드 내역','계산서 내역']},
+ {n:'거래처 관리',c:'#34d399',open:0,items:[]},
+];
+const item=i=>typeof i==='string'?`<div class="it">${i}</div>`:`<div class="it ${i.on?'on':''}">${i.n}</div><div class="kid">${i.kids.map(k=>`<div class="it">${k}</div>`).join('')}</div>`;
+const side=cls=>`<div class="sb ${cls}">`+groups.map(g=>`<div class="g" style="--c:${g.c}"><div class="gh"><span>${g.n}</span>${chev(g.open)}</div>${g.open?`<div class="body">${g.items.map(item).join('')}</div>`:''}</div>`).join('')+`</div>`;
+const opts=[['cur','현재','제목이 가장 작고 흐린 글자'],['A','A. 제목 띠','제목 줄에 밝은 바탕 + 굵고 밝은 글자'],['B','B. 테두리 박스','그룹 전체를 테두리로 감쌈'],['C','C. 색 막대','그룹마다 왼쪽 색 막대'],['D','D. 구분선 + 큰 제목','그룹 사이 선 + 흰 굵은 제목'],['E','E. 바탕 면','테두리 없이 그룹 바탕만 살짝 밝게']];
+document.getElementById('row').innerHTML=opts.map(([c,t,s])=>`<div class="col"><div class="cap">${t}</div><div class="sub">${s}</div>${side(c)}</div>`).join('');
+</script></body></html>
