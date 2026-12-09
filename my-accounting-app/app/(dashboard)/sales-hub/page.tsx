@@ -16,7 +16,7 @@ import Pager, { pageSlice } from '@/components/ui/pager'
 
 // 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
 const PAGE_SIZES = [50, 100, 300]
-const PAGE_SIZE_DEFAULT = 100
+const PAGE_SIZE_DEFAULT = 300   // 2026-12-09 사용자 결정(전에 한 번에 보이던 수 그대로)
 // 매출처 관리 허브 — 목록(A)
 // 기간 매출·수금·미수·담당·상태를 매출처 단위로 요약하고, 행 클릭 시 360° 상세로 드릴다운.
 
