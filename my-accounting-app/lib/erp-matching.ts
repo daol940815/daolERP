@@ -1,5 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { honorify } from '@/lib/contact-label'
+import { addSettledPartials, loadSettledKeys } from '@/lib/source-settle'
 
 // 입금 ↔ ERP 주문 건 단위 매칭 (마이그레이션 021: erp_payment_matches)
 // 은행 입금과 카드결제(거래처 매칭된 card_sales) 대상. 현금영수증은 스키마만 지원.
@@ -34,6 +37,7 @@ export interface OrderState {
   order_no: string
   order_date: string
   customer_name: string
+  manager?: string     // 고객(담당자) — 같은 지점의 주문을 구분하려고 (2026-11-18)
   vendor_id: string
   collect_status: string
   net_amount: number  // 순매출 (취소/VIP/선결제 제외)
@@ -75,6 +79,7 @@ export async function loadMatchingState(
       allocBySource.set(key, (allocBySource.get(key) ?? 0) + m.amount)
     }
   }
+  await addSettledPartials(admin, allocBySource)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
 
   // 매출처 별칭 → 거래처
   const aliasesResult = await fetchAllRows<{ id: string; vendor_id: string }>((from, to) =>
@@ -94,20 +99,21 @@ export async function loadMatchingState(
   if ('error' in vendorRowsResult) return { error: vendorRowsResult.error }
   const vendorName = new Map(vendorRowsResult.data.map(v => [v.id, v.name]))
 
-  // 주문 (순매출 = total - 취소/VIP/선결제 품목)
+  // 주문 (순매출 = 취소/VIP/선결제가 아닌 품목 합)
   const orderRowsResult = await fetchAllRows<{
     id: string
     order_no: string
     order_date: string
     bank_name: string | null
     branch_name: string | null
+    manager_name: string | null
     customer_alias_id: string
     total_amount: number | null
     collect_status: string
   }>((rFrom, rTo) => {
     let oq = admin
       .from('erp_orders')
-      .select('id, order_no, order_date, bank_name, branch_name, customer_alias_id, total_amount, collect_status')
+      .select('id, order_no, order_date, bank_name, branch_name, manager_name, customer_alias_id, total_amount, collect_status')
       .not('customer_alias_id', 'is', null)
     if (from) oq = oq.gte('order_date', from)
     if (to)   oq = oq.lte('order_date', to)
@@ -117,32 +123,34 @@ export async function loadMatchingState(
 
   const matched = orderRowsResult.data.filter(o => aliasToVendor.has(o.customer_alias_id))
   const orderIds = matched.map(o => o.id)
-  const excludedByOrder = new Map<string, number>()
-  for (let i = 0; i < orderIds.length; i += 500) {
-    const idChunk = orderIds.slice(i, i + 500)
-    const itemsResult = await fetchAllRows<{ order_id: string; line_total: number | null }>((rFrom, rTo) =>
+  // 순매출 = 취소 · VIP · 선결제가 아닌 품목 합 (lib/receivable.ts 표준, 2026-11-18 — '총액 − 제외 품목'은 수정한 직접 입력 주문에서 취소 행을 두 번 뺀다)
+  const netByOrder = new Map<string, number>()
+  for (let i = 0; i < orderIds.length; i += 150) {
+    const idChunk = orderIds.slice(i, i + 150)
+    const itemsResult = await fetchAllRows<{ order_id: string; line_total: number | null; is_canceled: boolean | null; is_vip: boolean | null; is_prepayment: boolean | null }>((rFrom, rTo) =>
       admin
         .from('erp_order_items')
-        .select('order_id, line_total')
+        .select('order_id, line_total, is_canceled, is_vip, is_prepayment')
         .in('order_id', idChunk)
-        .or('is_canceled.eq.true,is_vip.eq.true,is_prepayment.eq.true')
         .range(rFrom, rTo),
     )
     if ('error' in itemsResult) return { error: itemsResult.error }
     for (const it of itemsResult.data) {
-      const cur = excludedByOrder.get(it.order_id) ?? 0
-      excludedByOrder.set(it.order_id, cur + ((it.line_total as number) || 0))
+      // 받을 돈 = 청구 금액: 선결제 품목도 포함 (1308, 2026-11-19 — 선결제도 입금을 붙여야 한다)
+      if (it.is_canceled) continue   // + VIP(1312) — 매출은 아니지만 받을 돈
+      netByOrder.set(it.order_id, (netByOrder.get(it.order_id) ?? 0) + ((it.line_total as number) || 0))
     }
   }
 
   const orders: OrderState[] = matched.map(o => {
-    const net = ((o.total_amount as number) || 0) - (excludedByOrder.get(o.id as string) ?? 0)
+    const net = netByOrder.get(o.id as string) ?? 0
     const alloc = allocByOrder.get(o.id as string) ?? 0
     return {
       id: o.id as string,
       order_no: o.order_no as string,
       order_date: o.order_date as string,
       customer_name: [o.bank_name, o.branch_name].filter(Boolean).join(' '),
+      manager: honorify(o.manager_name),
       vendor_id: aliasToVendor.get(o.customer_alias_id as string)!,
       collect_status: o.collect_status as string,
       net_amount: net,
@@ -206,6 +214,7 @@ export async function loadMatchingState(
       .from('card_sales')
       .select('id, tx_date, tx_time, approval_number, card_number, acquirer, amount, transaction_type, vendor_id')
       .not('vendor_id', 'is', null)
+      .or(NOT_VOID_OR)   // 정산상태 중복해제(수금 없음) 제외 (2026-11-17)
       .order('tx_date', { ascending: false })
     if (from) cq = cq.gte('tx_date', from)
     if (to)   cq = cq.lte('tx_date', to)
@@ -256,7 +265,10 @@ export async function loadMatchingState(
     })
   }
 
-  return { deposits: [...deposits, ...cardDeposits], orders, matches }
+  // 이전 처리분(1309)으로 표시한 입금 · 카드 결제는 주문에 붙일 대상이 아니다
+  const settled = await loadSettledKeys(admin)
+  const live = (d: DepositState) => !settled.has(`${d.source_type}:${d.id}`)
+  return { deposits: [...deposits, ...cardDeposits].filter(live), orders, matches }
 }
 
 // 고신뢰 자동 매칭: 같은 거래처 + 잔액 정확 일치 + 날짜 차이 windowDays 이내 + 1:1 유일

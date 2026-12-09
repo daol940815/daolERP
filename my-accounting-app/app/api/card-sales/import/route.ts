@@ -3,7 +3,9 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { loadCardSaleContext, syncCardSaleJournal } from '@/lib/journal/card-sales-posting'
 import { cardNumberKey } from '@/lib/card-number'
+import { vatKindOfCpid, normalizeCpid } from '@/lib/card-sale-vat'
 import * as XLSX from 'xlsx'
+import { loadCardVendorMap } from '@/lib/customer-cards'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,6 +51,10 @@ type ParsedRow = {
   deposit_expected_date: string | null
   cancelled_at: string | null
   settlement_status: string | null
+  // 수기결제(PG) 파일의 CPID · CP명 — 과세 · 면세 해석(427, 2026-11-17). 단말기 파일은 모두 null
+  cpid: string | null
+  cp_name: string | null
+  vat_kind: 'taxable' | 'exempt' | null
 }
 
 // POST /api/card-sales/import
@@ -95,6 +101,7 @@ export async function POST(req: NextRequest) {
 
   const parsed: ParsedRow[] = []
   let skipped = 0
+  const unknownCpids = new Map<string, number>()   // 규칙에 없는 CPID (수기결제 파일)
 
   if (format === 'terminal') {
     const col = {
@@ -135,6 +142,7 @@ export async function POST(req: NextRequest) {
         deposit_expected_date: toDate(row[col.depositDate]),
         cancelled_at: String(row[col.cancelledAt] ?? '').trim() || null,
         settlement_status: String(row[col.settlement] ?? '').trim() || null,
+        cpid: null, cp_name: null, vat_kind: null,
       })
     }
   } else {
@@ -150,6 +158,8 @@ export async function POST(req: NextRequest) {
       cancelDate:   findCol(header, '취소일자'),
       procStatus:   findCol(header, '결제상태'),
       settlement:   findCol(header, '최종상태'),
+      cpid:         findCol(header, 'CPID'),
+      cpName:       findCol(header, 'CP명(서비스명)'),
     }
 
     for (const row of dataRows) {
@@ -162,6 +172,11 @@ export async function POST(req: NextRequest) {
       const procStatus   = String(row[col.procStatus] ?? '').trim() || null
       const settlement   = String(row[col.settlement] ?? '').trim() || null
       const cancelAmount = toNumber(row[col.cancelAmount])
+      // CPID → 과세 · 면세. 열이 없는 옛 양식이면 null(기존 규칙). 모르는 CPID도 null + 결과에 표시(면세로 단정하지 않음)
+      const cpid = col.cpid >= 0 ? normalizeCpid(String(row[col.cpid] ?? '')) || null : null
+      const cpName = col.cpName >= 0 ? String(row[col.cpName] ?? '').trim() || null : null
+      const vatKind = vatKindOfCpid(cpid)
+      if (cpid && !vatKind) unknownCpids.set(cpid, (unknownCpids.get(cpid) ?? 0) + 1)
 
       parsed.push({
         tx_date: payDate,
@@ -177,6 +192,7 @@ export async function POST(req: NextRequest) {
         deposit_expected_date: null,
         cancelled_at: null,
         settlement_status: settlement,
+        cpid, cp_name: cpName, vat_kind: vatKind,
       })
 
       if (cancelAmount > 0) {
@@ -197,6 +213,7 @@ export async function POST(req: NextRequest) {
           deposit_expected_date: null,
           cancelled_at: cancelledAtRaw,
           settlement_status: settlement,
+          cpid, cp_name: cpName, vat_kind: vatKind,
         })
       }
     }
@@ -207,21 +224,9 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 거래처 자동 매칭 (카드번호 기준 — 상호명이 없어 신규 등록은 하지 않음) ──
-  const { data: vendors } = await admin
-    .from('vendors')
-    .select('id, card_numbers')
-    .eq('status', 'active')            // 병합·비활성 거래처에 붙지 않게 (2026-10-22)
-    .not('card_numbers', 'eq', '{}')
-
-  // 학습된 카드번호(전체 번호)와 명세서의 마스킹 번호를 매칭할 수 있게
-  // 완전일치가 아니라 정규화 키(앞6+뒤4)로 비교한다
-  const vendorByCard = new Map<string, string>()
-  for (const v of vendors ?? []) {
-    for (const card of (v.card_numbers as string[] | null) ?? []) {
-      const key = cardNumberKey(card)
-      if (key) vendorByCard.set(key, v.id as string)
-    }
-  }
+  // 매출처에 쌓인 가려진 번호 + 등록 카드(122 — 지점 카드 · 고객 개인 카드)를 앞 6 · 뒤 4로 대조한다(lib/customer-cards.ts).
+  // 고객 카드는 그 고객의 현재 소속 지점으로. 한 번호가 두 매출처로 풀리면 붙이지 않는다 — 전에는 나중에 읽힌 쪽에 임의로 붙었다(2026-12-04).
+  const { byKey: vendorByCard } = await loadCardVendorMap(admin)
 
   // 기존에 저장된 건의 vendor_id는 유지 (수동 보정값을 재업로드 시 덮어쓰지 않기 위함)
   // 승인번호 목록을 청크로 나눠 페이지네이션 조회 (.in() 결과도 PostgREST max-rows(1000)에 걸리므로)
@@ -255,11 +260,20 @@ export async function POST(req: NextRequest) {
     return { ...row, vendor_id: vendorId }
   })
 
-  const { data: upserted, error } = await admin
+  let upsertRes = await admin
     .from('card_sales')
     .upsert(rowsToUpsert, { onConflict: 'approval_number,transaction_type', ignoreDuplicates: false })
     .select('id')
-
+  // 427 미적용(cpid · vat_kind 열 없음)이면 그 열만 빼고 다시 저장 — 업로드는 막지 않고 결과에 알린다
+  let migration427 = true
+  if (upsertRes.error && /cpid|cp_name|vat_kind|schema cache/i.test(upsertRes.error.message)) {
+    migration427 = false
+    upsertRes = await admin
+      .from('card_sales')
+      .upsert(rowsToUpsert.map(r => { const { cpid, cp_name, vat_kind, ...rest } = r; void cpid; void cp_name; void vat_kind; return rest }), { onConflict: 'approval_number,transaction_type', ignoreDuplicates: false })
+      .select('id')
+  }
+  const { data: upserted, error } = upsertRes
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // ── 자동 전기 — 카드 승인/취소는 사실 데이터 (업로드 = 회계 자동 생성) ──
@@ -287,5 +301,9 @@ export async function POST(req: NextRequest) {
     review,
     skipped,
     total: dataRows.length,
+    format,
+    exempt: parsed.filter(r => r.vat_kind === 'exempt').length,
+    unknown_cpids: Array.from(unknownCpids, ([cpid, count]) => ({ cpid, count })),
+    migration427,
   })
 }

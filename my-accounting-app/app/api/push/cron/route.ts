@@ -1,5 +1,7 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { NextRequest, NextResponse } from 'next/server'
 import { purgeStaleDrafts } from '@/lib/attachments-server'
+import { purgeStaleCards } from '@/lib/customer-cards'
 import { createAdminClient } from '@/lib/supabase-server'
 import { OPEN_STATUSES, ASG_TRACKED, fmtDue, type WrStatus, type WrAsgStatus } from '@/lib/work-requests'
 import { prefOn, type PushPrefs } from '@/lib/push'
@@ -38,7 +40,7 @@ async function remindOrderRequests(admin: SupabaseClient): Promise<{ consults: n
     const r = await sendPush(admin, [empId], {
       kind: 'order_req', title: `처리 안 된 주문 진행 요청 ${cs.length}건`,
       body: `${where}${cs.length > 1 ? ` 외 ${cs.length - 1}건` : ''}`,
-      url: '/orders/consultations?scope=assigned', tag: `order_req_remind:${todayKst}`,
+      url: '/orders/requests', tag: `order_req_remind:${todayKst}`,
     }).catch(() => null)
     sent += r?.sent ?? 0
   }
@@ -50,8 +52,8 @@ async function remindOrderRequests(admin: SupabaseClient): Promise<{ consults: n
 async function remindReplyWaiting(admin: SupabaseClient): Promise<{ orders: number; sent: number }> {
   const todayKst = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
   const startOfToday = new Date(`${todayKst}T00:00:00+09:00`).toISOString()
-  const { data: os, error } = await admin.from('erp_orders')
-    .select('id, order_no, bank_name, branch_name, created_by_employee_id')
+  const { data: os, error } = await notStockDoc(admin.from('erp_orders')
+    .select('id, order_no, bank_name, branch_name, created_by_employee_id'))
     .eq('source', 'direct').is('canceled_at', null)
     .gte('created_at', REPLY_START).lt('created_at', startOfToday).limit(2000)
   if (error || !os?.length) return { orders: 0, sent: 0 }
@@ -81,6 +83,52 @@ async function remindReplyWaiting(admin: SupabaseClient): Promise<{ orders: numb
   return { orders: waiting.length, sent }
 }
 
+// 프로젝트 할 일 마감 임박 (1600 프로젝트 내역 트랙, 2026-12-08 사용자 요청 "마감일 하루 전까지 완료 처리가 안 되면 경고 · PC 알림으로도")
+//  오늘 · 내일 마감인데 안 끝난 할 일 → 할 일 담당자(담당이 없으면 프로젝트 담당)에게 아침 1회. 마감 지난 할 일은 건수만 덧붙인다(지난 것만 있으면 보내지 않음 — 알림 종에는 계속 뜸).
+//  마감 · 삭제된 프로젝트는 제외. 1600 미적용이면 건너뜀. 알림 종류 proj_todo_due(눌러야 내려감).
+async function remindProjectTodos(admin: SupabaseClient): Promise<{ employees: number; sent: number }> {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
+  const { data: todos, error } = await admin.from('project_todos').select('id, project_id, title, assignee_id, due_date')
+    .is('done_at', null).is('deleted_at', null).not('due_date', 'is', null).lte('due_date', tomorrow).limit(2000)
+  if (error || !todos?.length) return { employees: 0, sent: 0 }
+  const pids = Array.from(new Set(todos.map(t => t.project_id as string)))
+  const projs: { id: string; name: string; owner_id: string | null }[] = []
+  for (let i = 0; i < pids.length; i += 150) {
+    const { data } = await admin.from('projects').select('id, name, owner_id').in('id', pids.slice(i, i + 150)).is('deleted_at', null).is('closed_at', null)
+    projs.push(...((data ?? []) as typeof projs))
+  }
+  const pOf = new Map(projs.map(p => [p.id, p]))
+  type T = { title: string; due: string; pid: string }
+  const byEmp = new Map<string, { soon: T[]; overdue: number }>()
+  for (const t of todos) {
+    const p = pOf.get(t.project_id as string)
+    const who = (t.assignee_id as string | null) ?? p?.owner_id ?? null
+    if (!p || !who) continue
+    const e = byEmp.get(who) ?? { soon: [], overdue: 0 }
+    const due = t.due_date as string
+    if (due < today) e.overdue++
+    else e.soon.push({ title: t.title as string, due, pid: p.id })
+    byEmp.set(who, e)
+  }
+  let employees = 0, sent = 0
+  for (const [empId, e] of Array.from(byEmp.entries())) {
+    if (!e.soon.length) continue
+    e.soon.sort((a, b) => a.due.localeCompare(b.due))
+    const first = e.soon[0]
+    const onePid = e.soon.every(x => x.pid === first.pid)
+    const r = await sendPush(admin, [empId], {
+      kind: 'proj_todo_due',
+      title: `프로젝트 할 일 마감 임박 ${e.soon.length}건`,
+      body: `${first.due === today ? '오늘' : '내일'} 마감 — ${first.title} (${pOf.get(first.pid)?.name ?? ''})${e.soon.length > 1 ? ` 외 ${e.soon.length - 1}건` : ''}${e.overdue ? ` · 마감 지난 할 일 ${e.overdue}건` : ''}`,
+      url: onePid ? `/me/projects/${first.pid}?tab=todos` : '/me/projects', tag: `proj_todo:${today}`,
+    }).catch(() => null)
+    employees++
+    sent += r?.sent ?? 0
+  }
+  return { employees, sent }
+}
+
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET
   if (!secret) return NextResponse.json({ error: 'CRON_SECRET 환경변수가 설정되지 않았습니다.' }, { status: 503 })
@@ -89,16 +137,19 @@ export async function GET(req: NextRequest) {
   const admin = createAdminClient()
   // 첨부(1200): 하루가 지나도 저장되지 않은 임시 업로드(작성하다 취소한 것) 정리 — 알림 설정과 무관하게 먼저
   const draftPurge = await purgeStaleDrafts(admin).catch(() => ({ removed: 0 }))
-  if (!pushConfigured()) return NextResponse.json({ ok: false, reason: 'VAPID 키 미설정', draft_purge: draftPurge })
+  // 고객 카드(1315): 유효기간이 지났거나 마지막 사용 후 1년이 지난 카드의 전체 번호 · 유효기간 파기(가려진 번호는 남김)
+  const cardPurge = await purgeStaleCards(admin).catch(e => ({ skipped: e instanceof Error ? e.message : 'error' }))
+  if (!pushConfigured()) return NextResponse.json({ ok: false, reason: 'VAPID 키 미설정', draft_purge: draftPurge, card_purge: cardPurge })
 
   const orderReminders = await remindOrderRequests(admin).catch(() => ({ consults: 0, sent: 0 }))
   const replyReminders = await remindReplyWaiting(admin).catch(() => ({ orders: 0, sent: 0 }))
+  const projectTodos = await remindProjectTodos(admin).catch(() => ({ employees: 0, sent: 0 }))
   const { data: subs, error } = await admin.from('push_subscriptions').select('id, employee_id, endpoint, p256dh, auth, prefs').eq('enabled', true)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   type Sub = { id: string; employee_id: string; endpoint: string; p256dh: string; auth: string; prefs: PushPrefs | null }
   const wanted = ((subs ?? []) as Sub[]).filter(s => prefOn(s.prefs, 'wr_due_today'))
   const empIds = Array.from(new Set(wanted.map(s => s.employee_id)))
-  if (!empIds.length) return NextResponse.json({ ok: true, employees: 0, sent: 0, order_reminders: orderReminders, reply_reminders: replyReminders, draft_purge: draftPurge })
+  if (!empIds.length) return NextResponse.json({ ok: true, employees: 0, sent: 0, order_reminders: orderReminders, reply_reminders: replyReminders, project_todos: projectTodos, draft_purge: draftPurge })
 
   type Share = { employee_id: string; status: WrAsgStatus; request: { id: string; title: string; due_at: string; status: WrStatus; is_private: boolean | null } | { id: string; title: string; due_at: string; status: WrStatus; is_private: boolean | null }[] | null }
   const { data: shares, error: sErr } = await admin.from('work_request_assignees')
@@ -133,5 +184,5 @@ export async function GET(req: NextRequest) {
     })
     sent += r.sent; failed += r.failed; removed += r.removed
   }
-  return NextResponse.json({ ok: true, date: today, employees, sent, failed, removed, order_reminders: orderReminders, reply_reminders: replyReminders, draft_purge: draftPurge })
+  return NextResponse.json({ ok: true, date: today, employees, sent, failed, removed, order_reminders: orderReminders, reply_reminders: replyReminders, project_todos: projectTodos, draft_purge: draftPurge })
 }

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>담당자 등록 창 시안</title>
+<style>
+  :root{--ink:#0f172a;--ink2:#334155;--ink3:#64748b;--line:#94a3b8;--rule:#cbd5e1;--head:#e2e8f0;--soft:#f1f5f9;--page:#f8fafc;--navy:#0f172a}
+  *{box-sizing:border-box}
+  body{margin:0;background:#e5e7eb;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 16px 60px}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:32px 0 8px;padding-top:12px;border-top:3px solid var(--navy)}
+  .lead{color:var(--ink2);margin:0 0 4px;font-size:13px}
+  .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:4px;margin-bottom:6px}
+  .tag.now{background:#fff;border:1px solid #9ca3af;color:#4b5563}.tag.new{background:var(--navy);color:#fff}
+  .stage{position:relative;background:var(--page);border:1px solid #9ca3af;border-radius:8px;height:560px;overflow:hidden}
+  .stage.short{height:250px}
+  .bg{padding:16px 20px;filter:none}
+  .bg h3{font-size:20px;margin:0}.bg p{margin:2px 0 10px;color:var(--ink2);font-size:13px}
+  .bgrow{height:34px;border-bottom:1px solid var(--rule);display:flex;align-items:center;gap:40px;color:var(--ink3);font-size:13px;padding:0 10px}
+  .bgcard{background:#fff;border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+  .bghead{background:var(--head);font-weight:700;color:var(--ink2);font-size:12px}
+  .dim{position:absolute;inset:0;background:#0f172a66;display:flex;align-items:center;justify-content:center;padding:16px}
+  .modal{background:#fff;border-radius:12px;box-shadow:0 20px 40px #0f172a40;padding:20px;width:100%;max-width:440px}
+  .mt{font-size:16px;font-weight:800}.md{font-size:13px;color:var(--ink2);margin:2px 0 14px}
+  .lab{display:block;font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:3px}.lab i{color:#b91c1c;font-style:normal}.lab small{font-weight:400;color:var(--ink3);margin-left:5px}
+  .in{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:14px inherit;font-family:inherit;width:100%;background:#fff;color:var(--ink)}
+  .in.pick{background:#eff6ff}
+  .in:focus{outline:2px solid var(--navy);outline-offset:-1px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f{margin-bottom:10px}
+  .btn{height:36px;padding:0 14px;border-radius:8px;font:600 14px inherit;font-family:inherit;border:1px solid transparent;cursor:pointer}
+  .pri{background:var(--navy);color:#fff}.sec{background:#fff;border-color:var(--line);color:var(--ink)}
+  .foot{display:flex;justify-content:flex-end;gap:6px;margin-top:16px}
+  .hint{font-size:12px;color:var(--ink3);margin-top:3px}
+  .warn{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;color:#92400e;margin-bottom:10px}
+  /* 브라우저 기본 창 흉내 */
+  .prompt{position:absolute;top:0;left:50%;transform:translateX(-50%);width:440px;background:#fff;border-radius:0 0 10px 10px;box-shadow:0 6px 24px #0005;padding:16px 20px;font:13px Arial,sans-serif}
+  .prompt b{display:block;font-size:14px;margin-bottom:8px}.prompt input{width:100%;height:30px;border:2px solid #1a73e8;border-radius:4px;padding:0 6px;margin:8px 0 12px}
+  .prompt .pb{display:flex;justify-content:flex-end;gap:8px}.prompt button{height:32px;padding:0 16px;border-radius:16px;border:1px solid #dadce0;background:#fff;color:#1a73e8;font-weight:600}
+  .prompt button.ok{background:#1a73e8;color:#fff;border-color:#1a73e8}
+  .box{background:#fff;border:1px solid var(--rule);border-left:4px solid var(--navy);border-radius:8px;padding:10px 14px;font-size:13px;margin:10px 0}
+  .box li{margin:2px 0}.box ul{margin:4px 0 0;padding-left:18px}
+  .decide{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:10px 14px;font-size:13px;margin:10px 0}
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:900px){.cmp{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>담당자 등록 창 시안</h1>
+<p class="lead">2026-12-04 · UI 디자인 트랙 · 매출처 관리(고객) 화면의 "담당자 등록" 버튼. 예시 데이터는 모두 가짜입니다.</p>
+
+<h2>1. 지금</h2>
+<span class="tag now">현재</span>
+<div class="stage short">
+  <div class="bg"><h3>매출처 관리 (고객)</h3><p>고객(거래처 담당자) 중심 관리</p>
+    <div class="bgcard"><div class="bgrow bghead"><span>담당자</span><span>고객코드</span><span>현재 소속</span><span>연락처</span></div><div class="bgrow"><span>김수영 님</span><span>C-000001</span><span>가나은행 역삼지점 · 과장</span><span>010-0000-0000</span></div></div></div>
+  <div class="prompt"><b>erp 사이트 내용:</b>등록할 담당자 이름 (예: 김수영)<input value=""><div class="pb"><button class="ok">확인</button><button>취소</button></div></div>
+</div>
+<div class="box"><b>지금 흐름</b>
+  <ul><li>브라우저가 띄우는 기본 창에 <b>이름만</b> 넣습니다.</li>
+  <li>등록 뒤 "상세에서 소속을 지정하세요" 안내가 나오고, 목록에서 그 사람을 찾아 들어가 <b>소속 거래처 · 직함 · 연락처를 따로</b> 넣어야 합니다.</li>
+  <li>같은 이름이 이미 있는지는 등록하기 전에 알 수 없습니다.</li></ul></div>
+
+<h2>2. 바꾼 뒤 — 두 가지 안</h2>
+<div class="cmp">
+  <div><span class="tag new">A안 · 이름만 (모양만 바꿈)</span>
+    <div class="stage">
+      <div class="bg"><h3>매출처 관리 (고객)</h3><p>고객(거래처 담당자) 중심 관리</p><div class="bgcard"><div class="bgrow bghead"><span>담당자</span><span>고객코드</span><span>현재 소속</span></div><div class="bgrow"><span>김수영 님</span><span>C-000001</span><span>가나은행 역삼지점</span></div><div class="bgrow"><span>이서연 님</span><span>C-000002</span><span>다라생명 강북센터</span></div></div></div>
+      <div class="dim"><div class="modal">
+        <div class="mt">담당자 등록</div><div class="md">이름만 먼저 등록합니다. 소속은 등록 뒤 상세 화면에서 지정합니다.</div>
+        <div class="f"><label class="lab">이름 <i>*</i><small>직함 · 님은 빼고</small></label><input class="in" placeholder="예: 김수영"></div>
+        <div class="foot"><button class="btn sec">취소</button><button class="btn pri">등록</button></div>
+      </div></div>
+    </div>
+    <div class="box">지금과 똑같이 동작하고 창 모양만 다른 등록 창과 같아집니다. 등록 뒤 소속을 따로 넣는 것은 그대로입니다.</div>
+  </div>
+  <div><span class="tag new">B안 · 한 번에 등록 (권장)</span>
+    <div class="stage">
+      <div class="bg"><h3>매출처 관리 (고객)</h3><p>고객(거래처 담당자) 중심 관리</p><div class="bgcard"><div class="bgrow bghead"><span>담당자</span><span>고객코드</span><span>현재 소속</span></div><div class="bgrow"><span>김수영 님</span><span>C-000001</span><span>가나은행 역삼지점</span></div><div class="bgrow"><span>이서연 님</span><span>C-000002</span><span>다라생명 강북센터</span></div></div></div>
+      <div class="dim"><div class="modal">
+        <div class="mt">담당자 등록</div><div class="md">이름과 소속을 한 번에 등록합니다. 소속은 비워 두고 나중에 지정해도 됩니다.</div>
+        <div class="warn">같은 이름이 1명 있습니다 — 김수영 님 (가나은행 역삼지점 · 과장). 같은 사람이면 등록하지 말고 그 담당자를 여세요.</div>
+        <div class="g2">
+          <div class="f"><label class="lab">이름 <i>*</i></label><input class="in" value="김수영"></div>
+          <div class="f"><label class="lab">직함</label><input class="in" placeholder="예: 과장"></div>
+        </div>
+        <div class="f"><label class="lab">소속 거래처<small>목록에서 선택</small></label><input class="in pick" placeholder="매출처 검색 — 업체 · 지점명"></div>
+        <div class="g2">
+          <div class="f"><label class="lab">핸드폰</label><input class="in" placeholder="010-0000-0000"></div>
+          <div class="f"><label class="lab">다올 담당<small>소속을 넣으면 필수</small></label><select class="in pick"><option>선택</option><option>옥광일</option><option>김승현</option></select></div>
+        </div>
+        <div class="foot"><button class="btn sec">취소</button><button class="btn pri">등록</button></div>
+      </div></div>
+    </div>
+    <div class="box">이름을 넣는 순간 같은 이름이 있는지 알려 주고, 소속 · 직함 · 연락처 · 다올 담당까지 한 번에 넣습니다. 등록 뒤 상세로 다시 들어갈 필요가 없습니다.</div>
+  </div>
+</div>
+
+<h2>3. 비교와 확인하실 것</h2>
+<div class="box">
+  <ul>
+    <li><b>A안</b>: 화면만 바뀝니다. 작업이 작고 위험이 거의 없습니다. 편해지는 것은 없습니다.</li>
+    <li><b>B안</b>: 등록 한 번으로 끝나고 중복 등록을 미리 막습니다. 입력 규칙(소속을 넣으면 다올 담당 필수 등)은 지금 매출처 상세의 "담당자 추가"와 같은 규칙을 그대로 씁니다. 새 저장 방식을 만드는 것은 아닙니다.</li>
+    <li>두 안 모두 저장되는 데이터 구조는 바뀌지 않습니다.</li>
+  </ul>
+</div>
+<div class="decide"><b>확인하실 것</b><br>
+① A안 / B안(권장) / 그대로 두기<br>
+② B안이라면 넣을 칸 — 시안의 5개(이름 · 직함 · 소속 거래처 · 핸드폰 · 다올 담당)에서 더하거나 뺄 것(예: 유선 번호, 이메일)<br>
+③ 같은 화면의 "미연결 담당자명 → 신규 인물 등록"도 이름 · 직함 · 담당 직원을 브라우저 기본 창 3개로 차례로 묻습니다. 이것도 같은 창으로 바꿀지</div>
+</div>
+</body>
+</html>

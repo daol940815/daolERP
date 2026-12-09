@@ -4,11 +4,13 @@ import { applyIndividualToConsultFields } from '@/lib/individual-customer'
 import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { decryptPayment, encryptPayment, encryptionReady, maskPayment } from '@/lib/payment-crypto'
+import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
-import { isOrderAssignee, parseOrderRequest, saveOrderRequest } from '@/lib/order-request'
-import { loadConsultReqMap, saveConsultUnable, CONSULT_REQ_LABEL } from '@/lib/order-reply'
+import { isOrderAssignee, parseOrderRequest, saveOrderRequest, transferOrderRequest, loadRequestHistory } from '@/lib/order-request'
+import { loadConsultStatusMap } from '@/lib/consult-status'
+import { loadConsultReqMap, CONSULT_REQ_LABEL } from '@/lib/order-reply'
 import { REASON_MAX } from '@/lib/cancel-reasons'
 
 export const dynamic = 'force-dynamic'
@@ -76,7 +78,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (plain === null) paymentMasked = '(복호화 실패 — 암호화 키 확인 필요)'
     else {
       paymentMasked = maskPayment(plain)
-      if (reveal) payment = plain
+      if (reveal) {
+        // 옛 결제정보(자유 입력) 열람도 기록을 남긴다(1315, 2026-12-07). 기록을 남기지 못하면 보여 주지 않는다 — 1315 미적용(칸 없음)일 때만 예외
+        const { error: lErr } = await createAdminClient().from('customer_card_views').insert({ consultation_id: params.id, employee_id: me.employeeId, employee_name: me.employeeName, screen: 'consult-legacy' })
+        if (lErr && !/consultation_id|card_id|null value/i.test(lErr.message)) return NextResponse.json({ error: `열람 기록을 남기지 못해 결제정보를 보여 드리지 않습니다: ${lErr.message}` }, { status: 400 })
+        payment = plain
+      }
     }
   }
 
@@ -108,16 +115,29 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     memo: reqInfo.last_memo, by: reqInfo.last_by, at: reqInfo.last_at,
     requested_by_name: c.order_requested_by ? names.get(c.order_requested_by as string) ?? null : null,
   } : null
-  // 전환 전 처리 불가 회신: 요청받은 직원 또는 관리자급(요청자 본인 제외)
-  const canUnable = c.status === '진행중' && !!c.order_assignee_id
+  // 다른 직원에게 전달: 요청받은 직원 또는 관리자급(요청자 본인 제외). 처리 불가 회신은 2026-12-08 폐지
+  const canTransfer = c.status === '진행중' && !!c.order_assignee_id
     && (isOrderAssignee(c, me.employeeId) || (isManagerLike(me) && c.order_requested_by !== me.employeeId))
+  // 상태 · 주문일 (2026-11-26) · 요청 진행 이력 (711)
+  const [statusMap, history] = await Promise.all([
+    loadConsultStatusMap(admin, [{ id: params.id, status: c.status as string, closed_at: c.closed_at as string | null, close_reason: c.close_reason as string | null,
+      order_assignee_id: (c.order_assignee_id as string | null) ?? null, order_requested_by: (c.order_requested_by as string | null) ?? null }]),
+    loadRequestHistory(admin, c),
+  ])
+  const requester = (c.order_requested_by as string | null) ?? null
 
   return NextResponse.json({
     consult: rest,
     items: snap.items,
     order_request: orderRequest,
     request_status: requestStatus,
-    can_unable: canUnable,
+    can_transfer: canTransfer,   // 전달 = 진행자 · 관리자급
+    // 요청자 쪽 재요청 · 취소: 요청자 본인 · 상담 작성자 · 관리자급 (진행 중이거나 처리 불가로 되돌아온 요청)
+    can_rerequest: c.status === '진행중' && !!requester && canAccess(snap.consult, me) && !isOrderAssignee(c, me.employeeId),
+    requested_by_name: requester ? names.get(requester) ?? null : null,
+    status_info: statusMap.get(params.id) ?? null,
+    request_history: history.items,
+    has_711: history.has711,
     // 종결 · 삭제 기록 (709)
     closed_by_name: c.closed_by ? names.get(c.closed_by as string) ?? null : null,
     deleted_by_name: c.deleted_by ? names.get(c.deleted_by as string) ?? null : null,
@@ -143,12 +163,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const editor = { employeeId: me.employeeId, employeeName: me.employeeName }
   if (snap.consult.deleted_at) return NextResponse.json({ error: DELETED_MSG }, { status: 409 })
 
-  // 처리 불가 회신 (515) — 요청받은 직원(수정 권한 없음)도 가능. 요청은 요청자에게 되돌아간다
+  // 처리 불가 회신 (515)은 2026-12-08 사용자 결정으로 폐지 — 진행할 수 없으면 다른 직원에게 전달하거나 요청자가 요청을 취소한다
   if (body.action === 'unable') {
-    const c = snap.consult as Row
-    const allowed = isOrderAssignee(c, me.employeeId) || (isManagerLike(me) && c.order_requested_by !== me.employeeId)
-    if (!allowed) return NextResponse.json({ error: '나에게 주문 진행이 요청된 상담만 처리 불가 회신을 보낼 수 있습니다.' }, { status: 403 })
-    const err = await saveConsultUnable(admin, params.id, String(body.memo ?? '').trim() || null, editor)
+    return NextResponse.json({ error: '처리 불가 회신은 없어졌습니다. 진행할 수 없으면 다른 직원에게 전달하세요.' }, { status: 410 })
+  }
+
+  // 다른 직원에게 전달 (711, 2026-11-26) — 진행자(수정 권한 없음) · 관리자급. 사유 필수
+  if (body.action === 'transfer') {
+    const err = await transferOrderRequest(admin, params.id, String(body.to ?? ''), String(body.reason ?? '').trim().slice(0, REASON_MAX) || null,
+      editor, { manager: isManagerLike(me) })
     if (err) return NextResponse.json({ error: err }, { status: 400 })
     return NextResponse.json({ ok: true })
   }
@@ -218,6 +241,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란)
   await applyIndividualToConsultFields(admin, parsed.fields)
 
+  parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
   // 결제정보: 빈 값이면 기존 유지, '__clear__'면 삭제, 새 값이면 재암호화
   let paymentEnc = (snap.consult as Row).payment_info_enc as string | null
   if (parsed.paymentPlain === '__clear__') paymentEnc = null

@@ -20,6 +20,7 @@ import { recentChangeMap } from '@/lib/help-registry'
 import HelpLauncher, { readSeen, HELP_SEEN_EVENT } from '@/components/help/HelpLauncher'
 import type { GroupKey, PermLevel } from '@/lib/permissions'
 
+import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 interface CardAccountItem { id: string; card_company: string; card_number: string; alias: string | null }
 
 export interface AreaSidebarProps {
@@ -116,9 +117,9 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
         body: JSON.stringify({ alias: editingCardAlias.trim() || null }),
       })
       const json = await res.json()
-      if (!res.ok) { alert(`저장 실패: ${json.error ?? '알 수 없는 오류'}`); return }
+      if (!res.ok) { await alertDialog(`저장 실패: ${json.error ?? '알 수 없는 오류'}`); return }
       setEditingCardId(null); fetchCards()
-    } catch { alert('네트워크 오류가 발생했습니다.') }
+    } catch { await alertDialog('네트워크 오류가 발생했습니다.') }
   }
   const handleSaveAccountNumber = async (bankId: string) => {
     try {
@@ -127,12 +128,12 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
         body: JSON.stringify({ account_number: editingValue.trim() || null }),
       })
       const json = await res.json()
-      if (!res.ok) { alert(`저장 실패: ${json.error ?? '알 수 없는 오류'}`); return }
+      if (!res.ok) { await alertDialog(`저장 실패: ${json.error ?? '알 수 없는 오류'}`); return }
       setEditingBankId(null); fetchBanks()
-    } catch { alert('네트워크 오류가 발생했습니다.') }
+    } catch { await alertDialog('네트워크 오류가 발생했습니다.') }
   }
   const handleDeleteBank = async (bankId: string, bankName: string) => {
-    if (!window.confirm(`'${bankName}' 계좌를 삭제하시겠습니까?\n거래 내역은 유지되지만 계좌 연결이 해제됩니다.`)) return
+    if (!(await confirmDialog(`'${bankName}' 계좌를 삭제하시겠습니까?\n거래 내역은 유지되지만 계좌 연결이 해제됩니다.`))) return
     const res = await fetch(`/api/bank-accounts/${bankId}`, { method: 'DELETE' })
     if (res.ok) { fetchBanks(); if (activeBankId === bankId) router.push('/transactions') }
   }
@@ -306,7 +307,17 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
     <aside className="w-64 bg-slate-900 flex flex-col shrink-0">
       <div className="px-6 py-5 border-b border-slate-700">
         <h1 className="text-white font-bold text-lg tracking-tight">{areaLabel}</h1>
-        <p className="text-slate-400 text-xs mt-0.5">{userName}{userSub ? ` · ${userSub}` : ''}</p>
+        {/* 내 이름 → 내 정보 (2026-12-07 — 내 업무 메뉴에서 '내 정보'를 빼고 이리로 옮김.
+            2026-12-09 사용자 결정: 옅은 글자 한 줄이라 안 보여서 테두리 버튼으로 — 동그라미 없이 이름 · 팀 + '내 정보 ›') */}
+        <Link href="/me/profile" title="내 정보 · 비밀번호 · 알림 · 화면 설정"
+          className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${pathname.startsWith('/me/profile')
+            ? 'border-slate-200 bg-slate-700' : 'border-slate-600 bg-slate-800 hover:border-slate-400 hover:bg-slate-700'}`}>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-white truncate">{userName}</span>
+            {userSub && <span className="block text-xs text-slate-400 truncate">{userSub}</span>}
+          </span>
+          <span className="ml-auto shrink-0 text-xs text-slate-300">내 정보 ›</span>
+        </Link>
       </div>
       {/* 출근·퇴근 체크 — 어느 영역에서든 같은 자리 (2026-10-01). 비대상 직원에게는 비표시 */}
       <CheckWidget wrap="pt-3 border-b border-slate-800" />
@@ -345,7 +356,7 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
       </div>
     </aside>
     {showAddModal && <AddBankModal onClose={() => setShowAddModal(false)} onSaved={fetchBanks} />}
-    <NotificationToasts toasts={notif.toasts} onDismiss={notif.dismiss} />
+    <NotificationToasts toasts={notif.toasts} onDismiss={notif.dismiss} onDismissAll={notif.dismissAll} />
     </>
   )
 }

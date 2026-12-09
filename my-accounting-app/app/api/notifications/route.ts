@@ -1,24 +1,29 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { isManagerLike } from '@/lib/permissions'
+import { isManagerLike, isHrAdmin } from '@/lib/permissions'
 import { OPEN_STATUSES, ASG_TRACKED, ASG_ACTIVE, fmtDue, type WrStatus, type WrAsgStatus } from '@/lib/work-requests'
 import type { NotifData, NotifItem, NotifBucket } from '@/lib/notifications'
 import { leaveActions, type LeaveStep } from '@/lib/leave-approval'
 import { loadApprovalCtx, loadSteps } from '@/lib/leave-approval.server'
 import { firstTagLabels } from '@/lib/work-requests-server'
 import { loadReplyMap, loadConsultReqMap, REPLY_START, REPLY_LABEL_LONG, type ReplyResult, type ConsultReqRow } from '@/lib/order-reply'
+import { addDays, dueSoon } from '@/lib/resign'
+import { sweepResigned } from '@/lib/resign.server'
 
 export const dynamic = 'force-dynamic'
 
 // GET /api/notifications — 로그인 직원의 "확인할 것" (저장 없음, 원본 상태에서 계산). API_OWNERS: my(전원).
 //  원천: 업무 요청(받은 미확인·오늘 마감·지남 / 보낸 완료 확정 대기·반려 / 진행 메모·이력·완료 확정·취소 결과 통지) · 휴가 결재 내 차례(3단계 결재, 204 미적용 시 승인권자) · 주문 수정 승인 요청(승인권자)
 //        · 내 휴가 신청 결과 · 내 주문 수정 요청 결과 (최근 7일). 각 블록은 마이그레이션 미적용 시 조용히 건너뛴다.
+//  확인한 결과 통지 숨김(905, 2026-11-17): notification_reads 에 남긴 key · '모두 확인' 시각 이전 결과 통지(info)는 내려주지 않는다.
+//   해야 할 것 · 기다리는 것은 숨기지 않는다(일이 끝나야 사라짐). 저장은 POST /api/notifications/read.
 
 const DAY = 86400_000
 const kstDay = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(iso))
 const latest = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).sort().at(-1) ?? null
-const LEAVE_LABEL: Record<string, string> = { annual: '연차', half_am: '반차(오전)', half_pm: '반차(오후)', sick: '병가', official: '공가', other: '기타' }
+const LEAVE_LABEL: Record<string, string> = { annual: '연차', half_am: '반차(오전)', half_pm: '반차(오후)', sick: '병가', official: '공가', unpaid: '무급휴가', other: '기타' }
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null)
 
 export async function GET() {
@@ -45,7 +50,7 @@ export async function GET() {
   type OCR = { id: string; request_type: string; status: string; created_at: string; decided_at: string | null; requested_by: string | null; employees: { name: string } | { name: string }[] | null }
 
   const wrSel = 'id, title, status, assign_mode, due_at, created_at, reported_at, rejected_at, reject_reason, is_urgent, requester:employees!work_requests_requester_id_fkey(name), assignee:employees!work_requests_assignee_id_fkey(name)'
-  const [inRes, relRes, outRes, leavePendRes, leaveMineRes, ocrPendRes, ocrMineRes, appr] = await Promise.all([
+  const [inRes, relRes, outRes, leavePendRes, leaveMineRes, ocrPendRes, ocrMineRes, appr, readRes] = await Promise.all([
     admin.from('work_request_assignees').select(`status, request:work_requests!inner(${wrSel})`).eq('employee_id', empId).in('status', ASG_TRACKED),
     // 진행 메모 · 이력 알림 대상 넓힘(2026-11-09): 열린 요청 전부 + 최근 7일 완료 확정 · 취소된 요청 (회사 전체, 담당자 행만) — 여기서 내 몫을 가른다.
     //  ① 내가 이미 처리 보고한 열린 요청(요청자 후속 메모) ② 내가 담당이던 요청의 완료 확정 · 취소
@@ -61,31 +66,54 @@ export async function GET() {
       : Promise.resolve({ data: [], error: null }),
     admin.from('erp_order_change_requests').select('id, request_type, status, created_at, decided_at, requested_by, employees!erp_order_change_requests_requested_by_fkey(name)').eq('requested_by', empId).in('status', ['approved', 'rejected']).gte('decided_at', sevenDaysAgo).order('decided_at', { ascending: false }),
     loadApprovalCtx(admin),
+    // 905: 확인한 결과 통지 (최근 30일만 남아 있다 — 저장 때 정리). 미적용이면 error → 숨김 없이 그대로
+    admin.from('notification_reads').select('item_key, read_at').eq('employee_id', empId),
   ])
+  const readKeys = new Set<string>()
+  let readAllAt: number | null = null   // '모두 확인' 시각 — 이 시각 이전에 생긴 결과 통지는 숨김
+  if (!readRes.error) for (const r of (readRes.data ?? []) as { item_key: string; read_at: string }[]) {
+    if (r.item_key === '*') readAllAt = Date.parse(r.read_at)
+    else readKeys.add(r.item_key)
+  }
+  const isRead = (key: string, at: string | null | undefined) => readKeys.has(key) || (readAllAt !== null && !!at && Date.parse(at) <= readAllAt)
 
   // ── 업무 요청 (2026-11-04 사용자 결정: 종류를 셋으로 나눔 — 개인 요청 · 공용 요청 · 내 요청) ──
   //  개인 요청 = 나 혼자 담당(single) / 공용 요청 = 내가 포함된 다수 담당(선착·공동) / 내 요청 = 내가 요청자
   const relatedIds = new Set<string>()
   const tagPending: { item: NotifItem; requestId: string }[] = []   // 904: 설명 앞에 대표 태그를 붙일 항목 (끝에서 한 번에 조회)
   const pushWr = (item: NotifItem, requestId: string) => { items.push(item); tagPending.push({ item, requestId }) }
+  // 요청별 표시(2026-11-18 사용자 결정): 업무 요청 알림은 요약이 아니라 요청 1건당 한 줄 — 종 숫자(요청 건수)와 줄 수가 같다.
+  //  같은 요청이 미확인이면서 마감 지남이면 한 줄에 표시(flags)를 함께 붙인다. sum = 확인할 것 패널(요약 유지)에서 묶을 기준(가장 급한 상태).
+  //  prio = 해야 할 것 안에서의 순서(마감 지남 → 오늘 마감 → 미확인). 사이드바 패널은 칸별 최대 NOTIF_WR_PANEL_MAX 건, 넘치면 목록 링크.
   const bucketOf = new Map<string, NotifBucket>()   // 요청 id → 알림 칸 (진행 메모 · 이력 알림을 같은 칸에 넣기 위해)
   if (!inRes.error) {
     const shares = ((inRes.data ?? []) as unknown as MyShare[]).map(s => ({ status: s.status, r: one(s.request) })).filter((s): s is { status: WrAsgStatus; r: WR } => !!s.r && OPEN_STATUSES.includes(s.r.status))
     shares.forEach(s => { relatedIds.add(s.r.id); bucketOf.set(s.r.id, s.r.assign_mode === 'single' || !s.r.assign_mode ? 'personal' : 'shared') })
-    const desc = (r: WR) => `${one(r.requester)?.name ?? ''}: ${r.title} (마감 ${fmtDue(r.due_at)})`
     for (const kind of ['personal', 'shared'] as const) {
       const mine = shares.filter(s => (s.r.assign_mode === 'single' || !s.r.assign_mode) === (kind === 'personal'))
       const label = kind === 'personal' ? '개인 요청' : '공용 요청'
-      const href = kind === 'personal' ? '/me/requests?filter=personal' : '/me/requests?filter=shared'
-      const tracked = mine.map(s => s.r).sort((a, b) => a.due_at.localeCompare(b.due_at))   // 내 몫이 미확인·수락·진행 중인 것만 (조회 조건)
-      const unread = mine.filter(s => s.status === 'invited').map(s => s.r)
-      const overdue = tracked.filter(r => new Date(r.due_at) < now)
-      const dueToday = tracked.filter(r => kstDay(r.due_at) === today && new Date(r.due_at) >= now)
       const k = kind === 'personal' ? 'p' : 's'
-      if (unread.length) pushWr({ key: `wr:unread:${k}`, bucket: kind, group: 'todo', tone: 'red', title: `${label} 미확인 ${unread.length}건`, detail: desc(unread[0]) + (unread.length > 1 ? ` 외 ${unread.length - 1}` : ''), href, count: unread.length, at: latest(unread.map(r => r.created_at)) }, unread[0].id)
-      if (overdue.length) pushWr({ key: `wr:overdue:${k}`, bucket: kind, group: 'todo', tone: 'red', title: `${label} 마감 지남 ${overdue.length}건`, detail: desc(overdue[0]), href, count: overdue.length, at: latest(overdue.map(r => r.due_at)) }, overdue[0].id)
-      if (dueToday.length) pushWr({ key: `wr:due_today:${k}`, bucket: kind, group: 'todo', tone: 'red', title: `${label} 오늘 마감 ${dueToday.length}건`, detail: desc(dueToday[0]), href, count: dueToday.length, at: latest(dueToday.map(r => r.created_at)) }, dueToday[0].id)
-      breakdown[kind] = new Set([...unread, ...overdue, ...dueToday].map(r => r.id)).size   // 요청 건수 (중복 없음)
+      // 목록 주소(확인할 것 패널 요약 줄): 받은 탭 + 개인/공용(kind) + 상태(filter)
+      const href = (f: string) => `/me/requests?kind=${kind}&filter=${f}`
+      const ids = new Set<string>()
+      for (const s of mine) {   // 조회 조건상 내 몫이 미확인 · 수락 · 진행 중인 것만
+        const r = s.r
+        const isOver = new Date(r.due_at) < now
+        const isToday = !isOver && kstDay(r.due_at) === today
+        const isUnread = s.status === 'invited'
+        if (!isOver && !isToday && !isUnread) continue
+        ids.add(r.id)
+        const flags = [isOver ? '마감 지남' : null, isToday ? '오늘 마감' : null, isUnread ? '미확인' : null].filter((x): x is string => !!x)
+        const primary = isOver ? 'overdue' : isToday ? 'due_today' : 'unread'
+        const sumLabel = `${label} ${isOver ? '마감 지남' : isToday ? '오늘 마감' : '미확인'}`
+        pushWr({
+          key: `wr:req:${r.id}`, bucket: kind, group: 'todo', tone: 'red', title: r.title,
+          detail: `${one(r.requester)?.name ?? ''} · 마감 ${fmtDue(r.due_at)}${r.is_urgent ? ' · 긴급' : ''}`,
+          href: `/me/requests/${r.id}`, count: 1, at: isOver ? r.due_at : r.created_at,
+          flags, prio: isOver ? 0 : isToday ? 1 : 2, sum: { key: `wr:${primary}:${k}`, label: sumLabel, href: href(primary) },
+        }, r.id)
+      }
+      breakdown[kind] = ids.size   // 요청 건수 (중복 없음)
     }
     // 사이드바 배지 = 종의 개인 + 공용 칸과 같은 숫자 (2026-11-09 — 오늘 마감 포함, 요청 건수)
     const wrTodo = breakdown.personal + breakdown.shared
@@ -97,8 +125,16 @@ export async function GET() {
     const awaiting = outbox.filter(r => r.status === 'done_reported')
     const rejected = outbox.filter(r => r.status === 'rejected')
     breakdown.mine = awaiting.length
-    if (awaiting.length) pushWr({ key: 'wr:awaiting', bucket: 'mine', group: 'waiting', tone: 'amber', title: `내 요청 완료 확정 대기 ${awaiting.length}건`, detail: `${one(awaiting[0].assignee)?.name ?? '담당자 전원'}이(가) 처리 보고: ${awaiting[0].title}`, href: '/me/requests?tab=outbox', count: awaiting.length, at: latest(awaiting.map(r => r.reported_at)) }, awaiting[0].id)
-    if (rejected.length) pushWr({ key: 'wr:rejected', bucket: 'mine', group: 'info', tone: 'gray', title: `내 요청 반려됨 ${rejected.length}건`, detail: `${rejected[0].title}${rejected[0].reject_reason ? ` — 사유: ${rejected[0].reject_reason}` : ''}`, href: '/me/requests?tab=outbox', count: rejected.length, at: latest(rejected.map(r => r.rejected_at)) }, rejected[0].id)
+    for (const r of awaiting) pushWr({
+      key: `wr:await:${r.id}`, bucket: 'mine', group: 'waiting', tone: 'amber', title: r.title,
+      detail: `${one(r.assignee)?.name ?? '담당자 전원'}이(가) 처리 보고`, href: `/me/requests/${r.id}`, count: 1, at: r.reported_at,
+      flags: ['완료 확정 대기'], sum: { key: 'wr:awaiting', label: '내 요청 완료 확정 대기', href: '/me/requests?tab=outbox&filter=reported' },
+    }, r.id)
+    for (const r of rejected) pushWr({
+      key: `wr:rej:${r.id}`, bucket: 'mine', group: 'info', tone: 'gray', title: r.title,
+      detail: r.reject_reason ? `사유: ${r.reject_reason}` : null, href: `/me/requests/${r.id}`, count: 1, at: r.rejected_at,
+      flags: ['반려'], sum: { key: 'wr:rejected', label: '내 요청 반려됨', href: '/me/requests?tab=outbox&filter=rejected' },
+    }, r.id)
     // 반려된 내 요청은 할 조작이 없어(다시 요청만) 알림 목록에만 둔다 — 배지 · 종 숫자는 완료 확정 대기만 (2026-11-09)
     if (!badges['/me/requests'] && awaiting.length) badges['/me/requests'] = { n: awaiting.length, tone: 'amber' }
   }
@@ -121,11 +157,14 @@ export async function GET() {
     const ids = Array.from(relatedIds)
     const chunks: string[][] = []
     for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100))
+    // 확인한 메모는 빼고 최신 10건 — 숨긴 만큼 더 오래된 것이 올라오도록 넉넉히 받고, '모두 확인' 이전 것은 조회에서 뺀다
+    const evSince = readAllAt !== null && readAllAt > Date.parse(sevenDaysAgo) ? new Date(readAllAt + 1).toISOString() : sevenDaysAgo
     const evs = (await Promise.all(chunks.map(c => admin.from('work_request_events')
       .select('id, request_id, event, memo, created_at, actor:employees!work_request_events_actor_id_fkey(name), request:work_requests!inner(title, is_private)')
-      .in('request_id', c).neq('actor_id', empId).in('event', ['memo', 'accepted', 'edited', 'assignee_added', 'completed', 'canceled']).gte('created_at', sevenDaysAgo)
-      .order('created_at', { ascending: false }).limit(10))))
+      .in('request_id', c).neq('actor_id', empId).in('event', ['memo', 'accepted', 'edited', 'assignee_added', 'completed', 'canceled']).gte('created_at', evSince)
+      .order('created_at', { ascending: false }).limit(Math.min(10 + readKeys.size, 200)))))
       .flatMap(r => (r.error ? [] : (r.data ?? [])) as unknown as Ev[])
+      .filter(e => !readKeys.has(`wr:ev:${e.id}`))
       .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10)
     const EV_LABEL: Record<string, string> = { memo: '진행 메모', accepted: '수락', edited: '요청 수정', assignee_added: '담당자 추가', completed: '완료 확정', canceled: '요청 취소' }
     for (const e of evs) {
@@ -137,7 +176,7 @@ export async function GET() {
   // 업무 계열 태그(904) — 업무 요청 알림의 설명 앞에 대표 태그 "[수금 · 계산서] " (904 미적용이면 그대로)
   if (tagPending.length) {
     const labels = await firstTagLabels(admin, tagPending.map(p => p.requestId))
-    for (const p of tagPending) { const l = labels.get(p.requestId); if (l && p.item.detail) p.item.detail = `[${l}] ${p.item.detail}` }
+    for (const p of tagPending) { const l = labels.get(p.requestId); if (l) p.item.detail = p.item.detail ? `[${l}] ${p.item.detail}` : `[${l}]` }
   }
 
   // ── 휴가 ── 3단계 결재(204): 현재 단계의 차례가 내 결재 단계인 건만 "내 차례"로 센다
@@ -167,7 +206,53 @@ export async function GET() {
   if (!leaveMineRes.error) {
     const rows = (leaveMineRes.data ?? []) as unknown as Leave[]
     for (const l of rows.slice(0, 3)) {
-      items.push({ key: `leave:decided:${l.id}`, group: 'info', tone: 'blue', title: `내 휴가 신청 ${l.status === 'approved' ? '승인됨' : '반려됨'}`, detail: `${l.start_date}${l.end_date !== l.start_date ? ` ~ ${l.end_date}` : ''} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}`, href: '/hr/attendance', count: 1, at: l.decided_at })
+      items.push({ key: `leave:decided:${l.id}`, group: 'info', tone: 'blue', title: `내 휴가 신청 ${l.status === 'approved' ? '승인됨' : '반려됨'}`, detail: `${l.start_date}${l.end_date !== l.start_date ? ` ~ ${l.end_date}` : ''} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}`, href: '/me?tab=leave', count: 1, at: l.decided_at })
+    }
+  }
+  // 승인된 휴가 취소 요청(208) — 인사·총무: 처리할 요청 / 본인: 최근 7일 반려된 요청. 208 미적용이면 조용히 건너뜀
+  {
+    const sel = 'id, employee_id, leave_type, start_date, end_date, cancel_requested_at, cancel_replied_at, cancel_request_reply, employees!attendance_leaves_employee_id_fkey(name)'
+    type CR = { id: string; leave_type: string; start_date: string; end_date: string; cancel_requested_at: string | null; cancel_replied_at: string | null; cancel_request_reply: string | null; employees: { name: string } | { name: string }[] | null }
+    const per = (l: CR) => `${l.start_date.slice(5)}${l.end_date !== l.start_date ? `~${l.end_date.slice(5)}` : ''}`
+    const [pendRes, rejRes] = await Promise.all([
+      isHrAdmin(me)
+        ? admin.from('attendance_leaves').select(sel).eq('status', 'approved').eq('cancel_request_status', 'pending').neq('employee_id', empId).order('cancel_requested_at')
+        : Promise.resolve({ data: [], error: null }),
+      admin.from('attendance_leaves').select(sel).eq('employee_id', empId).eq('cancel_request_status', 'rejected').gte('cancel_replied_at', sevenDaysAgo),
+    ])
+    const pend = pendRes.error ? [] : ((pendRes.data ?? []) as unknown as CR[])
+    if (pend.length) {
+      items.push({ key: 'leave:cancel_req', group: 'todo', tone: 'red', title: `휴가 취소 요청 ${pend.length}건`, detail: pend.slice(0, 2).map(l => `${one(l.employees)?.name ?? ''} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type} ${per(l)}`).join(' · ') + (pend.length > 2 ? ` 외 ${pend.length - 2}` : ''), href: '/hr/leaves', count: pend.length, at: latest(pend.map(l => l.cancel_requested_at)) })
+      const prev = badges['/hr/leaves']?.n ?? 0
+      badges['/hr/leaves'] = { n: prev + pend.length, tone: 'amber' }
+      breakdown.other += pend.length
+    }
+    const rej = rejRes.error ? [] : ((rejRes.data ?? []) as unknown as CR[])
+    for (const l of rej.slice(0, 3)) {
+      items.push({ key: `leave:cancel_rej:${l.id}`, group: 'info', tone: 'gray', title: '휴가 취소 요청 반려됨', detail: `${per(l)} ${LEAVE_LABEL[l.leave_type] ?? l.leave_type}${l.cancel_request_reply ? ` — ${l.cancel_request_reply}` : ''}`, href: '/me?tab=leave', count: 1, at: l.cancel_replied_at })
+    }
+  }
+
+  // 퇴사 처리(210) — 인사 · 총무 수정 권한자: 퇴사일 지남 · 미확정 / 노무 체크 기한 3일 안 · 지남. 210 미적용이면 조용히 건너뜀.
+  // 확정 + 퇴사일 지난 직원은 여기서 비활성으로 넘긴다(크론 없이 — 알림 조회가 1분마다 돈다)
+  if (isHrAdmin(me)) {
+    await sweepResigned(admin).catch(() => 0)
+    const { data: rs, error: rsErr } = await admin.from('employee_resignations')
+      .select('id, employee_id, status, resign_date, last_work_date, letter_date, checklist, updated_at, employees!employee_resignations_employee_id_fkey(name)')
+      .in('status', ['draft', 'done']).gte('resign_date', addDays(today, -120))
+    if (!rsErr) {
+      type RS = { id: string; status: string; resign_date: string; last_work_date: string | null; letter_date: string | null; checklist: Record<string, string>; updated_at: string; employees: { name: string } | { name: string }[] | null }
+      const list = (rs ?? []) as unknown as RS[]
+      const passed = list.filter(r => r.status === 'draft' && r.resign_date < today)
+      if (passed.length) {
+        items.push({ key: 'resign:unconfirmed', group: 'todo', tone: 'red', title: `퇴사일 지남 · 퇴사 처리 미확정 ${passed.length}명`, detail: passed.slice(0, 3).map(r => `${one(r.employees)?.name ?? ''} ${r.resign_date.slice(5)}`).join(' · '), href: '/employees', count: passed.length, at: latest(passed.map(r => r.updated_at)) })
+      }
+      const due = list.map(r => ({ r, d: dueSoon(r, today) })).filter(x => x.d.length)
+      if (due.length) {
+        items.push({ key: 'resign:due', group: 'todo', tone: 'red', title: `퇴사 정산 기한 임박 ${due.length}명`, detail: due.slice(0, 3).map(x => `${one(x.r.employees)?.name ?? ''} ${x.d.map(c => (c.key === 'settle' ? '금품 청산' : '4대보험 신고') + ' ' + (c.due ?? '').slice(5)).join(' · ')}`).join(' / '), href: '/employees', count: due.length, at: latest(due.map(x => x.r.updated_at)) })
+      }
+      const n = passed.length + due.length
+      if (n) { badges['/employees'] = { n, tone: 'amber' }; breakdown.other += n }
     }
   }
 
@@ -221,8 +306,8 @@ export async function GET() {
       const rows = (assigned.data ?? []) as unknown as CR[]
       if (rows.length) {
         const where = (r: CR) => [r.bank_name, r.branch_name].filter(Boolean).join(' ') || '상담일지'
-        items.push({ key: 'oreq:assigned', bucket: 'order', group: 'todo', tone: 'red', title: `주문 진행 요청 ${rows.length}건`, detail: `${one(rows[0].requester)?.name ?? ''}: ${where(rows[0])}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: '/orders/consultations?scope=assigned', count: rows.length, at: latest(rows.map(r => r.order_requested_at)) })
-        badges['/orders/consultations'] = { n: rows.length, tone: 'red' }
+        items.push({ key: 'oreq:assigned', bucket: 'order', group: 'todo', tone: 'red', title: `주문 진행 요청 ${rows.length}건`, detail: `${one(rows[0].requester)?.name ?? ''}: ${where(rows[0])}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: '/orders/requests', count: rows.length, at: latest(rows.map(r => r.order_requested_at)) })
+        badges['/orders/requests'] = { n: rows.length, tone: 'red' }   // 2026-12-02 상담일지 → 주문 진행 요청 메뉴
         breakdown.order += rows.length
       }
     }
@@ -237,7 +322,7 @@ export async function GET() {
   //  내가 입력한 회신 대기 주문 = 할 일(개인) / 처리 불가로 되돌아온 내 요청 = 할 일(내 요청) / 나에게 온 회신 최근 7일 = 결과 통지
   {
     const [myOrders, recent, returned] = await Promise.all([
-      admin.from('erp_orders').select('id, order_no, bank_name, branch_name, created_at')
+      notStockDoc(admin.from('erp_orders').select('id, order_no, bank_name, branch_name, created_at'))
         .eq('created_by_employee_id', empId).eq('source', 'direct').is('canceled_at', null)
         .gte('created_at', REPLY_START).order('created_at', { ascending: false }).limit(500),
       admin.from('erp_order_replies').select('order_id, result, memo, employee_id, employee_name, created_at')
@@ -262,15 +347,15 @@ export async function GET() {
         const rows = (returned.data as { id: string; bank_name: string | null; branch_name: string | null; deleted_at?: string | null }[]).filter(c => !c.deleted_at && rq.get(c.id)?.state === 'returned')
         if (rows.length) {
           const first = rq.get(rows[0].id)
-          items.push({ key: 'oreq:returned', bucket: 'order', group: 'todo', tone: 'red', title: `처리 불가 회신 ${rows.length}건 — 다시 요청 필요`, detail: `${first?.last_by ?? ''}: ${where(rows[0])}${first?.last_memo ? ` — ${first.last_memo.slice(0, 30)}` : ''}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: rows.length === 1 ? `/orders/consultations/${rows[0].id}` : '/orders/consultations?scope=requested', count: rows.length, at: latest(rows.map(c => rq.get(c.id)?.last_at)) })
+          items.push({ key: 'oreq:returned', bucket: 'order', group: 'todo', tone: 'red', title: `처리 불가 회신 ${rows.length}건 — 다시 요청 필요`, detail: `${first?.last_by ?? ''}: ${where(rows[0])}${first?.last_memo ? ` — ${first.last_memo.slice(0, 30)}` : ''}` + (rows.length > 1 ? ` 외 ${rows.length - 1}` : ''), href: rows.length === 1 ? `/orders/consultations/${rows[0].id}` : '/orders/requests?tab=outbox&card=unable', count: rows.length, at: latest(rows.map(c => rq.get(c.id)?.last_at)) })
           breakdown.order += rows.length
         }
       }
       // 2-1) 주문 입력됨 (2026-11-06 A안) — 내가 요청자 · 상담자인 회신 대기 주문, 최근 7일 입력분. 회신이 오면 3)으로 바뀜
       {
         const since = Date.parse(sevenDaysAgo) > Date.parse(REPLY_START) ? sevenDaysAgo : REPLY_START
-        const { data: recentOrders } = await admin.from('erp_orders')
-          .select('id, order_no, bank_name, branch_name, consultation_id, created_at, staff_name')
+        const { data: recentOrders } = await notStockDoc(admin.from('erp_orders')
+          .select('id, order_no, bank_name, branch_name, consultation_id, created_at, staff_name'))
           .eq('source', 'direct').is('canceled_at', null).neq('created_by_employee_id', empId)
           .gte('created_at', since).order('created_at', { ascending: false }).limit(500)
         const ro = (recentOrders ?? []) as { id: string; order_no: string | null; bank_name: string | null; branch_name: string | null; consultation_id: string | null; created_at: string; staff_name: string | null }[]
@@ -302,8 +387,76 @@ export async function GET() {
     }
   }
 
+  // 프로젝트 새 소식 (1600, docs/project-track.md) — 내가 참여한 열린 프로젝트에 다른 사람이 남긴 기록(글 · 연결 등)이 내가 마지막으로 본 뒤에 있으면.
+  //  상세를 열면 읽음(project_reads)이 갱신돼 사라진다. 1600 미적용이면 건너뛴다.
+  {
+    const [mem, own] = await Promise.all([
+      admin.from('project_members').select('project_id').eq('employee_id', empId),
+      admin.from('projects').select('id').is('deleted_at', null).is('closed_at', null).or(`owner_id.eq.${empId},created_by.eq.${empId}`),
+    ])
+    if (!mem.error && !own.error) {
+      const pids = Array.from(new Set([...(mem.data ?? []).map(m => m.project_id as string), ...(own.data ?? []).map(p => p.id as string)])).slice(0, 200)
+      if (pids.length) {
+        const since = new Date(now.getTime() - 14 * DAY).toISOString()
+        const [{ data: projs }, { data: posts }, { data: reads }] = await Promise.all([
+          admin.from('projects').select('id, name').in('id', pids).is('deleted_at', null).is('closed_at', null),
+          admin.from('project_posts').select('project_id, body, author_id, created_at').in('project_id', pids).is('deleted_at', null)
+            .neq('author_id', empId).gte('created_at', since).order('created_at', { ascending: false }).limit(500),
+          admin.from('project_reads').select('project_id, seen_at').eq('employee_id', empId).in('project_id', pids),
+        ])
+        const seen = new Map((reads ?? []).map(r => [r.project_id as string, r.seen_at as string]))
+        const nameOf = new Map((projs ?? []).map(p => [p.id as string, p.name as string]))
+        const fresh = new Map<string, { n: number; body: string; at: string }>()
+        for (const x of posts ?? []) {
+          const pid = x.project_id as string
+          if (!nameOf.has(pid)) continue
+          const s = seen.get(pid)
+          if (s && (x.created_at as string) <= s) continue
+          const f = fresh.get(pid)
+          if (f) f.n++
+          else fresh.set(pid, { n: 1, body: x.body as string, at: x.created_at as string })
+        }
+        for (const [pid, f] of Array.from(fresh.entries())) {
+          items.push({ key: `proj:new:${pid}:${f.at}`, group: 'info', tone: 'blue', title: `프로젝트 새 소식 ${f.n}건 — ${nameOf.get(pid)}`, detail: f.body.slice(0, 60), href: `/me/projects/${pid}?tab=posts`, count: 1, at: f.at })
+        }
+      }
+    }
+  }
+
+  // 프로젝트 할 일 마감 임박 · 지남 (2026-12-08 사용자 요청 — "마감일 하루 전까지 완료 처리가 안 되면 경고")
+  //  내게 맡겨진 할 일 + 담당이 없는 할 일 중 내가 담당인 프로젝트의 것. 마감 = 내일 · 오늘 → 임박, 어제 이전 → 지남. 완료하면 사라진다.
+  {
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + DAY).toISOString().slice(0, 10)
+    const [mine, owned] = await Promise.all([
+      admin.from('project_todos').select('id, project_id, title, due_date').eq('assignee_id', empId)
+        .is('done_at', null).is('deleted_at', null).not('due_date', 'is', null).lte('due_date', tomorrow).limit(200),
+      admin.from('projects').select('id').eq('owner_id', empId).is('deleted_at', null).is('closed_at', null).limit(200),
+    ])
+    if (!mine.error && !owned.error) {
+      const ownIds = (owned.data ?? []).map(p => p.id as string)
+      const unassigned = ownIds.length
+        ? ((await admin.from('project_todos').select('id, project_id, title, due_date').in('project_id', ownIds).is('assignee_id', null)
+            .is('done_at', null).is('deleted_at', null).not('due_date', 'is', null).lte('due_date', tomorrow).limit(200)).data ?? [])
+        : []
+      const todos = [...(mine.data ?? []), ...unassigned] as { id: string; project_id: string; title: string; due_date: string }[]
+      const pids = Array.from(new Set(todos.map(t => t.project_id)))
+      if (pids.length) {
+        const { data: projs } = await admin.from('projects').select('id, name').in('id', pids).is('deleted_at', null).is('closed_at', null)
+        const nameOf = new Map((projs ?? []).map(p => [p.id as string, p.name as string]))
+        for (const t of todos) {
+          if (!nameOf.has(t.project_id)) continue
+          const over = t.due_date < today
+          const when = over ? `${t.due_date.slice(5)} 마감 지남` : t.due_date === today ? '오늘 마감' : '내일 마감'
+          items.push({ key: `proj:todo:${t.id}`, group: 'todo', tone: over ? 'red' : 'amber', title: `프로젝트 할 일 ${when} — ${t.title}`, detail: nameOf.get(t.project_id) ?? '', href: `/me/projects/${t.project_id}?tab=todos`, count: 1, at: `${t.due_date}T00:00:00+09:00` })
+        }
+      }
+    }
+  }
+
+  // 905: 확인한 결과 통지 숨김 (해야 할 것 · 기다리는 것은 그대로)
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].group === 'info' && isRead(items[i].key, items[i].at)) items.splice(i, 1)
   const order: Record<string, number> = { todo: 0, waiting: 1, info: 2 }
-  items.sort((a, b) => order[a.group] - order[b.group] || (b.at ?? '').localeCompare(a.at ?? ''))
+  items.sort((a, b) => order[a.group] - order[b.group] || (a.prio ?? 9) - (b.prio ?? 9) || (b.at ?? '').localeCompare(a.at ?? ''))
   for (const i of items) if (!i.bucket) i.bucket = 'other'   // 휴가 결재 · 내 휴가 결과 등
   const count = breakdown.personal + breakdown.shared + breakdown.mine + breakdown.order + breakdown.other
   return NextResponse.json({ at: nowIso, count, breakdown, items, badges } satisfies NotifData)

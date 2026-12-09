@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>부자재 체크 · 발주 칸 머리줄 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family: "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--s600); margin: 0 0 20px; }
+  h2 { font-size: 17px; margin: 32px 0 6px; }
+  .note { color: var(--s600); font-size: 13px; margin: 0 0 10px; line-height: 1.6; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius: 12px; padding: 16px; overflow-x:auto; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:600; }
+  .new { background:#dbeafe; color:#1d4ed8; }
+  table { border-collapse: collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--s300); padding: 6px 8px; white-space: nowrap; }
+  thead th { background: var(--s100); color: var(--s900); font-weight: 700; }
+  .band-item { background:#e2e8f0; } .band-sale { background:#dbeafe; } .band-buy { background:#ffedd5; } .band-res { background:#dcfce7; }
+  .num { text-align:right; font-variant-numeric: tabular-nums; }
+  .hl { outline: 3px solid #2563eb; outline-offset: -3px; background: #eff6ff; }
+  .sub { color: var(--s600); }
+  .muted { color: var(--s500); font-size:12px; }
+  .ck { width:16px; height:16px; vertical-align:middle; }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:6px; padding:2px 8px; font-size:12px; font-weight:600; }
+  .btn-p { background: var(--s900); color:#fff; border-color: var(--s900); padding:5px 12px; border-radius:8px; }
+  .sel { border:1px solid var(--s400); border-radius:5px; padding:2px 6px; font-size:12px; background:#fff; }
+  .grp { border:1px solid var(--s300); border-radius:10px; overflow:hidden; margin-top:12px; }
+  .grp-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 14px; background: var(--s50); border-bottom:1px solid var(--s200); }
+  .grp-h b { font-size:14px; }
+  .grp table th, .grp table td { border-left:0; border-right:0; }
+  .grp-f { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; border-top:1px solid var(--s200); font-size:12px; }
+  .badge-v { background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:999px; padding:1px 8px; font-size:12px; }
+  .badge-b { background:#eff6ff; color:#1d4ed8; border-radius:6px; padding:1px 7px; font-size:12px; font-weight:600; }
+  .email { margin-left:auto; border:1px solid var(--s400); border-radius:6px; padding:3px 8px; font-size:12px; width:240px; background:#fff; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:10px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+  .pill { display:inline-block; border:1px solid #bfdbfe; background:#eff6ff; color:#1e3a8a; border-radius:999px; padding:0 8px; font-size:12px; }
+  .indent { color: var(--s500); margin-right:4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>부자재 체크 · 발주 칸 머리줄 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 이번에 새로 생기거나 바뀌는 곳. 2026-12-07 결정(체크 칸 이름 '발주서 포함', 옵션 추가 목록은 그대로) 반영.</p>
+
+  <!-- A. 주문서 -->
+  <h2>A. 주문서 · 상담일지 품목 표 — '부자재' 체크 <span class="tag new">새로</span></h2>
+  <p class="note">품명 칸 앞에 '부자재' 체크를 둡니다. 체크하면 그 줄이 <b>바로 위 본 상품</b>의 └ 줄로 붙고, 아래에 어디에 붙었는지 보여 줍니다.
+    발주서 품목 표에는 그대로 들어가고 <b>배송명단에서만 빠집니다.</b> 상담일지 품목 표도 같은 모양입니다(상담 → 주문 전환 때 그대로 넘어감).
+    상담일지에서 체크하지 않은 줄도 주문서(새 주문 · 주문 수정)에서 체크할 수 있습니다 — 이미 발주서를 만든 주문이어도 품목 줄은 그대로 유지되고, 다음 발주서 내려받기 · 발송부터 배송명단에서 빠집니다.</p>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th class="band-item" colspan="4">품목</th>
+          <th class="band-buy">매입</th>
+          <th class="band-sale" colspan="3">판매</th>
+          <th class="band-buy" colspan="2">매입</th>
+          <th class="band-res"></th>
+        </tr>
+        <tr>
+          <th class="hl">부자재</th><th>품번 · 품명</th><th>배송종류</th><th>재고</th>
+          <th>매입처</th>
+          <th>판매가</th><th>갯수</th><th>합계금액</th>
+          <th>매입가</th><th>매입합계</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="hl" style="text-align:center"><input type="checkbox" class="ck" disabled title="맨 위 줄은 붙일 본 상품이 없습니다"></td>
+          <td>A-101 · 가상 선물세트 A</td><td>지점</td><td>없음</td><td>가상상사</td>
+          <td class="num">22,000</td><td class="num">10</td><td class="num">220,000</td>
+          <td class="num">15,000</td><td class="num">150,000</td><td class="muted">본 상품</td>
+        </tr>
+        <tr>
+          <td class="hl" style="text-align:center"><input type="checkbox" class="ck" checked></td>
+          <td><span class="indent">└</span>X-01 · 가상 쇼핑백 <div class="muted" style="margin-top:2px">→ <b>가상 선물세트 A</b>의 부자재 · 배송명단 제외</div></td>
+          <td>지점</td><td>없음</td><td>가상상사</td>
+          <td class="num">0</td><td class="num">10</td><td class="num">0</td>
+          <td class="num">300</td><td class="num">3,000</td><td class="muted">부자재</td>
+        </tr>
+        <tr>
+          <td class="hl" style="text-align:center"><input type="checkbox" class="ck" checked></td>
+          <td><span class="indent">└</span>(직접 입력) 가상 포장지 <div class="muted" style="margin-top:2px">→ <b>가상 선물세트 A</b>의 부자재 · 품목 관리에 없는 품목도 됨</div></td>
+          <td>지점</td><td>없음</td><td>가상상사</td>
+          <td class="num">0</td><td class="num">10</td><td class="num">0</td>
+          <td class="num">100</td><td class="num">1,000</td><td class="muted">부자재</td>
+        </tr>
+        <tr>
+          <td class="hl" style="text-align:center"><input type="checkbox" class="ck"></td>
+          <td>B-202 · 가상 핸드크림 세트</td><td>개별</td><td>없음</td><td>가상코스메틱</td>
+          <td class="num">18,000</td><td class="num">5</td><td class="num">90,000</td>
+          <td class="num">12,000</td><td class="num">60,000</td><td class="muted">본 상품</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      규칙 — ① 맨 위 줄 · 아래에 부자재가 딸린 본 상품 줄은 체크할 수 없음(붙일 곳이 없거나 겹침) ② 체크를 풀면 다시 본 상품 줄 ③ 본 상품 줄을 지우면 그 아래 부자재 줄도 함께 지워짐(지금 옵션 줄과 같음 — 정해 주실 것 ④)
+      ④ 품목 관리에서 '부가상품(옵션)'에 체크된 품목은 체크하지 않아도 부자재로 판정(지금과 같음 — 자주 쓰는 쇼핑백 · 포장지는 품목 관리 체크를 권장).
+    </div>
+  </div>
+
+  <!-- B. 발주 칸 -->
+  <h2>B. 주문 상세 › 발주 칸 — 미발주 줄 머리줄 <span class="tag new">새로</span></h2>
+  <p class="note">매입처 묶음마다 머리줄을 둡니다. 같은 주문에 요아럽(판매가 발주)과 다른 매입처 품목이 섞이면 <b>매입처별로 다른 묶음</b>이 되고(발주서도 매입처별 1장), 금액 칸 이름만 묶음마다 다릅니다.
+    같은 매입처라도 '발주서 없이 주문' · '온라인 구매' 줄은 '구매 요청' 묶음으로 따로 나옵니다(1단계 — 오늘 반영).</p>
+  <div class="card">
+    <div class="muted">미발주 품목 — 매입처별로 선택해 발주서를 만드세요</div>
+
+    <!-- 일반 매입처 -->
+    <div class="grp">
+      <div class="grp-h"><b>가상상사</b><span class="muted">monthly</span><input class="email" value="order@example.com"></div>
+      <table>
+        <thead><tr>
+          <th class="hl" style="text-align:center" title="체크한 줄만 이번 발주서에 들어갑니다. 저장되지 않으며, 발주하지 않을 줄은 '이 줄만 바꾸기 › 발주 없음'"><input type="checkbox" class="ck" checked> 발주서 포함</th>
+          <th class="hl">품번</th><th class="hl" style="text-align:left">품명</th><th class="hl">배송종류</th>
+          <th class="hl">매입가</th><th class="hl">수량</th><th class="hl">매입합계</th><th class="hl">재고</th><th class="hl">주문 방법</th>
+        </tr></thead>
+        <tbody>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>A-101</td><td>가상 선물세트 A</td><td>지점</td>
+            <td class="num">15,000</td><td class="num">10</td><td class="num">150,000원</td><td><span class="btn">선매입으로 발주</span></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>X-01</td><td><span class="indent">└</span>가상 쇼핑백 <span class="pill">부자재 · 배송명단 제외</span></td><td>지점</td>
+            <td class="num">300</td><td class="num">10</td><td class="num">3,000원</td><td></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>-</td><td><span class="indent">└</span>가상 포장지 <span class="pill">부자재 · 배송명단 제외</span></td><td>지점</td>
+            <td class="num">100</td><td class="num">10</td><td class="num">1,000원</td><td></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>F-01</td><td>가상 퀵비 <span class="badge-b" style="background:#f1f5f9;color:#475569">비용 품목 · 발주 선택</span></td><td>지점</td>
+            <td class="num">20,000</td><td class="num">1</td><td class="num">20,000원</td><td></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+        </tbody>
+      </table>
+      <div class="grp-f"><span>선택 4건 · 매입 합계 <b>174,000원</b></span><span class="btn btn-p">발주서 생성</span></div>
+    </div>
+
+    <!-- 같은 매입처 — 구매 요청 -->
+    <div class="grp">
+      <div class="grp-h"><b>가상상사</b><span class="badge-v">구매 요청 — 자사 메일 발송</span><input class="email" value="(자사 메일)"></div>
+      <table>
+        <thead><tr>
+          <th style="text-align:center"><input type="checkbox" class="ck" checked> 발주서 포함</th>
+          <th>품번</th><th style="text-align:left">품명</th><th>배송종류</th><th>매입가</th><th>수량</th><th>매입합계</th><th>재고</th><th>주문 방법</th>
+        </tr></thead>
+        <tbody>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>A-105</td><td>가상 선물세트 B</td><td>지점</td>
+            <td class="num">9,000</td><td class="num">4</td><td class="num">36,000원</td><td></td><td><span class="muted">발주서 없이 주문 · 이 줄만 지정</span> <span class="sel">지정 풀기</span></td></tr>
+        </tbody>
+      </table>
+      <div class="grp-f"><span>선택 1건 · 매입 합계 <b>36,000원</b></span><span class="btn btn-p">발주서 생성</span></div>
+    </div>
+
+    <!-- 요아럽 -->
+    <div class="grp">
+      <div class="grp-h"><b>요아럽(가상)</b><span class="badge-b">판매가 발주</span><input class="email" value="yoa@example.com"></div>
+      <table>
+        <thead><tr>
+          <th style="text-align:center"><input type="checkbox" class="ck" checked> 발주서 포함</th>
+          <th>품번</th><th style="text-align:left">품명</th><th>배송종류</th>
+          <th class="hl">발주 단가(판매가)</th><th>수량</th><th class="hl">발주 금액(판매가)</th><th>재고</th><th>주문 방법</th>
+        </tr></thead>
+        <tbody>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>Y-11</td><td>가상 디퓨저</td><td>개별</td>
+            <td class="num">25,000</td><td class="num">6</td><td class="num">150,000원</td><td><span class="btn">재고 사용 (2)</span></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+          <tr><td style="text-align:center"><input type="checkbox" class="ck" checked></td><td>Y-90</td><td>가상 택배비</td><td>개별</td>
+            <td class="num">4,000</td><td class="num">2</td><td class="num">8,000원</td><td></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+        </tbody>
+      </table>
+      <div class="grp-f"><span>선택 2건 · 판매가 합계(발주서 기재액) <b>158,000원</b></span><span class="btn btn-p">발주서 생성</span></div>
+    </div>
+    <div class="callout">요아럽 묶음만 금액 칸이 <b>발주 단가(판매가) · 발주 금액(판매가)</b>로 바뀝니다 — 발주서에 판매가로 찍히기 때문(지금 합계 줄 기준과 같음). 다른 매입처와 한 발주서에 섞이지 않습니다.</div>
+  </div>
+
+  <!-- C. 다른 두 묶음 -->
+  <h2>C. 발주 칸의 다른 두 묶음 — 같은 형식의 머리줄 <span class="tag new">새로</span></h2>
+  <p class="note">공통 칸(품번 · 품명 · 수량)은 같은 자리에 두고, 묶음마다 필요한 칸만 다릅니다.</p>
+  <div class="card">
+    <div class="grp" style="margin-top:0">
+      <div class="grp-h"><b>완료 처리된 구매 요청 품목</b><span class="muted">— 이전에 '완료' 체크로 끝낸 줄입니다</span></div>
+      <table>
+        <thead><tr class="hl"><th>품번</th><th style="text-align:left">품명</th><th>매입처</th><th>수량</th><th>주문 방법</th><th>근거</th><th>완료</th><th>바꾸기</th></tr></thead>
+        <tbody><tr><td>C-31</td><td>가상 소모품</td><td>온라인</td><td class="num">3</td><td>온라인 구매</td><td>매입처 '온라인'</td><td><span class="badge-b" style="background:#dcfce7;color:#15803d">구매 완료</span> 홍길동 · 12-05 <span class="sel">되돌리기</span></td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr></tbody>
+      </table>
+    </div>
+    <div class="grp">
+      <div class="grp-h"><b>발주 · 구매가 없는 줄</b><span class="muted">— 발주 상태 판정에서 빠집니다</span></div>
+      <table>
+        <thead><tr class="hl"><th>품번</th><th style="text-align:left">품명</th><th>매입처</th><th>수량</th><th>근거 · 사유</th><th>바꾸기</th></tr></thead>
+        <tbody>
+          <tr><td>-</td><td>VIP</td><td>-</td><td class="num">1</td><td>VIP 서비스</td><td></td></tr>
+          <tr><td>A-101</td><td>가상 선물세트 A</td><td>가상상사</td><td class="num">2</td><td>재고 출고</td><td class="muted">(바꿀 수 없음)</td></tr>
+          <tr><td>D-07</td><td>가상 사무용품</td><td>다올커머스</td><td class="num">1</td><td>사무실 재고(다올커머스)</td><td><span class="sel">이 줄만 바꾸기 ▾</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="callout warn" style="margin-top:20px">
+    정해 주실 것 — ① A의 체크 칸 위치(품명 앞 첫 칸) ② B의 칸 순서(매입가를 수량 앞에) ③ C의 '근거' 칸을 그대로 보일지(주문 방법을 정한 이유 — 예: 매입처 '온라인', 품목 설정) ④ 본 상품 줄을 지울 때 부자재 줄도 함께 지울지(지금), 남겨서 본 상품 줄로 돌릴지
+  </div>
+</div>
+</body>
+</html>

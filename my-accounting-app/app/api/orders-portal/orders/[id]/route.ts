@@ -1,4 +1,7 @@
+import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
+import { loadOrderProjects, setOrderProject } from '@/lib/projects-server'
+import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -8,6 +11,7 @@ import {
   validateOrderInput, applyOrderEdit, resolveDisplayNames, loadOrderSnapshot,
   cancelOrder, canCancelReissue, kstToday, kstDateOf, lineTotal,
 } from '@/lib/orders-portal'
+import { stockCancelBlock, stockPrecheck, syncOrderStock } from '@/lib/stock'
 import { recordWorkLog, orderContent } from '@/lib/work-log'
 import { loadReceivableMap, collectStatusFrom } from '@/lib/orders-portal-list'
 import { can } from '@/lib/permissions'
@@ -16,6 +20,8 @@ import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
 import { loadOrderReplyDetail } from '@/lib/order-reply'
 import { loadRecordsOfOrder } from '@/lib/payment-records'
 import { loadPayStateMap } from '@/lib/pay-state-server'
+import { listContacts } from '@/lib/payment-guide'
+import { cardBrief, cardLine } from '@/lib/customer-cards'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +53,9 @@ async function loadPayments(admin: SupabaseClient, orderId: string) {
   const { data: recLinks } = await admin.from('erp_payment_matches').select('id, record_id').eq('order_id', orderId).not('record_id', 'is', null)
   const recOf = new Map((recLinks ?? []).map(r => [r.id as string, r.record_id as string]))
   for (const m of matches) m.record_id = recOf.get(m.id as string) ?? null
+  // 계산서 입금에서 넘어온 수금(1302) 표시 — 칸이 없으면 조회가 실패하고 표시만 생략
+  const { data: fromInv } = await admin.from('erp_payment_matches').select('id').eq('order_id', orderId).not('from_invoice_id', 'is', null)
+  const fromInvoice = new Set((fromInv ?? []).map(r => r.id as string))
 
   // 출처 요약 — "카드매출 1,000,000원 중 300,000원 분배" 표시용
   const ids = (t: string) => matches.filter(m => m.source_type === t).map(m => m.source_id as string)
@@ -119,6 +128,7 @@ async function loadPayments(admin: SupabaseClient, orderId: string) {
     matches: matches.map(m => ({
       id: m.id, source_type: m.source_type, amount: m.amount, paid_date: m.paid_date,
       matched_by: m.matched_by, memo: m.memo, record_id: m.record_id ?? null,
+      from_invoice: fromInvoice.has(m.id as string),
       source: srcInfo.get(m.source_id as string) ?? null,
     })),
     invoices: links.map(l => ({
@@ -128,6 +138,20 @@ async function loadPayments(admin: SupabaseClient, orderId: string) {
       paid_last_date: invPaid.get(l.tax_invoice_id as string)?.last ?? null,
     })),
   }
+}
+
+// 계산서 연결 버튼용 — 연결 창(lib/order-invoice-match.ts)은 주문을 "별칭의 거래처"로 찾으므로 같은 기준으로 매출처를 정한다
+async function invoiceLinkInfo(admin: SupabaseClient, order: OrderRow, allowed: boolean) {
+  const none = { can_link: false, vendor_id: null as string | null, vendor_name: null as string | null, reason: null as string | null }
+  if (!allowed || order.source !== 'direct' || order.canceled_at) return none
+  let vendorId: string | null = null
+  if (order.customer_alias_id) {
+    const { data } = await admin.from('erp_vendor_aliases').select('vendor_id').eq('id', order.customer_alias_id as string).maybeSingle()
+    vendorId = (data?.vendor_id as string | null) ?? null
+  }
+  if (!vendorId) return { ...none, reason: '이 주문의 매출처가 거래처에 연결되지 않아 계산서를 연결할 수 없습니다. 매출처 연결 키워드에서 먼저 연결하세요.' }
+  const { data: v } = await admin.from('vendors').select('name').eq('id', vendorId).maybeSingle()
+  return { can_link: true, vendor_id: vendorId, vendor_name: (v?.name as string | null) ?? '', reason: null }
 }
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
@@ -184,9 +208,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const edit = editability(snap.order, me)
   const prepayVendor = await vendorOfOrder(admin, snap.order)
-  const [payments, payRecords, recvMap, prepayBal, reply] = await Promise.all([
+  const [payments, payRecords, payContacts, recvMap, prepayBal, reply] = await Promise.all([
     loadPayments(admin, params.id),
     loadRecordsOfOrder(admin, params.id),
+    listContacts(admin, params.id),
     loadReceivableMap(admin, [params.id]),
     prepayBalanceOf(admin, prepayVendor, (snap.order.customer_alias_id as string | null) ?? null),
     loadOrderReplyDetail(admin, params.id),
@@ -194,11 +219,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   // 표준 미수(매칭 반영) — erp_orders.outstanding_amount는 매칭 전 원본값이라 표시에 쓰지 않는다
   const recv = recvMap?.get(params.id)
   const receivable = snap.order.canceled_at
-    ? { net_sales: 0, collected: 0, outstanding: 0, collect_status: String(snap.order.collect_status ?? '') }
+    ? { net_sales: 0, billable: 0, prepay: 0, collected: 0, outstanding: 0, collect_status: String(snap.order.collect_status ?? '') }
     : recv
       ? {
           net_sales: recv.net_sales,
-          collected: Math.max(0, recv.net_sales - recv.outstanding),
+          billable: recv.billable, prepay: recv.prepay,   // 받을 돈 = 순매출 + 선결제 (1308)
+          collected: Math.max(0, recv.billable - recv.outstanding),
           outstanding: recv.outstanding,
           collect_status: collectStatusFrom(snap.order.collect_status as string | null, recv),
         }
@@ -211,19 +237,36 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const { data: ce } = await admin.from('employees').select('name').eq('id', snap.order.canceled_by as string).maybeSingle()
     canceledByName = (ce?.name as string | undefined) ?? null
   }
+  // 주문진행 / 주문요청 / 다올담당 (2026-12-02 — 주문내역과 같은 기준, lib/order-people.ts). 다올담당은 주문의 상담자 이름(품목 channel과 같음)
+  const requester = (await loadOrderRequesters(admin, [{ id: params.id, consultation_id: (snap.order.consultation_id as string | null) ?? null, staff_name: (snap.order.staff_name as string | null) ?? null }])).get(params.id) ?? null
+  let counselorName = ((snap.items as Record<string, unknown>[]).find(it => it.channel)?.channel as string | undefined) ?? null
+  if (!counselorName && snap.order.counselor_employee_id) {   // 목록과 같이 저장된 이름(주문 당시) 먼저, 없을 때만 직원 마스터
+    const { data: ce } = await admin.from('employees').select('name').eq('id', snap.order.counselor_employee_id as string).maybeSingle()
+    counselorName = (ce?.name as string | undefined) ?? null
+  }
   return NextResponse.json({
     order: snap.order,
     canceled_by_name: canceledByName,
+    people: { requester_name: requester, counselor_name: counselorName },
+    // 결제 카드(122) — 번호는 이 계정의 보기 단계에 맞는 것만(비공개 계정은 이름만)
+    card_line: await (async () => { const c = await cardBrief(admin, (snap.order.card_id as string | null) ?? null, me.cardView); return c ? cardLine(c) : null })(),
     items,
     payments,
     receivable,
     pay_state: payState,
+    // 계산서 연결 (2026-11-17 주문시스템 트랙 요청): 수금 · 정산 작업 수정 권한자만. 연결 창은 매출처 기준이라 그 매출처를 함께 내려 준다
+    invoice_link: await invoiceLinkInfo(admin, snap.order, can(me, 'collections', 'edit')),
+    can_unmatch: can(me, 'collections', 'edit'),   // 통장 · 카드 수금 매칭 해제 버튼(2026-12-03) — 수금 · 정산 수정 권한
+    // 결제 안내 연락 기록 (1301) — 입력은 결제 확인 › 결제 안내 대상, 여기는 표시만
+    pay_contacts: payContacts.contacts,
     consult_request: consultRequest,
     // 완료 회신 (515): 대상 · 상태 · 받는 사람 · 이력 · 발주 요약. 회신은 주문 수정 권한자 누구나 (사용자 결정)
     reply: { ...reply, can_reply: reply.target && can(me, 'orders', 'edit') },
     // 결제 기록 (1300): 1차 수기 입력분. 확인 대기 금액은 미수에서 빼지 않고 따로 보여 준다
     pay_records: {
       available: payRecords.available,
+      kinds: payRecords.kinds,   // 1304 적용 여부 — 방식 · 과세 구분 칸을 보여 줄지
+      cancelable: !!payRecords.cancelable,   // 1305 적용 여부 — 취소 · 사유를 보여 줄지
       records: payRecords.records,
       can_record: payRecords.available && can(me, 'orders', 'edit') && snap.order.source === 'direct' && !snap.order.canceled_at,
     },
@@ -232,6 +275,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       balance: prepayBal.balance, deposit: prepayBal.deposit, deduction: prepayBal.deduction,
       can_use: can(me, 'orders', 'edit') && snap.order.source === 'direct' && !snap.order.canceled_at,
     },
+    // 프로젝트 (1600 2단계): 연결된 프로젝트 · 바꿀 수 있는지(주문 수정 권한, 취소 주문은 해제만)
+    project: (await loadOrderProjects(admin, [params.id])).get(params.id) ?? null,
+    can_set_project: can(me, 'orders', 'edit'),
     change_requests: requests ?? [],
     edit_logs: logs ?? [],
     can_edit: edit.canEdit,
@@ -266,7 +312,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }, { status: 403 })
   }
 
-  const parsed = validateOrderInput(await req.json().catch(() => null))
+  const body: unknown = await req.json().catch(() => null)
+  const parsed = validateOrderInput(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
   // 개인 고객(115): 업체 '개인' 입력 창구 → 고객 전용 매출처
@@ -281,11 +328,16 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const prepayBlock = await prepayReductionBlock(admin, params.id, newPrepay, parsed.input.vendor_id)
   if (prepayBlock) return NextResponse.json({ error: prepayBlock }, { status: 409 })
 
+  // 선매입 재고 (1400): 이 주문의 입고 · 출고는 새 입력으로 바뀐다고 보고 검사
+  const stockBlock = await stockPrecheck(admin, parsed.input.items, [params.id])
+  if (stockBlock) return NextResponse.json({ error: stockBlock }, { status: 409 })
+
   const result = await applyOrderEdit(admin, params.id, parsed.input, {
     managerName: names.managerName,
     counselorName: names.counselorName,
   }, { employeeId: me.employeeId, employeeName: me.employeeName })
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
+  const stockWarn = await syncOrderStock(admin, params.id, result.released)
   // 고객 다올 담당이 비어 있으면 상담자로 자동 저장 (112 — 빈 경우만)
   await fillCustomerStaffIfEmpty(admin, parsed.input.vendor_id, parsed.input.contact_id, parsed.input.counselor_employee_id)
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만)
@@ -303,14 +355,21 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     refId: params.id,
   })
   // 선결제 사용분이 수정 후 주문 금액(순매출)보다 크면 경고 — 사용분은 그대로 유지
-  let warning = result.warning
+  let warning = [result.warning, stockWarn].filter(Boolean).join(' / ') || null
   const used = await prepayUsedOf(admin, params.id)
   if (used > 0) {
-    const net = (await loadReceivableMap(admin, [params.id]))?.get(params.id)?.net_sales ?? 0
+    const rv = (await loadReceivableMap(admin, [params.id]))?.get(params.id)
+    const net = rv?.billable ?? rv?.net_sales ?? 0
     if (used > net) {
       warning = [warning, `선결제 사용(${used.toLocaleString('ko-KR')}원)이 주문 금액(${net.toLocaleString('ko-KR')}원)보다 큽니다 — 결제 내역에서 해제 후 다시 사용하세요.`]
         .filter(Boolean).join(' / ')
     }
+  }
+  // 프로젝트 칸 (1600 2단계) — 본문에 project_id 키가 있을 때만(null = 해제)
+  if (body && typeof body === 'object' && 'project_id' in body) {
+    const raw = (body as Record<string, unknown>).project_id
+    const pr = await setOrderProject(admin, params.id, typeof raw === 'string' && raw ? raw : null, { employeeId: me.employeeId, employeeName: me.employeeName })
+    if ('error' in pr) warning = [warning, `프로젝트 연결 실패: ${pr.error}`].filter(Boolean).join(' / ')
   }
   return NextResponse.json({ ok: true, warning })
 }
@@ -354,6 +413,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     }, { status: 409 })
   }
 
+  // 선매입 입고분이 이미 다른 주문에서 출고됐으면 취소 차단 (1400)
+  const stockBlock = await stockCancelBlock(admin, params.id)
+  if (stockBlock) return NextResponse.json({ error: stockBlock }, { status: 409 })
+
   // 받은 선결제가 이미 다른 주문에서 쓰였으면 취소 차단 (잔액 마이너스 방지)
   const prepayBlock = await prepayReductionBlock(admin, params.id, 0)
   if (prepayBlock) return NextResponse.json({ error: prepayBlock }, { status: 409 })
@@ -378,5 +441,18 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     refType: 'order',
     refId: params.id,
   })
-  return NextResponse.json({ ok: true })
+  // 상담에서 전환한 주문이고 그 상담의 유효 주문이 더 없으면 상담을 진행중으로 되돌린다 (2026-12-02)
+  let consultReopened = false
+  if (snap.order.consultation_id) {
+    consultReopened = await reopenConsultAfterOrderCancel(admin, snap.order.consultation_id as string,
+      (snap.order.order_no as string) ?? '', reason, { employeeId: me.employeeId, employeeName: me.employeeName }).catch(() => false)
+    if (consultReopened) {
+      await recordWorkLog(admin, {
+        employeeId: me.employeeId, action: '상담수정',
+        content: `${[snap.order.bank_name, snap.order.branch_name].filter(Boolean).join(' ')} 주문 취소로 상담 재개 (${snap.order.order_no ?? ''} · ${reason})`,
+        refType: 'consultation', refId: snap.order.consultation_id as string,
+      })
+    }
+  }
+  return NextResponse.json({ ok: true, consult_reopened: consultReopened })
 }

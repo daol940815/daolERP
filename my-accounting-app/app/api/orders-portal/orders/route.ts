@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
 import { prepayReductionBlock } from '@/lib/prepay'
@@ -7,6 +8,7 @@ import { notifyOrderEntered } from '@/lib/order-reply'
 import { isManagerLike } from '@/lib/permissions'
 import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
 import { getCurrentUser } from '@/lib/user-role'
+import { existingCardId } from '@/lib/customer-cards'
 import {
   validateOrderInput, buildOrderRows, insertOrderItems, ensureAlias, nextOrderNo,
   resolveDisplayNames, resolveVendorNames, loadOrderSnapshot, cancelOrder,
@@ -15,6 +17,7 @@ import {
 import { recordWorkLog, orderContent } from '@/lib/work-log'
 import { attachRosterToOrder } from '@/lib/delivery-roster-server'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
+import { stockPrecheck, syncOrderStock } from '@/lib/stock'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,6 +65,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 선매입 재고 (1400): 재고 출고가 남은 재고보다 많거나, 재발행으로 이미 출고된 입고분이 줄면 저장 전에 차단
+  const stockBlock = await stockPrecheck(admin, input.items, reissueOf ? [reissueOf] : [])
+  if (stockBlock) return NextResponse.json({ error: stockBlock }, { status: 409 })
+
   // 상담일지 전환: consultation_id가 오면 소유 확인 후 주문에 연결
   const consultationId = (((rawBody ?? {}) as Record<string, unknown>).consultation_id as string | undefined)
     ?? (reissueSnap?.order.consultation_id as string | undefined)   // 재등록 시 상담 연결 승계
@@ -95,10 +102,14 @@ export async function POST(req: NextRequest) {
   if (names.error) return NextResponse.json({ error: names.error }, { status: 400 })
 
   const aliasId = await ensureAlias(admin, 'customer', vendorNames.aliasName, input.vendor_id)
+  if (input.card_id) input.card_id = await existingCardId(admin, input.card_id)   // 결제 카드(122) — 실제 카드만 연결
   const { orderFields, shipFields, itemRows, total } = buildOrderRows(input, {
     managerName: names.managerName,
     counselorName: names.counselorName,
   })
+  // 품목 줄 번호 (712) — 화면이 보내지 않은 줄은 여기서 만든다(상담 명단 연결 · 발주서 배송명단이 이 번호를 쓴다)
+  for (const r of itemRows) if (!r.line_key) r.line_key = crypto.randomUUID()
+  const insertFields: Record<string, unknown> = { ...orderFields }
 
   // 주문번호 발번 — 동시 입력 충돌 시 재시도
   let orderId: string | null = null
@@ -106,7 +117,7 @@ export async function POST(req: NextRequest) {
   for (let attempt = 0; attempt < 5 && !orderId; attempt++) {
     orderNo = await nextOrderNo(admin, input.order_date)
     const { data, error } = await admin.from('erp_orders').insert({
-      ...orderFields,
+      ...insertFields,
       ...(hasShip(shipFields) ? shipFields : {}),   // 513 미적용 DB에서도 배송지 없이 저장되도록
       order_no: orderNo,
       source: 'direct',
@@ -120,6 +131,8 @@ export async function POST(req: NextRequest) {
       ...(consultationId ? { consultation_id: consultationId } : {}),
     }).select('id').single()
     if (!error) { orderId = data.id as string; break }
+    // 712 미적용 — 보내는분 명의 칸 없이 다시 (상담 값은 발주서가 상담에서 읽는다)
+    if (/sender_name/.test(error.message) && 'sender_name' in insertFields) { delete insertFields.sender_name; attempt--; continue }
     if (/ship_/.test(error.message)) {
       return NextResponse.json({ error: '513 마이그레이션(배송지)이 아직 적용되지 않았습니다. SQL 편집기에서 실행하거나, 배송지를 비우고 저장해주세요.' }, { status: 500 })
     }
@@ -159,6 +172,10 @@ export async function POST(req: NextRequest) {
     }])
   }
 
+  // 선매입 재고 (1400): 재발행이면 원본 입고분 · 출고 원가를 새 주문으로 옮기고(원본 취소 뒤), 새 출고 행을 선입선출 배정
+  const stockWarn = await syncOrderStock(admin, orderId,
+    reissueSnap ? (reissueSnap.items as Record<string, unknown>[]).filter(it => !it.is_canceled).map(it => it.id as string) : [])
+
   // 고객 다올 담당이 비어 있으면 이 주문의 상담자로 자동 저장 (112, 2026-11-05 — 빈 경우만)
   await fillCustomerStaffIfEmpty(admin, input.vendor_id, input.contact_id, input.counselor_employee_id)
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만): 핸드폰 = phone, 유선 = contact
@@ -173,7 +190,7 @@ export async function POST(req: NextRequest) {
     await admin.from('erp_consultations').update({ status: '주문전환' }).eq('id', consultationId)
     // 개별 배송 명단(707) — 상담 명단 행 중 이 주문에 들어간 품목의 행을 주문에 연결 (분할 전환 대응)
     rosterAttached = (await attachRosterToOrder(admin, consultationId, orderId,
-      itemRows.map(r => ({ product_id: (r as Record<string, unknown>).product_id as string | null, item_name: (r as Record<string, unknown>).item_name as string | null })))
+      itemRows.map(r => ({ line_key: r.line_key, product_id: r.product_id, item_name: r.item_name, parent_line_no: r.parent_line_no })))
       .catch(() => ({ attached: 0 }))).attached
   }
   // "주문 입력됨" PC 알림 (2026-11-06 A안): 요청자 + 상담자 − 입력자 — 회신 받는 사람과 같은 기준. 신규 저장만(재등록 제외).
@@ -200,5 +217,13 @@ export async function POST(req: NextRequest) {
     refId: orderId,
   })
 
-  return NextResponse.json({ id: orderId, order_no: orderNo, total_amount: total, warning: prepayWarn, roster_attached: rosterAttached, phone_filled: phoneFilled })
+  // 프로젝트 칸 (1600 2단계) — 고른 경우만. 실패해도 주문은 저장된 상태라 경고로 알린다
+  let projectWarn: string | null = null
+  const projectId = ((rawBody ?? {}) as Record<string, unknown>).project_id
+  if (typeof projectId === 'string' && projectId) {
+    const pr = await setOrderProject(admin, orderId, projectId, { employeeId: me.employeeId, employeeName: me.employeeName })
+    if ('error' in pr) projectWarn = `프로젝트 연결 실패: ${pr.error} — 주문 상세의 프로젝트 칸에서 다시 지정해 주세요.`
+  }
+
+  return NextResponse.json({ id: orderId, order_no: orderNo, total_amount: total, warning: [prepayWarn, stockWarn, projectWarn].filter(Boolean).join(' / ') || null, roster_attached: rosterAttached, phone_filled: phoneFilled })
 }

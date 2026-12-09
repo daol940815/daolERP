@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 스케줄 일정 등록 · 상세 · 알림 (1500)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #713f12; margin-bottom: 16px; line-height: 1.7; }
+  .note b { color: #422006; }
+  h2 { font-size: 17px; font-weight: 700; margin: 30px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #475569; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 190px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #cbd5e1; font-size: 13px; }
+  .side .g { padding: 4px 8px; font-size: 12px; color: #94a3b8; margin-top: 10px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side .new { font-size: 12px; background: #dcfce7; color: #15803d; border-radius: 999px; padding: 0 6px; margin-left: 4px; font-weight: 700; }
+  .main { padding: 18px 20px; }
+  .ph { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  h1 { font-size: 22px; font-weight: 700; }
+  .desc { font-size: 13px; color: #334155; margin-top: 2px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin: 12px 0 12px; }
+  .tabs span { padding: 7px 14px; font-size: 13px; font-weight: 600; color: #475569; border-bottom: 2px solid transparent; }
+  .tabs span.on { color: #0f172a; border-color: #0f172a; }
+  .tabs .new { font-size: 12px; color: #15803d; margin-left: 4px; }
+  .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .btn { display: inline-flex; align-items: center; border: 1px solid #94a3b8; border-radius: 7px; padding: 0 11px; height: 30px; font-size: 13px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.sm { height: 26px; font-size: 12px; padding: 0 9px; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.d { color: #b91c1c; border-color: #f87171; }
+  .btn.l { border: 0; color: #1d4ed8; text-decoration: underline; padding: 0 4px; }
+  .chip { border: 1px solid #94a3b8; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #334155; display: inline-flex; align-items: center; gap: 5px; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .seg { display: inline-flex; border: 1px solid #94a3b8; border-radius: 7px; overflow: hidden; }
+  .seg span { padding: 5px 11px; font-size: 12px; font-weight: 600; }
+  .seg span.on { background: #0f172a; color: #fff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 290px; gap: 14px; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .cal .h { font-size: 12px; color: #475569; text-align: center; padding: 4px 0; font-weight: 600; }
+  .cal .h.sun { color: #dc2626; } .cal .h.sat { color: #2563eb; }
+  .cal .d { min-height: 96px; border: 1px solid #cbd5e1; border-radius: 7px; padding: 3px 4px; font-size: 12px; background: #fff; }
+  .cal .d.out { background: #f8fafc; border-color: #e2e8f0; }
+  .cal .d.today { outline: 2px solid #0f172a; }
+  .cal .d.sel { outline: 2px solid #2563eb; }
+  .cal .d .n { color: #334155; font-weight: 600; }
+  .cal .d.sun .n { color: #dc2626; } .cal .d.sat .n { color: #2563eb; }
+  .ev { display: block; border-radius: 4px; padding: 1px 4px; margin-top: 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev.leave { background: #fee2e2; color: #b91c1c; }
+  .ev.payroll { background: #fef9c3; color: #854d0e; }
+  .ev.tax { background: #e0f2fe; color: #0369a1; }
+  .ev.meet { background: #ffedd5; color: #c2410c; }
+  .ev.visit { background: #ccfbf1; color: #0f766e; }
+  .ev.edu { background: #e0e7ff; color: #4338ca; }
+  .ev.comp { background: #d1fae5; color: #047857; }
+  .ev.cancel { background: #f1f5f9; color: #64748b; text-decoration: line-through; }
+  .ev .t { font-weight: 700; margin-right: 2px; }
+  .more { font-size: 12px; color: #64748b; }
+  .side-p h3 { font-size: 14px; font-weight: 700; }
+  .item { border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; margin-top: 6px; font-size: 13px; }
+  .item.click { border-color: #2563eb; background: #eff6ff; }
+  .item .s { font-size: 12px; color: #475569; margin-top: 2px; }
+  .modal-bg { background: rgba(15,23,42,.35); border-radius: 12px; padding: 26px; display: flex; gap: 20px; justify-content: center; flex-wrap: wrap; align-items: flex-start; }
+  .modal { background: #fff; border-radius: 12px; width: 560px; max-width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+  .modal .mh { padding: 14px 18px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+  .modal .mh b { font-size: 16px; }
+  .modal .mb { padding: 14px 18px; }
+  .modal .mf { padding: 12px 18px; border-top: 1px solid #e2e8f0; display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+  .f { margin-bottom: 11px; }
+  .f label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+  .f label .r { color: #dc2626; }
+  .f label .h { font-weight: 500; color: #475569; margin-left: 4px; }
+  .in { border: 1px solid #94a3b8; border-radius: 7px; height: 34px; padding: 0 9px; font-size: 13px; display: flex; align-items: center; background: #fff; color: #0f172a; }
+  .in.pick { background: #eff6ff; }
+  .in.ph { color: #64748b; }
+  .in.area { height: 56px; align-items: flex-start; padding-top: 7px; }
+  .row { display: grid; gap: 8px; }
+  .r2 { grid-template-columns: 1fr 1fr; } .r3 { grid-template-columns: 1fr 1fr 1fr; } .r4 { grid-template-columns: 1.3fr 1fr 1.3fr 1fr; }
+  .ppl { display: flex; flex-wrap: wrap; gap: 5px; border: 1px solid #94a3b8; border-radius: 7px; padding: 5px; background: #eff6ff; min-height: 34px; }
+  .ppl span { background: #fff; border: 1px solid #94a3b8; border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  .ppl span.warn { border-color: #f59e0b; background: #fffbeb; }
+  .ppl .add { border-style: dashed; color: #475569; }
+  .radio { display: flex; gap: 14px; font-size: 13px; }
+  .radio i { display: inline-block; width: 13px; height: 13px; border: 1px solid #64748b; border-radius: 50%; vertical-align: -2px; margin-right: 4px; }
+  .radio i.on { background: #0f172a; box-shadow: inset 0 0 0 2px #fff; }
+  .chk i { display: inline-block; width: 13px; height: 13px; border: 1px solid #64748b; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  .chk i.on { background: #0f172a; }
+  .chk { font-size: 13px; }
+  .warnbox { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 8px 10px; font-size: 13px; color: #78350f; line-height: 1.6; }
+  .warnbox b { color: #451a03; }
+  .infobox { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #334155; line-height: 1.7; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { background: #e2e8f0; color: #0f172a; font-weight: 700; font-size: 12px; text-align: left; padding: 7px 9px; white-space: nowrap; }
+  td { padding: 7px 9px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  tr.cxl td { color: #64748b; }
+  tr.cxl td.tt { text-decoration: line-through; }
+  .bd { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .bd.g { background: #e2e8f0; color: #334155; } .bd.gr { background: #dcfce7; color: #15803d; } .bd.b { background: #dbeafe; color: #1d4ed8; } .bd.r { background: #fee2e2; color: #b91c1c; } .bd.a { background: #fef3c7; color: #92400e; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; background: #fff; }
+  .kpi.on { border-color: #0f172a; box-shadow: inset 0 0 0 1px #0f172a; }
+  .kpi .l { font-size: 12px; font-weight: 700; color: #334155; } .kpi .v { font-size: 20px; font-weight: 800; }
+  .dl { display: grid; grid-template-columns: 82px 1fr; gap: 6px 10px; font-size: 13px; }
+  .dl dt { color: #475569; font-weight: 600; }
+  .nt { width: 100%; font-size: 12px; }
+  .nt td { padding: 4px 6px; }
+  .push { width: 330px; background: #1e293b; color: #f8fafc; border-radius: 10px; padding: 11px 13px; font-size: 13px; margin-bottom: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .push .a { font-size: 12px; color: #94a3b8; } .push b { display: block; margin: 2px 0; }
+  .spec { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; font-size: 13px; line-height: 1.75; }
+  .spec h4 { font-size: 14px; margin: 10px 0 4px; } .spec h4:first-child { margin-top: 0; }
+  .spec code { background: #f1f5f9; padding: 0 4px; border-radius: 3px; font-size: 12px; }
+  .spec ul { padding-left: 18px; }
+  .q { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #1e3a8a; line-height: 1.7; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 — 스케줄 일정 등록 (스케줄러 트랙 1500)</b> · 2026-11-30<br>
+  사용자 결정: 직접 등록 일정 · 일자 · 시간 · 관련 인원 · 클릭 시 상세 / 알림 전일 09:00 · 전일 13:00 · 당일 09:00 · 시작 1시간 전 /
+  예약 작업 시간대 08:00~18:00 / 추가 기능 <b>A~G</b> 진행 (C = 일정마다 알림 따로 — 일정 3개면 알림 3개) /
+  등록 = 전 직원, 수정 · 취소 = 등록자 + 인사 · 총무 수정 권한, 공개 = 전체 · 관련 인원만 /
+  관리 탭의 기존 "1회" 일정은 새 일정 표로 옮김(드라이런 후 승인).<br>
+  확인할 곳: ① 캘린더 ② 등록 창 ③ 상세 창 ④ 일정 목록 탭 ⑤ 일반 직원 "내 일정" ⑥ 알림 · 알림 설정 ⑦ 동작 규칙. 파란 상자가 확인이 필요한 질문입니다.
+</div>
+
+<!-- ① 캘린더 -->
+<h2>① 캘린더 — 직접 등록 일정이 시간과 함께 뜬다 <small>인사 · 총무 / 경영 현황 화면 (/hr/schedule)</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="g">인사 · 총무</div>
+    <a>근태 현황</a><a>휴가 목록</a><a>연차 관리</a><a class="on">스케줄</a><a>직원 · 계정 · 권한</a>
+  </div>
+  <div class="main">
+    <div class="ph">
+      <div><h1>스케줄</h1><p class="desc">휴가 · 공휴일 · 생일 · 대출 등은 ERP 데이터에서 따라오고, 회의 · 외근 · 행사는 직접 등록합니다.</p></div>
+      <span class="btn p">+ 일정 등록</span>
+    </div>
+    <div class="tabs"><span class="on">캘린더</span><span>일정 목록<em class="new">새로</em></span><span>관리 (반복 규칙)</span></div>
+    <div class="bar">
+      <span class="btn sm">이전</span><span class="in" style="height:26px;font-size:12px">2026년 12월</span><span class="btn sm">다음</span><span class="btn sm">이번 달</span>
+      <span class="seg" style="margin-left:6px"><span class="on">월 캘린더</span><span>기간 타임라인</span></span>
+    </div>
+    <div class="bar">
+      <span class="chip on"><i class="dot" style="background:#ef4444"></i>휴가 3</span>
+      <span class="chip on"><i class="dot" style="background:#f97316"></i>회의 4</span>
+      <span class="chip on"><i class="dot" style="background:#14b8a6"></i>외근 · 방문 2</span>
+      <span class="chip on"><i class="dot" style="background:#6366f1"></i>교육 1</span>
+      <span class="chip on"><i class="dot" style="background:#10b981"></i>회사 행사 1</span>
+      <span class="chip on"><i class="dot" style="background:#eab308"></i>급여 · 지급 1</span>
+      <span class="chip"><i class="dot" style="background:#94a3b8"></i>취소된 일정 1</span>
+      <span class="chip"><i class="dot" style="background:#1d4ed8"></i>내 일정만</span>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="cal">
+          <div class="h sun">일</div><div class="h">월</div><div class="h">화</div><div class="h">수</div><div class="h">목</div><div class="h">금</div><div class="h sat">토</div>
+          <div class="d out sun"><span class="n">29</span></div>
+          <div class="d out"><span class="n">30</span></div>
+          <div class="d today"><span class="n">1</span><span class="ev meet"><span class="t">10:00</span>주간 영업 회의</span></div>
+          <div class="d"><span class="n">2</span><span class="ev leave">김주연 · 연차</span></div>
+          <div class="d sel"><span class="n">3</span><span class="ev visit"><span class="t">14:00</span>OO은행 본점 방문</span><span class="ev meet"><span class="t">16:00</span>샘플 검수</span></div>
+          <div class="d"><span class="n">4</span><span class="ev edu"><span class="t">10:00</span>개인정보 교육</span></div>
+          <div class="d sat"><span class="n">5</span></div>
+          <div class="d sun"><span class="n">6</span></div>
+          <div class="d"><span class="n">7</span><span class="ev meet"><span class="t">10:00</span>주간 영업 회의</span></div>
+          <div class="d"><span class="n">8</span><span class="ev visit">물류창고 실사 (종일)</span><span class="ev leave">홍창의 · 오전 반차</span></div>
+          <div class="d"><span class="n">9</span><span class="ev cancel"><span class="t">15:00</span>카탈로그 촬영</span></div>
+          <div class="d"><span class="n">10</span><span class="ev tax">원천세 · 4대보험</span></div>
+          <div class="d"><span class="n">11</span><span class="ev comp">송년회 (종일)</span><span class="ev meet"><span class="t">09:30</span>월간 결산</span><span class="ev meet"><span class="t">13:00</span>신규 업체 미팅</span><span class="more">+1건</span></div>
+          <div class="d sat"><span class="n">12</span></div>
+        </div>
+        <p style="font-size:12px;color:#475569;margin-top:8px">
+          시간이 있는 일정은 앞에 시작 시각을 굵게, 종일 일정은 "(종일)". 칸이 비어 있는 날짜를 두 번 누르면 그 날짜로 등록 창이 열립니다(수정 권한이 아니라 등록이므로 전 직원).
+          취소된 일정은 기본 숨김 — "취소된 일정" 칩을 켜면 줄 그은 회색으로 보입니다.
+        </p>
+      </div>
+      <div class="card side-p">
+        <h3>12-03 (수)</h3>
+        <div class="item click">
+          <div><span class="dot" style="background:#14b8a6"></span> <b>14:00~16:00</b> OO은행 본점 방문</div>
+          <div class="s">김재형 · 홍창의 · 김보현 — 누르면 상세 창(③)</div>
+        </div>
+        <div class="item">
+          <div><span class="dot" style="background:#f97316"></span> <b>16:00~17:00</b> 샘플 검수</div>
+          <div class="s">김승현 · 한정호</div>
+        </div>
+        <p style="font-size:12px;color:#475569;margin-top:10px">지금처럼 날짜를 누르면 오른쪽에 그날 목록이 뜨고, <b>목록에서 일정을 누르면 상세 창</b>이 열립니다. 달력 칸 안의 일정 줄을 바로 눌러도 상세 창이 열립니다.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ② 등록 창 -->
+<h2>② 일정 등록 창 <small>"+ 일정 등록" · 빈 날짜 두 번 누르기 · 일정 목록 탭의 등록 버튼</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <div class="mh"><b>일정 등록</b><span class="btn sm">닫기</span></div>
+    <div class="mb">
+      <div class="f"><label>제목 <span class="r">*</span></label><div class="in">OO은행 본점 방문 — 연말 판촉물 상담</div></div>
+      <div class="row r2">
+        <div class="f"><label>구분</label><div class="in pick">외근 · 방문 ▾</div></div>
+        <div class="f"><label>공개 범위</label><div class="radio" style="height:34px;align-items:center"><span><i class="on"></i>전체 공개</span><span><i></i>관련 인원만</span></div></div>
+      </div>
+      <div class="row r4">
+        <div class="f"><label>날짜 <span class="r">*</span></label><div class="in">2026-12-03</div></div>
+        <div class="f"><label>시작</label><div class="in">14:00</div></div>
+        <div class="f"><label>종료일 <span class="h">여러 날</span></label><div class="in ph">같은 날</div></div>
+        <div class="f"><label>종료</label><div class="in">16:00</div></div>
+      </div>
+      <div class="f" style="margin-top:-4px"><span class="chk"><i></i>종일 (시각 없음 — "1시간 전" 알림 없음)</span></div>
+      <div class="f"><label>장소</label><div class="in">OO은행 본점 (서울 중구)</div></div>
+      <div class="f">
+        <label>관련 인원 <span class="h">알림을 받는 사람 — 직원 목록에서 선택</span></label>
+        <div class="ppl"><span>김재형 대표</span><span>홍창의 부장</span><span class="warn">김주연 대리 — 휴가</span><span>김보현 주임</span><span class="add">+ 추가</span></div>
+        <div style="margin-top:5px" class="chk"><i class="on"></i>나도 관련 인원에 포함 (기본 켜짐 — 등록자 오철준)</div>
+      </div>
+      <div class="f">
+        <div class="warnbox">
+          <b>겹침 확인</b> (막지 않고 알려만 드립니다)<br>
+          김주연 대리 — 12-03 연차 (승인)<br>
+          홍창의 부장 — 같은 시간 "분기 실적 점검" 13:30~15:00
+        </div>
+      </div>
+      <div class="f"><label>메모</label><div class="in area ph">준비물, 전달 사항</div></div>
+      <div class="f"><label>첨부</label><div class="in ph" style="border-style:dashed">2차 (J) — 이번 범위 아님</div></div>
+      <div class="infobox">
+        <b>알림 예정</b> (관련 인원 5명에게 PC 알림)<br>
+        등록 즉시 — "일정에 추가됐습니다" (본인 제외)<br>
+        12-02 (화) 09:00 · 13:00 — 내일 일정 &nbsp;|&nbsp; 12-03 (수) 09:00 — 오늘 일정 &nbsp;|&nbsp; 12-03 13:00 무렵 — 1시간 전
+      </div>
+    </div>
+    <div class="mf"><span class="btn">취소</span><span class="btn p">등록</span></div>
+  </div>
+</div>
+
+<!-- ③ 상세 창 -->
+<h2>③ 일정 상세 창 <small>캘린더 · 오른쪽 목록 · 일정 목록 탭에서 일정을 누르면</small></h2>
+<div class="modal-bg">
+  <div class="modal">
+    <div class="mh"><b>OO은행 본점 방문 — 연말 판촉물 상담</b><span class="btn sm">닫기</span></div>
+    <div class="mb">
+      <dl class="dl">
+        <dt>구분</dt><dd><span class="bd gr">외근 · 방문</span> <span class="bd g">전체 공개</span></dd>
+        <dt>일시</dt><dd>2026-12-03 (수) 14:00 ~ 16:00</dd>
+        <dt>장소</dt><dd>OO은행 본점 (서울 중구)</dd>
+        <dt>관련 인원</dt><dd>김재형 대표 · 홍창의 부장 · 김주연 대리 <span class="bd a">휴가</span> · 김보현 주임 · 오철준 대리</dd>
+        <dt>메모</dt><dd>판촉물 샘플 3종 지참</dd>
+        <dt>등록</dt><dd>오철준 · 2026-11-30 10:12 &nbsp;<span style="color:#475569;font-size:12px">마지막 변경 2026-11-30 11:40 (시간 13:00 → 14:00)</span></dd>
+      </dl>
+      <div style="margin-top:12px;font-size:12px;font-weight:700;color:#334155">알림</div>
+      <table class="nt">
+        <tr><td>등록 알림</td><td>11-30 10:12</td><td><span class="bd gr">보냄</span> 4명</td></tr>
+        <tr><td>변경 알림</td><td>11-30 11:40</td><td><span class="bd gr">보냄</span> 4명</td></tr>
+        <tr><td>전일 09:00</td><td>12-02 (화)</td><td><span class="bd b">예정</span></td></tr>
+        <tr><td>전일 13:00</td><td>12-02 (화)</td><td><span class="bd b">예정</span></td></tr>
+        <tr><td>당일 09:00</td><td>12-03 (수)</td><td><span class="bd b">예정</span></td></tr>
+        <tr><td>1시간 전</td><td>12-03 13:00 무렵</td><td><span class="bd b">예정</span></td></tr>
+      </table>
+      <p style="font-size:12px;color:#475569;margin-top:6px">PC 알림을 켜지 않은 직원(구독 없음)은 "알림 꺼짐"으로 표시합니다 — 받지 못한 사람을 알 수 있게.</p>
+    </div>
+    <div class="mf">
+      <span class="btn d" style="margin-right:auto">삭제</span>
+      <span class="btn">일정 취소</span><span class="btn p">수정</span>
+    </div>
+  </div>
+  <div class="modal" style="width:380px">
+    <div class="mh"><b>일정 취소</b></div>
+    <div class="mb">
+      <p style="font-size:13px;margin-bottom:8px">취소하면 관련 인원에게 취소 알림이 가고, 남은 알림은 보내지 않습니다. 일정은 지우지 않고 "취소됨"으로 남습니다.</p>
+      <div class="f"><label>취소 사유 <span class="r">*</span></label><div class="in pick">고객사 사정으로 연기 ▾</div></div>
+      <div class="f"><div class="in ph">직접 입력 (기타 선택 시)</div></div>
+      <p style="font-size:12px;color:#475569">삭제는 "잘못 넣은 일정"용입니다 — 아직 아무 알림도 나가지 않은 일정만 삭제할 수 있고, 알림이 한 번이라도 나갔으면 취소만 됩니다.</p>
+    </div>
+    <div class="mf"><span class="btn">닫기</span><span class="btn p">취소 확정</span></div>
+  </div>
+</div>
+<div class="q">질문 1 — 수정 · 취소 · 삭제 버튼은 등록자와 인사 · 총무 수정 권한자에게만 보입니다(결정 2). 관련 인원은 상세 보기만 됩니다. 맞을까요?<br>
+질문 2 — 삭제 제한(알림이 나간 일정은 삭제 불가, 취소만)을 둘까요? 제 추천은 둡니다 — 받은 사람 입장에서 일정이 말없이 사라지면 안 되므로.</div>
+
+<!-- ④ 일정 목록 탭 -->
+<h2>④ 일정 목록 탭 (G) <small>/hr/schedule?tab=events — 직접 등록 일정만</small></h2>
+<div class="card">
+  <div class="tabs" style="margin-top:0"><span>캘린더</span><span class="on">일정 목록</span><span>관리 (반복 규칙)</span></div>
+  <div class="bar"><span class="chip">최근 30일</span><span class="chip on">당월</span><span class="chip">전월</span><span class="chip">당년</span><span class="chip">전체 기간</span>
+    <span class="in" style="height:26px;font-size:12px;margin-left:8px">2026-12-01 ~ 2026-12-31</span></div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">오늘</div><div class="v">1</div></div>
+    <div class="kpi"><div class="l">이번 주</div><div class="v">4</div></div>
+    <div class="kpi on"><div class="l">내가 관련된 일정</div><div class="v">6</div></div>
+    <div class="kpi"><div class="l">취소됨</div><div class="v">1</div></div>
+  </div>
+  <div class="bar">
+    <span class="in ph" style="width:260px;height:30px">제목 · 장소 · 메모 · 이름 검색</span>
+    <span class="chip on">전체</span><span class="chip">내가 등록</span><span class="chip">내가 관련</span><span class="chip">다가오는</span><span class="chip">지난</span>
+    <span class="chip">회의</span><span class="chip">외근 · 방문</span><span class="chip">교육</span><span class="chip">회사 행사</span><span class="chip">기타</span>
+    <span class="btn p" style="margin-left:auto">+ 일정 등록</span>
+  </div>
+  <table>
+    <tr><th>일시</th><th>제목</th><th>구분</th><th>장소</th><th>관련 인원</th><th>공개</th><th>등록</th><th>상태</th></tr>
+    <tr><td>12-01 (월) 10:00~11:00</td><td class="tt"><b>주간 영업 회의</b></td><td>회의</td><td>3층 회의실</td><td>김재형 외 6</td><td>전체</td><td>홍창의</td><td><span class="bd g">지남</span></td></tr>
+    <tr><td>12-03 (수) 14:00~16:00</td><td class="tt"><b>OO은행 본점 방문</b></td><td>외근 · 방문</td><td>OO은행 본점</td><td>김재형 외 4</td><td>전체</td><td>오철준</td><td><span class="bd b">예정</span></td></tr>
+    <tr><td>12-08 (월) 종일</td><td class="tt"><b>물류창고 실사</b></td><td>외근 · 방문</td><td>파주 창고</td><td>김보현 · 김승현</td><td>관련 인원만</td><td>김보현</td><td><span class="bd b">예정</span></td></tr>
+    <tr class="cxl"><td>12-09 (화) 15:00~17:00</td><td class="tt">카탈로그 촬영</td><td>기타</td><td>스튜디오</td><td>한정호</td><td>전체</td><td>김주연</td><td><span class="bd r">취소</span> <span style="font-size:12px">고객사 사정으로 연기</span></td></tr>
+  </table>
+  <p style="font-size:12px;color:#475569;margin-top:8px">행을 누르면 상세 창(③). 기간 기본값은 당월(관리 · 분석이 아니라 원본 목록 성격). 보는 사람에게 공개된 일정만 나옵니다("관련 인원만"은 관련 인원 · 등록자 · 인사 · 총무 수정 권한자에게만).</p>
+</div>
+
+<!-- ⑤ 일반 직원 -->
+<h2>⑤ 일반 직원 — 내 업무 › 내 일정 <small>/me/schedule (전 직원, 아르바이트 포함)</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="g">내 업무</div>
+    <a>내 대시보드</a><a>업무 요청</a><a class="on">내 일정<span class="new">새로</span></a><a>근태 · 휴가</a><a>영업일지</a><a>업무일지</a>
+  </div>
+  <div class="main">
+    <div class="ph"><div><h1>내 일정</h1><p class="desc">회사 일정과 내가 관련된 일정을 봅니다. 회의 · 외근은 여기서 직접 등록합니다.</p></div><span class="btn p">+ 일정 등록</span></div>
+    <div class="tabs"><span class="on">캘린더</span><span>일정 목록</span></div>
+    <div class="bar"><span class="chip on">전체 공개 일정</span><span class="chip on">내가 관련</span><span class="chip on">내 휴가</span><span class="chip on">공휴일</span><span class="chip on">급여일</span></div>
+    <div class="infobox">
+      같은 캘린더 · 목록 부품을 쓰되 <b>보이는 범위만 다릅니다</b>:
+      직접 등록 일정(전체 공개 + 내가 관련 · 등록한 "관련 인원만") · 공휴일 · <b>내 휴가</b> · 전체 공개 규칙 일정(급여일 등).
+      다른 직원의 휴가 · 생일 · 아르바이트 기간 · 대출 · 세무는 보이지 않습니다(지금처럼 인사 · 총무 / 경영 현황 화면에서만).
+      관리(반복 규칙) 탭은 없습니다.
+    </div>
+  </div>
+</div>
+<div class="q">질문 3 — 일반 직원이 등록할 때 겹침 확인(D)에 <b>다른 직원의 휴가</b>가 "휴가"로만(종류 · 사유 없이) 뜹니다. 일반 직원이 원래 볼 수 없는 정보라 확인 부탁드립니다. 제 추천은 "휴가"로만 표시 — 휴가 중인 사람을 회의에 넣는 실수를 막는 것이 이 기능의 목적이라서.<br>
+질문 4 — 아르바이트도 "내 일정"을 볼 수 있게 할까요? 제 추천은 보기 · 등록 모두 허용(관련 인원으로 지정될 수 있으므로). 휴가 목록처럼 막을 이유가 없습니다.</div>
+
+<!-- ⑥ 알림 -->
+<h2>⑥ PC 알림 · 알림 설정 <small>기존 PC 알림(903) 재사용 — 일정마다 따로(C 결정)</small></h2>
+<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+  <div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[일정 추가] 12-03 (수) 14:00 OO은행 본점 방문</b>오철준 님이 등록 · 장소 OO은행 본점</div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[내일 일정] 14:00 OO은행 본점 방문</b>12-03 (수) 14:00~16:00 · OO은행 본점</div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[내일 일정] 16:00 샘플 검수</b>12-03 (수) 16:00~17:00 · 2층 샘플실</div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[1시간 전] 14:00 OO은행 본점 방문</b>OO은행 본점 · 관련 김재형 외 4</div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[일정 변경] OO은행 본점 방문</b>시간 13:00 → 14:00 (오철준)</div>
+    <div class="push"><div class="a">daolERP · 일정</div><b>[일정 취소] 카탈로그 촬영</b>12-09 (화) · 사유: 고객사 사정으로 연기</div>
+    <p style="font-size:12px;color:#475569;width:330px">알림을 누르면 그 일정 상세 창이 열린 내 일정 화면으로 갑니다. 1시간 전 알림은 확인을 누를 때까지 화면에 남고, 나머지는 몇 초 뒤 알림 센터로 내려갑니다.</p>
+  </div>
+  <div class="card" style="width:420px">
+    <div style="font-weight:700;margin-bottom:8px">내 정보 › 알림 설정 (기기별) — 2줄 추가 (F)</div>
+    <div class="chk" style="margin-bottom:6px"><i class="on"></i>새 업무 요청을 받았을 때</div>
+    <div class="chk" style="margin-bottom:6px;color:#64748b">… (기존 10줄)</div>
+    <div class="chk" style="margin-bottom:6px"><i class="on"></i><b>일정 알림</b> — 전일 09:00 · 13:00, 당일 09:00, 시작 1시간 전</div>
+    <div class="chk"><i class="on"></i><b>내 일정이 추가 · 변경 · 취소됐을 때</b></div>
+    <p style="font-size:12px;color:#475569;margin-top:8px">기본은 켜짐. 끄면 그 기기로만 안 옵니다(지금 알림 설정과 같은 방식).</p>
+  </div>
+</div>
+
+<!-- ⑦ 규칙 -->
+<h2>⑦ 동작 규칙</h2>
+<div class="spec">
+  <h4>알림 시각 (예약 작업 08:00 ~ 18:00, 10분 간격)</h4>
+  <ul>
+    <li><b>전일 = 직전 영업일</b>(B). 월요일 일정 → 금요일 09:00 · 13:00, 연휴 다음 날 일정 → 연휴 전 마지막 영업일. 토 · 일 · 공휴일 일정도 같은 규칙.</li>
+    <li>당일 09:00 — 09:00 이전에 시작하는 일정은 보내지 않음(이미 시작). 일정 날짜가 주말이어도 그날 09:00에 보냄(그날 일하는 사람이므로).</li>
+    <li>1시간 전 — 시각이 있는 일정 중 09:00 ~ 19:00 시작만. 실제 50~60분 전. 종일 일정은 없음.</li>
+    <li>여러 날 일정은 <b>시작일 기준</b>으로만 알림.</li>
+    <li>등록 · 변경 시점에 이미 지난 회차는 보내지 않음. 날짜 · 시간이 바뀌면 남은 회차는 새 시각으로 다시 계산(이미 보낸 회차 기록은 남김).</li>
+    <li>일정마다 따로 보낸다(C 결정) — 내일 일정이 3개면 09:00에 3통.</li>
+  </ul>
+  <h4>즉시 알림 (A)</h4>
+  <ul>
+    <li>등록 → 관련 인원 전원(등록자 본인 제외) "일정 추가". 나중에 관련 인원에 추가된 사람에게도 "일정 추가".</li>
+    <li>날짜 · 시간 · 장소 · 제목이 바뀌면 "일정 변경"(바뀐 항목 표시). 메모만 바뀌면 보내지 않음. 관련 인원에서 빠진 사람에게는 "일정에서 제외".</li>
+    <li>취소 → "일정 취소" + 사유. 그 뒤 남은 회차는 보내지 않음.</li>
+    <li>즉시 알림은 예약 작업 시간대와 관계없이 조작한 그 순간에 보냄.</li>
+  </ul>
+  <h4>겹침 확인 (D) — 막지 않음</h4>
+  <ul><li>관련 인원 각각: 그날 휴가(승인 · 대기) · 시간이 겹치는 다른 직접 등록 일정(취소 제외). 종일 일정은 그날 전체와 겹침으로 봄.</li></ul>
+  <h4>데이터 (1500 마이그레이션, 안)</h4>
+  <ul>
+    <li><code>schedule_events</code> — title · category(meeting / visit / education / company / other) · start_date · end_date · all_day · start_time · end_time · location · memo ·
+      visibility(all / attendees) · created_by · cancelled_at · cancelled_by · cancel_reason · created_at · updated_at · updated_by</li>
+    <li><code>schedule_event_attendees</code> — event_id · employee_id (PK 둘)</li>
+    <li><code>schedule_event_notices</code> — event_id · employee_id · slot(invite / change / cancel / prev_9 / prev_13 / day_9 / before_1h) · sent_at · ok. 예약 회차는 (event, employee, slot, 기준 시각) UNIQUE — 중복 발송 방지 · 상세 창 "보냄" 표시.</li>
+    <li>변경 이력 — <code>schedule_event_changes</code>(누가 · 언제 · 바뀐 칸 전/후). 상세 창 "마지막 변경" 표시와 변경 알림 문구에 씀.</li>
+    <li>기존 관리 탭 "1회" 규칙(<code>schedule_rules</code> repeat_kind=once) → <code>schedule_events</code>로 옮기고 원래 행은 끔(active=false — 지우지 않음). 드라이런(건수 · 표본) → 승인 → 실행 → 검증. 관리 탭 등록 창에서 "1회" 선택지는 없앰.</li>
+  </ul>
+  <h4>권한</h4>
+  <ul>
+    <li>API <code>/api/schedule/events</code> · <code>/api/me/schedule</code> — 내 업무(전원). 공개 범위 판정은 라우트 안에서. 기존 <code>/api/schedule</code>(인사 · 총무 + 경영 현황)는 그대로.</li>
+    <li>수정 · 취소 · 삭제 = 등록자 또는 인사 · 총무 수정 권한(<code>can(me,'hr','edit')</code>). 화면 버튼도 그 사람에게만.</li>
+    <li>예약 작업 <code>/api/schedule/cron</code> — 로그인 없이 CRON_SECRET 검사(기존 <code>/api/push/cron</code>과 같은 방식).</li>
+  </ul>
+  <h4>1500 미적용 상태로 배포되면</h4>
+  <ul><li>캘린더는 지금 항목 그대로, 등록 버튼 · 일정 목록 · 내 일정은 "마이그레이션 실행 후 사용" 안내, 예약 작업은 아무것도 안 하고 끝남.</li></ul>
+  <h4>2차로 미룬 것</h4>
+  <ul><li>H 내 대시보드 위젯 · I 매주 반복 · J 거래처 · 담당자 연결 · 첨부.</li></ul>
+</div>
+
+</div>
+</body>
+</html>

@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { MATCH_RULES } from '@/lib/matching-rules'
+import { addSettledPartials, loadSettledKeys } from './source-settle'
 
 // ── 매출 수금 후보 탐색 (매출 사이클 — 매입 지급후보의 매출판) ─────────────
 // 한 매출처의 "미수 ERP 주문"과 "미배분 입금(통장 + 카드 순매출)"을 놓고 조합을 찾는다.
@@ -107,18 +109,22 @@ export async function buildCollectionCandidates(
     orderRows.push(...r.data)
   }
 
-  // 순매출 = 총액 - 취소/VIP/선결제 품목
+  // 순매출 = 취소 · VIP · 선결제가 아닌 품목 합 (lib/receivable.ts 표준, 2026-11-18)
+  //   '총액 − 제외 품목'은 쓰지 않는다 — 직접 입력 주문은 수정할 때 바뀐 품목을 취소 행으로 남기고 총액에서는 이미 빼므로
+  //   취소 행을 한 번 더 빼면 순매출이 0 이하가 되어 미연결 목록에서 사라졌다(기프트 광개토 사례).
   const orderIds = orderRows.map(o => o.id)
-  const excluded = new Map<string, number>()
+  const netByOrder = new Map<string, number>()
   for (let i = 0; i < orderIds.length; i += 100) {
-    const r = await fetchAllRows<{ order_id: string; line_total: number | null }>((f, t) =>
+    const r = await fetchAllRows<{ order_id: string; line_total: number | null; is_canceled: boolean | null; is_vip: boolean | null; is_prepayment: boolean | null }>((f, t) =>
       admin.from('erp_order_items')
-        .select('order_id, line_total')
+        .select('order_id, line_total, is_canceled, is_vip, is_prepayment')
         .in('order_id', orderIds.slice(i, i + 100))
-        .or('is_canceled.eq.true,is_vip.eq.true,is_prepayment.eq.true')
         .range(f, t))
     if ('error' in r) return { error: r.error }
-    for (const it of r.data) excluded.set(it.order_id, (excluded.get(it.order_id) ?? 0) + (it.line_total ?? 0))
+    for (const it of r.data) {
+      if (it.is_canceled) continue   // 받을 돈 = 청구 금액(선결제 1308 · VIP 1312 포함)
+      netByOrder.set(it.order_id, (netByOrder.get(it.order_id) ?? 0) + (it.line_total ?? 0))
+    }
   }
 
   // 배분 이력 (주문·원천 잔액 계산)
@@ -135,7 +141,7 @@ export async function buildCollectionCandidates(
 
   const orders: CollectionOrder[] = orderRows
     .map(o => {
-      const net = (o.total_amount ?? 0) - (excluded.get(o.id) ?? 0)
+      const net = netByOrder.get(o.id) ?? 0
       return { id: o.id, order_no: o.order_no, order_date: o.order_date, net_amount: net, remaining: net - (allocByOrder.get(o.id) ?? 0) }
     })
     .filter(o => o.remaining > 0)
@@ -154,7 +160,7 @@ export async function buildCollectionCandidates(
   const cardResult = await fetchAllRows<{ id: string; tx_date: string; tx_time: string | null; approval_number: string; card_number: string | null; acquirer: string | null; amount: number | null; transaction_type: string }>((f, t) =>
     admin.from('card_sales')
       .select('id, tx_date, tx_time, approval_number, card_number, acquirer, amount, transaction_type')
-      .eq('vendor_id', vendorId)
+      .eq('vendor_id', vendorId).or(NOT_VOID_OR)   // 중복해제 제외 (2026-11-17)
       .range(f, t))
   if ('error' in cardResult) return { error: cardResult.error }
 
@@ -175,11 +181,13 @@ export async function buildCollectionCandidates(
     }
   }
 
+  await addSettledPartials(admin, allocBySource)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
   const deposits: CollectionDeposit[] = []
+  const settled = await loadSettledKeys(admin)   // 이전 처리분(1309)은 수금 후보에서 뺀다
   for (const t of txResult.data) {
     const amt = t.amount_in ?? 0
     const rem = amt - (allocBySource.get(`bank:${t.id}`) ?? 0)
-    if (rem > 0) deposits.push({
+    if (rem > 0 && !settled.has(`bank:${t.id}`)) deposits.push({
       id: t.id, source_type: 'bank', tx_date: t.tx_date, tx_time: t.tx_time,
       label: (t.counterparty_name || t.description || '입금').trim(), amount: amt, remaining: rem,
     })
@@ -194,7 +202,7 @@ export async function buildCollectionCandidates(
     const net = rows.reduce((s, r) => s + (r.amount ?? 0), 0)
     if (net <= 0) continue
     const rem = net - (allocBySource.get(`card:${appr.id}`) ?? 0)
-    if (rem > 0) deposits.push({
+    if (rem > 0 && !settled.has(`card:${appr.id}`)) deposits.push({
       id: appr.id, source_type: 'card', tx_date: appr.tx_date, tx_time: appr.tx_time,
       label: `카드 ${appr.card_number ?? ''} ${appr.acquirer ?? ''}`.trim(), amount: net, remaining: rem,
     })

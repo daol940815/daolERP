@@ -4,17 +4,26 @@ import { applyIndividualToConsultFields } from '@/lib/individual-customer'
 import { getCurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { encryptPayment, encryptionReady } from '@/lib/payment-crypto'
+import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_MIGRATION_HINT, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
 import { resolveContact } from '@/lib/contact-resolve'
 import { parseOrderRequest, saveOrderRequest } from '@/lib/order-request'
-import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow } from '@/lib/order-reply'
+import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow, type ConsultReqState } from '@/lib/order-reply'
+import { REQ_GROUP } from '@/lib/order-request-list'
+import { loadConsultStatusMap } from '@/lib/consult-status'
+import { loadReceivableMap } from '@/lib/orders-portal-list'
+import { loadPayStateMap } from '@/lib/pay-state-server'
+import { combinePayStages, type PayStage } from '@/lib/pay-state'
+import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { decodeConsultCond, matchConsultConds, parseConsultFreeText, type ConsultSearchCond } from '@/lib/consult-search-fields'
 
 export const dynamic = 'force-dynamic'
 
 // 상담일지 (사용자 확정 설계)
-// GET  ?q=&status=&type=&all=1&page=1 — 기본 본인 작성분, manager/admin은 all=1로 전체
+// GET  ?q=&c=<항목>:<값>&from=&to=&status=&type=&all=1&page=1 — 기본 본인 작성분, manager/admin은 all=1로 전체
+//      기간(from~to, 상담일) · 항목별 검색 c(lib/consult-search-fields.ts, 2026-12-02 — 주문내역과 같은 방식)
 // POST — 상담 생성. 필수는 상담일·구분뿐 (아는 만큼만 기록).
 //        저장 시 업무일지(erp_work_logs)에 '상담작성' 한 줄 자동 기재.
 
@@ -26,7 +35,15 @@ export async function GET(req: NextRequest) {
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
-  const q = (sp.get('q') ?? '').trim().toLowerCase()
+  const q = (sp.get('q') ?? '').trim()
+  // 검색 조건(모두 만족): 항목별 c + 전체 항목 q(옛 주소 · 지정어 "작성자-김승현")
+  const conds: ConsultSearchCond[] = [
+    ...sp.getAll('c').map(decodeConsultCond).filter((c): c is ConsultSearchCond => !!c),
+    ...(q ? parseConsultFreeText(q) : []),
+  ]
+  const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v)
+  const from = isDate(sp.get('from')) ? sp.get('from')! : null
+  const to = isDate(sp.get('to')) ? sp.get('to')! : null
   const status = sp.get('status') ?? 'all'
   const type = sp.get('type') ?? 'all'
   const all = sp.get('all') === '1' && isManagerLike(me)   // 전체 보기 = 관리자급 (role 직접 판정 금지, 109)
@@ -63,37 +80,31 @@ export async function GET(req: NextRequest) {
           .not('order_assignee_id', 'is', null).eq('status', '주문전환').gte('order_requested_at', monthStart)
       }
     }
-    if (status !== 'all') query = query.eq('status', status)
+    // 종결 = 수동 종결 + 발주가 끝난 주문전환(자동, 아래에서 계산해 거른다 — 2026-11-26)
+    if (status === '종결') query = query.in('status', ['종결', '주문전환'])
+    else if (status !== 'all') query = query.eq('status', status)
     if (type !== 'all') query = query.eq('consult_type', type)
     if (with709 && !showDeleted) query = query.is('deleted_at', null)
-    return query.limit(2000)
+    if (from) query = query.gte('consult_date', from)
+    if (to) query = query.lte('consult_date', to)
+    return query
   }
+  // 끝까지 읽기 (2026-12-02) — 전에는 limit(2000)이었지만 PostgREST max-rows 1000에서 잘려, 상담이 1,000건을 넘으면 오래된 상담이 목록 · 검색에서 빠졌다
+  type Res = { data: Record<string, unknown>[] } | { error: string }
+  const run = (with705: boolean, with709 = false): Promise<Res> => fetchAllRows<Record<string, unknown>>((f, t) =>
+    build(with705, with709).range(f, t) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>)
   if (!all && !me.employeeId) return NextResponse.json({ rows: [], page: 1, total_pages: 1, total: 0 })
-  let res = await build(true, true)
-  let has709 = !res.error
-  if (res.error && /closed_|close_reason|deleted_|delete_reason|closer|deleter/i.test(res.error.message)) {
-    res = await build(true); has709 = false
+  let res = await run(true, true)
+  let has709 = !('error' in res)
+  if ('error' in res && /closed_|close_reason|deleted_|delete_reason|closer|deleter/i.test(res.error)) {
+    res = await run(true); has709 = false
   }
-  const has705 = !res.error
-  if (res.error && /order_|relationship|assignee|requester/i.test(res.error.message)) res = await build(false)
-  const { data, error } = res as unknown as { data: Record<string, unknown>[] | null; error: { message: string } | null }
+  const has705 = !('error' in res)
+  if ('error' in res && /order_|relationship|assignee|requester/i.test(res.error)) res = await run(false)
+  const data = 'error' in res ? null : res.data
+  const error = 'error' in res ? { message: res.error } : null
 
-  // 요청 카드 숫자 (705 적용 시)
-  let requestKpi: { mine: number; assigned: number; requested: number; done: number } | null = null
-  if (has705 && me705) {
-    const cnt = (q: PromiseLike<{ count: number | null }>) => q.then(r => r.count ?? 0)
-    const head = () => {
-      const h = admin.from('erp_consultations').select('id', { count: 'exact', head: true })
-      return has709 ? h.is('deleted_at', null) : h
-    }
-    const [mine, assigned, requested, done] = await Promise.all([
-      cnt(head().or(`employee_id.eq.${me705},order_assignee_id.eq.${me705}`)),
-      cnt(head().eq('order_assignee_id', me705).eq('status', '진행중')),
-      cnt(head().eq('order_requested_by', me705).eq('status', '진행중')),
-      cnt(head().or(`order_requested_by.eq.${me705},order_assignee_id.eq.${me705}`).not('order_assignee_id', 'is', null).eq('status', '주문전환').gte('order_requested_at', monthStart)),
-    ])
-    requestKpi = { mine, assigned, requested, done }
-  }
+  // 요청 카드 숫자(request_kpi)는 2026-12-02 '주문 진행 요청' 화면(/api/orders-portal/order-requests)으로 옮김 — 목록 화면은 더 읽지 않는다.
   // 삭제된 것 보기 칩 숫자 (관리자급)
   let deletedCount = 0
   if (has709 && isManagerLike(me)) {
@@ -116,11 +127,14 @@ export async function GET(req: NextRequest) {
   const byConsult = new Map<string, ItemRow[]>()
   const totals = new Map<string, number>()
   const CHUNK = 150
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data: items } = await admin.from('erp_consultation_items')
-      .select('consultation_id, line_no, parent_line_no, item_name, quantity, line_total, discount_amount, status, is_shipping')
-      .in('consultation_id', ids.slice(i, i + CHUNK)).order('line_no')
-    for (const raw of (items ?? []) as unknown as ItemRow[]) {
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK))
+  // 청크마다 품목이 1,000줄을 넘을 수 있어 끝까지 읽고, 청크는 함께 읽는다 (2026-12-02)
+  const itemChunks = await Promise.all(chunks.map(ch => fetchAllRows<ItemRow>((f, t) => admin.from('erp_consultation_items')
+    .select('consultation_id, line_no, parent_line_no, item_name, quantity, line_total, discount_amount, status, is_shipping')
+    .in('consultation_id', ch).order('consultation_id').order('line_no').range(f, t) as unknown as PromiseLike<{ data: ItemRow[] | null; error: { message: string } | null }>)))
+  for (const ic of itemChunks) {
+    for (const raw of ('error' in ic ? [] : ic.data)) {
       const arr = byConsult.get(raw.consultation_id)
       if (arr) arr.push(raw)
       else byConsult.set(raw.consultation_id, [raw])
@@ -129,13 +143,30 @@ export async function GET(req: NextRequest) {
   }
 
   // 요청 진행 상태 (515 완료 회신) — 요청됨 / 처리 불가 / 회신 대기 / 완료 …
-  const reqMap = has705 ? await loadConsultReqMap(admin, (data ?? []) as unknown as ConsultReqRow[]) : new Map()
+  const [reqMap, statusMap] = await Promise.all([
+    has705 ? loadConsultReqMap(admin, (data ?? []) as unknown as ConsultReqRow[]) : Promise.resolve(new Map()),
+    // 상태 · 주문일 · 상태 갱신일 (2026-11-26) — 종결(자동) = 연결 주문의 발주 완료 (+ 요청 상담은 완료 회신)
+    loadConsultStatusMap(admin, (data ?? []).map(r => ({
+      id: r.id as string, status: (r.status as string | null) ?? null,
+      closed_at: (r.closed_at as string | null) ?? null, close_reason: (r.close_reason as string | null) ?? null,
+      // 요청이 있었던 상담은 완료 회신까지 끝나야 종결 (2026-11-30)
+      order_assignee_id: (r.order_assignee_id as string | null) ?? null, order_requested_by: (r.order_requested_by as string | null) ?? null,
+    }))),
+  ])
 
   // 상담 × 본 상품 → 행 전개. 품목 없는 상담도 1줄은 남긴다.
-  let rows = (data ?? []).flatMap(r => {
+  // 상태 칩 필터는 화면에 보이는 상태 기준 (주문전환 중 발주 완료는 종결로)
+  // 주문 진행 칩 (2026-11-30, 구분 칩 대신) — 요청됨 / 처리 불가 / 회신 대기 / 완료 / 요청 없음
+  //   묶음은 주문 진행 요청 화면과 같은 lib/order-request-list.ts REQ_GROUP (2026-12-02 — 주문 입력됨(회신 받을 사람 없음)은 완료로)
+  const reqGroupOf = (id: string): string => { const st = reqMap.get(id)?.state as ConsultReqState | undefined; return st ? REQ_GROUP[st] ?? 'none' : 'none' }
+  const reqFilter = sp.get('req') ?? 'all'
+  const visible = (data ?? []).filter(r => (status === 'all' || statusMap.get(r.id as string)?.status === status)
+    && (reqFilter === 'all' || reqGroupOf(r.id as string) === reqFilter))
+  let rows = visible.flatMap(r => {
     const nm = (v: unknown) => (Array.isArray(v) ? v[0]?.name : (v as { name?: string } | null)?.name) ?? null
     const base = {
       ...r,
+      id: r.id as string,
       writer: nm(r.writer),
       assignee_name: nm(r.assignee),          // 주문 진행 담당 (705)
       requester_name: nm(r.requester),
@@ -147,6 +178,7 @@ export async function GET(req: NextRequest) {
       assigned_to_me: !!me.employeeId && r.order_assignee_id === me.employeeId,
       is_owner: !!me.employeeId && r.employee_id === me.employeeId,
       consult_total: totals.get(r.id as string) ?? 0,     // 상담 전체 합계 (전 품목·옵션·배송비 포함)
+      status_info: statusMap.get(r.id as string) ?? null,   // 보이는 상태 · 갱신일 · 주문일 (2026-11-26)
       // (b) 정책: 지점·담당자가 모두 마스터에 연결된 상담만 주문 전환 가능
       master_linked: !!r.vendor_id && !!r.contact_id,
     }
@@ -170,20 +202,35 @@ export async function GET(req: NextRequest) {
       line_count: mains.length,
     }))
   })
-  if (q) {
-    const terms = q.split(/[\s,]+/).filter(Boolean)
-    rows = rows.filter(r => terms.every(t =>
-      (['bank_name', 'branch_name', 'manager_name', 'phone', 'tel', 'sender_name', 'item_name', 'memo'] as const)
-        .some(k => String((r as Record<string, unknown>)[k] ?? '').toLowerCase().includes(t))))
+  if (conds.length) {
+    // 항목별 검색 (2026-12-02) — 작성자 · 주문진행 · 주문번호 포함. 품목은 그 줄의 상품명, 나머지는 상담 단위
+    rows = rows.filter(r => matchConsultConds({
+      ...(r as unknown as Record<string, string | null | undefined>),
+      order_nos: r.status_info?.order_nos ?? [],
+    }, conds))
   }
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PER_PAGE))
+  // 결제 단계 (2026-11-30) — 이 쪽에 보이는 상담의 주문만 계산(결제 확인 화면과 같은 규칙 lib/pay-state.ts)
+  const pageRows = rows.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+  const pageOrderIds = Array.from(new Set(pageRows.flatMap(r => r.status_info?.order_ids ?? [])))
+  const payByConsult = new Map<string, PayStage | null>()
+  if (pageOrderIds.length) {
+    try {
+      const recv = await loadReceivableMap(admin, pageOrderIds)
+      const payMap = await loadPayStateMap(admin, pageOrderIds.map(id => ({ id, canceled: false })), recv)
+      for (const r of pageRows) {
+        if (payByConsult.has(r.id)) continue
+        const st = (r.status_info?.order_ids ?? []).map(id => payMap.get(id)?.stage).filter((x): x is PayStage => !!x)
+        payByConsult.set(r.id, combinePayStages(st))
+      }
+    } catch { /* 결제 표 미적용 · 오류면 칩 없이 */ }
+  }
   return NextResponse.json({
-    rows: rows.slice((page - 1) * PER_PAGE, page * PER_PAGE),
+    rows: pageRows.map(r => ({ ...r, pay_stage: payByConsult.get(r.id) ?? null })),
     page, total_pages: totalPages, total: rows.length, role: me.role,
     manager: isManagerLike(me),
     is_parttime: me.employmentType === 'parttime',
-    request_kpi: requestKpi,
     deleted_count: deletedCount,
     has_709: has709,
   })
@@ -215,6 +262,7 @@ export async function POST(req: NextRequest) {
     if (r) parsed.fields.contact_id = r.contactId
   }
 
+  parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
   let paymentEnc: string | null = null
   if (parsed.paymentPlain) {
     if (!encryptionReady()) {

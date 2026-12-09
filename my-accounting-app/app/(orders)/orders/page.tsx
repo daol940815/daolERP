@@ -7,10 +7,14 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import CollectMatchModal from '@/components/erp/CollectMatchModal'
 import ReasonBadge from '@/components/ui/ReasonBadge'
+import { Button, FilterRow, KpiCard, KpiGrid, PageHeader, btnCls, fieldBox } from '@/components/ui/kit'
 import { FIELD_SHORT, MINE_FILTERS, ORDERS_LIST_URL_KEY, SEARCH_FIELDS, decodeCond, encodeCond, parseFreeText, parseMine, type MineFilter, type SearchCond, type SearchField } from '@/lib/order-search-fields'
-import { PAY_METHOD_TAG_CLS, PAY_METHOD_TAG_LABEL, PAY_STAGE_CHIPS, PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, showMethodTag, type PayState } from '@/lib/pay-state'
+import { INVOICE_FLAG_LABEL, PAY_METHOD_TAG_CLS, PAY_METHOD_TAG_LABEL, PAY_STAGE_CHIPS, PAY_STAGE_CLS, PAY_STAGE_HINT, PAY_STAGE_LABEL, showMethodTag, type PayState } from '@/lib/pay-state'
+import { STOCK_ROLE_LABEL, marginCostOf } from '@/lib/stock-cost'
+import { itemPayDates } from '@/lib/item-pay-dates'
 
-// 주문내역(2026-11-12 '주문 현황'에서 이름 변경) (시안 v2) — KPI(클릭=필터) + 통합 검색 + 칩 필터 + 행내 상품 펼치기.
+// 주문내역(2026-11-12 '주문 현황'에서 이름 변경) (시안 v2) — KPI(클릭=필터) + 통합 검색 + 칩 필터 + 행내 '상세' 품목 표 펼치기.
+// '상세' 표(2026-11-30, 시안 docs/mockups/주문내역_상세펼침_시안.html): 옛 회계 · 재무 'ERP 주문내역'의 주문번호 펼침을 옮김.
 // 검사 상태(정의 미확정)·배송 컬럼(3단계)은 제외 상태 — 트랙 문서 참고.
 // 마진·매입 정보는 전 직원 공개 (2026-08-13 사용자 결정).
 
@@ -32,10 +36,13 @@ interface Row {
   source: string
   item_count: number
   channel: string | null
+  requester_name?: string | null   // 주문내역 '요청' (2026-12-02, lib/order-people.ts)
   is_prepay: boolean
   is_vip?: boolean
   has_invoice: boolean
-  po_status: 'none' | 'partial' | 'full' | null
+  is_new_branch?: boolean   // 신규 지점의 첫 주문 (2026-12-03)
+  project?: { id: string; name: string; round: number } | null   // 프로젝트 주문 (1600 2단계)
+  po_status: 'none' | 'partial' | 'unsent' | 'full' | null
   reply_state: 'waiting' | 'done' | 'changed' | 'unable' | null   // 완료 회신 (515) — 대상 아니면 null
   canceled_at?: string | null
   cancel_reason?: string | null
@@ -49,6 +56,7 @@ interface Kpi {
   reply?: { wait: number; my_wait: number; my_req_wait: number; to_me: number; unable: number }
   mine?: { journal: number; counselor: number; handled: number }   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   canceled_all_cnt?: number                     // 취소만 칩 숫자 (2026-11-10)
+  project_cnt?: number                          // 프로젝트 주문 칩 숫자 (1600 2단계)
 }
 interface Item {
   id: string; line_no: number; parent_line_no: number | null
@@ -56,10 +64,19 @@ interface Item {
   item_name: string | null; order_kind: string | null
   purchase_vendor_name: string | null; quantity: number
   shipping_fee: number; line_total: number; purchase_total: number
+  stock_role?: 'in' | 'out' | null; stock_cost?: number | null   // 재고 칸 · 재고 원가 (1400)
   purchase_shipping: number | null
+  // '상세' 표 (2026-11-30) — 주문 상세 API가 품목 전체 칸을 내려준다
+  is_vip?: boolean | null
+  sale_price?: number | null; purchase_price?: number | null
+  discount_amount?: number | null; purchase_discount?: number | null
+  memo?: string | null
 }
+interface ItemMatch { amount: number | null; paid_date: string | null }
+interface Detail { items: Item[]; matches: ItemMatch[] }
 
 const won = (n: number) => (n ?? 0).toLocaleString('ko-KR')
+const unit = (n: number | null | undefined) => (Number(n) || 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })   // 매입가는 소수 둘째 자리까지(518)
 
 const COLLECT_BADGE: Record<string, { label: string; cls: string }> = {
   collected:   { label: '수금완료', cls: 'bg-emerald-100 text-emerald-700' },
@@ -70,6 +87,7 @@ const COLLECT_BADGE: Record<string, { label: string; cls: string }> = {
 const PO_BADGE: Record<string, { label: string; cls: string }> = {
   none:    { label: '미발주',   cls: 'bg-orange-100 text-orange-700' },
   partial: { label: '부분발주', cls: 'bg-amber-100 text-amber-800' },
+  unsent:  { label: '발송 전',  cls: 'bg-yellow-100 text-yellow-800' },   // 발주서는 다 만들었지만 아직 안 보냄 — 발송까지 해야 발주완료 (2026-12-03)
   full:    { label: '발주완료', cls: 'bg-emerald-100 text-emerald-700' },
 }
 // 완료 회신 (515) — 요청 건 · 상담자 ≠ 입력자 주문만
@@ -83,9 +101,18 @@ const REPLY_FILTERS = ['my_wait', 'my_req_wait', 'wait', 'to_me', 'unable'] as c
 // 필터 유지 (2026-11-11): 마지막 목록 주소 · 상세로 갈 때의 스크롤 위치 (이 탭에서만)
 const SCROLL_KEY = 'daol:orders-list-scroll'
 
+// 신규 지점 배지 (2026-12-03) — 그 지점의 첫 주문 + 고객관리문서 과거 매출 없음 (lib/new-branch.ts)
+const NEW_BRANCH_HINT = '신규 지점 — 이 지점의 첫 주문(고객관리문서 과거 매출 없음)'
+function NewBranchBadge() {
+  return (
+    <span className="mr-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-300 align-middle"
+      title={NEW_BRANCH_HINT}>신규</span>
+  )
+}
+
 const chip = (on: boolean) =>
   `px-3 py-1 rounded-full text-xs border whitespace-nowrap ${
-    on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-gray-300 text-gray-500 hover:border-gray-400'
+    on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-400 text-slate-600 hover:border-slate-400'
   }`
 
 export default function OrdersHomePage() {
@@ -104,11 +131,12 @@ export default function OrdersHomePage() {
   const [from, setFrom] = useState(() => getPeriodRange('최근 30일').from)   // 작업 화면: 최근 30일
   const [to, setTo] = useState(() => getPeriodRange('최근 30일').to)
   const [collect, setCollect] = useState('all')
-  const [source, setSource] = useState('all')
   const [po, setPo] = useState('all')
   const [prepay, setPrepay] = useState(false)
   const [vip, setVip] = useState(false)   // 품명 'VIP' 품목 주문만 (2026-11-09)
   const [invoice, setInvoice] = useState(false)
+  const [newBranch, setNewBranch] = useState(false)   // 신규 지점만 (2026-12-03)
+  const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 주문만 — 기본 목록은 프로젝트 주문을 뺀다 (1600 2단계)
   const [mine, setMine] = useState<MineFilter>('all')   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   const [reply, setReply] = useState('all')   // 완료 회신 필터 (515): all|my_wait|my_req_wait|wait|to_me|unable
   const [page, setPage] = useState(1)
@@ -116,7 +144,7 @@ export default function OrdersHomePage() {
 
   // 행내 펼치기
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [itemsCache, setItemsCache] = useState<Record<string, Item[]>>({})
+  const [itemsCache, setItemsCache] = useState<Record<string, Detail>>({})
   const [exporting, setExporting] = useState(false)
 
   // 필터 유지 (2026-11-11 실사용자 요청 · 사용자 승인): 필터 · 페이지를 주소(URL)에 적어 두고, 화면이 열릴 때 주소에서 다시 읽는다.
@@ -136,8 +164,9 @@ export default function OrdersHomePage() {
     setFrom(sp.has('from') ? sp.get('from') ?? '' : def.from)
     setTo(sp.has('to') ? sp.get('to') ?? '' : def.to)
     const pick = (k: string) => { const v = sp.get(k); return v && v !== 'all' ? v : 'all' }
-    setCollect(pick('collect')); setSource(pick('source')); setPo(pick('po'))
-    setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1')
+    setCollect(pick('collect')); setPo(pick('po'))
+    setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1'); setNewBranch(sp.get('new_branch') === '1')
+    setProjectOnly(sp.get('project') === 'only')
     const pg = Number(sp.get('page'))
     const pageNo = Number.isInteger(pg) && pg > 1 ? pg : 1
     restoredPage.current = pageNo
@@ -161,15 +190,16 @@ export default function OrdersHomePage() {
     if (from) p.set('from', from)
     if (to) p.set('to', to)
     if (collect !== 'all') p.set('collect', collect)
-    if (source !== 'all') p.set('source', source)
     if (po !== 'all') p.set('po', po)
     if (prepay) p.set('prepay', '1')
     if (vip) p.set('vip', '1')
     if (invoice) p.set('invoice', '1')
+    if (newBranch) p.set('new_branch', '1')
+    if (projectOnly) p.set('project', 'only')
     if (mine !== 'all') p.set('mine', mine)
     if (reply !== 'all') p.set('reply', reply)
     return p
-  }, [conds, from, to, collect, source, po, prepay, vip, invoice, mine, reply])
+  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, projectOnly, mine, reply])
 
   // 입력값을 조건 칩으로 — 전체 항목은 띄어쓰기로 나눠 단어마다(지정어 "업체-하나은행"도 인식), 항목을 고르면 입력 그대로 한 조건
   const addCond = () => {
@@ -277,75 +307,49 @@ export default function OrdersHomePage() {
     if (!itemsCache[id]) {
       const res = await fetch(`/api/orders-portal/orders/${id}`)
       const json = await res.json()
-      if (res.ok) setItemsCache(prev => ({ ...prev, [id]: json.items }))
+      if (res.ok) setItemsCache(prev => ({ ...prev, [id]: { items: json.items ?? [], matches: json.payments?.matches ?? [] } }))
     }
   }
 
   const showCost = true   // 매입가·마진 전 직원 공개 (2026-08-13 사용자 결정)
-  const kpiCard = 'text-left bg-white border rounded-xl px-4 py-3 transition-colors'
 
   return (
     <div>
-      <div className="flex items-center gap-3 flex-wrap">
-        <h1 className="text-xl font-bold text-gray-900">주문내역</h1>
-        <span className="ml-auto flex gap-2">
-          <button onClick={exportExcel} disabled={exporting}
-            className="px-3.5 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-600 disabled:opacity-50">
-            {exporting ? '내보내는 중...' : '엑셀 다운로드'}
-          </button>
-          <Link href="/orders/new"
-            className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg text-sm">+ 주문 추가</Link>
-        </span>
-      </div>
+      <PageHeader title="주문내역" actions={<>
+        <Button onClick={exportExcel} disabled={exporting}>{exporting ? '내보내는 중...' : '엑셀 다운로드'}</Button>
+        <Link href="/orders/new" className={btnCls('primary')}>+ 주문 추가</Link>
+      </>} />
+
+      {/* 화면 순서(UI 통일 기준): 제목 줄 → 기간 → 요약 카드 → 검색 · 칩 → 표 */}
+      <FilterRow>
+        <span className="text-xs font-bold text-slate-700">주문일</span>
+        <input type="date" value={from} onChange={e => setFrom(e.target.value)} className={fieldBox({ size: 'sm', noWidth: true, extra: 'tabular-nums' })} />
+        <span className="text-xs text-slate-600">~</span>
+        <input type="date" value={to} onChange={e => setTo(e.target.value)} className={fieldBox({ size: 'sm', noWidth: true, extra: 'tabular-nums' })} />
+        <span className="w-1.5" />
+        <PeriodPresets withDays from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} />
+      </FilterRow>
 
       {/* KPI — 클릭=필터 */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 mt-4">
-        <button onClick={() => { setCollect('all'); setSource('all') }}
-          className={`${kpiCard} ${collect === 'all' && source === 'all' ? 'border-slate-800' : 'border-gray-200'}`}>
-          <div className="text-[0.6875rem] text-gray-400">기간 주문</div>
-          <div className="text-lg font-extrabold tabular-nums">{kpi ? `${won(kpi.count)}건` : '-'}</div>
-        </button>
-        <div className={`${kpiCard} border-gray-200`}>
-          <div className="text-[0.6875rem] text-gray-400">총 금액</div>
-          <div className="text-lg font-extrabold tabular-nums">{kpi ? `${won(kpi.total)}원` : '-'}</div>
-        </div>
-        <button onClick={() => setCollect(collect === 'outstanding' ? 'all' : 'outstanding')}
-          className={`${kpiCard} ${collect === 'outstanding' ? 'border-slate-800' : 'border-gray-200'}`}>
-          <div className="text-[0.6875rem] text-gray-400">미수금 (클릭=미수만)</div>
-          <div className="text-lg font-extrabold tabular-nums text-red-600">{kpi ? `${won(kpi.outstanding)}원` : '-'}</div>
-          {kpi && <div className="text-[0.625rem] text-gray-400">완료 전 {kpi.open_cnt}건 · 그중 매칭 대기 {kpi.match_wait_cnt}건</div>}
-        </button>
-        <button onClick={() => setSource(source === 'direct' ? 'all' : 'direct')}
-          className={`${kpiCard} ${source === 'direct' ? 'border-slate-800' : 'border-gray-200'}`}>
-          <div className="text-[0.6875rem] text-gray-400">직접입력 (클릭=직접만)</div>
-          <div className="text-lg font-extrabold tabular-nums text-blue-700">{kpi ? `${won(kpi.direct_cnt)}건` : '-'}</div>
-        </button>
+      {/* 직접입력 카드 · 출처 칩 · 출처 칸 제거 (2026-11-25 사용자 결정 — 업로드 주문 삭제 뒤 전 주문이 직접입력이라 정보가 없음) */}
+      <KpiGrid cols={4}>
+        <KpiCard label="기간 주문" value={kpi ? `${won(kpi.count)}건` : '-'}
+          active={collect === 'all'} onClick={() => setCollect('all')} />
+        <KpiCard label="총 금액" value={kpi ? `${won(kpi.total)}원` : '-'} />
+        <KpiCard label="미수금 (클릭=미수만)" tone="red" value={kpi ? `${won(kpi.outstanding)}원` : '-'}
+          sub={kpi ? `완료 전 ${kpi.open_cnt}건 · 그중 매칭 대기 ${kpi.match_wait_cnt}건` : undefined}
+          active={collect === 'outstanding'} onClick={() => setCollect(collect === 'outstanding' ? 'all' : 'outstanding')} />
         {/* 완료 회신 (515) — 내가 입력했고 아직 회신 안 한 주문 */}
-        <button onClick={() => setReply(reply === 'my_wait' ? 'all' : 'my_wait')}
-          className={`${kpiCard} ${reply === 'my_wait' ? 'border-slate-800' : 'border-gray-200'}`}>
-          <div className="text-[0.6875rem] text-gray-400">내가 회신할 것 (클릭=필터)</div>
-          <div className={`text-lg font-extrabold tabular-nums ${kpi?.reply?.my_wait ? 'text-orange-600' : 'text-gray-400'}`}>{kpi?.reply ? `${won(kpi.reply.my_wait)}건` : '-'}</div>
-          {kpi?.reply && <div className="text-[0.625rem] text-gray-400">내 상담 회신 대기 {kpi.reply.my_req_wait}건 · 나에게 온 회신 {kpi.reply.to_me}건</div>}
-        </button>
-      </div>
+        <KpiCard label="내가 회신할 것 (클릭=필터)" tone={kpi?.reply?.my_wait ? 'amber' : 'gray'} value={kpi?.reply ? `${won(kpi.reply.my_wait)}건` : '-'}
+          sub={kpi?.reply ? `내 상담 회신 대기 ${kpi.reply.my_req_wait}건 · 나에게 온 회신 ${kpi.reply.to_me}건` : undefined}
+          active={reply === 'my_wait'} onClick={() => setReply(reply === 'my_wait' ? 'all' : 'my_wait')} />
+      </KpiGrid>
 
-      {/* 필터 바 — 1줄: 기간(날짜 직접설정 좌측 + 프리셋) / 2줄: 통합 검색 / 3줄: 상태 칩 */}
-      <div className="bg-white border border-gray-200 rounded-xl p-3 mt-3">
+      {/* 필터 바 — 1줄: 통합 검색 / 2줄: 상태 칩 */}
+      <div className="bg-white border border-slate-300 rounded-xl p-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[0.6875rem] text-gray-400">주문일</span>
-          <input type="date" value={from}
-            onChange={e => setFrom(e.target.value)}
-            className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm tabular-nums" />
-          <span className="text-xs text-gray-400">~</span>
-          <input type="date" value={to}
-            onChange={e => setTo(e.target.value)}
-            className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm tabular-nums" />
-          <span className="w-1.5" />
-          <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} />
-        </div>
-        <div className="flex items-center gap-2 flex-wrap mt-2">
           <select value={field} onChange={e => setField(e.target.value as SearchField | 'all')}
-            className="border border-gray-300 rounded-lg px-2.5 py-2 text-sm bg-white" title="찾을 항목">
+            className={fieldBox({ noWidth: true })} title="찾을 항목">
             <option value="all">전체 항목</option>
             {SEARCH_FIELDS.map(sf => <option key={sf.key} value={sf.key}>{sf.label}</option>)}
           </select>
@@ -354,25 +358,25 @@ export default function OrdersHomePage() {
             placeholder={field === 'all'
               ? '전체 항목에서 검색 — 여러 단어는 띄어쓰기 (예: 하나은행 요아럽) Enter'
               : `${SEARCH_FIELDS.find(sf => sf.key === field)?.label ?? ''}에서 검색 — 띄어쓰기 포함 그대로 Enter`}
-            className="flex-1 min-w-[280px] border border-gray-300 rounded-lg px-3.5 py-2 text-sm" />
+            className={fieldBox({ noWidth: true, extra: 'flex-1 min-w-[280px]' })} />
           <button onClick={addCond} disabled={!qInput.trim()}
-            className="px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 disabled:opacity-40">조건 추가</button>
+            className={btnCls('secondary', 'md')}>조건 추가</button>
         </div>
         {conds.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap mt-2 text-[0.6875rem] text-gray-400">
+          <div className="flex items-center gap-1.5 flex-wrap mt-2 text-xs text-slate-500">
             <span>검색 조건 (모두 만족):</span>
             {conds.map((c, i) => (
-              <span key={`${c.field}:${c.value}`} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              <span key={`${c.field}:${c.value}`} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-slate-100 text-slate-800">
                 {c.field ? `${FIELD_SHORT[c.field]}: ${c.value}` : `전체: ${c.value}`}
                 <button onClick={() => setConds(prev => prev.filter((_, j) => j !== i))}
-                  className="px-1 text-slate-400 hover:text-slate-700" title="이 조건 지우기">✕</button>
+                  className="px-1 text-slate-500 hover:text-slate-800" title="이 조건 지우기">✕</button>
               </span>
             ))}
-            <button onClick={() => setConds([])} className="ml-1 text-gray-400 hover:text-gray-600">모두 지우기</button>
+            <button onClick={() => setConds([])} className="ml-1 text-slate-500 hover:text-slate-700">모두 지우기</button>
           </div>
         )}
         <div className="flex items-center gap-1.5 flex-wrap mt-2">
-          <span className="text-[0.6875rem] text-gray-400 mr-0.5">결제</span>
+          <span className="text-xs text-slate-500 mr-0.5">결제</span>
           <button onClick={() => setCollect('all')} className={chip(collect === 'all')}>전체</button>
           {PAY_STAGE_CHIPS.map(k => (
             <button key={k} onClick={() => setCollect(k)} className={chip(collect === k)} title={PAY_STAGE_HINT[k]}>{PAY_STAGE_LABEL[k]}</button>
@@ -382,19 +386,14 @@ export default function OrdersHomePage() {
             취소만{kpi?.canceled_all_cnt ? ` ${kpi.canceled_all_cnt}` : ''}
           </button>
           <span className="w-2" />
-          <span className="text-[0.6875rem] text-gray-400 mr-0.5">출처</span>
-          {([['all', '전체'], ['direct', '직접입력'], ['upload', '업로드']] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setSource(k)} className={chip(source === k)}>{l}</button>
-          ))}
-          <span className="w-2" />
-          <span className="text-[0.6875rem] text-gray-400 mr-0.5">발주</span>
-          {([['all', '전체'], ['none', '미발주'], ['partial', '부분발주'], ['full', '발주완료']] as const).map(([k, l]) => (
+          <span className="text-xs text-slate-500 mr-0.5">발주</span>
+          {([['all', '전체'], ['none', '미발주'], ['partial', '부분발주'], ['unsent', '발송 전'], ['full', '발주완료']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setPo(k)} className={chip(po === k)}>
               {l}{k !== 'all' && kpi ? ` ${kpi[`po_${k}_cnt` as keyof Kpi] ?? 0}` : ''}
             </button>
           ))}
           <span className="w-2" />
-          <span className="text-[0.6875rem] text-gray-400 mr-0.5">회신</span>
+          <span className="text-xs text-slate-500 mr-0.5">회신</span>
           {([['all', '전체'], ['my_wait', '내가 회신할 것'], ['my_req_wait', '내 상담 회신 대기'], ['wait', '회신 대기'], ['to_me', '나에게 온 회신'], ['unable', '처리 불가']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setReply(k)} className={chip(reply === k)}>
               {l}{k !== 'all' && kpi?.reply ? ` ${kpi.reply[k]}` : ''}
@@ -404,9 +403,14 @@ export default function OrdersHomePage() {
           <button onClick={() => setPrepay(v => !v)} className={chip(prepay)}>선결제만</button>
           <button onClick={() => setVip(v => !v)} className={chip(vip)} title="품명 'VIP' 품목이 있는 주문 — VIP 금액은 매출 · 미수에서 빠짐">VIP만</button>
           <button onClick={() => setInvoice(v => !v)} className={chip(invoice)}>계산서 발행건만</button>
+          <button onClick={() => setNewBranch(v => !v)} className={chip(newBranch)} title={NEW_BRANCH_HINT}>신규 지점만</button>
+          <button onClick={() => setProjectOnly(v => !v)} className={chip(projectOnly)}
+            title={'프로젝트(행사 등)에 연결된 주문 — 기본 목록과 위 요약 숫자에서는 빠지고, 이 칩을 켜면 그것만 봅니다.\n프로젝트별 돈은 내 업무 › 프로젝트 내역에서 봅니다.'}>
+            프로젝트 주문{kpi?.project_cnt ? ` ${kpi.project_cnt}` : ''}
+          </button>
           <span className="flex-1" />
           {/* 내 주문 (2026-11-10): 상담일지 작성자 / 주문 상담자(고객 다올 담당) / 입력자 — 기준은 마우스 올리면 보임 */}
-          <span className="text-[0.6875rem] text-gray-400 mr-0.5">내 주문</span>
+          <span className="text-xs text-slate-500 mr-0.5">내 주문</span>
           <button onClick={() => setMine('all')} className={chip(mine === 'all')}>전체</button>
           {MINE_FILTERS.map(mf => (
             <button key={mf.key} onClick={() => setMine(mf.key)} className={chip(mine === mf.key)} title={mf.hint}>
@@ -419,22 +423,23 @@ export default function OrdersHomePage() {
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
 
       {/* 목록 */}
-      <div className="bg-white border border-gray-200 rounded-xl mt-3 overflow-x-auto">
-        {loading ? <div className="text-center py-16 text-gray-400">로딩 중...</div> : (
+      <div className="bg-white border border-slate-300 rounded-xl mt-3 overflow-x-auto">
+        {loading ? <div className="text-center py-16 text-slate-500">로딩 중...</div> : (
           <table className="w-full text-sm min-w-[900px]">
             <thead>
-              <tr className="bg-gray-50 text-gray-500 text-xs border-b border-gray-200">
+              <tr className="bg-slate-50 text-slate-600 text-xs border-b border-slate-300">
                 <th className="py-2 px-3 text-left font-medium">주문일 / 번호</th>
                 <th className="py-2 px-3 text-left font-medium">업체(은행)</th>
                 <th className="py-2 px-3 text-left font-medium">부서(지점)</th>
                 <th className="py-2 px-3 text-left font-medium">담당자 (주문처)</th>
-                <th className="py-2 px-3 text-left font-medium">직원 / 상담자</th>
+                <th className="py-2 px-3 text-left font-medium"
+                  title={'진행: 주문을 진행(저장)한 직원\n요청: 주문 진행을 요청한 직원 — 요청 없이 전환한 주문은 상담일지 작성자, 상담일지 없이 입력한 주문은 진행한 직원\n담당: 다올담당 — 주문서에서 고른 고객의 다올 담당 직원(주문 당시)'}>진행 / 요청 / 담당</th>
+                <th className="py-2 px-3 text-left font-medium" title="취소 · 수정됨 · 선결제 · VIP · 계산서 — 항상 이 순서">구분</th>
                 <th className="py-2 px-3 text-right font-medium">총금액</th>
                 <th className="py-2 px-3 text-right font-medium">미수금</th>
                 <th className="py-2 px-3 text-left font-medium">결제</th>
                 <th className="py-2 px-3 text-left font-medium">발주</th>
                 <th className="py-2 px-3 text-left font-medium">회신</th>
-                <th className="py-2 px-3 text-left font-medium">출처</th>
                 <th className="py-2 px-3" />
               </tr>
             </thead>
@@ -443,95 +448,112 @@ export default function OrdersHomePage() {
                 // 결제 상태: 수단 꼬리표 + 단계. pay가 없으면(옛 응답) 기존 수금 상태로 폴백
                 const pay = r.pay
                 const badge = pay ? { label: PAY_STAGE_LABEL[pay.stage], cls: PAY_STAGE_CLS[pay.stage] }
-                  : COLLECT_BADGE[r.collect_status ?? ''] ?? { label: r.collect_status ?? '-', cls: 'bg-gray-100 text-gray-500' }
+                  : COLLECT_BADGE[r.collect_status ?? ''] ?? { label: r.collect_status ?? '-', cls: 'bg-slate-100 text-slate-600' }
                 const payTitle = pay && pay.stage !== 'canceled'
                   ? `${PAY_STAGE_HINT[pay.stage]}\n기록 ${won(pay.recorded)} · 매칭 ${won(pay.matched)} / 미수 ${won(r.outstanding_amount)}` : undefined
-                const items = itemsCache[r.id]
+                const detail = itemsCache[r.id]
                 return (
                   <Fragment key={r.id}>
                     <tr onClick={() => openOrder(r.id)}
-                      className={`border-b border-gray-50 cursor-pointer hover:bg-blue-50/40 ${r.canceled_at ? 'opacity-60' : ''}`}>
+                      className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.canceled_at ? 'relative opacity-60' : ''}`}>
                       <td className="py-2 px-3">
-                        <div className="tabular-nums text-xs font-semibold">{r.order_date}</div>
-                        <div className="tabular-nums text-[0.6875rem] text-gray-400">{r.order_no ?? '-'}</div>
+                        {/* 취소 주문 — 줄 전체를 가로지르는 빨간 직선 하나 (2026-11-25 사용자 요청). 줄(tr)이 기준이라 칸마다 끊기지 않고, 눌러지지 않게 pointer-events-none */}
+                        {r.canceled_at && <span aria-hidden className="pointer-events-none absolute left-2 right-2 top-1/2 h-0.5 -translate-y-1/2 bg-red-600" />}
+                        <div className="tabular-nums text-xs font-semibold whitespace-nowrap">{r.order_date}</div>
+                        <div className="tabular-nums text-xs text-slate-500 whitespace-nowrap">{r.order_no ?? '-'}</div>
+                        {r.project && (
+                          <div className="mt-0.5 text-xs font-semibold text-violet-700 truncate max-w-[10rem]" title={`프로젝트: ${r.project.name}${r.project.round > 1 ? ` ${r.project.round}회차` : ''}`}>
+                            {r.project.name}{r.project.round > 1 ? ` ${r.project.round}회차` : ''}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2 px-3 font-semibold">{r.bank_name ?? '(주문처 미상)'}</td>
+                      {/* 신규 지점 배지 (2026-12-03 사용자 결정): 지점명이 있으면 지점명 앞, 비어 있으면 업체명 앞 */}
+                      <td className="py-2 px-3 font-semibold">{r.is_new_branch && !r.branch_name?.trim() && <NewBranchBadge />}{r.bank_name ?? '(주문처 미상)'}</td>
                       <td className="py-2 px-3">
-                        {r.branch_name ?? <span className="text-gray-300">-</span>}
-                        {/* 취소·재등록(511): 취소 주문은 집계 제외 상계, 당일 수정건은 '수정됨' 표시 */}
-                        {r.canceled_at && (
-                          <span className="ml-1.5">
-                            <ReasonBadge label="취소" cls="bg-red-50 text-red-600" title="취소 사유"
-                              reason={r.cancel_reason} by={r.canceled_by_name} at={r.canceled_at} />
-                          </span>
-                        )}
-                        {!r.canceled_at && r.last_edited_at && (
-                          <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.625rem] font-medium bg-amber-50 text-amber-600">수정됨</span>
-                        )}
-                        {r.is_prepay && (
-                          <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.625rem] font-medium bg-violet-50 text-violet-600">선결제</span>
-                        )}
-                        {r.is_vip && (
-                          <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.625rem] font-medium bg-rose-50 text-rose-600" title="품명 'VIP' 품목 — 매출 · 미수 집계에서 빠짐">VIP</span>
-                        )}
-                        {r.has_invoice && (
-                          <span className="ml-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.625rem] font-medium bg-blue-50 text-blue-600">계산서</span>
-                        )}
+                        {r.is_new_branch && !!r.branch_name?.trim() && <NewBranchBadge />}
+                        {r.branch_name ?? <span className="text-slate-400">-</span>}
                       </td>
                       <td className="py-2 px-3">
                         {r.manager_name ?? '-'}
                         {r.contact_code && (
-                          <span className="ml-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[0.625rem] font-mono align-middle" title="고객코드 — 같으면 같은 사람">{r.contact_code}</span>
+                          <span className="ml-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-mono align-middle" title="고객코드 — 같으면 같은 사람">{r.contact_code}</span>
                         )}
                         {/* 담당자 연락처 (2026-11-09 문의) — 핸드폰 · 유선 */}
                         {(r.phone || r.contact) && (
-                          <div className="text-[0.6875rem] text-gray-400 tabular-nums whitespace-nowrap">{[r.phone, r.contact].filter(Boolean).join(' · ')}</div>
+                          <div className="text-xs text-slate-500 tabular-nums whitespace-nowrap">{[r.phone, r.contact].filter(Boolean).join(' · ')}</div>
                         )}
                       </td>
-                      <td className="py-2 px-3">
-                        {/* 직원 = 상담자여도 둘 다 표기 (2026-11-05 사용자 요청 — 예: 김승현 / 김승현) */}
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {/* 진행 / 요청 / 담당 (2026-12-02 사용자 결정) — 같은 사람이어도 모두 표기 (예: 김승현 / 김승현 / 김승현) */}
                         {r.staff_name ?? '-'}
-                        <span className="text-gray-400"> / {r.channel ?? '-'}</span>
+                        <span className="text-slate-500"> / {r.requester_name ?? r.staff_name ?? '-'} / {r.channel ?? '-'}</span>
+                      </td>
+                      {/* 구분 칸 (2026-11-25 사용자 결정) — 지점 칸에 붙던 꼬리표를 따로 모음. 순서 고정: 취소 → 수정됨 → 선결제 → VIP → 계산서 */}
+                      <td className="py-2 px-3">
+                        <div className="flex flex-wrap gap-1">
+                          {/* 취소·재등록(511): 취소 주문은 집계 제외 상계, 당일 수정건은 '수정됨' 표시 */}
+                          {r.canceled_at && (
+                            <span>
+                              <ReasonBadge label="취소" cls="bg-red-50 text-red-600" title="취소 사유"
+                                reason={r.cancel_reason} by={r.canceled_by_name} at={r.canceled_at} />
+                            </span>
+                          )}
+                          {!r.canceled_at && r.last_edited_at && (
+                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-600">수정됨</span>
+                          )}
+                          {r.is_prepay && (
+                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600">선결제</span>
+                          )}
+                          {r.is_vip && (
+                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-rose-50 text-rose-600" title="품명 'VIP' 품목 — 매출 · 미수 집계에서 빠짐">VIP</span>
+                          )}
+                          {r.has_invoice && (
+                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600">계산서</span>
+                          )}
+                          {!r.canceled_at && !r.last_edited_at && !r.is_prepay && !r.is_vip && !r.has_invoice && <span className="text-slate-400 text-xs">-</span>}
+                        </div>
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums">{won(r.total_amount)}</td>
-                      <td className={`py-2 px-3 text-right tabular-nums ${r.outstanding_amount > 0 ? 'text-red-600 font-semibold' : 'text-gray-400'}`}>
+                      <td className={`py-2 px-3 text-right tabular-nums ${r.outstanding_amount > 0 ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
                         {won(r.outstanding_amount)}
                         {/* 미수는 매칭 기준 — 결제 기록(매칭 대기 + 매칭된 금액)은 아래에 작게 */}
                         {pay && pay.recorded > 0 && pay.stage !== 'done' && pay.stage !== 'canceled' && (
-                          <div className="text-[0.625rem] font-normal text-gray-400">기록 {won(pay.recorded)}</div>
+                          <div className="text-xs font-normal text-slate-500">기록 {won(pay.recorded)}</div>
                         )}
                       </td>
                       <td className="py-2 px-3" title={payTitle}>
                         <span className="inline-flex items-center gap-1 whitespace-nowrap">
                           {pay?.method && showMethodTag(pay.stage) && (
-                            <span className={`px-1.5 py-px rounded border bg-white text-[0.625rem] font-semibold ${PAY_METHOD_TAG_CLS[pay.method]}`}>{PAY_METHOD_TAG_LABEL[pay.method]}</span>
+                            <span className={`px-1.5 py-px rounded border bg-white text-xs font-semibold ${PAY_METHOD_TAG_CLS[pay.method]}`}>{PAY_METHOD_TAG_LABEL[pay.method]}</span>
                           )}
-                          <span className={`inline-block px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${badge.cls}`}>{badge.label}</span>
+                          <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-medium ${badge.cls}`}>{badge.label}</span>
                         </span>
+                        {/* 계산서 표시 — 발행 기록은 있는데 홈택스 계산서 미연결 · 금액 다름. 꼬리표만(연결은 주문 상세 · 결제 확인 › 계산서 확인) */}
+                        {pay?.invoice_flag && (
+                          <div className="mt-0.5 text-xs text-amber-700 whitespace-nowrap"
+                            title="계산서를 발행했다고 기록했는데 홈택스 계산서가 이 주문에 연결되지 않았거나 금액이 다릅니다. 주문 상세 › 결제 내역의 '계산서 연결' 또는 결제 확인 › 계산서 확인에서 연결합니다.">
+                            {INVOICE_FLAG_LABEL[pay.invoice_flag]}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2 px-3">
                         {r.po_status && PO_BADGE[r.po_status] ? (
-                          <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${PO_BADGE[r.po_status].cls}`}>
+                          <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${PO_BADGE[r.po_status].cls}`}>
                             {PO_BADGE[r.po_status].label}
                           </span>
-                        ) : <span className="text-gray-300 text-xs">-</span>}
+                        ) : <span className="text-slate-400 text-xs">-</span>}
                       </td>
                       <td className="py-2 px-3">
                         {r.reply_state && REPLY_BADGE[r.reply_state] ? (
-                          <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${REPLY_BADGE[r.reply_state].cls}`}>
+                          <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${REPLY_BADGE[r.reply_state].cls}`}>
                             {REPLY_BADGE[r.reply_state].label}
                           </span>
-                        ) : <span className="text-gray-300 text-xs">-</span>}
-                      </td>
-                      <td className="py-2 px-3">
-                        <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${r.source === 'direct' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
-                          {r.source === 'direct' ? '직접입력' : '업로드'}
-                        </span>
+                        ) : <span className="text-slate-400 text-xs">-</span>}
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
                         {!r.canceled_at && (
                           <button onClick={e => { e.stopPropagation(); setCollectFor(r.id) }}
-                            className={`mr-1 px-2 py-0.5 text-[0.6875rem] rounded ${r.outstanding_amount > 0 ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-gray-300 text-gray-500 hover:bg-gray-50'}`}
+                            className={`mr-1 px-2 py-0.5 text-xs rounded ${r.outstanding_amount > 0 ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 text-slate-600 hover:bg-slate-50'}`}
                             title="이 주문에 입금·카드결제를 매칭">
                             수금 매칭
                           </button>
@@ -539,45 +561,15 @@ export default function OrdersHomePage() {
                         {r.item_count > 0 && (
                           <button onClick={e => { e.stopPropagation(); toggleExpand(r.id) }}
                             className="text-xs text-blue-700 hover:underline">
-                            상품 {r.item_count} {expanded === r.id ? '▾' : '▸'}
+                            상세 {r.item_count} {expanded === r.id ? '▾' : '▸'}
                           </button>
                         )}
                       </td>
                     </tr>
                     {expanded === r.id && (
-                      <tr className="border-b border-gray-100">
+                      <tr className="border-b border-slate-200">
                         <td colSpan={12} className="bg-blue-50/30 px-6 py-2.5">
-                          {!items ? <div className="text-xs text-gray-400 py-1">불러오는 중...</div> : (
-                            <div className="space-y-0.5">
-                              {items.map(it => (
-                                <div key={it.id}
-                                  className={`grid grid-cols-[1fr_auto_auto_auto_auto] gap-x-6 text-xs items-center ${it.is_canceled ? 'text-gray-300 line-through' : ''}`}>
-                                  <span className={it.parent_line_no ? 'pl-5 text-gray-500' : ''}>
-                                    {it.parent_line_no && <span className="text-gray-400 mr-1 no-underline">└</span>}
-                                    {it.item_name} × {it.quantity}
-                                    {it.order_kind && (
-                                      <span className="ml-1.5 no-underline inline-block px-1 py-0 rounded text-[0.625rem] bg-gray-100 text-gray-500">{it.order_kind}</span>
-                                    )}
-                                    {it.is_canceled && <span className="ml-1 text-[0.625rem] text-red-400 no-underline">취소</span>}
-                                  </span>
-                                  <span className="tabular-nums">판매 {won(it.line_total)}</span>
-                                  <span className="tabular-nums text-gray-400">배송비 {won(it.shipping_fee)}</span>
-                                  {showCost ? (
-                                    <span className="tabular-nums text-gray-500">
-                                      매입 {won(it.purchase_total)}
-                                      <span className="text-gray-400"> (배송비 {won(it.purchase_shipping ?? 0)})</span>
-                                    </span>
-                                  ) : <span />}
-                                  {showCost ? (
-                                    <span className={`tabular-nums ${it.line_total - it.purchase_total >= 0 ? 'text-emerald-700' : 'text-red-500'}`}>
-                                      마진 {won(it.line_total - it.purchase_total)}
-                                      {it.purchase_vendor_name && <span className="text-gray-400 ml-1.5">{it.purchase_vendor_name}</span>}
-                                    </span>
-                                  ) : <span />}
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                          {!detail ? <div className="text-xs text-slate-500 py-1">불러오는 중...</div> : <ItemDetailTable d={detail} outstanding={r.outstanding_amount} showCost={showCost} />}
                         </td>
                       </tr>
                     )}
@@ -585,28 +577,133 @@ export default function OrdersHomePage() {
                 )
               })}
               {!rows.length && (
-                <tr><td colSpan={12} className="text-center py-12 text-gray-400 text-sm">조건에 맞는 주문이 없습니다.</td></tr>
+                <tr><td colSpan={12} className="text-center py-12 text-slate-500 text-sm">조건에 맞는 주문이 없습니다.</td></tr>
               )}
             </tbody>
           </table>
         )}
-        <div className="flex items-center px-4 py-2.5 text-xs text-gray-400 border-t border-gray-100">
+        <div className="flex items-center px-4 py-2.5 text-xs text-slate-500 border-t border-slate-200">
           <span>{kpi ? `${won(kpi.count)}건 중 ${rows.length ? (page - 1) * 50 + 1 : 0}-${(page - 1) * 50 + rows.length} 표시` : ''}</span>
           <span className="ml-auto flex items-center gap-1.5">
             <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
-              className="px-2.5 py-1 border border-gray-200 rounded disabled:opacity-40">이전</button>
+              className="px-2.5 py-1 border border-slate-300 rounded disabled:opacity-40">이전</button>
             <span className="tabular-nums">{page} / {totalPages}</span>
             <button disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}
-              className="px-2.5 py-1 border border-gray-200 rounded disabled:opacity-40">다음</button>
+              className="px-2.5 py-1 border border-slate-300 rounded disabled:opacity-40">다음</button>
           </span>
         </div>
       </div>
-      <p className="text-xs text-gray-400 mt-2">
-        행 클릭 = 상세 · 상품 N = 행에서 펼치기 · 기존 ERP 업로드분과 직접 입력분이 함께 보입니다
+      <p className="text-xs text-slate-500 mt-2">
+        행 클릭 = 주문 상세 · 상세 N = 행에서 품목 표 펼치기
       </p>
       {collectFor && (
         <CollectMatchModal orderId={collectFor} onClose={() => setCollectFor(null)} onSaved={() => load()} hideAccountingLinks />
       )}
+    </div>
+  )
+}
+
+// '상세' 품목 표 (2026-11-30) — 칸: 품명 · 매입처 · 수량 · 판매가 · 배송비 · 매출합계 · 매입가 · 매입합계 · 마진 · 마진율 · 결제일자 · 구분 · 비고.
+// 송장번호 · 배송상태는 옛 ERP 업로드에서만 채워지던 값이라 뺐다. 합계 · 마진은 순매출 기준(취소 · VIP · 선결제 · 선매입 입고 제외).
+function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding: number; showCost: boolean }) {
+  const payDates = itemPayDates(d.items, d.matches)
+  const inSales = (it: Item) => !it.is_canceled && !it.is_vip && !it.is_prepayment && it.stock_role !== 'in'
+  const sales = d.items.filter(inSales)
+  const sumSale = sales.reduce((s, it) => s + (Number(it.line_total) || 0), 0)
+  const sumCost = sales.reduce((s, it) => s + marginCostOf(it), 0)
+  const sumMargin = sumSale - sumCost
+  const matched = d.matches.reduce((s, m) => s + (Number(m.amount) || 0), 0)
+  const rate = (sale: number, margin: number) => (sale > 0 ? `${((margin / sale) * 100).toFixed(1)}%` : '-')
+  const th = 'px-2 py-1.5 text-left text-xs whitespace-nowrap'
+  const thR = 'px-2 py-1.5 text-right text-xs whitespace-nowrap'
+  const td = 'px-2 py-1.5 align-top whitespace-nowrap'
+  const tdR = 'px-2 py-1.5 align-top text-right tabular-nums whitespace-nowrap'
+  const dash = <span className="text-slate-400">-</span>
+  return (
+    <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
+      <table className="w-full text-xs">
+        <thead>
+          <tr>
+            <th className={th}>품명</th><th className={th}>매입처</th><th className={thR}>수량</th><th className={thR}>판매가</th>
+            <th className={thR}>배송비</th><th className={thR}>매출합계</th>
+            {showCost && <><th className={thR}>매입가</th><th className={thR}>매입합계</th><th className={thR}>마진</th><th className={thR}>마진율</th></>}
+            <th className={th}>결제일자</th><th className={th}>구분</th><th className={th}>비고</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.items.map((it, i) => {
+            const cost = marginCostOf(it)
+            const margin = (Number(it.line_total) || 0) - cost
+            const payDate = payDates[i]
+            const strike = it.is_canceled ? 'line-through text-slate-500' : ''
+            return (
+              <tr key={it.id} className={`border-t border-slate-200 ${strike}`}>
+                <td className={`px-2 py-1.5 align-top min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
+                  {it.parent_line_no && <span className="text-slate-500 mr-1 no-underline">└</span>}
+                  {it.item_name ?? '-'}
+                  {it.order_kind && <span className="ml-1.5 inline-block px-1 rounded bg-slate-100 text-slate-600 no-underline">{it.order_kind}</span>}
+                  {it.stock_role && (
+                    <span className={`ml-1.5 no-underline ${it.stock_role === 'in' ? 'text-violet-600' : 'text-teal-700'}`}>{STOCK_ROLE_LABEL[it.stock_role]}</span>
+                  )}
+                </td>
+                <td className={`${td} max-w-[10rem] truncate`} title={it.purchase_vendor_name ?? ''}>{it.purchase_vendor_name ?? dash}</td>
+                <td className={tdR}>{won(it.quantity)}</td>
+                <td className={tdR}>{won(Number(it.sale_price) || 0)}</td>
+                <td className={tdR}>{it.shipping_fee ? won(it.shipping_fee) : <span className="text-slate-500">0</span>}</td>
+                <td className={tdR}>
+                  {won(it.line_total)}
+                  {(Number(it.discount_amount) || 0) > 0 && <span className="block text-slate-500">할인 -{won(Number(it.discount_amount))}</span>}
+                </td>
+                {showCost && <>
+                  <td className={tdR}>{it.stock_role === 'out' ? dash : unit(it.purchase_price)}</td>
+                  <td className={tdR}>
+                    {it.stock_role === 'out'
+                      ? <>{won(cost)}<span className="block text-teal-700">재고 원가</span></>
+                      : won(it.purchase_total)}
+                    {it.stock_role !== 'out' && (it.purchase_shipping ?? 0) > 0 && <span className="block text-slate-500">배송비 {won(it.purchase_shipping ?? 0)}</span>}
+                    {(Number(it.purchase_discount) || 0) > 0 && <span className="block text-slate-500">할인 -{won(Number(it.purchase_discount))}</span>}
+                  </td>
+                  {it.stock_role === 'in'
+                    ? <td colSpan={2} className={`${tdR} text-violet-600`} title="선매입 입고 — 재고로 보관, 마진 집계 제외">재고로 보관</td>
+                    : it.is_vip || it.is_prepayment
+                      ? <><td className={tdR}>{dash}</td><td className={tdR}>{dash}</td></>
+                      : <>
+                        <td className={`${tdR} ${it.is_canceled ? '' : margin >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{won(margin)}</td>
+                        <td className={`${tdR} ${it.is_canceled ? '' : margin < 0 ? 'text-red-600' : ''}`}>{rate(Number(it.line_total) || 0, margin)}</td>
+                      </>}
+                </>}
+                <td className={td}>
+                  {payDate ? <span className={payDate.endsWith('부분') ? 'text-amber-600' : 'text-emerald-700'}>{payDate}</span> : dash}
+                </td>
+                <td className={`${td} no-underline`}>
+                  <span className="inline-flex gap-1">
+                    {it.is_canceled && <span className="px-1 rounded bg-slate-200 text-slate-600">취소</span>}
+                    {it.is_vip && <span className="px-1 rounded bg-rose-50 text-rose-600">VIP</span>}
+                    {it.is_prepayment && <span className="px-1 rounded bg-violet-50 text-violet-600">선결제</span>}
+                    {!it.is_canceled && !it.is_vip && !it.is_prepayment && dash}
+                  </span>
+                </td>
+                <td className={`${td} max-w-[12rem] truncate text-slate-700`} title={it.memo ?? ''}>{it.memo || dash}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold">
+            <td colSpan={5} className="px-2 py-1.5">합계 <span className="font-normal text-slate-600">(취소 · VIP · 선결제 · 선매입 입고 제외)</span></td>
+            <td className={tdR}>{won(sumSale)}</td>
+            {showCost && <>
+              <td />
+              <td className={tdR}>{won(sumCost)}</td>
+              <td className={`${tdR} ${sumMargin >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{won(sumMargin)}</td>
+              <td className={tdR}>{rate(sumSale, sumMargin)}</td>
+            </>}
+            <td colSpan={3} className="px-2 py-1.5 font-normal whitespace-nowrap">
+              입금 매칭 {won(matched)} · <span className={outstanding > 0 ? 'text-red-600 font-bold' : 'text-slate-600'}>미수 {won(outstanding)}</span>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   )
 }

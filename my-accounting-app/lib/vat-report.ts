@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadLiveNoEvidence, splitTaxable } from './no-evidence'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { splitVat } from '@/lib/card-sale-vat'
+import { isCardSaleVoided } from '@/lib/card-sale-status'
 
 // ── 예상 부가세 ──────────────────────────────────────────
 // 세금계산서/현금영수증/카드매출/법인카드 자료를 바탕으로 기간 내 매출세액·매입세액을
@@ -30,9 +32,20 @@ export interface VatEstimateResult {
 }
 
 // 카드매출 공급가·세액 구분 미기재(둘 다 0)는 과세로 보고 1.1로 나눈다 — lib/card-sale-vat.ts splitVat (2026-11-12 사용자 결정)
-const cardSaleVat = (amount: number | null, supply: number | null, tax: number | null) => {
-  const v = splitVat(amount, supply, tax)
+// 2026-11-17: 수기결제 CPID 해석 열(vat_kind, 427)을 먼저 본다 — 면세 CP(CDA23815)는 전액 공급가 · 세액 0
+const cardSaleVat = (amount: number | null, supply: number | null, tax: number | null, vatKind?: string | null) => {
+  const v = splitVat(amount, supply, tax, vatKind ?? null)
   return { supply: v.supply, tax: v.tax, missing: v.kind === 'unknown' }
+}
+type CardSaleVatRow = { tx_date: string; amount: number | null; supply_amount: number | null; tax_amount: number | null; vat_kind?: string | null; settlement_status?: string | null; processing_status?: string | null }
+// 427 미적용(vat_kind 열 없음)이면 열 없이 다시 읽는다
+async function fetchCardSalesForVat(admin: SupabaseClient, from: string, to: string) {
+  const run = (cols: string) => fetchAllRows<CardSaleVatRow>((f, t) =>
+    (admin.from('card_sales').select(cols as '*').gte('tx_date', from).lte('tx_date', to).range(f, t)) as unknown as PromiseLike<{ data: CardSaleVatRow[] | null; error: { message: string } | null }>)
+  let r = await run('tx_date, amount, supply_amount, tax_amount, vat_kind, settlement_status, processing_status')
+  if ('error' in r && /vat_kind|schema cache/i.test(r.error)) r = await run('tx_date, amount, supply_amount, tax_amount, settlement_status, processing_status')
+  // 정산상태 '중복해제'(카드사 중복 승인 해제, 수금 없음)는 제외 (2026-11-17)
+  return 'error' in r ? r : { data: r.data.filter(x => !isCardSaleVoided(x)) }
 }
 
 function sumTax(rows: { tax_amount: number | null }[] | null): number {
@@ -56,7 +69,10 @@ export interface VatReturnView {
     purchase_invoice: VatCell[]
     purchase_card_cash: VatCell[]
     purchase_nondeduct: VatCell[]
+    sales_cash: VatCell[]          // 현금 매출(자동) — 증빙 없이 처리한 과세분, 입금일 달 (1310, 2026-11-25)
   }
+  exempt_cash: number[]            // 증빙 없이 처리한 면세분 — 신고 줄 아님, 참고 (months 순서 + 합계)
+  no_evidence_available: boolean
   manual: Record<string, VatCell>
   card_missing: { count: number; amount: number }
   migration106: boolean
@@ -94,10 +110,7 @@ export async function buildVatReturnView(
       (f, t) => admin.from('cash_receipts')
         .select('tx_date, direction, deductible, supply_amount, tax_amount')
         .gte('tx_date', from).lte('tx_date', to).range(f, t)),
-    fetchAllRows<{ tx_date: string; amount: number | null; supply_amount: number | null; tax_amount: number | null }>(
-      (f, t) => admin.from('card_sales')
-        .select('tx_date, amount, supply_amount, tax_amount')
-        .gte('tx_date', from).lte('tx_date', to).range(f, t)),
+    fetchCardSalesForVat(admin, from, to),
     fetchAllRows<{ tx_date: string; tax_amount: number | null; settled_amount: number | null; approved_amount: number | null; cancel_amount: number | null; confirmed_account_id: string | null; statement_status: string | null; classify_status: string }>(
       (f, t) => admin.from('card_expenses')
         .select('tx_date, tax_amount, settled_amount, approved_amount, cancel_amount, confirmed_account_id, statement_status, classify_status')
@@ -115,6 +128,7 @@ export async function buildVatReturnView(
     purchase_invoice: zero(),
     purchase_card_cash: zero(),
     purchase_nondeduct: zero(),
+    sales_cash: zero(),
   }
 
   for (const r of (invR as { data: { issue_date: string; direction: string; supply_amount: number | null; tax_amount: number | null }[] }).data) {
@@ -131,8 +145,8 @@ export async function buildVatReturnView(
     }
   }
   const card_missing = { count: 0, amount: 0 }
-  for (const r of (cardSalesR as { data: { tx_date: string; amount: number | null; supply_amount: number | null; tax_amount: number | null }[] }).data) {
-    const c = cardSaleVat(r.amount, r.supply_amount, r.tax_amount)
+  for (const r of (cardSalesR as { data: CardSaleVatRow[] }).data) {
+    const c = cardSaleVat(r.amount, r.supply_amount, r.tax_amount, r.vat_kind)
     if (c.missing) { card_missing.count += 1; card_missing.amount += r.amount || 0 }
     add(auto.sales_card_cash, r.tx_date, c.supply, c.tax)
   }
@@ -145,6 +159,14 @@ export async function buildVatReturnView(
     const supply = used - tax
     add(auto.purchase_card_cash, r.tx_date, supply, tax)
     if (nonDeductibleIds.has(r.confirmed_account_id)) add(auto.purchase_nondeduct, r.tx_date, supply, tax)
+  }
+
+  // 현금 매출(자동) — 증빙 없이 처리(1310). 과세분 = 부가세 포함 금액 → 공급가 ÷ 1.1. 면세분은 참고
+  const exempt_cash = months.map(() => 0).concat([0])
+  const ne = await loadLiveNoEvidence(admin, from, to)
+  for (const r of ne.rows) {
+    if (r.taxable_amount) { const st = splitTaxable(r.taxable_amount); add(auto.sales_cash, r.paid_date, st.supply, st.tax) }
+    if (r.exempt_amount) { const i = idxOf(r.paid_date); if (i >= 0 && i < months.length) { exempt_cash[i] += r.exempt_amount; exempt_cash[months.length] += r.exempt_amount } }
   }
 
   // 수동 입력 항목 (106 미적용 시 빈 값 폴백)
@@ -163,7 +185,7 @@ export async function buildVatReturnView(
     }
   }
 
-  return { result: { year, m1, m2, months, period_key, auto, manual, card_missing, migration106 } }
+  return { result: { year, m1, m2, months, period_key, auto, exempt_cash, no_evidence_available: ne.available, manual, card_missing, migration106 } }
 }
 
 export async function buildVatEstimate(
@@ -227,18 +249,11 @@ export async function buildVatEstimate(
   // 카드매출 (승인/취소 합산, 취소는 음수)
   // 원본이 건별 공급가액/세액을 구분 제공 — 면세 건은 세액 0이라 자동 제외된다.
   // 공급가·세액이 모두 0인데 승인금액이 있는 건은 구분 미기재 — 과세로 보고 1.1로 나눠 포함하고 건수를 표시한다(cardSaleVat).
-  const cardSales = await fetchAllRows<{ amount: number | null; supply_amount: number | null; tax_amount: number | null }>((rFrom, rTo) =>
-    admin
-      .from('card_sales')
-      .select('amount, supply_amount, tax_amount')
-      .gte('tx_date', from)
-      .lte('tx_date', to)
-      .range(rFrom, rTo),
-  )
+  const cardSales = await fetchCardSalesForVat(admin, from, to)
   if ('error' in cardSales) return { error: cardSales.error }
   let cardTaxableSupply = 0, cardFreeAmount = 0, cardMissingCount = 0, cardMissingAmount = 0, cardSalesTax = 0
   for (const r of cardSales.data) {
-    const c = cardSaleVat(r.amount, r.supply_amount, r.tax_amount)
+    const c = cardSaleVat(r.amount, r.supply_amount, r.tax_amount, r.vat_kind)
     cardSalesTax += c.tax
     if (c.missing) { cardMissingCount += 1; cardMissingAmount += r.amount || 0; cardTaxableSupply += c.supply }
     else if (c.tax !== 0) cardTaxableSupply += c.supply

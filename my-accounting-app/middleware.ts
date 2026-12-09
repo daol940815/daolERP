@@ -16,7 +16,7 @@ async function loadSubject(userId: string): Promise<(PermSubject & { employmentT
   if (!url || !key) return null
   try {
     const res = await fetch(
-      `${url}/rest/v1/employees?auth_user_id=eq.${userId}&select=role,is_active,is_master,permissions,can_approve,work_end,employment_type&limit=1`,
+      `${url}/rest/v1/employees?auth_user_id=eq.${userId}&select=*&limit=1`,
       { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
     )
     if (!res.ok) return null   // 109 미적용 등 — 검사 생략(레거시 동작)
@@ -24,7 +24,9 @@ async function loadSubject(userId: string): Promise<(PermSubject & { employmentT
     if (!rows.length) return { role: 'admin', isMaster: false, permissions: {}, canApprove: false, employmentType: 'regular' }
     const e = rows[0]
     const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)
+    // 퇴사일(210 resign_date) 경과도 차단 — select=* 라 210 미적용이어도 조회가 깨지지 않는다
     const expired = e.is_active === false || (typeof e.work_end === 'string' && e.work_end < today)
+      || (typeof e.resign_date === 'string' && e.resign_date < today)
     const role = (e.role === 'admin' || e.role === 'manager') ? e.role : 'sales'
     return {
       role: role as PermSubject['role'],
@@ -51,6 +53,8 @@ export async function middleware(request: NextRequest) {
 
   // Vercel Cron 호출(아침 09:00 PC 알림) — 로그인 세션이 없다. 라우트가 CRON_SECRET 으로 직접 검사한다. (업무요청 트랙 ⑦)
   if (pathname === '/api/push/cron') return NextResponse.next()
+  // 일정 예약 알림(스케줄러 1500, 08:00~18:00 10분마다) — 같은 방식으로 라우트가 CRON_SECRET 을 검사한다
+  if (pathname === '/api/schedule/cron') return NextResponse.next()
   request.headers.set('x-pathname', pathname + search)
 
   // 응답 객체를 먼저 생성 (쿠키 설정을 위해 필요)

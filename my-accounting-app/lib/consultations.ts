@@ -1,5 +1,7 @@
 // 상담일지 공용 로직 (생성·수정 라우트 공용)
+import { without712 } from '@/lib/delivery-roster'
 import { SHIP_KEYS } from './ship-address'
+import { purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { normalizeSeason } from './order-season'
 
 export const CONSULT_TYPES = ['주문', '문의', '요청', '결제', '기타'] as const
@@ -11,6 +13,8 @@ const toInt = (v: unknown) => {
   return Number.isFinite(n) ? Math.round(n) : 0
 }
 const toStr = (v: unknown) => String(v ?? '').trim() || null
+// 품목 줄 고유 번호 (712) — 화면이 만든 UUID 만 받는다(없으면 DB 기본값이 새로 만든다)
+export const toLineKey = (v: unknown) => { const s = String(v ?? '').trim(); return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) ? s : null }
 
 // 매입할인 파싱 (708) — 개당이면 unit × 수량으로 서버가 재계산 (판매할인 704와 같은 규칙). 주문 저장과 공용
 export function parsePurchaseDiscount(r: Record<string, unknown>) {
@@ -46,6 +50,7 @@ export interface ConsultItemInput {
   option_note: string | null         // 색상·옵션 등 기타사항 (품목별, 509)
   parent_line_no: number | null      // 옵션(부가상품) 행이 딸린 본 상품 행 번호 (701)
   is_shipping: boolean               // 배송비 행 — 주문 전환 시 본 상품 배송비로 합산 (702)
+  line_key: string | null            // 품목 줄 고유 번호 (712) — 저장해도 유지, 배송명단 연결 · 주문 전환 승계
 }
 
 // 상담 본문 파싱 — 필수는 상담일·구분뿐 (아는 만큼만 기록)
@@ -54,7 +59,7 @@ export function parseConsultBody(body: Record<string, unknown>) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(consultDate)) return { error: '상담일이 올바르지 않습니다.' } as const
   const consultType = String(body.consult_type ?? '').trim()
   if (!(CONSULT_TYPES as readonly string[]).includes(consultType)) {
-    return { error: '구분을 선택해주세요.' } as const
+    return { error: '상담 종류를 선택해주세요.' } as const
   }
 
   const items: ConsultItemInput[] = (Array.isArray(body.items) ? body.items : [])
@@ -72,7 +77,7 @@ export function parseConsultBody(body: Record<string, unknown>) {
         : toInt(r.discount_amount),
       discount_mode: r.discount_mode === '단가' ? '단가' as const : '정액' as const,
       discount_unit: r.discount_mode === '단가' ? toInt(r.discount_unit) : 0,
-      purchase_price: toInt(r.purchase_price),
+      purchase_price: toPurchasePrice(r.purchase_price),   // 소수 둘째 자리까지 (518)
       purchase_shipping: toInt(r.purchase_shipping),
       ...parsePurchaseDiscount(r),
       order_season: normalizeSeason(toStr(r.order_season)) || null,
@@ -81,8 +86,16 @@ export function parseConsultBody(body: Record<string, unknown>) {
       option_note: toStr(r.option_note),
       parent_line_no: toInt(r.parent_line_no) > 0 ? toInt(r.parent_line_no) : null,
       is_shipping: r.is_shipping === true,
+      line_key: toLineKey(r.line_key),
     }))
     .filter(it => it.item_name)
+  // 같은 줄 번호가 두 번 오면(복사 등) 뒤 줄은 새 번호를 받게 비운다
+  const seenKeys = new Set<string>()
+  for (const it of items) {
+    if (!it.line_key) continue
+    if (seenKeys.has(it.line_key)) it.line_key = null
+    else seenKeys.add(it.line_key)
+  }
 
   const fields = {
     consult_date: consultDate,
@@ -105,6 +118,8 @@ export function parseConsultBody(body: Record<string, unknown>) {
     memo: toStr(body.memo),
     // 결제·발송 정보 확장 (509, 계산서 발행용 — 실무자 요청)
     invoice_email: toStr(body.invoice_email),
+    // 결제 카드(122) — 매출처 · 고객에 저장된 카드 연결(번호를 옮겨 적지 않는다). 실제 카드인지는 저장 전에 API가 확인
+    card_id: (typeof body.card_id === 'string' && body.card_id) || null,
     fax: toStr(body.fax),
     biz_number: toStr(body.biz_number),
     ceo_name: toStr(body.ceo_name),
@@ -125,11 +140,12 @@ export function parseConsultBody(body: Record<string, unknown>) {
 export function consultItemRows(items: ConsultItemInput[]) {
   return items.map((it, i) => ({
     ...it,
+    line_key: it.line_key ?? crypto.randomUUID(),   // 품목 줄 번호 (712) — 화면이 보내지 않으면 새로
     line_no: i + 1,
     parent_line_no: it.parent_line_no && it.parent_line_no !== i + 1 && it.parent_line_no <= items.length
       ? it.parent_line_no : null,
     line_total: it.sale_price * it.quantity + it.shipping_fee - it.discount_amount,
-    purchase_total: it.purchase_price * it.quantity + it.purchase_shipping - it.purchase_discount,
+    purchase_total: purchaseAmount(it.purchase_price, it.quantity) + it.purchase_shipping - it.purchase_discount,   // 원 단위 반올림 (518)
   }))
 }
 
@@ -167,10 +183,11 @@ export async function insertConsultItems(
   const payload = rows.map(it => {
     const {
       parent_line_no, status, option_note, is_shipping, discount_mode, discount_unit,
-      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, ...rest
+      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, line_key, ...rest
     } = it
     return {
       ...rest,
+      ...(line_key ? { line_key } : {}),
       ...(has708 ? { purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season } : {}),
       ...(hasParent ? { parent_line_no } : {}),
       ...(hasItemMeta ? { status, option_note } : {}),
@@ -179,7 +196,11 @@ export async function insertConsultItems(
       consultation_id: consultationId,
     }
   })
-  const { error } = await admin.from('erp_consultation_items').insert(payload)
+  let { error } = await admin.from('erp_consultation_items').insert(payload)
+  // 712 미적용 — 품목 줄 번호 없이 다시 (배송명단은 상품명 연결로 동작)
+  if (error && /line_key/i.test(error.message)) {
+    ;({ error } = await admin.from('erp_consultation_items').insert(payload.map(r => without712(r as Record<string, unknown>))))
+  }
   if (error && /purchase_discount|order_season/i.test(error.message)) return MIGRATION_708_HINT
   if (error && /parent_line_no/i.test(error.message)) {
     return '701 마이그레이션(상담 품목 옵션)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'

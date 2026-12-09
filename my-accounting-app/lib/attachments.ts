@@ -13,6 +13,8 @@ export const STORAGE_FREE_BYTES = 1024 * 1024 * 1024    // Supabase 무료 플�
 // 쓰는 곳 — 새 화면이 첨부를 쓰려면 여기와 lib/attachments-server.ts 의 ATTACHMENT_OWNERS 에 함께 등록한다.
 export const ATTACH_OWNER_LABEL: Record<string, string> = {
   work_request: '업무 요청',
+  project: '프로젝트',
+  trade_statement: '거래명세서',
 }
 export type AttachOwnerType = keyof typeof ATTACH_OWNER_LABEL
 

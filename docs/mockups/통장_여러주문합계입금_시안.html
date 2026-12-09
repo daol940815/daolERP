@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 여러 주문을 한 번에 입금한 경우</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #f1f5f9; color: #475569; } .b-indigo { background: #e0e7ff; color: #4338ca; } .b-red { background: #fee2e2; color: #b91c1c; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; }
+  td { padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; } th.num { text-align: right; }
+  .cand { border-radius: 8px; border: 1px solid; padding: 7px 9px; margin-top: 4px; }
+  .c-green { background: #f0fdf4; border-color: #bbf7d0; } .c-slate { background: #f8fafc; border-color: #cbd5e1; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sp { justify-content: space-between; }
+  .grp { margin-top: 5px; font-size: 12px; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 5px 8px; line-height: 1.6; }
+  .modal { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.18); padding: 18px; border: 1px solid #cbd5e1; max-width: 620px; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .old { opacity: .55; }
+</style></head><body><div class="wrap">
+
+<h1>여러 주문을 한 번에 입금한 경우 — 시안</h1>
+<p class="sub">2026-12-08 · 결제처리 트랙 · 결제 확인 › 매칭 대기(계좌이체 · 계산서 발행 기록) · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  배경: 한 매출처가 주문 3건(100,000 + 150,000 + 50,000)의 대금을 300,000원 한 번에 입금했다. 결제 기록은 주문마다 따로 3건이다.<br>
+  지금: 입금 후보는 기록 금액과 같은 입금(또는 같은 주문 안의 기록 합계)만 찾는다. 300,000원 입금은 어느 기록에도 뜨지 않아 "다른 입금 찾기"로 직접 찾아 한 건씩 확정해야 한다.<br>
+  바꾸는 것: 같은 매출처 대기 기록 여러 건의 합계와 같은 입금을 — <b>근거가 있고, 조합이 하나로 정해질 때만</b> — 후보로 띄우고 한 번에 확정한다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 매칭 대기 — 합계 입금 후보</button>
+  <button onclick="go(1)">2. 함께 확정 창</button>
+  <button onclick="go(2)">3. 추천하지 않는 경우</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <h2>매칭 대기 — 같은 매출처 기록 3건</h2>
+    <table>
+      <thead><tr><th>결제일</th><th>수단</th><th>매출처 · 주문</th><th class="num">기록 금액</th><th style="width:50%">원본 후보</th></tr></thead>
+      <tbody>
+        <tr><td>12-02</td><td><span class="b b-blue">계좌이체</span></td><td>가나은행 다라지점<br><span class="muted">D261202-004</span></td><td class="num"><b>100,000</b></td>
+          <td><div class="cand c-green">
+            <div class="row sp"><span>통장 가나은행다라 12-05 <b>300,000</b> <span class="b b-green">3건 합계와 같음</span></span><button class="btn btn-dark" onclick="go(1)">3건 함께 확정</button></div>
+            <div class="muted" style="font-size:12px;margin-top:3px">거래처 일치 · 이 매출처 대기 기록 3건의 합계와 같은 입금</div>
+            <div class="grp"><b>여러 주문 합계 입금</b> — 100,000(이 기록) + 150,000(D261203-011) + 50,000(D261204-002) = <b>300,000</b></div>
+          </div></td></tr>
+        <tr><td>12-03</td><td><span class="b b-blue">계좌이체</span></td><td>가나은행 다라지점<br><span class="muted">D261203-011</span></td><td class="num"><b>150,000</b></td>
+          <td><div class="cand c-green">
+            <div class="row sp"><span>통장 가나은행다라 12-05 <b>300,000</b> <span class="b b-green">3건 합계와 같음</span></span><button class="btn btn-dark" onclick="go(1)">3건 함께 확정</button></div>
+            <div class="grp"><b>여러 주문 합계 입금</b> — 100,000 + 150,000(이 기록) + 50,000 = <b>300,000</b></div>
+          </div></td></tr>
+        <tr><td>12-04</td><td><span class="b b-indigo">계산서 발행</span></td><td>가나은행 다라지점<br><span class="muted">D261204-002</span></td><td class="num"><b>50,000</b></td>
+          <td><div class="cand c-green">
+            <div class="row sp"><span>통장 가나은행다라 12-05 <b>300,000</b> <span class="b b-green">3건 합계와 같음</span></span><button class="btn btn-dark" onclick="go(1)">3건 함께 확정</button></div>
+            <div class="grp"><b>여러 주문 합계 입금</b> — 100,000 + 150,000 + 50,000(이 기록) = <b>300,000</b></div>
+          </div></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>후보 판정</h3>
+    <ul>
+      <li>대상 기록: 매칭 대기에 있는 <b>같은 매출처</b>(같은 청구처에 묶인 본점 · 지점 포함)의 계좌이체 · 계산서 발행 기록. 2건 이상의 합계.</li>
+      <li>대상 입금: <b>근거가 있는 입금만</b> — 통장 내역에서 그 매출처로 연결됐거나, 통장 키워드 · 입금자 이름이 맞는 입금. 금액만 같은 입금은 합계 후보로 쓰지 않는다(우연히 맞는 조합이 너무 많아진다).</li>
+      <li>아직 어디에도 쓰이지 않은 입금만(주문 수금 · 이전 처리분 · 계산서 입금 없음).</li>
+      <li>날짜: 묶인 기록마다 지금의 기간 규칙을 지킨다(계좌이체 = 결제일 3일 전 ~ 14일 뒤, 계산서 발행 = 발행일 ~ 120일 뒤).</li>
+      <li><b>조합이 하나로 정해질 때만</b> 추천한다. 같은 입금에 맞는 기록 조합이 둘 이상이면 추천하지 않는다(3번 화면).</li>
+      <li>기록 금액과 같은 입금이 따로 있는 기록은 그 후보가 먼저 보이고, 합계 후보는 그 아래에 둔다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="modal">
+    <h2>여러 주문 합계 입금 — 3건 함께 확정</h2>
+    <p class="sub">통장 가나은행다라 12-05 300,000원 · 거래처 일치 · 가나은행 다라지점</p>
+    <table style="margin-top:8px">
+      <thead><tr><th>주문</th><th>수단</th><th>기재</th><th class="num">기록 금액</th></tr></thead>
+      <tbody>
+        <tr><td>D261202-004</td><td>계좌이체</td><td class="muted">홍길동 12-02</td><td class="num">100,000</td></tr>
+        <tr><td>D261203-011</td><td>계좌이체</td><td class="muted">홍길동 12-03</td><td class="num">150,000</td></tr>
+        <tr><td>D261204-002</td><td>계산서 발행</td><td class="muted">김영희 12-04</td><td class="num">50,000</td></tr>
+        <tr><td colspan="3"><b>합계</b></td><td class="num"><b>300,000</b></td></tr>
+      </tbody>
+    </table>
+    <p class="sub" style="margin-top:8px">확정하면 이 입금 300,000원을 주문 3건에 각 기록 금액만큼 나눠 수금으로 잡습니다. 남는 금액은 없습니다.</p>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-line">닫기</button><button class="btn btn-dark">3건 확정</button></div>
+  </div>
+  <div class="card explain" style="margin-top:12px">
+    <ul>
+      <li>전부 되거나 전부 안 된다 — 확정 전에 3건을 모두 검사하고(주문 미수 · 입금 잔액 · 구분), 도중에 한 건이 막히면 앞서 확정한 건을 되돌린다. 카드의 "같은 승인번호 함께 확정"과 같은 방식이다.</li>
+      <li>합계가 입금액과 정확히 같을 때만 뜨므로 남는 금액을 묻지 않는다.</li>
+      <li>통장 키워드 기록: 근거 있는 입금만 대상이라 이미 알아보는 입금자다 — 따로 묻지 않는다.</li>
+      <li>결제 기록 이력에는 기록마다 "매칭 확정 · 여러 주문 합계 입금 3건 함께 확정"이 남는다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>추천하지 않는 경우</h2>
+    <table>
+      <thead><tr><th style="width:34%">상황</th><th>처리</th></tr></thead>
+      <tbody>
+        <tr><td>입금에 근거가 없음(입금자가 은행 이름만 찍힘 등)</td><td>합계 후보로 쓰지 않는다. 지금처럼 "다른 입금 찾기"에서 직접 골라 한 건씩 확정한다.</td></tr>
+        <tr><td>같은 입금에 맞는 조합이 둘 이상<br><span class="muted">예: 기록 100,000 · 100,000 · 200,000 에 입금 200,000</span></td><td>추천하지 않는다 — (100,000 + 100,000)인지 (200,000 한 건)인지 시스템이 정할 수 없다. 200,000 기록에는 지금처럼 "금액 일치" 후보로 뜬다.</td></tr>
+        <tr><td>합계가 입금보다 작거나 큼<br><span class="muted">예: 기록 합계 300,000, 입금 350,000</span></td><td>추천하지 않는다. 남는 50,000원이 무엇인지(다른 주문 · 이전 주문분)는 사람이 판단한다 — "다른 입금 찾기"로 한 건씩 확정하고 나머지는 입금대장에서 처리.</td></tr>
+        <tr><td>대기 기록이 많아 조합이 너무 많음</td><td>한 매출처의 대기 기록 12건까지만 조합을 찾는다(가까운 날짜순). 넘으면 "전체 합계"와 같은 입금만 본다.</td></tr>
+        <tr><td>카드 결제 기록</td><td>대상 아님 — 카드는 승인번호로 묶는다(같은 승인번호 함께 확정).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>지금 있는 "나눠 받은 입금"과의 관계</h3>
+    <ul>
+      <li>지금 기능: <b>같은 주문</b>을 기록 여러 건으로 나눴을 때(예: 면세 + 과세) 그 합계와 같은 입금을 각 기록의 후보로 띄운다 — 한 건씩 확정. 그대로 둔다.</li>
+      <li>이번 기능: <b>주문이 다른</b> 기록들의 합계. 근거 있는 입금 + 조합 하나일 때만, 함께 확정.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>

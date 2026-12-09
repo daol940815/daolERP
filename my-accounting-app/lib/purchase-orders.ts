@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { purchasePriceNumFmt } from '@/lib/purchase-price'
+import { docSenderName } from '@/lib/delivery-roster-server'
 
 // 발주서 공용 로직 (3단계 — 주문 단위 발주)
 // 발주서 1장 = 주문 1건 × 매입처 1곳. 품목 연결로 중복 발주를 막고
@@ -11,6 +13,7 @@ export interface OrderItemRow {
   id: string
   line_no: number
   parent_line_no: number | null
+  product_id?: string | null
   is_canceled: boolean
   item_code: string | null
   item_name: string | null
@@ -48,6 +51,26 @@ export function poPriceAndMemo(it: OrderItemRow): { price: number; memo: string 
   return { price, memo: join(`매입할인 -${disc.toLocaleString('ko-KR')}원`) }
 }
 
+// 발주서 품목 줄에 적히는 값 — 발주서 생성(주문 상세)과 '수정 내용 반영'(519)이 같은 규칙을 쓴다.
+// 판매가 발주 매입처(요아럽 — 사용자 확정 2026-08-19): 단가 = 판매가, 배송비 = 판매 배송비, 합계 = 판매합계(할인 반영).
+// 택배비(2026-11-12 확정): 매입배송비가 0인 품목의 고객 택배비는 업체와 무관한 매출 — 판매가 발주의 배송비 · 합계에서도 뺀다.
+// 매입할인(708): 개당 할인은 할인 후 단가, 정액 할인은 비고에 할인액 — 판매가 발주는 판매 기준이라 해당 없음.
+export const saleShipOf = (it: OrderItemRow) => ((it.purchase_shipping ?? 0) > 0 ? (it.shipping_fee ?? 0) : 0)
+export const saleTotalOf = (it: OrderItemRow) => (it.line_total ?? 0) - ((it.shipping_fee ?? 0) - saleShipOf(it))
+export function poLineValues(it: OrderItemRow, useSale: boolean) {
+  const pm = useSale ? { price: it.sale_price ?? 0, memo: it.memo } : poPriceAndMemo(it)
+  return {
+    item_code: it.item_code,
+    item_name: it.item_name,
+    order_kind: it.order_kind,
+    quantity: it.quantity ?? 0,
+    purchase_price: pm.price,
+    purchase_shipping: (useSale ? saleShipOf(it) : it.purchase_shipping) ?? 0,
+    purchase_total: (useSale ? saleTotalOf(it) : it.purchase_total) ?? 0,
+    memo: pm.memo,
+  }
+}
+
 // POyymmdd-## 발번 (같은 날짜 내 순번)
 export async function nextPoNo(admin: SupabaseClient): Promise<string> {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
@@ -63,10 +86,13 @@ export async function nextPoNo(admin: SupabaseClient): Promise<string> {
 // 배송 참고 취합: 주문 메모 + 연결된 상담일지의 발송 정보
 export async function buildDeliveryNote(
   admin: SupabaseClient,
-  order: { memo?: string | null; consultation_id?: string | null },
+  order: { id?: string; memo?: string | null; consultation_id?: string | null },
 ): Promise<string | null> {
   const parts: string[] = []
   if (order.memo) parts.push(order.memo)
+  // 보내는분 명의 — 주문서 칸(712)이 있으면 그 값, 없으면 상담일지 값. 발송인 칸에도 들어가지만 메모만 보는 매입처를 위해 남긴다
+  const sender = order.id ? await docSenderName(admin, { orderId: order.id }).catch(() => null) : undefined
+  let senderDone = false
   if (order.consultation_id) {
     const { data: c } = await admin.from('erp_consultations')
       .select('delivery_request, greeting_card, sender_name, roster_method, option_note')
@@ -74,11 +100,14 @@ export async function buildDeliveryNote(
     if (c) {
       if (c.delivery_request) parts.push(`배송요청일 ${c.delivery_request}`)
       if (c.greeting_card) parts.push(`인사장·명함 ${c.greeting_card}`)
-      if (c.sender_name) parts.push(`보내는분 ${c.sender_name}`)
+      const sn = sender === undefined ? (c.sender_name as string | null) : sender
+      if (sn) parts.push(`보내는분 ${sn}`)
+      senderDone = true
       if (c.roster_method) parts.push(`고객명단 ${c.roster_method}`)
       if (c.option_note) parts.push(c.option_note)
     }
   }
+  if (!senderDone && sender) parts.push(`보내는분 ${sender}`)
   return parts.length ? parts.join(' · ') : null
 }
 
@@ -89,15 +118,19 @@ export async function loadPurchaseSection(admin: SupabaseClient, orderId: string
     .eq('id', orderId).maybeSingle()
   if (oErr || !order) return { error: '주문을 찾을 수 없습니다.' }
 
-  const ITEM_COLS = 'id, line_no, parent_line_no, is_canceled, is_prepayment, item_code, item_name, order_kind, purchase_vendor_name, purchase_alias_id, quantity, purchase_price, purchase_shipping, purchase_total, sale_price, shipping_fee, line_total, memo'
+  const ITEM_COLS = 'id, line_no, parent_line_no, product_id, is_canceled, is_prepayment, item_code, item_name, order_kind, purchase_vendor_name, purchase_alias_id, quantity, purchase_price, purchase_shipping, purchase_total, sale_price, shipping_fee, line_total, memo'
   const loadItems = (cols: string) => admin.from('erp_order_items')
     .select(cols as typeof ITEM_COLS).eq('order_id', orderId).order('line_no')
-  // 매입할인(708) 열 포함 — 미적용 DB면 없이 다시 조회
-  let { data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit`)
+  // 매입할인(708) · 재고 칸(1400) 열 포함 — 미적용 DB면 없이 다시 조회
+  // 주문 방법(1000 — is_vip · order_method · 완료 체크) 열 포함 — 미적용 DB면 없이 다시
+  let { data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit, stock_role, is_vip, order_method, order_method_reason, order_method_by, order_method_at, bought_at, bought_by, bought_memo`)
+  if (iErr && /order_method|bought_|is_vip/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit, stock_role`))
+  if (iErr && /stock_role/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(`${ITEM_COLS}, purchase_discount, purchase_discount_mode, purchase_discount_unit`))
   if (iErr && /purchase_discount/i.test(iErr.message)) ({ data: rawItems, error: iErr } = await loadItems(ITEM_COLS))
   if (iErr) return { error: iErr.message }
   // 선결제 품목은 매입이 없는 정산 항목 — 발주 대상이 아니다 (2026-11-05 사용자 확정)
-  const items = (rawItems ?? []).filter(it => !it.is_prepayment)
+  // 재고 출고 행은 사무실 재고에서 직접 내보낸다 — 발주 대상이 아니다 (1400, 2026-11-23 사용자 확정). 선매입 입고 행은 발주서에 포함
+  const items = (rawItems ?? []).filter(it => !it.is_prepayment && (it as { stock_role?: string | null }).stock_role !== 'out')
 
   // 유효 발주서 + 품목 연결
   const { data: pos, error: pErr } = await admin.from('erp_purchase_orders')
@@ -146,7 +179,7 @@ export async function loadPurchaseSection(admin: SupabaseClient, orderId: string
     }
   }
 
-  const deliveryNote = await buildDeliveryNote(admin, order)
+  const deliveryNote = await buildDeliveryNote(admin, { ...order, id: order.id as string })
   return { order, items: items ?? [], pos: pos ?? [], poItemMap, vendorInfo, deliveryNote }
 }
 
@@ -263,7 +296,9 @@ export async function buildPoExcel(po: PoExcelData): Promise<Buffer> {
         // 금액 = 단가×수량 수식 (원본 방식) — 어긋나면 값으로
         const qty = Number(values[2]) || 0
         const price = Number(values[3]) || 0
-        cell.value = qty * price === Number(v)
+        // 단가 × 수량이 원 단위로 딱 떨어지고 금액과 같을 때만 수식 — 소수 매입가(518)를 반올림한 금액이면 값으로
+        const exactCents = Math.round(price * 100) * qty
+        cell.value = exactCents % 100 === 0 && exactCents / 100 === Number(v)
           ? ({ formula: `E${r}*D${r}`, result: Number(v) } as import('exceljs').CellFormulaValue)
           : Number(v)
       } else {
@@ -274,7 +309,8 @@ export async function buildPoExcel(po: PoExcelData): Promise<Buffer> {
         color: { argb: argb(ci === 2 ? PO_COLORS.qtyInk : ci === 5 ? PO_COLORS.noteInk : PO_COLORS.ink) },
       }
       cell.alignment = center
-      if (ci === 3 || ci === 4) cell.numFmt = '#,##0'
+      if (ci === 4) cell.numFmt = '#,##0'
+      if (ci === 3) cell.numFmt = purchasePriceNumFmt(Number(v))   // 단가 — 소수 매입가(462.2)는 소수까지 (518)
     })
   }
 
@@ -347,30 +383,47 @@ export function addPoRosterSheet(wb: import('exceljs').Workbook, po: PoExcelData
   return ws2
 }
 
-// 네이버 SMTP 발송 (NAVER_SMTP_USER/PASS, PO_CC_EMAIL 환경변수)
-export function smtpReady() {
-  return !!process.env.NAVER_SMTP_USER?.trim() && !!process.env.NAVER_SMTP_PASS?.trim()
+// 네이버 SMTP 발송 — 계정 둘 (2026-12-07 사용자 결정)
+//   purchase = 매입처로 보내는 메일(발주서 · 구매 요청) — NAVER_SMTP_USER/PASS (daol825), 백업 사본 PO_CC_EMAIL
+//   sales    = 매출처로 보내는 메일(거래명세서)        — NAVER_SALES_SMTP_USER/PASS (daol45), 백업 사본 = 보내는 계정 자신
+// 네이버는 로그인한 계정 주소로만 보낼 수 있어 보내는 사람을 바꾸려면 계정 자체가 달라야 한다. 매출처 계정이 없으면 대신 보내지 않는다.
+export type MailAccount = 'purchase' | 'sales'
+const SMTP_ENV: Record<MailAccount, { user: string; pass: string }> = {
+  purchase: { user: 'NAVER_SMTP_USER', pass: 'NAVER_SMTP_PASS' },
+  sales: { user: 'NAVER_SALES_SMTP_USER', pass: 'NAVER_SALES_SMTP_PASS' },
+}
+export function smtpReady(account: MailAccount = 'purchase') {
+  const e = SMTP_ENV[account]
+  return !!process.env[e.user]?.trim() && !!process.env[e.pass]?.trim()
 }
 
 // 네이버 SMTP 인증 계정은 "아이디만" 받는다 (id@naver.com을 넣으면 535 인증 실패).
 // 환경변수에 전체 주소를 넣어도 동작하도록 도메인을 떼고, 앞뒤 공백도 정리한다.
 // 발신 주소(from)는 반대로 항상 전체 주소여야 한다.
-function naverAccount() {
-  const raw = (process.env.NAVER_SMTP_USER ?? '').trim()
+function naverAccount(account: MailAccount = 'purchase') {
+  const e = SMTP_ENV[account]
+  const raw = (process.env[e.user] ?? '').trim()
   const id = raw.includes('@') ? raw.slice(0, raw.indexOf('@')) : raw
-  return { id, from: `${id}@naver.com`, pass: (process.env.NAVER_SMTP_PASS ?? '').trim() }
+  return { id, from: `${id}@naver.com`, pass: (process.env[e.pass] ?? '').trim() }
 }
+
+/** 보내는 주소(화면 표시용) — 계정이 설정돼 있지 않으면 null */
+export const mailFromOf = (account: MailAccount) => (smtpReady(account) ? naverAccount(account).from : null)
 
 export async function sendPoMail(opts: {
   to: string
   subject: string
   body: string
   attachments: { filename: string; content: Buffer }[]
+  cc?: string | null   // 추가 참조(거래명세서 발송, 2026-12-07) — 백업 사본과 함께 보낸다
+  account?: MailAccount   // 기본 purchase(매입처 메일). 거래명세서 = sales
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!smtpReady()) {
-    return { ok: false, error: 'SMTP 환경변수(NAVER_SMTP_USER/NAVER_SMTP_PASS)가 설정되지 않았습니다. Vercel 환경변수 등록 후 사용 가능합니다.' }
+  const account = opts.account ?? 'purchase'
+  if (!smtpReady(account)) {
+    const e = SMTP_ENV[account]
+    return { ok: false, error: `SMTP 환경변수(${e.user}/${e.pass})가 설정되지 않았습니다. Vercel 환경변수 등록 후 사용 가능합니다.` }
   }
-  const { id, from, pass } = naverAccount()
+  const { id, from, pass } = naverAccount(account)
   try {
     const nodemailer = (await import('nodemailer')).default
     const transporter = nodemailer.createTransport({
@@ -382,7 +435,8 @@ export async function sendPoMail(opts: {
     await transporter.sendMail({
       from,
       to: opts.to,
-      cc: process.env.PO_CC_EMAIL || undefined,   // 백업 CC — 보낸메일함 미보존 보완
+      // 백업 사본 — 네이버 SMTP는 보낸메일함에 남지 않아 따로 보낸다. 매출처 메일은 보내는 계정 자신(daol45)에게
+      cc: [opts.cc, account === 'sales' ? from : process.env.PO_CC_EMAIL].map(v => (v ?? '').trim()).filter(Boolean).join(', ') || undefined,
       subject: opts.subject,
       text: opts.body,
       attachments: opts.attachments,
@@ -394,7 +448,7 @@ export async function sendPoMail(opts: {
     if (/535|Invalid login|not accepted/i.test(raw)) {
       return {
         ok: false,
-        error: `네이버 로그인 거부 (${id} 계정). 확인: (1) 네이버 메일 환경설정 > POP3/IMAP 설정에서 "IMAP/SMTP 사용함" (2) 2단계 인증 사용 중이면 로그인 비밀번호가 아닌 "애플리케이션 비밀번호" (3) NAVER_SMTP_USER는 아이디만`,
+        error: `네이버 로그인 거부 (${id} 계정). 확인: (1) 네이버 메일 환경설정 > POP3/IMAP 설정에서 "IMAP/SMTP 사용함" (2) 2단계 인증 사용 중이면 로그인 비밀번호가 아닌 "애플리케이션 비밀번호" (3) ${SMTP_ENV[account].user}는 아이디만`,
       }
     }
     return { ok: false, error: raw }

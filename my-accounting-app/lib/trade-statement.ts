@@ -24,17 +24,21 @@ export interface StatementItem {
   unit_price: number   // 할인 반영 단가 (금액÷수량 — 나누어떨어지지 않으면 소수 유지, 표시는 반올림)
   amount: number       // 판매금액 (배송비 제외, 할인 반영) — 단가×수량과 일치
   memo: string | null
+  tax_exempt?: boolean // 면세 줄 — 공급가액 = 합계 · 부가세 0 (2026-12-07). 없으면 과세
 }
 
 export interface StatementData {
   order_date: string | null   // 일자 = 주문일 (파일명 '받은년월일'과 동일 기준)
   bank_name: string | null
   branch_name: string | null
-  manager_name: string | null
-  phone: string | null
+  manager_name: string | null   // 거래처 담당자(존칭 포함 저장값) — 담당자 칸 (2026-12-07, 이전엔 빈칸)
+  phone: string | null          // 담당자 핸드폰 → 없으면 유선 — 연락처 칸
   total_amount: number        // VAT 포함 총액 (품목+택배비 합)
   items: StatementItem[]
 }
+
+/** 공급가액 — 과세 = 합계 ÷ 1.1, 면세 = 합계 */
+const supplyOf = (it: StatementItem) => (it.tax_exempt ? it.amount : it.amount / 1.1)
 
 export function statementFileName(data: StatementData): string {
   const d = (data.order_date ?? '').replace(/-/g, '').slice(2)   // YYMMDD
@@ -81,7 +85,10 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     views: [{ showGridLines: false }],   // 눈금선 숨김 — 그린 테두리만 보이게 (사용자 요청)
     properties: { defaultRowHeight: 20.1 },
     pageSetup: {
-      paperSize: 9, orientation: 'portrait', scale: 64,
+      // A4 한 장 맞춤 (2026-11-17 사용자 확정): 배율 64% 고정은 한글 엑셀에서 폭이 인쇄 가능 폭과 거의 같아 PDF 저장 때 잘렸다.
+      // 페이지에 맞춤(fitToPage) + 너비 1 · 높이 1 — 엑셀 인쇄 · PDF 저장 · 다른 뷰어 모두 이 설정을 따른다.
+      // 2026-11-18: 사용자 양식(실무 거래명세서)처럼 A4 가로 — G · J열을 숨기지 않아도 한 장에 들어간다.
+      paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1,
       margins: {
         left: 0.23622047244094491, right: 0.23622047244094491,
         top: 0.74803149606299213, bottom: 0.74803149606299213,
@@ -91,12 +98,19 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     },
   })
   const widths = [2.62, 8.62, 6.62, 4.62, 33.75, 8.62, 3.62, 9.62, 12.62, 3.62, 10.62, 6.62, 7.62, 8.62, 20.62, 2.62, 9.0]
+  // 긴 품명 (2026-11-17 사용자 확정 — D안): 줄바꿈 · 행 높이 늘림 · 글자 축소 없이, 이 명세서의 가장 긴 품명에 맞춰 품명 칸(E열)을 넓힌다.
+  // 품명 칸 = C~E 병합. 너비 단위는 숫자 '0' 한 글자 — 한글 엑셀(맑은 고딕)에서 한글 · 전각은 약 1.9칸, 양옆 여유 2칸.
+  // 지금 너비(33.75)보다 좁히지 않고 상한도 두지 않는다(아주 긴 품명은 맞춤 인쇄로 명세서 전체가 작아진다 — 잘리는 것보다 낫다, 사용자 결정).
+  const nameUnits = (name: string) => {
+    let w = 0
+    for (const ch of name) w += /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\uff00-\uffef\u2100-\u214f]/.test(ch) ? 1.9 : 1.05
+    return w
+  }
+  const longest = Math.max(0, ...data.items.map(it => nameUnits(String(it.item_name ?? ''))))
+  widths[4] = Math.max(widths[4], Math.ceil((longest + 2 - widths[2] - widths[3]) * 100) / 100)
   ws.columns = widths.map(w => ({ width: w }))
-  // G열 · J열 숨김 (2026-11-13 사용자 요청 — A4 한 장에 맞게, B~O 너비 145.81 → 138.57).
-  // 두 열은 단독 내용이 없고 합친 칸의 앞 열로만 쓰인다: G = 단가(G:H) · 왼쪽 정보 값 칸(D:H) 일부, J = 부가세(J:K) · 오른쪽 라벨(I:J) 일부.
-  // 합친 칸은 앞 열이 숨겨져도 남은 열에 내용이 그대로 보인다. 너비 값은 남겨 두어 숨김을 풀면 원래 모양으로 돌아간다.
-  ws.getColumn(7).hidden = true
-  ws.getColumn(10).hidden = true
+  // G · J열은 숨기지 않고 좁은 폭(3.62)으로 둔다 (2026-11-18 사용자 양식 기준). 11-13의 숨김은 사업자번호 칸(I:J)을 I열 폭으로 줄여
+  // 항목명이 '사업자번 / 호' 두 줄로 잘렸다 — 가로 용지로 바꿔 숨김 없이 한 장에 들어간다.
 
   const thin = { style: 'thin' as const }
   const box = { top: thin, bottom: thin, left: thin, right: thin }
@@ -139,29 +153,29 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   }
   const customer = [data.bank_name, data.branch_name].filter(Boolean).join(' ')
   // [행, 병합·값 목록] — label은 회색 배경·양쪽 맞춤, 값은 가운데(대표자 등 O열 단칸은 좌측)
-  // 왼쪽 값 칸은 D~H 병합 — H열을 따로 두면 테두리가 그려져 빈 칸처럼 보였다(2026-11-13 사용자 확정: 두 표를 바로 붙임, 열 너비 불변)
-  type Cell = { range: string; v: string | number | Date; label?: boolean; date?: boolean }
+  // 왼쪽 값 칸은 D~G 병합, H열은 테두리 없는 간격 — 왼쪽 표와 오른쪽 자사 정보표를 띄운다 (2026-11-18 사용자 양식 기준)
+  type Cell = { range: string; v: string | number | Date; label?: boolean; date?: boolean; left?: boolean }
   const info: Cell[][] = [
     [
-      { range: 'B4:C4', v: '일자', label: true }, { range: 'D4:H4', v: asDate(data.order_date), date: true },
+      { range: 'B4:C4', v: '일자', label: true }, { range: 'D4:G4', v: asDate(data.order_date), date: true },
       { range: 'I4:J4', v: '사업자번호', label: true }, { range: 'K4:O4', v: STMT_BIZ_NO },
     ],
     [
-      { range: 'B5:C5', v: '제목', label: true }, { range: 'D5:H5', v: '거래명세서' },
+      { range: 'B5:C5', v: '제목', label: true }, { range: 'D5:G5', v: '거래명세서' },
       { range: 'I5:J5', v: '상호', label: true }, { range: 'K5:L5', v: STMT_COMPANY },
-      { range: 'M5:N5', v: '대표자', label: true }, { range: 'O5', v: STMT_CEO },
+      { range: 'M5:N5', v: '대표자', label: true }, { range: 'O5', v: STMT_CEO, left: true },
     ],
     [
-      { range: 'B6:C6', v: '거래처', label: true }, { range: 'D6:H6', v: customer },
+      { range: 'B6:C6', v: '거래처', label: true }, { range: 'D6:G6', v: customer },
       { range: 'I6:J6', v: '소재지', label: true }, { range: 'K6:O6', v: STMT_ADDRESS },
     ],
     [
-      { range: 'B7:C7', v: '담당자', label: true }, { range: 'D7:H7', v: data.manager_name ?? '' },
+      { range: 'B7:C7', v: '담당자', label: true }, { range: 'D7:G7', v: data.manager_name ?? '' }   /* 담당자 · 연락처 = 주문의 거래처 담당자 (2026-12-07 사용자 결정 — 11-17 빈칸에서 바꿈) */,
       { range: 'I7:J7', v: '업태', label: true }, { range: 'K7:L7', v: STMT_UPTAE },
       { range: 'M7:N7', v: '종목', label: true }, { range: 'O7', v: STMT_JONGMOK },
     ],
     [
-      { range: 'B8:C8', v: '연락처', label: true }, { range: 'D8:H8', v: data.phone ?? '' },
+      { range: 'B8:C8', v: '연락처', label: true }, { range: 'D8:G8', v: data.phone ?? '' },
       { range: 'I8:J8', v: '전화번호', label: true }, { range: 'K8:L8', v: COMPANY_TEL },
       { range: 'M8:N8', v: '팩스', label: true }, { range: 'O8', v: COMPANY_FAX },
     ],
@@ -177,11 +191,13 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
       // 들여쓰기 1 — 양쪽 맞춤이 테두리에 붙지 않게 여백을 주고 글자 간격도 좁힌다 (사용자 요청)
       cell.alignment = { horizontal: 'distributed', vertical: 'distributed', indent: 1 }
     } else {
-      cell.alignment = center   // 값 셀은 전부 가운데 (대표자 포함 — 사용자 확정)
+      // 값 셀은 가운데, 대표자만 왼쪽 맞춤 + 들여쓰기 (2026-11-18 사용자 양식 기준)
+      cell.alignment = cellDef.left ? { horizontal: 'left', vertical: 'middle', indent: 1 } : center
     }
     if (cellDef.date && cell.value instanceof Date) cell.numFmt = 'mm-dd-yy'
   })
-  boxRange(4, 2, 8, 15)
+  boxRange(4, 2, 8, 7)     // 왼쪽 표 B~G
+  boxRange(4, 9, 8, 15)    // 오른쪽 자사 정보표 I~O (H열은 간격 — 테두리 없음)
 
   // ── 총 금액 행 (12행) — 한글 금액 수식 + ₩ 금액(합계 연동) + (VAT포함) ──
   ws.getRow(9).height = 9.95
@@ -202,7 +218,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   amtText.font = font({ size: 13 })
   amtText.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 }   // 들여쓰기 (사용자 요청)
   const vat = ws.getCell('O12')
-  vat.value = '(VAT포함)'
+  vat.value = data.items.length > 0 && data.items.every(it => it.tax_exempt) ? '(면세)' : '(VAT포함)'   // 섞이면 (VAT포함) 그대로
   vat.font = font({ size: 13, color: { argb: RED } })
   vat.alignment = center
   // 12행은 윤곽선만 — 중간 세로선 없이 상하 + 양 끝만 (사용자 요청)
@@ -229,19 +245,9 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   })
 
   type F = import('exceljs').CellFormulaValue
-  // 긴 품명은 칸 안에서 줄바꿈 (2026-11-13 사용자 확정 — 글자 축소 없음, 열 너비 · 인쇄 범위 불변).
-  // 엑셀은 병합 칸의 행 높이를 자동으로 늘리지 않으므로 줄 수를 어림해 높이를 직접 준다.
-  // 품명 칸 = C~E 병합(열 너비 합 45). 너비 단위는 숫자 '0' 한 글자 — 한글 · 전각은 약 1.8칸으로 보고, 단어 단위 줄바꿈 여유로 38칸을 한 줄로 친다.
-  const NAME_LINE_UNITS = 38
-  const nameLines = (name: string) => {
-    let w = 0
-    for (const ch of name) w += /[\u1100-\u11ff\u2e80-\ua4cf\uac00-\ud7af\uf900-\ufaff\uff00-\uffef\u2100-\u214f]/.test(ch) ? 1.8 : 1
-    return Math.max(1, Math.ceil(w / NAME_LINE_UNITS))
-  }
   rows.forEach((it, i) => {
     const r = itemFirst + i
-    const lines = it ? nameLines(it.item_name ?? '') : 1
-    ws.getRow(r).height = lines > 1 ? 27.95 + (lines - 1) * 15 : 27.95   // 짧은 품명은 지금과 같은 높이
+    ws.getRow(r).height = 27.95   // 품목 행 높이 고정 — 긴 품명은 품명 칸 너비로 (2026-11-17)
     ws.mergeCells(`C${r}:E${r}`)
     ws.mergeCells(`G${r}:H${r}`)
     ws.mergeCells(`J${r}:K${r}`)
@@ -256,10 +262,10 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     ws.getCell(`F${r}`).value = it ? it.quantity : ''
     ws.getCell(`G${r}`).value = it ? it.unit_price : ''
     ws.getCell(`I${r}`).value = {
-      formula: `IF(L${r}<>"",L${r}/1.1,"")`, result: it ? it.amount / 1.1 : '',
+      formula: it?.tax_exempt ? `IF(L${r}<>"",L${r},"")` : `IF(L${r}<>"",L${r}/1.1,"")`, result: it ? supplyOf(it) : '',
     } as F
     ws.getCell(`J${r}`).value = {
-      formula: `IF(L${r}<>"",L${r}-I${r},"")`, result: it ? it.amount - it.amount / 1.1 : '',
+      formula: `IF(L${r}<>"",L${r}-I${r},"")`, result: it ? it.amount - supplyOf(it) : '',
     } as F
     ws.getCell(`L${r}`).value = {
       formula: `IF(G${r}<>"",G${r}*F${r},"")`, result: it ? it.amount : '',
@@ -268,7 +274,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     ;['B', 'C', 'F', 'G', 'I', 'J', 'L', 'N'].forEach(c => {
       const cell = ws.getCell(`${c}${r}`)
       cell.font = font()
-      cell.alignment = c === 'C' ? { ...center, wrapText: true } : center
+      cell.alignment = center
       if ('FGIJL'.includes(c)) cell.numFmt = ACCT_FMT
     })
   })
@@ -283,7 +289,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   const totalLabel = ws.getCell(`B${sumRow}`)
   totalLabel.value = '합계'
   const unitSum = data.items.reduce((s, it) => s + it.unit_price, 0)
-  const supplySum = data.items.reduce((s, it) => s + it.amount / 1.1, 0)
+  const supplySum = data.items.reduce((s, it) => s + supplyOf(it), 0)
   const sums: [string, string, number | string][] = [
     [`G${sumRow}`, `SUM(G${itemFirst}:H${itemLast})`, unitSum],
     [`I${sumRow}`, `SUM(I${itemFirst}:I${itemLast})`, supplySum],
@@ -305,11 +311,11 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   // 하단 여백 + 특이사항 자유기입 칸 (비워둔다 — 사용자 확정)
   ws.getRow(spacerRow).height = 15
   ws.mergeCells(`B${spacerRow}:O${spacerRow}`)
-  ws.getRow(noteRow).height = 134.25
+  ws.getRow(noteRow).height = 111.75   // 사용자 양식 기준 (2026-11-18)
   ws.mergeCells(`B${noteRow}:O${noteRow}`)
   const note = ws.getCell(`B${noteRow}`)
   note.font = font()
-  note.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }
+  note.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
   boxRange(noteRow, 2, noteRow, 15)
 
   // ── 로고·도장 이미지 — 원본과 같은 위치·크기 (EMU 오프셋을 셀 분수로 환산) ──
@@ -322,7 +328,7 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
     editAs: 'oneCell',
   } as unknown as Parameters<typeof ws.addImage>[1])
   ws.addImage(stampId, {
-    tl: { nativeCol: 14, nativeColOff: 737907, nativeRow: 2, nativeRowOff: 235323 },
+    tl: { nativeCol: 14, nativeColOff: 760319, nativeRow: 2, nativeRowOff: 44823 },   // 도장 — 사용자 양식 위치 (2026-11-18)
     ext: { width: 73.92, height: 76.94 },
     editAs: 'oneCell',
   } as unknown as Parameters<typeof ws.addImage>[1])
@@ -330,5 +336,21 @@ export async function buildStatementExcel(data: StatementData): Promise<Buffer> 
   // 인쇄 영역 (B열~O열, 명세 전체)
   ws.pageSetup.printArea = `B1:O${noteRow}`
 
-  return Buffer.from(await wb.xlsx.writeBuffer())
+  return withMalgunNormalFont(Buffer.from(await wb.xlsx.writeBuffer()))
+}
+
+// 기본 글꼴(표준 스타일)을 맑은 고딕 11로 (2026-11-18). 엑셀은 열 너비를 '기본 글꼴의 숫자 한 글자 폭' 단위로 계산한다.
+// exceljs는 기본 글꼴을 Calibri로 고정해 써서, 같은 너비 숫자라도 사용자 양식(기본 글꼴 맑은 고딕)보다 칸이 좁게 그려졌다.
+// 저장된 파일의 styles.xml에서 첫 글꼴(표준 스타일)만 맑은 고딕으로 바꾼다 — 칸에 직접 지정한 글꼴은 그대로.
+async function withMalgunNormalFont(buf: Buffer): Promise<Buffer> {
+  const JSZip = (await import('jszip')).default
+  const zip = await JSZip.loadAsync(buf)
+  const file = zip.file('xl/styles.xml')
+  if (!file) return buf
+  const xml = await file.async('string')
+  const fixed = xml.replace(/(<fonts[^>]*>)<font>[\s\S]*?<\/font>/,
+    '$1<font><sz val="11"/><color theme="1"/><name val="맑은 고딕"/><family val="2"/><charset val="129"/></font>')
+  if (fixed === xml) return buf
+  zip.file('xl/styles.xml', fixed)
+  return Buffer.from(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))
 }

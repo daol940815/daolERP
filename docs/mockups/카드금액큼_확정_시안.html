@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 카드 금액이 기록보다 큰 결제 확정</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 6px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-slate { background: #f1f5f9; color: #475569; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-dis { background: #e2e8f0; color: #64748b; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; }
+  td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cand { border-radius: 8px; border: 1px solid; padding: 6px 9px; margin-bottom: 5px; }
+  .c-green { background: #f0fdf4; border-color: #bbf7d0; } .c-amber { background: #fffbeb; border-color: #fcd34d; } .c-red { background: #fef2f2; border-color: #fecaca; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sp { justify-content: space-between; }
+  .modal { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.18); padding: 18px; border: 1px solid #cbd5e1; max-width: 640px; }
+  .opt { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 11px; margin-bottom: 6px; display: flex; gap: 9px; cursor: pointer; }
+  .opt.sel { border-color: #0f172a; background: #f8fafc; }
+  .opt .t { font-weight: 700; } .opt .d { font-size: 12px; color: #475569; line-height: 1.6; margin-top: 2px; }
+  .hint { margin-top: 6px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+  .warn { margin-top: 6px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .sum div { border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; } .sum .k { font-size: 12px; color: #475569; } .sum .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin: 10px 0 4px; }
+  .input { border: 1px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; width: 100%; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+</style></head><body><div class="wrap">
+
+<h1>카드 금액이 기록보다 큰 결제 확정 — 시안</h1>
+<p class="sub">2026-12-04 · 결제처리 트랙 · 결제 확인 › 매칭 대기 · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  배경: 신규 ERP 이전 주문과 합쳐 카드 결제한 경우 카드 금액이 기록(주문 미수)보다 크다. 하지만 잘못 결제한 금액일 수도 있으므로 시스템은 이유를 짐작하지 않는다.<br>
+  규칙: ① "금액 큼" 후보는 <b>승인번호 일치</b> 또는 <b>같은 카드</b>이면서 <b>결제일이 같은 날</b>이고 방식 · 과세 구분이 같을 때만 띄운다.
+  ② 확정하려면 남는 금액이 무엇인지 반드시 고른다(기본 선택 없음). ③ 잘못 결제 의심은 확정하지 않는다. ④ 별도 탭 · KPI를 만들지 않는다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 매칭 대기 후보</button>
+  <button onclick="go(1)">2. 확정 창 — 남는 금액 고르기</button>
+  <button onclick="go(2)">3. 확정하지 않는 경우</button>
+  <button onclick="go(3)">4. 확정 뒤 — 입금대장 이전 처리분</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <h2>매칭 대기 — 결제 기록 1건 펼침</h2>
+    <table>
+      <thead><tr><th style="width:26%">결제 기록</th><th>원본 후보</th></tr></thead>
+      <tbody><tr>
+        <td>
+          <div class="row"><span class="b b-slate">카드</span><b>12-01</b> <b class="num">500,000</b></div>
+          <div class="muted" style="margin-top:3px">D261201-007 · 가나은행 다라지점<br>승인 30012345 · 카드 ****1234 · 단말기 · 과세</div>
+        </td>
+        <td>
+          <div class="cand c-amber">
+            <div class="row sp">
+              <span>카드 매출 비씨 12-01 <b class="num">800,000</b> <span class="b b-amber">금액 큼 +300,000</span></span>
+              <button class="btn btn-dark" onclick="go(1)">확정…</button>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:3px">승인번호 일치 · 결제일 같음 · 등록 카드 일치 · 기록보다 300,000원 많음 — 확정하려면 남는 금액이 무엇인지 고릅니다</div>
+            <div class="hint">단서(추천만): 이 매출처의 ERP 미수 주문 중 300,000원과 같은 주문 없음 — 신규 ERP 이전 주문분이거나 잘못 결제했을 수 있습니다.</div>
+          </div>
+          <div class="cand c-red">
+            <div class="row sp"><span>카드 매출 비씨 11-28 <b class="num">800,000</b> <span class="b b-red">불일치</span></span><span class="muted" style="font-size:12px">확정 불가</span></div>
+            <div class="muted" style="font-size:12px;margin-top:3px">같은 카드 · <b>결제일 다름(11-28)</b> — 금액 큼 후보는 같은 날만 띄웁니다. 이 줄은 예시이며 실제로는 표시되지 않습니다.</div>
+          </div>
+        </td>
+      </tr></tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>후보 판정</h3>
+    <ul>
+      <li>기존: 금액이 다르면 빨간 "불일치"(확정 버튼 없음), 승인번호가 없으면 금액이 정확히 같은 카드만 찾았다.</li>
+      <li>변경: 카드 순액(취소분 뺌) &gt; 기록 금액이고 아래 조건을 모두 맞으면 주황 "금액 큼" 후보 — [확정…] 버튼이 창을 연다.
+        <br>· 승인번호 일치, 또는 승인번호 없음/다름이어도 등록 카드(앞 6 · 뒤 4) 또는 뒤 4자리 일치
+        <br>· 카드 결제일 = 기록 결제일(같은 날만)
+        <br>· 방식(단말기 · 수기) · 과세 구분이 같음(구분 모름은 통과 — 기존 규칙)</li>
+      <li>카드 금액이 기록보다 <b>작으면</b> 지금처럼 불일치(분할 결제 묶음은 기존대로).</li>
+      <li>단서: 결제일 ±30일 사이 같은 매출처 미수 주문 중 남는 금액과 같은 주문이 있으면 "D26… 미수와 같음", 없으면 "ERP 안에 맞는 미수 없음".</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="modal">
+    <h2>카드 결제 확정 — 남는 금액 확인</h2>
+    <p class="sub">카드 비씨 12-01 승인 30012345 · 등록 카드 일치</p>
+    <div class="sum">
+      <div><div class="k">카드 금액</div><div class="v">800,000</div></div>
+      <div><div class="k">이 기록(주문 D261201-007)</div><div class="v">500,000</div></div>
+      <div><div class="k">남는 금액</div><div class="v" style="color:#b45309">300,000</div></div>
+    </div>
+    <label>남는 300,000원은 무엇인가요? (필수)</label>
+    <div class="opt sel" onclick="pick(this,'a')"><input type="radio" name="o" checked>
+      <div><div class="t">신규 ERP 이전 주문분</div><div class="d">500,000원을 이 주문에 확정하고, 남는 300,000원은 <b>이전 처리분</b>으로 표시합니다(카드 한 건 중 일부만). 메모에 어느 주문인지 적어 주세요.</div></div></div>
+    <div class="opt" onclick="pick(this,'b')"><input type="radio" name="o">
+      <div><div class="t">ERP에 있는 다른 주문분</div><div class="d">500,000원만 확정합니다. 남는 300,000원은 카드 잔액으로 남아 그 주문의 결제 기록에서 후보로 뜹니다(그 주문에 결제 기록을 따로 입력해야 합니다).</div></div></div>
+    <div class="opt" onclick="pick(this,'c')"><input type="radio" name="o">
+      <div><div class="t">잘못 결제했거나 아직 모름</div><div class="d">확정하지 않습니다. 기록은 매칭 대기에 "금액 큼"으로 남습니다 — 3번 화면.</div></div></div>
+    <div class="opt" onclick="pick(this,'d')"><input type="radio" name="o">
+      <div><div class="t">결제 기록 금액을 잘못 적음</div><div class="d">확정하지 않습니다. 주문 상세에서 기록을 고치면(사유 필수) 다시 판정합니다.</div></div></div>
+
+    <div id="pa">
+      <label>이전 처리분 사유</label>
+      <select class="input"><option>기존 ERP에서 처리 완료</option><option>선결제 원장에 이미 반영됨</option><option>기타 — 직접 입력</option></select>
+      <label>메모 (필수 — 어느 주문분인지)</label>
+      <input class="input" value="기존 ERP 9월 주문 300,000 합산 결제">
+    </div>
+    <div class="warn" id="pb" style="display:none">남는 300,000원이 들어갈 주문에 결제 기록이 없으면 이 카드 잔액은 계속 남습니다.</div>
+    <div class="row sp" style="margin-top:14px">
+      <span class="muted" style="font-size:12px">확정은 주문 수금만 처리합니다 — 분개는 만들지 않습니다(카드 매출 분개는 업로드 때 800,000원 그대로).</span>
+      <div class="row"><button class="btn btn-line">닫기</button><button class="btn btn-dark" id="okb">확정</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>확정하지 않는 경우 — 잘못 결제 의심 · 아직 모름</h2>
+    <p class="sub">별도 탭 · KPI를 두지 않는다(2026-12-04 사용자 결정 — 건수가 많지 않을 것). 기존 "불일치" KPI 안에서 보인다.</p>
+    <table style="margin-top:8px">
+      <thead><tr><th style="width:26%">결제 기록</th><th>원본 후보</th></tr></thead>
+      <tbody><tr>
+        <td><span class="b b-red">불일치</span><div style="margin-top:4px"><b>카드 12-01 500,000</b></div><div class="muted">D261201-007</div></td>
+        <td><div class="cand c-amber"><div class="row sp"><span>카드 매출 비씨 12-01 <b>800,000</b> <span class="b b-amber">금액 큼 +300,000</span></span><button class="btn btn-dark">확정…</button></div></div></td>
+      </tr></tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>왜 확정하지 않는가</h3>
+    <ul>
+      <li>확정 = 이 카드 승인을 주문 수금으로 연결하는 것이다. 잘못 결제한 승인은 보통 <b>전체 취소 후 다시 결제</b>하므로, 지금 승인을 주문에 붙이면 나중에 취소되는 승인에 수금이 걸린다.</li>
+      <li>부분 취소로 정리되면 카드 순액이 500,000원이 되어 자동으로 "금액 일치" 강한 후보가 된다. 전체 취소 + 재결제면 새 승인이 후보로 뜬다.</li>
+      <li>그동안 주문은 미수로 남는다(결제 안내 대상에도 그대로).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="screen">
+  <div class="card">
+    <h2>입금대장 › 이전 처리분 — 카드 일부 표시</h2>
+    <table>
+      <thead><tr><th>원본</th><th>일자</th><th class="num">원본 금액</th><th class="num">이전 처리 금액</th><th>매출처</th><th>사유 · 메모</th><th>표시</th></tr></thead>
+      <tbody>
+        <tr><td>카드 비씨 30012345 <span class="b b-violet">일부</span></td><td>12-01</td><td class="num">800,000</td><td class="num"><b>300,000</b></td><td>가나은행 다라지점</td><td>기존 ERP에서 처리 완료 · 기존 ERP 9월 주문 300,000 합산 결제<div class="muted" style="font-size:12px">나머지 500,000 → D261201-007</div></td><td>홍길동 12-04 10:12</td></tr>
+        <tr><td>통장 하나 입금</td><td>10-12</td><td class="num">2,950,000</td><td class="num">2,950,000</td><td>-</td><td>기존 ERP에서 처리 완료</td><td>홍길동 11-24 09:40</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <h3>저장 · 해제</h3>
+    <ul>
+      <li>1313: 이전 처리분에 "일부" 표시 — 일부 표시는 카드를 후보에서 통째로 빼지 않고 이전 처리 금액만큼만 쓴 금액으로 센다.</li>
+      <li>해제는 기존과 같다(사유 필수). 매칭 확정(500,000)을 해제해도 이전 처리분 300,000은 그대로 남는다 — 따로 해제.</li>
+      <li>원본 · 미수 · 매출 · 분개는 바뀌지 않는다.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+function pick(el,k){document.querySelectorAll('.opt').forEach(o=>{o.classList.remove('sel');o.querySelector('input').checked=false});el.classList.add('sel');el.querySelector('input').checked=true;
+document.getElementById('pa').style.display=k==='a'?'':'none';document.getElementById('pb').style.display=k==='b'?'':'none';
+const ok=document.getElementById('okb');ok.className='btn '+(k==='a'||k==='b'?'btn-dark':'btn-dis');ok.textContent=k==='c'?'확정 안 함':k==='d'?'주문 상세로':'확정';}
+</script>
+</body></html>

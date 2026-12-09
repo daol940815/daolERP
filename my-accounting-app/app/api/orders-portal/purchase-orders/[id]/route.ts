@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isRequestPo } from '@/lib/order-method-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildPoExcel, sendPoMail, smtpReady } from '@/lib/purchase-orders'
 import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
+import { loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
 
@@ -71,22 +73,36 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     .select('id, method, email_to, subject, body, attachment_names, ok, error, sent_at, sender:employees!erp_po_send_logs_sent_by_fkey(name)')
     .eq('po_id', params.id).order('sent_at', { ascending: false })
 
+  // 주문 수정으로 바뀐 품목 표시 (2026-11-19): 발주서 줄이 가리키는 주문 품목이 취소됐으면 경고 대상.
+  // 주문 수정은 바뀐 품목을 지우지 않고 취소 + 새 행으로 바꾸므로 링크 NULL만으로는 잡히지 않는다.
+  const linkedIds = data.items.map(it => it.order_item_id as string | null).filter(Boolean) as string[]
+  const canceledIds = new Set<string>()
+  if (linkedIds.length) {
+    const { data: ois } = await admin.from('erp_order_items').select('id').in('id', linkedIds).eq('is_canceled', true)
+    for (const o of ois ?? []) canceledIds.add(o.id as string)
+  }
+
+  const revisions = (await loadRevisions(admin, [data.po.id])).get(data.po.id) ?? []   // 수정 내용 반영 이력 (519)
   const vendorFlags = one(data.po.vendor)
   // form: 화면 미리보기용 양식 데이터 — 엑셀과 같은 조립 함수를 거친다
   const form = await assembleForm(admin, data, staff)
   return NextResponse.json({
     ...data,
+    items: data.items.map(it => ({ ...it, order_item_canceled: canceledIds.has(it.order_item_id as string) })),
     po: {
       ...data.po,
       creator: undefined, vendor: undefined,
       uses_custom_po: vendorFlags?.uses_custom_po ?? false,
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
+      // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
+      is_request: await isRequestPo(admin, linkedIds),
     },
     send_logs: (logs ?? []).map(l => ({
       ...l,
       sender_name: (l.sender as unknown as { name: string } | null)?.name ?? null,
       sender: undefined,
     })),
+    revisions,
     form,
     smtp_ready: smtpReady(),
     // 출력 양식 (2026-11-09): 업체 양식이면 버전 · 확인 목록, 사용 시작 전 버전만 있으면 안내
@@ -174,6 +190,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   if (body.action === 'manual_sent') {
     if (po.status !== 'active') return NextResponse.json({ error: '취소된 발주서입니다.' }, { status: 400 })
+    // 구매 요청 발주서는 자사 메일 발송으로만 — 수동 기록은 받지 않는다 (2026-12-03 실무자 회의: 발송 기록 누락 차단)
+    {
+      const { data: pis } = await admin.from('erp_purchase_order_items').select('order_item_id').eq('po_id', po.id)
+      if (await isRequestPo(admin, (pis ?? []).map(x => x.order_item_id as string | null))) {
+        return NextResponse.json({ error: '구매 요청 발주서는 자사 메일로 발송해야 합니다(수동 발송 기록 불가).' }, { status: 400 })
+      }
+    }
     const { error } = await admin.from('erp_purchase_orders').update({
       send_method: 'manual', sent_at: new Date().toISOString(),
       sent_by: me.employeeId ?? null, send_error: null,

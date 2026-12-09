@@ -1,3 +1,4 @@
+import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
 import { isManagerLike } from '@/lib/permissions'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
 
   const result = await loadFilteredOrders(admin, me, filterFromSearchParams(sp))
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
-  const { filtered, prepayIds, vipIds, invoiceIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount } = result
+  const { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount } = result
 
   // 취소 주문(511)은 금액·수금 KPI에서 제외 — 목록에는 취소 배지로 표시 (상계 효과)
   const active = filtered.filter(o => !o.canceled_at)
@@ -38,6 +39,7 @@ export async function GET(req: NextRequest) {
     match_wait_cnt: active.filter(o => o.pay?.stage === 'match_wait' || o.pay?.stage === 'partial_match').length,
     canceled_cnt: filtered.filter(o => o.canceled_at).length,
     canceled_all_cnt: canceledCount,   // 취소만 칩 숫자 (수금 필터 적용 전)
+    project_cnt: projectCount,   // 프로젝트 주문 칩 숫자 (1600 2단계)
     direct_cnt: filtered.filter(o => o.source === 'direct').length,
     // 발주 상태 (direct 주문만 집계 — 업로드 주문은 대상 아님)
     po_none_cnt: filtered.filter(o => poStatus.get(o.id) === 'none').length,
@@ -93,6 +95,9 @@ export async function GET(req: NextRequest) {
     for (const e of data ?? []) cancelerName.set(e.id as string, e.name as string)
   }
 
+  // 주문내역 '진행 / 요청 / 담당'의 요청 (2026-12-02, lib/order-people.ts)
+  const requester = await loadOrderRequesters(admin, pageRows)
+
   return NextResponse.json({
     rows: pageRows.map(o => ({
       ...o,
@@ -102,9 +107,12 @@ export async function GET(req: NextRequest) {
       source: o.source ?? 'upload',
       item_count: itemInfo.get(o.id)?.count ?? 0,
       channel: itemInfo.get(o.id)?.channel ?? null,
+      requester_name: requester.get(o.id) ?? o.staff_name ?? null,
       is_prepay: prepayIds.has(o.id),
       is_vip: vipIds.has(o.id),   // 품명 'VIP' 품목 (매출 집계 제외)
       has_invoice: invoiceIds.has(o.id),
+      is_new_branch: newBranchIds.has(o.id),   // 신규 지점의 첫 주문 (2026-12-03, lib/new-branch.ts)
+      project: projectMap.get(o.id) ?? null,   // 프로젝트 꼬리표 (1600 2단계)
       po_status: poStatus.get(o.id) ?? null,   // direct 외에는 null
       reply_state: replyMap.get(o.id)?.state ?? null,   // 회신 대상 아니면 null
       canceled_by_name: o.canceled_by ? cancelerName.get(o.canceled_by) ?? null : null,

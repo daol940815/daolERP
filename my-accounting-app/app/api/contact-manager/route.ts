@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cleanContactName, cleanContactTitle } from '@/lib/contact-label'
 import { createAdminClient } from '@/lib/supabase-server'
-import { followContactMerge, syncIndividualVendorName } from '@/lib/individual-customer'
+import { syncIndividualVendorName } from '@/lib/individual-customer'
+import { mergeContactInto } from '@/lib/contact-merge'
 import { requireStaff } from '@/lib/customer-staff'
 import { buildContactManagerBundle } from '@/lib/contact-manager'
 import { getCurrentUser } from '@/lib/user-role'
@@ -33,7 +35,8 @@ export async function GET(req: NextRequest) {
   }
   // can_edit = 거래처 관리 수정 권한 (등록·배정·연결 버튼 노출용 — 차단은 미들웨어)
   const me = await getCurrentUser()
-  return NextResponse.json({ ...bundle, reviews, can_edit: !!me && can(me, 'customers', 'edit') })
+  // me_name = 로그인 직원 이름 — 화면의 '담당직원: 나'(staff=me) 기본값용 (2026-12-03)
+  return NextResponse.json({ ...bundle, reviews, can_edit: !!me && can(me, 'customers', 'edit'), me_name: me?.employeeId ? me.employeeName ?? null : null })
 }
 
 // POST /api/contact-manager — 담당자 관리 액션 모음
@@ -84,11 +87,11 @@ export async function POST(req: NextRequest) {
           staff = st.staff
         }
         const { data: c, error } = await admin.from('contacts')
-          .insert({ name: name.trim(), phone: phone?.trim() || null }).select('id').single()
+          .insert({ name: cleanContactName(name, title).name, phone: phone?.trim() || null }).select('id').single()
         if (error || !c) throw error ?? new Error('생성 실패')
         if (vendor_id) {
           const { error: ae } = await admin.from('contact_assignments')
-            .insert({ contact_id: c.id, vendor_id, title: title?.trim() || null, started_at: today, ...(staff ? { staff_employee_id: staff } : {}) })
+            .insert({ contact_id: c.id, vendor_id, title: cleanContactName(name, title).title, started_at: today, ...(staff ? { staff_employee_id: staff } : {}) })
           if (ae) throw ae
           // 주문 표기와 함께 온 경우 명시 연결도 기록 (오타 등 포함 관계가 아니어도 귀속되도록)
           if (raw_name?.trim()) {
@@ -114,7 +117,7 @@ export async function POST(req: NextRequest) {
           if (ue) throw ue
         }
         const { error } = await admin.from('contact_assignments').insert({
-          contact_id, vendor_id, title: title?.trim() || null,
+          contact_id, vendor_id, title: cleanContactTitle(title),
           is_representative: !!is_representative, started_at: today, ...(st.staff ? { staff_employee_id: st.staff } : {}) })
         if (error) throw error
         return ok()
@@ -132,7 +135,7 @@ export async function POST(req: NextRequest) {
           .eq('contact_id', contact_id).is('ended_at', null)
         if (ee) throw ee
         const { error } = await admin.from('contact_assignments')
-          .insert({ contact_id, vendor_id: to_vendor_id, title: title?.trim() || null, started_at: today, ...(st.staff ? { staff_employee_id: st.staff } : {}) })
+          .insert({ contact_id, vendor_id: to_vendor_id, title: cleanContactTitle(title), started_at: today, ...(st.staff ? { staff_employee_id: st.staff } : {}) })
         if (error) throw error
         return ok()
       }
@@ -205,7 +208,7 @@ export async function POST(req: NextRequest) {
         if (qe) throw qe
         if (!exist?.length) {
           const { error: ae } = await admin.from('contact_assignments')
-            .insert({ contact_id, vendor_id, title: title?.trim() || null, started_at: today })
+            .insert({ contact_id, vendor_id, title: cleanContactTitle(title), started_at: today })
           if (ae) throw ae
         }
         const { error } = await admin.from('contact_name_links')
@@ -258,43 +261,3 @@ export async function POST(req: NextRequest) {
 const ok = () => NextResponse.json({ ok: true })
 const bad = (m: string) => NextResponse.json({ error: m }, { status: 400 })
 
-// 인물 병합 — source의 모든 참조를 target으로 이전하고 merged_into_id를 남긴다.
-// contact_name_links는 (vendor_id, raw_name) 유니크라 target에 같은 표기가 있으면
-// source 쪽 행을 제거한다. 105·500 미적용 테이블은 건너뛴다.
-async function mergeContactInto(
-  admin: ReturnType<typeof createAdminClient>,
-  sourceId: string,
-  targetId: string,
-): Promise<string | null> {
-  {
-    const { error } = await admin.from('contact_assignments')
-      .update({ contact_id: targetId }).eq('contact_id', sourceId)
-    if (error) return error.message
-  }
-  for (const t of ['contact_activities', 'erp_consultations', 'erp_orders'] as const) {
-    const { error } = await admin.from(t).update({ contact_id: targetId }).eq('contact_id', sourceId)
-    if (error && !/does not exist|contact_id/.test(error.message)) return error.message
-  }
-  {
-    // 유니크 충돌 안전 이전: target에 같은 (vendor_id, raw_name)이 없을 때만 이전, 잔여 삭제
-    const { data: links } = await admin.from('contact_name_links')
-      .select('id, vendor_id, raw_name').eq('contact_id', sourceId)
-    for (const l of (links ?? [])) {
-      const { data: dup } = await admin.from('contact_name_links')
-        .select('id').eq('vendor_id', l.vendor_id).eq('raw_name', l.raw_name).neq('contact_id', sourceId).limit(1)
-      if (dup?.length) await admin.from('contact_name_links').delete().eq('id', l.id)
-      else await admin.from('contact_name_links').update({ contact_id: targetId }).eq('id', l.id)
-    }
-  }
-  // 전화번호 보강: target이 비어 있으면 source 번호 승계
-  const [{ data: src }, { data: tgt }] = await Promise.all([
-    admin.from('contacts').select('phone').eq('id', sourceId).maybeSingle(),
-    admin.from('contacts').select('phone').eq('id', targetId).maybeSingle(),
-  ])
-  if (src?.phone && !tgt?.phone) await admin.from('contacts').update({ phone: src.phone }).eq('id', targetId)
-  const { error } = await admin.from('contacts').update({ merged_into_id: targetId }).eq('id', sourceId)
-  if (error) return error.message
-  // 개인 고객(115): 흡수된 인물의 고객 전용 매출처를 남는 인물 쪽으로 정리
-  await followContactMerge(admin, sourceId, targetId)
-  return null
-}

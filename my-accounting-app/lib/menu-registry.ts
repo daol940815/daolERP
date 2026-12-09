@@ -21,6 +21,11 @@ export interface MenuItem {
   exact?: boolean         // 활성 판정을 정확 일치로
   // 그룹과 다른 권한이 필요한 항목 (예: 내 업무 그룹의 '내 고객'은 고객 권한 필요)
   requires?: GroupKey
+  // 아르바이트(employment_type=parttime)에게 숨기고 주소 접근도 막는 항목 (2026-11-30 휴가 목록 → 연차 내역)
+  noParttime?: boolean
+  // 전 직원 휴가를 보는 권한자에게만 보이는 항목 (2026-12-07, lib/leave-visibility.ts isLeaveViewer — 연차 내역).
+  // 숨기기만 한다 — 화면(/hr/leaves)이 권한 없는 직원을 내 대시보드 › 내 연차 탭으로 보내고, API 가 따로 막는다.
+  leaveViewer?: boolean
 }
 
 // 그룹 소속 영역. 'all' = 모든 영역 사이드바에 나오는 공통 그룹(내 업무 — 2026-10-01: 회계·재무·인사·총무만 보는
@@ -38,15 +43,20 @@ export interface MenuGroup {
 export const MENU: MenuGroup[] = [
   // ── 영업 · 주문 ─────────────────────────────────────
   { key: 'my', area: 'all', label: '내 업무', items: [
+    // 2026-12-07 메뉴 정리(사용자 결정, 시안 docs/mockups/내업무_메뉴정리_대시보드탭_시안.html) — 10개 → 4개(권한자 5개)
+    //  내 대시보드 = 탭 [요약 | 일정 | 근태 | 내 연차] — 옛 내 일정(/me/schedule) · 근태(/hr/attendance)는 리다이렉트
+    //  일지 = 탭 [업무일지 | 영업일지] — 옛 /me/worklog · /me/journal 은 리다이렉트
+    //  내 정보(/me/profile)는 사이드바 위 내 이름을 눌러 연다 · 도움말(/me/help)은 '이 화면 도움말' 창의 전체 목록에서 연다
+    //  (두 화면 모두 그대로 있고 메뉴에서만 빠짐 — 소속은 EXTRA_PATH_OWNERS 의 /me)
     { label: '내 대시보드', href: '/me', exact: true },
     { label: '업무 요청', href: '/me/requests' },   // 받은/보낸 요청 (900, 2026-10-16) — 사이드바 배지는 AreaSidebar
-    { label: '내 정보', href: '/me/profile' },   // 기본 정보 / 계정(비밀번호) / 내 업무 요약 / 알림 설정 (2026-10-01 · 2026-11-03)
-    { label: '도움말', href: '/me/help' },   // 전체 도움말 목록 + 질문하기 (도움말 트랙, 2026-11-03). 화면별 패널은 AreaShell 의 HelpLauncher
-    { label: '내 고객', href: '/sales-hub?mine=1', prefix: '/sales-hub?mine', requires: 'customers' },
-    { label: '영업일지', href: '/me/journal' },
-    { label: '업무일지', href: '/me/worklog' },
-    { label: '근태 · 휴가', href: '/hr/attendance' },
-    { label: '휴가 목록', href: '/hr/leaves' },   // 전 직원 휴가 + 3단계 결재 (2026-11-04, 옛 /hr/approvals 통합)
+    { label: '프로젝트 내역', href: '/me/projects' },   // 행사 등 주문이 아닌 일 — 원본 연결로 돈 합산 · 진행 기록 · 이전 회차 (1600, 2026-12-03)
+    // '내 고객'(/sales-hub?mine=1) 메뉴는 2026-12-03 폐지 — 매출처 관리와 같은 화면인데 이름이 달라 헷갈림(사용자 결정).
+    // 내 대시보드 '담당 지점' · '담당 고객' 카드가 매출처 관리(지점 · 고객)을 담당직원 = 나로 걸어서 연다. 옛 주소는 같은 필터로 열린다.
+    { label: '일지', href: '/me/logs' },
+    // 연차 내역 = 휴가 목록(전 직원 휴가 + 3단계 결재) | 연차 관리(인사 · 총무 조회 권한자만) 탭 (2026-11-30 통합).
+    // 2026-12-07: 권한자(인사 · 총무 조회 · 휴가 결재자 · 마스터)에게만 — 그 밖의 직원은 내 대시보드 › 내 연차 탭
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },
   ]},
   { key: 'customers', area: 'sales', label: '거래처 관리', items: [
     // 고객 관리(거래처 담당자, /sales-hub/contacts)는 매출처 관리 안의 [지점 기준|고객 기준] 토글로 진입
@@ -56,25 +66,27 @@ export const MENU: MenuGroup[] = [
   ]},
   { key: 'orders', area: 'sales', label: '주문 · 발주', items: [
     { label: '상담일지', href: '/orders/consultations' },
+    // 주문 진행 요청 — 상담일지에서 주고받은 요청만 (내가 받은 | 내가 보낸 탭, 2026-12-02 실무자 요청 · 상담일지 요청 카드에서 분리)
+    { label: '주문 진행 요청', href: '/orders/requests' },
     { label: '주문내역', href: '/orders', exact: true },   // 2026-11-12 '주문 현황'에서 이름 변경(사용자 결정)
     { label: '신규 주문', href: '/orders/new' },
     { label: '발주서', href: '/orders/purchase' },
     { label: '배송 관리', href: '/orders/delivery', wip: true },
     { label: '품목 관리', href: '/orders/products' },
-    { label: '샘플 재고', href: '/orders/sample-stock' },
+    // 재고 관리 (1400, 2026-11-23) — 선매입 재고 / 샘플 재고 탭. 옛 주소 /orders/sample-stock 은 리다이렉트 스텁
+    { label: '재고 관리', href: '/orders/stock' },
   ]},
   { key: 'collections', area: 'sales', label: '수금 · 정산 작업', items: [
-    { label: '결제 확인', href: '/payments' },   // 결제 기록(1차) ↔ 카드 매출 · 통장 입금 대조(2차) — 1300, 2026-11-13
-    { label: '수금 대상', href: '/reports/erp-receivables' },
-    { label: '입금 매칭', href: '/erp-matching' },
-    { label: '계산서 발행 대상', href: '/sales-cycle' },
+    // 결제 확인 — 탭 5개(2026-11-18): 전체 현황 / 매칭 대기 / 결제 안내 대상 / 입금대장(전 기록 없는 입금 · 입금 매칭) / 계산서 확인. 이전 설명: 매칭 대기 / 기록 없는 입금(전 입금 매칭) / 결제 안내 대상(전 수금 대상) / 계산서 확인(전 계산서 발행 대상)
+    // 2026-11-16 통합. 옛 주소 /erp-matching · /reports/erp-receivables · /sales-cycle 은 리다이렉트 스텁(EXTRA_PATH_OWNERS)
+    { label: '결제 확인', href: '/payments' },
     // 회계 · 재무에서도 열린다(EXTRA_PATH_OWNERS) — 회계 또는 수금 · 정산 작업 권한 중 하나 (2026-11-12 사용자 결정)
     { label: '카드번호 매출처 연결', href: '/card-sales/customer-links' },
     // 매입 결제 예외(/purchase-cycle)는 매입처 관리의 '결제 예외' 탭으로 통합 (2026-09-30 통합 7)
   ]},
   { key: 'team', area: 'sales', label: '팀 관리', items: [
     { label: '주문 수정 승인', href: '/orders/approvals' },
-    // 휴가 승인은 내 업무 › 휴가 목록으로 통합 (2026-11-04)
+    // 휴가 승인은 내 업무 › 연차 내역(휴가 목록 탭)으로 통합 (2026-11-04)
     { label: '팀 업무 현황', href: '/me/team-worklog' },
   ]},
 
@@ -86,7 +98,6 @@ export const MENU: MenuGroup[] = [
     // 계산서 목록(매출·매입 × 과세·면세 칩) / 매입 분류 탭 — 하위 5개 항목은 삭제 (2026-09-30 통합 6)
     { label: '계산서 내역', href: '/tax-invoices' },
     { label: '현금영수증', href: '/cash-receipts' },
-    { label: 'ERP 주문내역', href: '/erp-orders' },
     { label: '미수금 관리', href: '/reports/receivables-aging' },
     { label: '미지급금 관리', href: '/reports/payables-aging' },
     { label: '매출처 관리', href: '/sales-hub' },
@@ -104,6 +115,7 @@ export const MENU: MenuGroup[] = [
   { key: 'tools', area: 'finance', label: '점검 · 정리 도구', foldDefault: true, items: [
     { label: '매출처 연결 키워드', href: '/erp-aliases?type=customer', prefix: '/erp-aliases' },
     { label: '매입처 연결 키워드', href: '/erp-aliases?type=purchase', prefix: '/erp-aliases?type=purchase' },
+    { label: '키워드 관리', href: '/keywords' },   // 통장 키워드 · 계산서 키워드 탭 (2026-11-26)
     { label: '거래처 중복 정리', href: '/vendor-dedup' },
     { label: '거래처 정산 대조', href: '/reports/vendor-reconciliation' },
     { label: '이중계상 검사', href: '/reports/double-count' },
@@ -112,9 +124,9 @@ export const MENU: MenuGroup[] = [
 
   // ── 인사 · 총무 ─────────────────────────────────────
   { key: 'hr', area: 'hr', label: '인사 · 총무', items: [
-    { label: '직원 · 계정 · 권한', href: '/employees' },
+    { label: '계정 관리', href: '/employees' },   // 2026-12-01 '직원 · 계정 · 권한'에서 이름 변경
     { label: '근태 현황', href: '/hr/admin' },
-    { label: '휴가 목록', href: '/hr/leaves' },
+    { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
     { label: '스케줄', href: '/hr/schedule' },
   ]},
 
@@ -136,6 +148,16 @@ export const MENU: MenuGroup[] = [
 // 메뉴에 없는 경로(드릴다운 /source/…, 상세 /orders/[id] 등)는 접두가 가장 긴 항목을 따른다.
 // 'all' 그룹의 경로는 네 영역 모두에 속한다 — 어느 영역에서 들어가도 그 영역에 머문다.
 const expandArea = (area: MenuArea): AreaKey[] => area === 'all' ? AREAS.map(a => a.key) : [area]
+
+/** 아르바이트에게 막힌 경로인지 — noParttime 항목의 경로(와 하위 경로) */
+export function parttimeBlockedPath(pathname: string): boolean {
+  const path = pathname.split('?')[0]
+  return MENU.some(g => g.items.some(it => {
+    if (!it.noParttime) return false
+    const base = (it.prefix ?? it.href).split('?')[0]
+    return path === base || path.startsWith(base + '/')
+  }))
+}
 
 export function ownersOf(pathname: string): { area: AreaKey; group: MenuGroupKey }[] {
   const path = pathname.split('?')[0]
@@ -167,11 +189,17 @@ export const EXTRA_PATH_OWNERS: { prefix: string; area: MenuArea; group: MenuGro
   { prefix: '/card-expenses', area: 'finance', group: 'accounting' },
   { prefix: '/vendor-opening-balances', area: 'finance', group: 'closing' },
   { prefix: '/bank-classify', area: 'finance', group: 'accounting' },
-  { prefix: '/purchase-cycle', area: 'sales', group: 'collections' },   // 옛 주소 스텁 + 거래처 진행상태 상세
+  { prefix: '/purchase-cycle', area: 'sales', group: 'collections' },
+  // 결제 확인으로 통합된 옛 주소(리다이렉트 스텁, 2026-11-16)
+  { prefix: '/erp-matching', area: 'sales', group: 'collections' },
+  { prefix: '/reports/erp-receivables', area: 'sales', group: 'collections' },
+  { prefix: '/sales-cycle', area: 'sales', group: 'collections' },   // 옛 주소 스텁 + 거래처 진행상태 상세
   { prefix: '/reports/cash-position', area: 'mgmt', group: 'mgmt' },
   { prefix: '/reports/daily-cash', area: 'mgmt', group: 'mgmt' },
   { prefix: '/customers', area: 'finance', group: 'accounting' },
+  { prefix: '/erp-orders', area: 'finance', group: 'accounting' },   // ERP 주문내역 삭제(2026-11-30) — 주문내역으로 리다이렉트
   { prefix: '/vendors', area: 'finance', group: 'accounting' },
+  { prefix: '/hr/leave-balance', area: 'hr', group: 'hr' },   // 옛 연차 관리 주소 — 연차 내역 › 연차 관리 탭으로 리다이렉트 (2026-11-30)
   { prefix: '/hr', area: 'all', group: 'my' },
   { prefix: '/me', area: 'all', group: 'my' },
   { prefix: '/orders', area: 'sales', group: 'orders' },
@@ -213,9 +241,12 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/attendance', group: 'my' },
   // 공휴일은 전사 설정 — 조회·편집 모두 인사·총무 권한 (더 긴 접두가 우선 적용됨)
   { prefix: '/api/attendance/holidays', group: 'hr' },
+  { prefix: '/api/attendance/balance', group: 'hr' },   // 연차 내역 › 연차 관리 탭 (207) — 내 잔여는 /api/attendance/my-balance (my)
   // 스케줄 — 인사·총무 + 경영 현황(any-of). mgmt는 viewOnly라 GET만 통과하고 관리 탭 POST는 hr 수정 권한 필요.
   // 자금 항목(대출·세무)은 라우트에서 회계 조회 권한으로 한 번 더 거른다
   { prefix: '/api/schedule', group: ['hr', 'mgmt'] },
+  // 직접 등록 일정(1500) — 전원. 공개 범위 · 수정 권한은 라우트에서(등록자 + 인사 · 총무 수정 권한, 아르바이트는 본인 관련 조회만)
+  { prefix: '/api/schedule/events', group: 'my' },
   // 팀 관리
   { prefix: '/api/team', group: 'team' },
   // 고객 · 영업
@@ -226,6 +257,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   // 주문 · 발주
   { prefix: '/api/orders-portal', group: 'orders' },
   { prefix: '/api/sample-stock', group: 'orders' },
+  { prefix: '/api/stock', group: 'orders' },   // 재고 관리 — 선매입 재고 (1400)
   { prefix: '/api/erp-items', group: 'orders' },
   // 수금 · 정산 작업
   { prefix: '/api/erp-matching', group: 'collections' },
@@ -249,7 +281,6 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/card-expenses', group: 'accounting' },
   { prefix: '/api/cash-receipts', group: 'accounting' },
   { prefix: '/api/tax-invoices', group: 'accounting' },
-  { prefix: '/api/erp-orders', group: 'accounting' },
   { prefix: '/api/source', group: 'accounting' },
   { prefix: '/api/vendors', group: 'accounting' },
   { prefix: '/api/loans', group: 'accounting' },
@@ -266,6 +297,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/reports/vat-estimate', group: 'closing' },
   // 점검 · 정리 도구
   { prefix: '/api/erp-aliases', group: 'tools' },
+  { prefix: '/api/keywords', group: 'tools' },
   { prefix: '/api/reports/double-count', group: 'tools' },
   { prefix: '/api/reports/vendor-reconciliation', group: 'tools' },
   { prefix: '/api/reports/erp-special', group: 'tools' },

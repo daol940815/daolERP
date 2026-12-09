@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser, loginIdToEmail, type CurrentUser } from '@/lib/user-role'
 import { can, GROUP_KEYS, type PermLevel, type Permissions } from '@/lib/permissions'
+import { sweepResigned } from '@/lib/resign.server'
+import { dueSoon } from '@/lib/resign'
+import { kstToday } from '@/lib/attendance'
 
 export const dynamic = 'force-dynamic'
 
-// 직원·계정·권한 관리 (인사·총무 수정 권한. 권한 편집은 마스터만)
+// 계정 관리 (인사·총무 수정 권한. 권한 편집은 마스터만)
 // GET: 직원 목록 (+ 권한 필드, 호출자가 마스터인지)
 // POST body.action:
 //   create       { name, team?, position?, phone?, work_phone?, hire_date?, role, login_id?, password? }
@@ -14,7 +17,7 @@ export const dynamic = 'force-dynamic'
 //   update       { id, ...fields }  — login_id 변경 시 인증 계정도 함께 갱신
 //   set_password { id, password }   — 관리자 비밀번호 재설정
 //   deactivate / reactivate { id }  — 재직 상태 + 로그인 차단/해제
-//   delete       { id }             — 직원·계정 완전 삭제 (배정 이력도 함께 삭제)
+//   delete       { id }             — 직원·계정 완전 삭제. 업무 기록(근태 · 휴가 · 연차 · 업무일지 · 담당 · 상담 · 퇴사)이 있으면 막는다(210, 2026-12-03)
 //   set_permissions { id, team, employment_type, work_start, work_end, is_master, permissions,
 //                     can_approve, can_view_salary, can_view_payment_info, note }
 //                     leave_approve_level? (1|2|3|null — 휴가 결재 단계, 204)
@@ -40,6 +43,7 @@ export async function GET() {
   const g = await guard('view')
   if ('error' in g) return NextResponse.json({ error: g.error }, { status: g.status })
   const admin = createAdminClient()
+  await sweepResigned(admin).catch(() => 0)   // 퇴사 확정 + 퇴사일 지난 직원 → 비활성 (210, 크론 없이 조회 때)
   const baseCols = `id, name, position, phone, email, hire_date, role, is_active, auth_user_id, login_id, created_at, ${PERM_FIELDS}`
   type Res = { data: Record<string, unknown>[] | null; error: { message: string } | null }
   let first: Res = await admin
@@ -74,6 +78,16 @@ export async function GET() {
     }, { status: 500 })
   }
   // 휴가 결재 단계(204) · 업무용 핸드폰(205) — 별도 조회해 합친다. 미적용이면 *Ready=false 로 화면이 칸을 끈다
+  // 고객 카드 정보 보기(122) — 별도 조회. 미적용이면 cardViewReady=false 로 화면이 칸을 끈다
+  let cardViewReady = true
+  if (data?.length) {
+    const { data: cv, error: cvErr } = await admin.from('employees').select('id, card_view')
+    if (cvErr) cardViewReady = false
+    else {
+      const m = new Map((cv ?? []).map(r => [r.id as string, r.card_view as string | null]))
+      data = data.map(e => ({ ...e, card_view: m.get(e.id as string) ?? null }))
+    }
+  }
   let leaveLevelReady = true
   let workPhoneReady = true
   if (data?.length) {
@@ -92,9 +106,31 @@ export async function GET() {
       data = data.map(e => ({ ...e, work_phone: m.get(e.id as string) ?? null }))
     }
   }
+  // 퇴사 처리(210) — 퇴사일 · 진행 상태 · 업무 기록 여부. 미적용이면 resignReady=false (화면이 퇴사 처리 버튼을 끈다)
+  let resignReady = true
+  if (data?.length) {
+    const [rd, rec, hr] = await Promise.all([
+      admin.from('employees').select('id, resign_date'),
+      admin.from('employee_resignations').select('employee_id, id, status, step, resign_date, last_work_date, letter_date, checklist, created_at').neq('status', 'canceled').order('created_at', { ascending: false }),
+      admin.from('v_employee_has_records').select('employee_id, has_records'),
+    ])
+    if (rd.error || rec.error || hr.error) resignReady = false
+    else {
+      const dates = new Map((rd.data ?? []).map(r => [r.id as string, r.resign_date as string | null]))
+      type Rec = { employee_id: string; id: string; status: string; step: number; resign_date: string; last_work_date: string | null; letter_date: string | null; checklist: Record<string, string> }
+      const recs = new Map<string, Rec>()
+      for (const r of (rec.data ?? []) as Rec[]) if (!recs.has(r.employee_id)) recs.set(r.employee_id, r)
+      const today = kstToday()
+      const has = new Map((hr.data ?? []).map(r => [r.employee_id as string, r.has_records === true]))
+      data = data.map(e => {
+        const r = recs.get(e.id as string)
+        return { ...e, resign_date: dates.get(e.id as string) ?? null, resign_status: r?.status ?? null, resign_step: r?.step ?? null, resign_due: r ? dueSoon(r, today).length : 0, has_records: has.get(e.id as string) ?? true }
+      })
+    }
+  }
   return NextResponse.json({
     employees: data ?? [],
-    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady,
+    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady,
     me: { employeeId: g.me.employeeId, isMaster: g.me.isMaster, canEdit: g.me.isMaster || can(g.me, 'hr', 'edit') },
   })
 }
@@ -156,13 +192,29 @@ export async function POST(req: NextRequest) {
         leaveLevelChange = { before: lvBefore, after: lvAfter }
       }
     }
+    // 고객 카드 정보 보기(122) — 따로 저장해 122 미적용이어도 나머지 권한 저장은 된다. null = 기본 규칙
+    let cardViewChange: { before: string | null; after: string | null } | null = null
+    if ('card_view' in raw) {
+      const v = raw.card_view
+      const cvAfter = v === 'none' || v === 'masked' || v === 'full' ? v : null
+      const { data: cur, error: cErr } = await admin.from('employees').select('card_view').eq('id', id).maybeSingle()
+      if (cErr) {
+        return NextResponse.json({ error: '권한은 저장했지만 카드 정보 보기는 저장하지 못했습니다 — 122 마이그레이션을 먼저 실행해주세요.' }, { status: 500 })
+      }
+      const cvBefore = (cur?.card_view as string | null) ?? null
+      if (cvBefore !== cvAfter) {
+        const { error: cuErr } = await admin.from('employees').update({ card_view: cvAfter }).eq('id', id)
+        if (cuErr) return NextResponse.json({ error: cuErr.message }, { status: 500 })
+        cardViewChange = { before: cvBefore, after: cvAfter }
+      }
+    }
     const beforeState: Record<string, unknown> = { ...(before as Record<string, unknown>) }
     delete beforeState.id
     delete beforeState.name
     await admin.from('employee_permission_logs').insert({
       employee_id: id, changed_by: g.me.employeeId,
-      before_state: leaveLevelChange ? { ...beforeState, leave_approve_level: leaveLevelChange.before } : beforeState,
-      after_state: leaveLevelChange ? { ...after, leave_approve_level: leaveLevelChange.after } : after,
+      before_state: { ...beforeState, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.before } : {}), ...(cardViewChange ? { card_view: cardViewChange.before } : {}) },
+      after_state: { ...after, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.after } : {}), ...(cardViewChange ? { card_view: cardViewChange.after } : {}) },
       note: typeof raw.note === 'string' ? raw.note : null,
     })
     return NextResponse.json({ ok: true })
@@ -343,6 +395,8 @@ export async function POST(req: NextRequest) {
     const { data: emps, error: e1 } = await admin.from('employees')
       .select('id, auth_user_id').in('id', targetIds)
     if (e1) return NextResponse.json({ error: e1.message }, { status: 500 })
+    const blocked = await recordsBlock(admin, targetIds)
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 409 })
     // 직원 행 삭제 (거래처 배정은 FK CASCADE) → 인증 계정 삭제
     const { error } = await admin.from('employees').delete().in('id', targetIds)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -360,6 +414,8 @@ export async function POST(req: NextRequest) {
       .select('auth_user_id, name').eq('id', id).single()
     if (e1) return NextResponse.json({ error: e1.message }, { status: 500 })
     if (me?.employeeId === id) return NextResponse.json({ error: '본인 계정은 삭제할 수 없습니다.' }, { status: 400 })
+    const blocked = await recordsBlock(admin, [id])
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 409 })
     // 직원 행 삭제 (거래처 배정은 FK CASCADE로 함께 삭제) → 인증 계정 삭제
     const { error } = await admin.from('employees').delete().eq('id', id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -368,4 +424,14 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ error: '알 수 없는 action' }, { status: 400 })
+}
+
+// 업무 기록이 있는 직원은 삭제하지 않는다 (210, 2026-12-03 사용자 결정 D) — 삭제하면 근태 · 휴가 · 연차 원장 · 업무일지 ·
+// 담당 이력이 CASCADE 로 함께 지워진다(법정 보존 3년). 210 미적용이면 막지 않는다(기존 동작).
+async function recordsBlock(admin: ReturnType<typeof createAdminClient>, ids: string[]): Promise<string | null> {
+  const { data, error } = await admin.from('v_employee_has_records').select('employee_id, has_records').in('employee_id', ids).eq('has_records', true)
+  if (error || !data?.length) return null
+  const { data: names } = await admin.from('employees').select('name').in('id', data.map(d => d.employee_id as string))
+  const list = (names ?? []).map(n => n.name as string).slice(0, 5).join(', ')
+  return `업무 기록(근태 · 휴가 · 연차 · 업무일지 · 담당 · 상담)이 있어 삭제할 수 없습니다: ${list}${data.length > 5 ? ` 외 ${data.length - 5}명` : ''}. 퇴사자는 "퇴사 처리"를 쓰세요 — 기록은 3년 보존 대상입니다.`
 }

@@ -6,6 +6,7 @@
 //  - 행이 모자라면 마지막 행 서식 · 수식을 복사해 늘리고, 꼬리 영역(안내 줄 · 합계)이 있으면 그 앞에 끼워 넣는다
 // 서버 전용 (exceljs) — 클라이언트는 FIELD 목록 · 타입만 lib/po-vendor-form-fields.ts에서 가져간다.
 import type { PoExcelData } from './po-form'
+import { purchaseAmount } from './purchase-price'
 import { shipForItem, rosterRowsForItem } from './po-form'
 import { rosterAddr } from './delivery-roster'
 import { FIELD_KEYS, type FormMapping, type SheetMap, type ValueSpec, COMPANY_INFO } from './po-vendor-form-fields'
@@ -19,7 +20,7 @@ export interface FormContext {
   lines: Record<string, string | number | null>[]
 }
 export interface FormExtra {
-  sender_name: string | null        // 상담일지 발송 정보 '보내는분 명의'
+  sender_name: string | null        // 보내는분 명의 — 주문서 칸(712) → 없으면 상담일지 발송 정보
   staff_title: string | null        // 발주 담당 직급
   manager_plain: string | null      // 고객 담당자 이름(존칭 없이)
 }
@@ -62,8 +63,10 @@ export function buildFormContext(po: PoExcelData, extra: FormExtra): { ctx: Form
     if (roster.length) {
       for (const r of roster) {
         lines.push({
-          ...base, qty: r.quantity ?? 0, amount: (r.quantity ?? 0) * (it.purchase_price ?? 0),
+          ...base, qty: r.quantity ?? 0, amount: purchaseAmount(it.purchase_price, r.quantity),   // 소수 매입가는 원 단위 반올림 (518)
           r_name: r.recipient_name ?? '', r_phone: r.phone ?? '', r_zip: r.zip ?? '', r_addr: rosterAddr(r), r_msg: r.memo ?? '',
+          // 명단 줄에 발송인이 적혀 있으면 그 줄의 보내는분 (712) — 품목 행 칸의 {sender} 가 이 값을 쓴다
+          ...(r.sender_name?.trim() ? { sender: r.sender_name.trim() } : {}),
         })
       }
       continue
@@ -543,7 +546,7 @@ export async function fillVendorForm(template: ArrayBuffer | Buffer, mapping: Fo
   const warnings = [...baseWarnings]
   const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m) }
   for (const sheet of wb.worksheets) sanitizeConditionalFormats(sheet)   // 손대지 않는 시트도 다시 쓰이므로 전부
-  if (!ctx.order.sender) warn('보내는분 명의가 없습니다(상담일지 발송 정보) — 보내는분 칸을 비워 두었습니다.')
+  if (!ctx.order.sender) warn('보내는분 명의가 없습니다(주문서 · 상담일지 발송 정보) — 보내는분 칸을 비워 두었습니다.')
   const usesShip = mapping.sheets.some(sm => Object.values(sm.cells ?? {}).some(v => v.k === 'tpl' && /\{ship_/.test(v.v)))
   if (usesShip && !ctx.order.ship_memo) warn('배송지가 없습니다(주문 배송지 · 수령인 모두 비어 있음) — 배송지 칸을 비워 두었습니다.')
   if (usesShip && ctx.order.ship_multi) warn('받는분이 여러 명입니다 — 배송지 칸에는 첫 번째 받는분만 넣었습니다. 나머지는 직접 적어 주세요.')

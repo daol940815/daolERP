@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 카드번호 · 이메일 재정립</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 6px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .b { display: inline-block; border-radius: 6px; padding: 2px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #f1f5f9; color: #475569; } .b-green { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 3px 9px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: #0f172a; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; }
+  td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+  .mono { font-family: ui-monospace, 'Consolas', monospace; letter-spacing: .5px; }
+  .input { border: 1px solid #94a3b8; border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; width: 100%; }
+  .input.pick { background: #eff6ff; } .input.auto { background: #f1f5f9; color: #334155; }
+  label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin: 10px 0 4px; }
+  .dd { border: 1px solid #cbd5e1; border-radius: 10px; margin-top: 4px; background: #fff; box-shadow: 0 8px 24px rgba(15,23,42,.08); }
+  .dd .grp { font-size: 12px; color: #475569; padding: 6px 10px; background: #f1f5f9; font-weight: 600; }
+  .dd .it { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; } .dd .it.sel { background: #eff6ff; } .dd .it .p { color: #64748b; font-size: 12px; }
+  .hint { margin-top: 6px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+  .warn { margin-top: 6px; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.6; background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .muted { color: #64748b; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sp { justify-content: space-between; }
+  .flow { display: flex; gap: 8px; flex-wrap: wrap; } .flow .step { flex: 1; min-width: 200px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; background: #fff; } .flow .step .n { font-size: 12px; color: #64748b; font-weight: 700; }
+  .modal { background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.18); padding: 18px; border: 1px solid #cbd5e1; }
+  .g3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; } .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+</style></head><body><div class="wrap">
+
+<h1>카드번호 · 이메일 재정립 — 시안</h1>
+<p class="sub">2026-12-04 · 고객관리 트랙 · 화면 숫자와 이름 · 카드번호는 모두 가상 데이터</p>
+<div class="note" style="margin-top:12px">
+  <b>목적(사용자 2026-12-04)</b> — ① 카드번호 · 이메일을 매출처 관리에서 입력 · 수정하고, 상담일지 · 주문에서는 저장된 카드를 골라 쓰고 이메일은 자동으로 채운다
+  ② 카드번호 전체 + 유효기간 저장 ③ 화면은 기본 가림, 권한자가 누르면 전체 보기 ④ 등록된 카드는 결제 매칭에 활용 ⑤ 카드는 지점에도, 고객(인물)에도 붙일 수 있다.<br>
+  <b>2차 결정(같은 날)</b> — 카드번호 16자리 전체 + 유효기간 저장 · 주문에도 계산서 이메일을 주문마다 저장 · 카드는 상담일지/주문서 작성 때 고를 수도, 비워 두고 결제 기록 때 고를 수도 있다(선택 칸) ·
+  카드 정보 보기 권한을 계정마다 3단계로(아르바이트는 번호 비공개). 새 카드 입력 과정은 <b>3-1 탭</b>.
+</div>
+
+<div class="tabs">
+  <button class="on" data-s="s0">0. 한눈에</button>
+  <button data-s="s1">1. 매출처 상세</button>
+  <button data-s="s2">2. 고객(담당자) 상세</button>
+  <button data-s="s3">3. 상담일지</button>
+  <button data-s="s3b">3-1. 새 카드 입력 과정</button>
+  <button data-s="s4">4. 주문</button>
+  <button data-s="s5">5. 결제 매칭</button>
+  <button data-s="s6">6. 저장 · 권한 · 확인할 것</button>
+</div>
+
+<!-- 0 -->
+<div class="screen on" id="s0">
+  <div class="card">
+    <h2>지금 → 바뀐 뒤</h2>
+    <table>
+      <tr><th style="width:150px">항목</th><th>지금</th><th>바뀐 뒤</th></tr>
+      <tr><td><b>카드번호 보관</b></td><td>매출처에는 가려진 번호만(자동 연결용). 전체 번호는 상담일지마다 따로 적음 — 다음에 다시 못 씀</td><td>매출처 관리의 <b>카드 목록</b> 한 곳. 전체 번호 + 유효기간을 암호화해 저장, 지점 또는 고객에 붙임</td></tr>
+      <tr><td><b>카드 입력 · 수정</b></td><td>매출처 관리에서는 볼 수도 고칠 수도 없음(다른 화면 3곳)</td><td>매출처 상세 · 고객 상세에서 등록 · 수정 · 사용 중지</td></tr>
+      <tr><td><b>상담 · 주문에서</b></td><td>상담일지 결제정보 칸에 매번 손으로 입력</td><td>저장된 카드를 <b>드롭다운으로 선택</b>(번호를 옮겨 적지 않음)</td></tr>
+      <tr><td><b>계산서 이메일</b></td><td>상담일지마다 다시 입력. 매출처에 저장 안 됨</td><td>매출처에 저장 → 상담 · 주문에서 <b>자동 입력</b></td></tr>
+      <tr><td><b>결제 매칭</b></td><td>가려진 번호로 카드매출을 매출처에 자동 연결만</td><td>같은 방식 유지 + 결제 확인 추천에 "이 카드 = 이 지점 · 이 고객" 반영, 두 곳에 등록된 카드는 경고</td></tr>
+    </table>
+  </div>
+  <div class="flow">
+    <div class="step"><div class="n">1 등록</div><b>매출처 상세 · 고객 상세</b><div class="sub">카드(전체 번호 · 유효기간 · 구분) · 계산서 이메일을 입력</div></div>
+    <div class="step"><div class="n">2 사용</div><b>상담일지 · 주문</b><div class="sub">지점 · 고객을 고르면 그 카드가 목록에 뜨고, 이메일은 채워져 있음</div></div>
+    <div class="step"><div class="n">3 결제</div><b>주문 상세 결제 기록</b><div class="sub">카드를 고르면 뒤 4자리가 들어가고 기록에 카드가 연결됨</div></div>
+    <div class="step"><div class="n">4 확인</div><b>결제 확인 · 카드 내역</b><div class="sub">카드매출 원본의 가려진 번호와 등록 카드를 대조해 추천</div></div>
+  </div>
+</div>
+
+<!-- 1 -->
+<div class="screen" id="s1">
+  <div class="card">
+    <div class="row sp"><div><h2>하나은행 예시지점 <span class="b b-slate">매출처 상세</span></h2><div class="sub">상세 위쪽 정보 줄 아래에 "결제 · 계산서 정보" 카드가 새로 생깁니다. 지금의 "카드번호 N건 / 미연동" 칩은 이 카드로 내려가는 링크가 됩니다.</div></div></div>
+  </div>
+  <div class="card">
+    <div class="row sp"><h2>결제 · 계산서 정보</h2><div class="row"><button class="btn btn-line btn-sm" onclick="document.getElementById('addCard').style.display='block'">카드 등록</button></div></div>
+    <div class="g3" style="margin-bottom:6px">
+      <div><label>계산서 이메일 <span class="muted" style="font-weight:400">— 상담 · 주문에 자동 입력</span></label><input class="input" value="tax.yesi@example.co.kr"></div>
+      <div><label>청구처(계산서 법인)</label><input class="input auto" value="하나은행 본점" readonly></div>
+      <div><label>청구처 계산서 이메일 <span class="muted" style="font-weight:400">— 참고</span></label><input class="input auto" value="(미입력)" readonly></div>
+    </div>
+    <div class="sub">이 지점에 계산서 이메일이 없으면 청구처의 이메일, 그것도 없으면 주문한 고객의 이메일이 자동으로 들어갑니다.</div>
+
+    <h3 style="margin-top:16px">등록 카드 <span class="muted" style="font-weight:400">3개 · 사용 중지 1개</span></h3>
+    <table>
+      <tr><th style="width:130px">붙은 곳</th><th style="width:150px">별명</th><th style="width:230px">카드번호</th><th style="width:90px">유효기간</th><th>카드매출 연결</th><th style="width:210px"></th></tr>
+      <tr>
+        <td><span class="b b-blue">지점</span></td><td>지점 공용</td>
+        <td class="mono"><span class="num" data-full="9410-6112-3456-7071" data-mask="9410-61**-****-7071">9410-61**-****-7071</span></td>
+        <td class="mono"><span class="exp" data-full="08/28" data-mask="**/**">**/**</span></td>
+        <td>12건 · 최근 2026-11-27</td>
+        <td class="row"><button class="btn btn-line btn-sm reveal">전체 보기</button><button class="btn btn-line btn-sm">수정</button><button class="btn btn-line btn-sm">사용 중지</button></td>
+      </tr>
+      <tr>
+        <td><span class="b b-violet">고객</span> 김민수 과장님</td><td class="muted">(별명 없음)</td>
+        <td class="mono"><span class="num" data-full="5327-5098-7654-3310" data-mask="5327-50**-****-3310">5327-50**-****-3310</span></td>
+        <td class="mono"><span class="exp" data-full="03/27" data-mask="**/**">**/**</span></td>
+        <td>3건 · 최근 2026-10-14</td>
+        <td class="row"><button class="btn btn-line btn-sm reveal">전체 보기</button><button class="btn btn-line btn-sm">수정</button><button class="btn btn-line btn-sm">사용 중지</button></td>
+      </tr>
+      <tr>
+        <td><span class="b b-blue">지점</span></td><td class="muted">(구분 없음)</td>
+        <td class="mono">4009-07**-****-0071 <span class="b b-amber">전체 번호 없음</span></td>
+        <td class="muted">-</td>
+        <td>2건 · 최근 2026-07-14</td>
+        <td class="row"><button class="btn btn-line btn-sm">전체 번호 입력</button><button class="btn btn-line btn-sm">사용 중지</button></td>
+      </tr>
+    </table>
+    <div class="sub" style="margin-top:8px">
+      · 기본은 가려서 보입니다(앞 6 · 뒤 4). <b>전체 보기</b>는 결제정보 열람 권한이 있는 계정만 눌러지고, 누가 언제 봤는지 기록이 남으며 30초 뒤 다시 가려집니다.<br>
+      · <span class="b b-amber">전체 번호 없음</span> = 지금까지 자동으로 쌓인 가려진 번호(카드매출 자동 연결용). 그대로 옮겨 오고, 필요하면 전체 번호를 채웁니다.<br>
+      · 이 지점 소속 고객의 개인 카드도 함께 보입니다(붙은 곳 = 고객). 고객이 지점을 옮기면 카드는 고객을 따라갑니다.<br>
+      · 사용 중지한 카드는 드롭다운에서 빠지고 기록은 남습니다(삭제 없음).
+    </div>
+  </div>
+
+  <div class="modal" id="addCard" style="display:none; max-width:560px">
+    <div class="row sp"><h2>카드 등록</h2><button class="btn btn-line btn-sm" onclick="document.getElementById('addCard').style.display='none'">닫기</button></div>
+    <label>누구 카드인가요? <span class="muted" style="font-weight:400">— 반드시 하나를 고릅니다(기본 선택 없음)</span></label>
+    <div class="row"><label style="margin:0;font-weight:400"><input type="radio" name="own"> 지점 카드 (법인 · 지점 공용) — 하나은행 예시지점</label></div>
+    <div class="row" style="margin-top:4px"><label style="margin:0;font-weight:400"><input type="radio" name="own"> 고객 개인 카드</label>
+      <select class="input pick" style="width:200px"><option>김민수 과장님</option><option>이서연 대리님</option></select></div>
+    <div class="g3" style="grid-template-columns: 1.4fr 1fr">
+      <div><label>카드번호 (16자리 전체)</label><input class="input mono" placeholder="0000-0000-0000-0000"></div>
+      <div><label>유효기간</label><input class="input mono" placeholder="MM/YY"></div>
+    </div>
+    <label>별명 · 메모 <span class="muted" style="font-weight:400">— 드롭다운에 보이는 이름</span></label><input class="input" placeholder="예: 지점 공용, 명절 선물용">
+    <div class="warn">같은 카드(앞 6 · 뒤 4가 같은 번호)가 <b>하나은행 다른지점</b>에 이미 등록돼 있습니다. 두 곳에 두면 카드매출 자동 연결을 하지 않고 사람이 고르게 합니다. 그래도 등록할까요?</div>
+    <div class="sub" style="margin-top:8px">카드 뒷면 보안코드(CVC)는 입력 칸이 없습니다 — 저장하지 않습니다.</div>
+    <div class="row" style="justify-content:flex-end; margin-top:12px"><button class="btn btn-line">취소</button><button class="btn btn-dark">등록</button></div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen" id="s2">
+  <div class="card">
+    <h2>김민수 과장님 <span class="b b-slate">담당자 상세</span> <span class="muted" style="font-weight:400">C-123456 · 하나은행 예시지점</span></h2>
+    <div class="g4" style="margin-top:6px">
+      <div><label>핸드폰</label><input class="input" value="010-0000-1234"></div>
+      <div><label>유선</label><input class="input" value="02-000-1234"></div>
+      <div style="grid-column: span 2"><label>이메일 <span class="muted" style="font-weight:400">— 고객 개인 이메일(지금 있는 칸 그대로)</span></label><input class="input" value="minsu.kim@example.co.kr"></div>
+    </div>
+    <h3 style="margin-top:16px">이 고객의 카드</h3>
+    <table>
+      <tr><th style="width:150px">별명</th><th style="width:230px">카드번호</th><th style="width:90px">유효기간</th><th>카드매출 연결</th><th style="width:210px"></th></tr>
+      <tr><td class="muted">(별명 없음)</td><td class="mono"><span class="num" data-full="5327-5098-7654-3310" data-mask="5327-50**-****-3310">5327-50**-****-3310</span></td><td class="mono"><span class="exp" data-full="03/27" data-mask="**/**">**/**</span></td><td>3건 · 최근 2026-10-14</td>
+        <td class="row"><button class="btn btn-line btn-sm reveal">전체 보기</button><button class="btn btn-line btn-sm">수정</button><button class="btn btn-line btn-sm">사용 중지</button></td></tr>
+    </table>
+    <div class="sub" style="margin-top:8px">고객에 붙인 카드는 그 고객이 어느 지점 소속으로 주문하든 드롭다운에 나옵니다. 개인 고객(업체 '개인')의 카드도 여기서 관리합니다.</div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen" id="s3">
+  <div class="card">
+    <h2>상담일지 작성 — 결제 정보 칸</h2>
+    <div class="sub">지점 하나은행 예시지점 · 고객 김민수 과장님을 고른 상태</div>
+    <div class="grid2" style="margin-top:8px">
+      <div>
+        <label>결제 카드 <span class="muted" style="font-weight:400">— 저장된 카드에서 선택 · 비워 둬도 됨(결제 기록 때 고를 수 있음)</span></label>
+        <input class="input pick" value="지점 공용  9410-61**-****-7071" readonly>
+        <div class="dd">
+          <div class="grp">이 지점의 카드</div>
+          <div class="it sel"><span>지점 공용</span><span class="p mono">9410-61**-****-7071</span></div>
+          <div class="grp">이 고객의 카드 — 김민수 과장님</div>
+          <div class="it"><span>개인 카드</span><span class="p mono">5327-50**-****-3310</span></div>
+          <div class="grp">그 밖에</div>
+          <div class="it"><span>새 카드 입력 … <span class="muted">(지점 또는 고객에 저장하고 선택 — 3-1 탭)</span></span></div>
+          <div class="it"><span>선택 안 함 <span class="muted">(계좌이체 · 미정 · 나중에 결제 기록에서)</span></span></div>
+        </div>
+        <div class="sub" style="margin-top:6px">전체 번호가 없는 카드(가려진 번호만 있는 것)는 목록에 흐리게 나오고, 고르면 "전체 번호 입력" 창이 뜹니다.</div>
+      </div>
+      <div>
+        <label>계산서 이메일 <span class="b b-slate">자동</span></label>
+        <input class="input auto" value="tax.yesi@example.co.kr">
+        <div class="hint">매출처 <b>하나은행 예시지점</b>에 저장된 계산서 이메일입니다. 이번 건만 다른 주소로 보내려면 고쳐 쓰면 되고(매출처 값은 안 바뀜), 계속 쓸 주소면 <a href="#" style="color:#1d4ed8">매출처에 저장</a>을 누릅니다.</div>
+        <div class="g3" style="grid-template-columns: 1fr 1fr 1fr">
+          <div><label>팩스</label><input class="input" placeholder="02-"></div>
+          <div><label>사업자등록번호 <span class="b b-slate">자동</span></label><input class="input auto" value="202-81-00000"></div>
+          <div><label>대표자명</label><input class="input"></div>
+        </div>
+        <div class="sub" style="margin-top:6px">사업자등록번호도 청구처에 있으면 같이 채웁니다.</div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>달라지는 점</h3>
+    <ul class="explain">
+      <li>상담일지에는 카드번호를 옮겨 적지 않고 <b>"어느 카드"인지만 연결</b>합니다. 카드 정보가 바뀌면 매출처 한 곳만 고치면 됩니다.</li>
+      <li>상담일지 출력 양식의 결제정보 칸은 지금처럼 가려서 나오고, 열람 권한자가 "평문 포함"으로 뽑을 때만 전체 번호 · 유효기간이 들어갑니다.</li>
+      <li>새 카드번호는 항상 지점 또는 고객에 저장합니다(권고 — "이번 건만 직접 입력"은 없앰). 한 번 쓰고 말 카드는 등록한 뒤 "사용 중지"로 둡니다.</li>
+      <li>과거 상담일지에 적어 둔 결제정보는 자유 글이라 자동으로 옮기지 않습니다. 열람해서 필요한 것만 매출처에 등록합니다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3-1 -->
+<div class="screen" id="s3b">
+  <div class="card">
+    <h2>새 카드 입력 과정 — 상담일지 · 주문서 · 결제 기록 공통</h2>
+    <div class="sub">세 화면 모두 같은 창이 뜹니다. 카드가 지점 것인지 고객 것인지는 <b>시스템이 정하지 않고 입력하는 사람이 고릅니다</b> — 번호만 보고는 알 수 없기 때문입니다.</div>
+    <div class="flow" style="margin-top:10px">
+      <div class="step"><div class="n">1</div><b>드롭다운에서 "새 카드 입력 …"</b><div class="sub">지점 · 고객을 먼저 고른 상태여야 합니다</div></div>
+      <div class="step"><div class="n">2</div><b>"누구 카드인가요?"를 고름</b><div class="sub">지점 카드 / 고객 개인 카드 — 기본 선택 없음, 안 고르면 저장 안 됨</div></div>
+      <div class="step"><div class="n">3</div><b>번호 16자리 · 유효기간 · 별명</b><div class="sub">별명은 선택(예: 지점 공용, 명절 선물용)</div></div>
+      <div class="step"><div class="n">4</div><b>"등록"을 누르는 즉시 저장</b><div class="sub">상담일지를 저장하기 전이라도 카드는 매출처에 저장되고, 카드 칸에 선택됨</div></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="modal">
+      <h2>새 카드 입력</h2>
+      <div class="sub">상담일지 — 하나은행 예시지점 · 김민수 과장님</div>
+      <label>누구 카드인가요?</label>
+      <div class="row"><label style="margin:0;font-weight:400"><input type="radio" name="own2"> <b>지점 카드</b> (법인 · 지점 공용) — 하나은행 예시지점에 저장</label></div>
+      <div class="row" style="margin-top:4px"><label style="margin:0;font-weight:400"><input type="radio" name="own2" checked> <b>고객 개인 카드</b> — 김민수 과장님에게 저장</label></div>
+      <div class="hint">고객 개인 카드로 저장하면 김민수 과장님이 다른 지점으로 옮겨도 이 카드가 따라갑니다. 지점 카드로 저장하면 이 지점의 누가 주문해도 목록에 나옵니다.</div>
+      <div class="g3" style="grid-template-columns: 1.4fr 1fr">
+        <div><label>카드번호 (16자리 전체)</label><input class="input mono" value="5327-5098-7654-3310"></div>
+        <div><label>유효기간</label><input class="input mono" value="03/27"></div>
+      </div>
+      <label>별명 <span class="muted" style="font-weight:400">— 선택</span></label><input class="input" placeholder="예: 지점 공용, 명절 선물용">
+      <div class="row" style="justify-content:flex-end; margin-top:12px"><button class="btn btn-line">취소</button><button class="btn btn-dark">등록하고 선택</button></div>
+    </div>
+    <div class="card">
+      <h3>상황별로 창이 달라지는 부분</h3>
+      <table>
+        <tr><th style="width:190px">상황</th><th>창의 동작</th></tr>
+        <tr><td>지점 · 고객을 모두 고름</td><td>두 선택지 모두 나옴. 사람이 고름</td></tr>
+        <tr><td>고객을 아직 안 고름</td><td>"지점 카드"만 고를 수 있음. 고객 카드로 넣으려면 고객을 먼저 고르라고 안내</td></tr>
+        <tr><td>개인 고객(업체 '개인')</td><td>"고객 개인 카드"로 고정(지점이 없음)</td></tr>
+        <tr><td>지점을 새로 적는 중(아직 매출처가 없음)</td><td>"새 카드 입력"이 잠김 — 지점을 먼저 등록한 뒤 입력</td></tr>
+      </table>
+      <h3 style="margin-top:14px">"등록"을 눌렀을 때 서버가 확인하는 것</h3>
+      <table>
+        <tr><th style="width:190px">확인</th><th>결과</th></tr>
+        <tr><td>같은 곳에 같은 번호가 이미 있음</td><td>새로 만들지 않고 <b>있는 카드를 선택</b>(유효기간이 다르면 "유효기간을 고칠까요?")</td></tr>
+        <tr><td>같은 곳에 가려진 번호만 있던 카드(앞 6 · 뒤 4가 같음)</td><td>그 줄에 <b>전체 번호 · 유효기간을 채움</b> — 지금까지 쌓인 카드매출 연결이 이어짐</td></tr>
+        <tr><td>다른 지점 · 다른 고객에 같은 번호가 있음</td><td>경고를 보여 주고 고르게 함 — ① 그 카드를 그대로 쓰기(예: 고객 카드인데 다른 지점에서 주문) ② 여기에도 따로 등록(이 경우 카드매출 자동 연결은 보류)</td></tr>
+        <tr><td>번호 자릿수 · 유효기간 형식이 틀림</td><td>저장하지 않고 틀린 칸을 표시(16자리, 아멕스 15자리 · MM/YY · 지난 유효기간)</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h3>저장된 뒤</h3>
+    <ul class="explain">
+      <li>카드는 <b>매출처 상세</b>(지점 카드, 그리고 이 지점 고객의 개인 카드)와 <b>고객 상세</b>(개인 카드)에 바로 보입니다. 누가 언제 어느 화면에서 등록했는지 남습니다.</li>
+      <li>상담일지 · 주문에는 번호가 아니라 "이 카드"라는 연결만 저장됩니다. 상담일지를 저장하지 않고 닫아도 카드는 남습니다(마스터 정보).</li>
+      <li>잘못 고른 경우(지점 카드인데 고객으로 넣음 등)는 매출처 상세의 카드 줄 "수정"에서 붙은 곳을 바꿉니다 — 그 카드를 쓴 상담 · 주문 · 결제 기록은 그대로 따라옵니다.</li>
+      <li>결제 기록 입력 창에서 새 카드를 넣을 때도 같은 창입니다. 주문에 카드를 골라 뒀으면 결제 기록에 미리 선택돼 있습니다.</li>
+      <li>카드 정보 보기가 '비공개'인 계정에는 "새 카드 입력 …" 줄이 나오지 않습니다(6번 탭의 남은 확인).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="screen" id="s4">
+  <div class="grid2">
+    <div class="card">
+      <h2>주문서 작성</h2>
+      <div class="sub">상담일지에서 넘어온 주문은 상담의 카드 · 이메일을 그대로 이어받습니다. 주문서를 바로 쓸 때는 아래 두 칸이 새로 생깁니다.</div>
+      <label>결제 예정 카드 <span class="muted" style="font-weight:400">— 선택(비워도 됨)</span></label>
+      <input class="input pick" value="지점 공용  9410-61**-****-7071" readonly>
+      <label>계산서 이메일 <span class="b b-slate">자동</span></label>
+      <input class="input auto" value="tax.yesi@example.co.kr">
+      <div class="sub" style="margin-top:6px">계산서 이메일은 주문마다 저장합니다(결정). 카드는 비워 두고 저장해도 되고, 결제한 뒤 오른쪽 결제 기록에서 고르면 됩니다. 여기서 고른 카드는 결제 기록 입력 창에 미리 선택돼 있습니다.</div>
+    </div>
+    <div class="card">
+      <h2>주문 상세 — 결제 기록 입력</h2>
+      <div class="g3" style="grid-template-columns: 1fr 1fr 1fr">
+        <div><label>수단</label><select class="input"><option>카드</option><option>계좌이체</option></select></div>
+        <div><label>결제일</label><input class="input" value="2026-12-04"></div>
+        <div><label>금액</label><input class="input" value="1,750,000" style="text-align:right"></div>
+      </div>
+      <label>결제 카드</label>
+      <input class="input pick" value="지점 공용  9410-61**-****-7071" readonly>
+      <div class="g3" style="grid-template-columns: 1fr 1fr 1fr">
+        <div><label>카드 뒤 4자리 <span class="b b-slate">자동</span></label><input class="input auto mono" value="7071"></div>
+        <div><label>승인번호</label><input class="input mono" placeholder="카드 전표의 승인번호"></div>
+        <div><label>방식</label><select class="input"><option>수기</option><option>단말기</option></select></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn btn-line btn-sm reveal2">수기결제용 번호 보기</button><span class="mono" id="r2" style="display:none">9410-6112-3456-7071 · 08/28</span><span class="muted" style="font-size:12px">열람 권한자만 · 기록 남음</span></div>
+      <div class="sub" style="margin-top:6px">결제 기록에는 지금처럼 승인번호와 뒤 4자리만 저장하고, 추가로 "어느 등록 카드로 결제했는지"만 연결합니다. 등록 안 된 카드로 결제했으면 뒤 4자리를 손으로 적습니다(지금 방식).</div>
+    </div>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="screen" id="s5">
+  <div class="card">
+    <h2>결제 매칭에 쓰는 방법</h2>
+    <div class="sub">카드사 매출 자료(카드 내역)의 카드번호는 가려져서 옵니다(예: 9410-61**-****-7071). 등록 카드의 앞 6 · 뒤 4와 대조합니다 — 지금 자동 연결과 같은 규칙.</div>
+    <table style="margin-top:8px">
+      <tr><th style="width:200px">어디서</th><th>지금</th><th>바뀐 뒤</th></tr>
+      <tr><td><b>카드매출 올릴 때</b><br><span class="muted">카드 내역</span></td><td>매출처에 쌓인 가려진 번호와 같으면 그 매출처로 자동 연결. 같은 번호가 두 매출처에 있으면 아무 쪽에나 붙음</td><td>등록 카드 목록과 대조. 지점 카드 → 그 지점, 고객 카드 → 그 고객의 현재 소속 지점. <b>두 곳에 등록된 카드는 자동 연결하지 않고 "확인 필요"</b></td></tr>
+      <tr><td><b>결제 확인 › 매칭 대기</b></td><td>결제 기록의 승인번호 · 뒤 4자리 · 금액 · 날짜로 원본 추천</td><td>결제 기록에 연결된 카드와 원본의 카드가 같으면 추천 맨 위 + "등록 카드 일치" 표시. 다르면 "다른 카드" 경고</td></tr>
+      <tr><td><b>결제 기록이 없는 카드매출</b></td><td>금액 · 날짜로 주문 추천</td><td>카드가 등록돼 있으면 <b>그 지점 · 그 고객의 미결제 주문</b>을 먼저 추천</td></tr>
+      <tr><td><b>카드번호 매출처 연결 화면</b></td><td>미연결 카드를 매출처에 연결(가려진 번호 저장)</td><td>같은 화면 그대로 — 연결하면 등록 카드 목록에 "전체 번호 없음"으로 들어감</td></tr>
+    </table>
+    <div class="card" style="margin-top:12px; background:#f8fafc">
+      <div class="row sp"><div><b>카드매출 2026-12-03 · 1,750,000원 · 승인 30125548 · <span class="mono">9410-61**-****-7071</span></b><div class="sub">추천 1순위</div></div><span class="b b-green">등록 카드 일치</span></div>
+      <div style="margin-top:6px">주문 D261203-011 · 하나은행 예시지점 · 김민수 과장님 · 청구 1,750,000원 <span class="muted">— 결제 기록(카드 뒤 7071 · 수기)과 금액 · 카드가 같음</span></div>
+    </div>
+    <div class="sub">추천만 하고 확정은 지금처럼 사람이 합니다.</div>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="screen" id="s6">
+  <div class="grid2">
+    <div class="card">
+      <h2>저장 방식</h2>
+      <table>
+        <tr><th style="width:130px">항목</th><th>저장</th></tr>
+        <tr><td>카드번호 전체</td><td>암호화(상담일지 결제정보와 같은 방식 — 키는 서버에만)</td></tr>
+        <tr><td>유효기간</td><td>암호화</td></tr>
+        <tr><td>가려진 번호(앞 6 · 뒤 4)</td><td>그대로 저장 — 목록 표시 · 카드매출 대조 · 중복 확인용</td></tr>
+        <tr><td>보안코드(CVC)</td><td>저장하지 않음(입력 칸 없음)</td></tr>
+        <tr><td>열람 기록</td><td>누가 · 언제 · 어느 카드를 · 어느 화면에서</td></tr>
+        <tr><td>계산서 이메일</td><td>매출처에 평문(암호화 대상 아님)</td></tr>
+      </table>
+      <h3 style="margin-top:14px">권한</h3>
+      <table>
+        <tr><th style="width:130px">카드 정보 보기</th><th>보이는 것</th><th style="width:150px">기본값</th></tr>
+        <tr><td><b>비공개</b></td><td>번호가 전혀 안 보임. 드롭다운에는 "지점 카드 · 지점 공용"처럼 이름만 나오고 선택은 가능. 새 카드 입력 불가(권고)</td><td>아르바이트</td></tr>
+        <tr><td><b>가려진 번호</b></td><td>앞 6 · 뒤 4. 새 카드 입력 가능(입력한 뒤에는 가려져 보임)</td><td>정규 직원</td></tr>
+        <tr><td><b>전체</b></td><td>"전체 보기"를 누르면 16자리 · 유효기간(열람 기록 남음)</td><td>지금 '결제정보 열람' 권한 계정</td></tr>
+      </table>
+      <div class="sub" style="margin-top:6px">계정 관리의 권한 창에 "카드 정보 보기" 3단계 칸이 생깁니다(마스터만 변경). 화면에서 숨기는 것만이 아니라 서버가 그 계정에는 번호를 아예 내려보내지 않습니다.</div>
+      <table style="margin-top:10px">
+        <tr><th style="width:190px">조작</th><th>누가</th></tr>
+        <tr><td>새 카드 입력(상담 · 주문 · 결제 기록)</td><td>카드 정보 보기가 '가려진 번호' 이상인 계정</td></tr>
+        <tr><td>카드 수정 · 사용 중지 · 붙은 곳 바꾸기</td><td>거래처 관리 수정 권한</td></tr>
+        <tr><td>계산서 이메일 수정</td><td>거래처 관리 수정 권한</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h2>정해진 것 (2026-12-04)</h2>
+      <ul class="explain">
+        <li>카드번호 16자리 전체 + 유효기간 저장(암호화). 보안코드(CVC)는 저장하지 않음.</li>
+        <li>카드는 지점 또는 고객에 붙인다. 새 카드를 넣을 때 사람이 고른다(3-1 탭).</li>
+        <li>상담일지 · 주문서의 카드 칸은 선택 사항 — 결제 뒤 결제 기록에서 골라도 된다.</li>
+        <li>계산서 이메일은 매출처에 저장, 상담 · 주문에 자동 입력, 주문에도 주문마다 저장.</li>
+        <li>카드 정보 보기 권한 3단계(비공개 · 가려진 번호 · 전체) — 아르바이트는 비공개.</li>
+      </ul>
+      <h3 style="margin-top:12px">남은 확인</h3>
+      <ul class="explain">
+        <li><b>비공개 계정(아르바이트)의 새 카드 입력</b> — 막는 것으로 그렸습니다(선택만 가능). 전화로 번호를 받아 적는 일을 아르바이트도 한다면 "입력은 되고 저장 뒤에는 안 보임"으로 바꿉니다.</li>
+        <li><b>"이번 건만 직접 입력" 폐지</b> — 새 번호는 항상 지점 · 고객에 저장하는 것으로 그렸습니다. 지금까지 상담일지에 적어 둔 결제정보는 그대로 열람할 수 있습니다.</li>
+        <li><b>거래처의 옛 이메일 칸</b> — 값이 있으면 계산서 이메일로 옮겨 올지는 실제 데이터를 보고 정하겠습니다(프로젝트 주소 필요).</li>
+      </ul>
+      <h3 style="margin-top:12px">구현 순서(승인 후)</h3>
+      <ul class="explain">
+        <li>1단계 — 매출처 · 고객 상세의 카드 목록 · 계산서 이메일(등록 · 수정 · 전체 보기 · 열람 기록), 기존 가려진 번호 이관</li>
+        <li>2단계 — 상담일지 · 주문 드롭다운과 이메일 자동 입력</li>
+        <li>3단계 — 결제 기록 카드 연결과 결제 매칭 추천</li>
+        <li>DB 변경(마이그레이션 122) 1개가 필요하고 실행은 직접 해 주셔야 합니다. 2 · 3단계는 상담 · 주문 · 결제 트랙 화면을 고치므로 그 트랙 문서에도 알립니다.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+</div>
+<script>
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on')
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s))
+  })
+  document.querySelectorAll('.reveal').forEach(b => b.onclick = () => {
+    const tr = b.closest('tr'), on = b.textContent === '전체 보기'
+    tr.querySelectorAll('.num, .exp').forEach(s => s.textContent = on ? s.dataset.full : s.dataset.mask)
+    b.textContent = on ? '가리기' : '전체 보기'
+  })
+  document.querySelector('.reveal2').onclick = () => { const r = document.getElementById('r2'); r.style.display = r.style.display === 'none' ? 'inline' : 'none' }
+</script>
+</body></html>

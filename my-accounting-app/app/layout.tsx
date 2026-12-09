@@ -6,6 +6,7 @@ import localFont from 'next/font/local'
 import './globals.css'
 import { cookies } from 'next/headers'
 import TopLoader from '@/components/layout/TopLoader'
+import { ConfirmHost } from '@/components/ui/confirm-dialog'
 import { decodeUiPrefs, htmlAttrs, UI_PREFS_COOKIE } from '@/lib/ui-prefs'
 
 const geistSans = localFont({
@@ -36,6 +37,8 @@ export default function RootLayout({
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <TopLoader />
         {children}
+        {/* 확인 창(예 / 아니오) — 전 화면 공용, confirmDialog() 가 여기에 그린다 */}
+        <ConfirmHost />
       </body>
     </html>
   )

@@ -19,7 +19,8 @@ export interface Vendor {
 
 export type TaxInvoiceDirection = 'sales' | 'purchase'
 export type TaxInvoiceTaxType   = 'taxable' | 'exempt'
-export type TaxInvoicePaymentStatus = 'matched' | 'unmatched'
+// 'partial' = 부분 확인 — 입금이 일부만 붙음 (1302, 2026-11-17)
+export type TaxInvoicePaymentStatus = 'matched' | 'partial' | 'unmatched'
 
 export interface TaxInvoice {
   classified_by?: string | null   // 분류 출처 (422): auto:history|auto:default|auto:keyword|manual|bulk
@@ -55,6 +56,8 @@ export interface TaxInvoice {
 
 export interface TaxInvoicePayment {
   id: string
+  // 주문에 붙인 수금에서 자동으로 넘어온 입금 (1302 2단계) — 계산서 내역에서는 지울 수 없다
+  from_order_sync?: boolean
   amount: number
   transaction_id: string
   created_at: string

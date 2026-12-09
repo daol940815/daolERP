@@ -1,5 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cardNumberKey } from '@/lib/card-number'
+import { isCardSaleVoided, CARD_SALE_VOID_NOTE } from '@/lib/card-sale-status'
+import { syncRecordsForOrders } from '@/lib/payment-records'
+import type { Editor } from '@/lib/orders-portal'
+import { insertMatches, logUnmatch } from './match-log'
 
 // 카드 결제(card_sales 승인 1건) → ERP 주문 배분 (2026-11-13 승인 시안, 자동 매칭 없음)
 // 저장은 기존 erp_payment_matches(source_type 'card'). 이 매칭은 ERP 미수(수금) 기준이고 카드사 정산 입금은 통장에서 따로 확정한다.
@@ -25,7 +29,15 @@ export interface CardOrderState {
 const dayDiff = (a: string, b: string) => Math.round((new Date(a).getTime() - new Date(b).getTime()) / 86400000)
 const WINDOW_BEFORE = 7, WINDOW_AFTER = 60
 
-type ViewRow = { order_id: string; order_no: string; order_date: string; vendor_id: string | null; staff_name: string | null; bank_name: string | null; branch_name: string | null; net_sales: number | null; matched_all: number | null; collect_status: string | null }
+// 뷰 읽기 — 1308(billable) 미적용이면 billable 없이 다시 읽는다
+const VIEW_COLS = 'order_id, order_no, order_date, vendor_id, staff_name, bank_name, branch_name, net_sales, matched_all, collect_status'
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function viewRead(q: (cols: string) => PromiseLike<{ data: any; error: any }>, cols = VIEW_COLS): Promise<{ data: any }> {
+  const r = await q(`${cols}, billable`)
+  return r.error ? await q(cols) : r
+}
+
+type ViewRow = { order_id: string; order_no: string; order_date: string; vendor_id: string | null; staff_name: string | null; bank_name: string | null; branch_name: string | null; net_sales: number | null; billable?: number | null; matched_all: number | null; collect_status: string | null }
 
 async function vendorNames(admin: Admin, ids: string[]): Promise<Map<string, string>> {
   const m = new Map<string, string>()
@@ -39,10 +51,11 @@ async function vendorNames(admin: Admin, ids: string[]): Promise<Map<string, str
 
 export async function loadCardOrderState(admin: Admin, saleId: string, q?: string | null): Promise<CardOrderState | { error: string }> {
   const { data: s } = await admin.from('card_sales')
-    .select('id, tx_date, tx_time, card_number, acquirer, approval_number, amount, transaction_type, vendor_id')
+    .select('id, tx_date, tx_time, card_number, acquirer, approval_number, amount, transaction_type, vendor_id, settlement_status, processing_status')
     .eq('id', saleId).single()
   if (!s) return { error: '카드 결제를 찾을 수 없습니다.' }
   if (s.transaction_type !== 'approval') return { error: '승인 건만 주문에 배분할 수 있습니다.' }
+  if (isCardSaleVoided(s)) return { error: CARD_SALE_VOID_NOTE + ' — 주문에 배분할 수 없습니다.' }
 
   // 순액 = 승인 − 같은 승인번호의 취소 합
   const { data: cancels } = await admin.from('card_sales').select('amount').eq('transaction_type', 'cancel').eq('approval_number', s.approval_number)
@@ -56,8 +69,7 @@ export async function loadCardOrderState(admin: Admin, saleId: string, q?: strin
   const orderIds = matches.map(m => m.order_id as string)
   const orderInfo = new Map<string, ViewRow>()
   if (orderIds.length) {
-    const { data } = await admin.from('v_erp_order_receivable')
-      .select('order_id, order_no, order_date, vendor_id, staff_name, bank_name, branch_name, net_sales, matched_all, collect_status').in('order_id', orderIds)
+    const { data } = await viewRead(c => admin.from('v_erp_order_receivable').select(c).in('order_id', orderIds))
     for (const r of (data ?? []) as ViewRow[]) orderInfo.set(r.order_id, r)
   }
 
@@ -65,15 +77,13 @@ export async function loadCardOrderState(admin: Admin, saleId: string, q?: strin
   let rows: ViewRow[] = []
   if (q && q.trim().length >= 2) {
     const term = q.trim()
-    const { data } = await admin.from('v_erp_order_receivable')
-      .select('order_id, order_no, order_date, vendor_id, staff_name, bank_name, branch_name, net_sales, matched_all, collect_status')
+    const { data } = await viewRead(c => admin.from('v_erp_order_receivable').select(c)
       .or(`order_no.ilike.%${term}%,bank_name.ilike.%${term}%,branch_name.ilike.%${term}%`)
-      .order('order_date', { ascending: false }).limit(40)
+      .order('order_date', { ascending: false }).limit(40))
     rows = (data ?? []) as ViewRow[]
   } else if (s.vendor_id) {
-    const { data } = await admin.from('v_erp_order_receivable')
-      .select('order_id, order_no, order_date, vendor_id, staff_name, bank_name, branch_name, net_sales, matched_all, collect_status')
-      .eq('vendor_id', s.vendor_id).order('order_date', { ascending: false }).limit(300)
+    const { data } = await viewRead(c => admin.from('v_erp_order_receivable').select(c)
+      .eq('vendor_id', s.vendor_id).order('order_date', { ascending: false }).limit(300))
     rows = (data ?? []) as ViewRow[]
   }
   const vn = await vendorNames(admin, [s.vendor_id as string, ...rows.map(r => r.vendor_id as string), ...Array.from(orderInfo.values()).map(r => r.vendor_id as string)])
@@ -81,7 +91,7 @@ export async function loadCardOrderState(admin: Admin, saleId: string, q?: strin
   const currentByOrder = new Map(matches.map(m => [m.order_id as string, (m.amount as number) || 0]))
 
   const candidates: CardOrderCandidate[] = rows.map(r => {
-    const netSales = r.net_sales ?? 0
+    const netSales = r.billable ?? r.net_sales ?? 0   // 받을 돈 = 청구 금액(선결제 포함, 1308)
     // 이 결제가 이미 배분한 몫은 '남은 미수'에 다시 더해 보여 준다(수정 시 그 몫을 다시 쓸 수 있게)
     const remaining = Math.max(0, netSales - (r.matched_all ?? 0)) + (currentByOrder.get(r.order_id) ?? 0)
     const lag = dayDiff(s.tx_date as string, r.order_date)
@@ -127,9 +137,11 @@ export async function loadCardOrderState(admin: Admin, saleId: string, q?: strin
 }
 
 // 배분 저장(교체): 이 결제의 기존 card 매칭을 지우고 새 배분을 넣는다. 합 ≤ 순액, 각 ≤ 주문 남은 미수.
+// 저장 뒤 결제 기록(1300)과 동기화: 기록의 주문 · 금액이 이 매칭으로 정확히 채워지면 기록을 자동 확정, 덮지 못하게 된 확정 기록은 자동 해제 (2026-11-16)
 export async function saveCardOrderMatch(
-  admin: Admin, saleId: string, allocations: { order_id: string; amount: number }[],
-): Promise<{ ok: true; inserted: number; linked_vendor: boolean; registered_card: boolean } | { ok: false; error: string }> {
+  admin: Admin, saleId: string, allocations: { order_id: string; amount: number }[], editor: Editor = { employeeId: null, employeeName: null },
+  reason: { code: string; text: string } | null = null,   // 기존 배분이 빠지거나 줄어들 때 필수 (1307, 2026-11-18)
+): Promise<{ ok: true; inserted: number; linked_vendor: boolean; registered_card: boolean; records_confirmed: number; records_released: number } | { ok: false; error: string }> {
   const state = await loadCardOrderState(admin, saleId)
   if ('error' in state) return { ok: false, error: state.error }
   const rows = allocations.map(a => ({ order_id: a.order_id, amount: Math.round(Number(a.amount)) })).filter(a => a.order_id && a.amount > 0)
@@ -139,11 +151,11 @@ export async function saveCardOrderMatch(
   const byId = new Map(state.candidates.map(c => [c.id, c]))
   const missing = rows.filter(r => !byId.has(r.order_id)).map(r => r.order_id)
   if (missing.length) {
-    const { data } = await admin.from('v_erp_order_receivable').select('order_id, net_sales, matched_all, vendor_id').in('order_id', missing)
+    const { data } = await viewRead(c => admin.from('v_erp_order_receivable').select(c).in('order_id', missing), 'order_id, net_sales, matched_all, vendor_id')
     const cur = new Map(state.current.map(m => [m.order_id, m.amount]))
-    for (const r of (data ?? []) as { order_id: string; net_sales: number | null; matched_all: number | null; vendor_id: string | null }[]) {
-      byId.set(r.order_id, { id: r.order_id, order_no: '', order_date: '', vendor_id: r.vendor_id, customer_name: '', staff_name: null, net_amount: r.net_sales ?? 0,
-        remaining: Math.max(0, (r.net_sales ?? 0) - (r.matched_all ?? 0)) + (cur.get(r.order_id) ?? 0), lag: 0, reason: '', score: 0, in_window: true })
+    for (const r of (data ?? []) as { order_id: string; net_sales: number | null; billable?: number | null; matched_all: number | null; vendor_id: string | null }[]) {
+      byId.set(r.order_id, { id: r.order_id, order_no: '', order_date: '', vendor_id: r.vendor_id, customer_name: '', staff_name: null, net_amount: r.billable ?? r.net_sales ?? 0,
+        remaining: Math.max(0, (r.billable ?? r.net_sales ?? 0) - (r.matched_all ?? 0)) + (cur.get(r.order_id) ?? 0), lag: 0, reason: '', score: 0, in_window: true })
     }
   }
   for (const r of rows) {
@@ -152,14 +164,26 @@ export async function saveCardOrderMatch(
     if (r.amount > c.remaining) return { ok: false, error: `주문 #${c.order_no || r.order_id.slice(0, 8)}의 남은 미수(${c.remaining.toLocaleString('ko-KR')}원)보다 큰 금액은 배분할 수 없습니다.` }
   }
 
-  const { error: de } = await admin.from('erp_payment_matches').delete().eq('source_type', 'card').eq('source_id', saleId)
-  if (de) return { ok: false, error: de.message }
-  if (rows.length) {
-    const { error: ie } = await admin.from('erp_payment_matches').insert(rows.map(r => ({
+  // 바뀐 것만 고친다 (1307) — 그대로인 배분은 손대지 않아 "누가 · 언제 매칭"이 유지된다
+  const want = new Map(rows.map(r => [r.order_id, r.amount]))
+  const keep = state.current.filter(m => want.get(m.order_id) === m.amount)
+  const drop = state.current.filter(m => want.get(m.order_id) !== m.amount)
+  const needsReason = drop.some(m => (want.get(m.order_id) ?? 0) < m.amount)   // 빠졌거나 금액이 줄어든 배분
+  if (needsReason && !reason) return { ok: false, error: '기존 매칭을 풀거나 줄이려면 매칭 해제 사유를 고르세요.' }
+  if (drop.length) {
+    const { error: de } = await admin.from('erp_payment_matches').delete().in('id', drop.map(m => m.id))
+    if (de) return { ok: false, error: de.message }
+    await logUnmatch(admin, drop.map(m => ({ id: m.id, order_id: m.order_id, source_type: 'card', source_id: saleId, amount: m.amount, paid_date: m.paid_date })), '카드 내역 주문 매칭', needsReason ? reason : null, editor)
+  }
+  const keepIds = new Set(keep.map(m => m.order_id))
+  const fresh = rows.filter(r => !keepIds.has(r.order_id))
+  if (fresh.length) {
+    const { error: ie } = await insertMatches(admin, fresh.map(r => ({
       order_id: r.order_id, source_type: 'card', source_id: saleId, amount: r.amount, paid_date: state.sale.tx_date, matched_by: 'manual',
-    })))
+    })), '카드 내역 주문 매칭', editor)
     if (ie) return { ok: false, error: ie.message }
   }
+  const sync = await syncRecordsForOrders(admin, [...state.current.map(m => m.order_id), ...rows.map(r => r.order_id)], editor, '카드 내역 주문 매칭')
 
   // 거래처 없는 카드 → 첫 배분 주문의 매출처로 연결 + 카드번호 학습 (주문 측 배분과 같은 규칙)
   let linked = false, registered = false
@@ -179,5 +203,5 @@ export async function saveCardOrderMatch(
       }
     }
   }
-  return { ok: true, inserted: rows.length, linked_vendor: linked, registered_card: registered }
+  return { ok: true, inserted: rows.length, linked_vendor: linked, registered_card: registered, records_confirmed: sync.confirmed, records_released: sync.released }
 }

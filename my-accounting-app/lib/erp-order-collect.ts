@@ -1,7 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
-import { netSalesOf } from '@/lib/receivable'
+import { billableOf } from '@/lib/receivable'
 import { cardNumberKey } from '@/lib/card-number'
+import { NOT_VOID_OR } from '@/lib/card-sale-status'
+import { syncRecordsForOrders } from '@/lib/payment-records'
+import type { Editor } from '@/lib/orders-portal'
+import { insertMatches } from './match-log'
+import { addSettledPartials, loadSettledKeys } from './source-settle'
 
 // ── 주문 쪽 수금 매칭 (2026-11-04) ───────────────────────────────────────
 // 입금 매칭 화면(/erp-matching)은 결제 1건 → 주문 여러 건으로 출발한다. 여기는 반대로
@@ -64,7 +70,7 @@ async function allocatedBySource(admin: SupabaseClient, keys: { type: string; id
       out.set(k, (out.get(k) ?? 0) + (m.amount as number))
     }
   }
-  return out
+  return addSettledPartials(admin, out)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
 }
 
 export async function loadOrderCollectSummary(admin: SupabaseClient, orderId: string): Promise<OrderCollectSummary | { error: string }> {
@@ -90,7 +96,7 @@ export async function loadOrderCollectSummary(admin: SupabaseClient, orderId: st
   const { data: items, error: ie } = await admin.from('erp_order_items')
     .select('line_total, is_canceled, is_vip, is_prepayment').eq('order_id', orderId)
   if (ie) return { error: ie.message }
-  const net = netSalesOf(items ?? [])
+  const net = billableOf(items ?? [])   // 받을 돈 = 청구 금액(선결제 포함, 1308)
 
   const { data: ms, error: me } = await admin.from('erp_payment_matches')
     .select('id, source_type, source_id, amount, paid_date').eq('order_id', orderId).order('paid_date')
@@ -153,7 +159,7 @@ export async function loadCollectCandidates(
   const csRes = await fetchAllRows<Cs>((f, t) => {
     let s = admin.from('card_sales')
       .select('id, tx_date, tx_time, approval_number, card_number, acquirer, amount, transaction_type, vendor_id, vendors(name)')
-      .eq('transaction_type', 'approval').order('tx_date', { ascending: false })
+      .eq('transaction_type', 'approval').or(NOT_VOID_OR).order('tx_date', { ascending: false })   // 중복해제 제외 (2026-11-17)
     if (scope === 'vendor') s = s.eq('vendor_id', order.vendor_id!)
     if (from) s = s.gte('tx_date', from)
     if (to) s = s.lte('tx_date', to)
@@ -202,7 +208,8 @@ export async function loadCollectCandidates(
       vendor_id: a.vendor_id, vendor_name: vName(a.vendors), amount: net, allocated: used, remaining: net - used,
     })
   }
-  const filtered = qy.onlyRemaining === false ? out : out.filter(c => c.remaining > 0)
+  const settled = await loadSettledKeys(admin)   // 이전 처리분(1309)은 후보에서 뺀다
+  const filtered = (qy.onlyRemaining === false ? out : out.filter(c => c.remaining > 0)).filter(c => !settled.has(`${c.source_type}:${c.id}`))
   // 주문일에 가까운 순, 같은 날이면 금액이 주문 잔액과 같은 것 먼저
   const od = new Date(order.order_date).getTime()
   filtered.sort((x, y) => {
@@ -217,12 +224,13 @@ export interface OrderAllocation { source_type: 'bank' | 'card'; source_id: stri
 
 // 주문에 결제를 배분한다. 결제·주문 잔액 검증 후 erp_payment_matches에 insert.
 // 거래처 없는 카드결제는 주문 거래처로 연결하고, registerCard면 카드번호를 거래처에 등록한다.
+// 저장 뒤 결제 기록(1300)과 동기화 — 기록의 주문 · 금액이 이 매칭으로 채워지면 자동 확정 (2026-11-16)
 export async function allocateToOrder(
   admin: SupabaseClient,
   orderId: string,
   allocations: OrderAllocation[],
-  opts: { registerCard?: boolean; memo?: string | null } = {},
-): Promise<{ inserted: number; linked_vendor: number; registered_cards: number } | { error: string }> {
+  opts: { registerCard?: boolean; memo?: string | null; editor?: Editor } = {},
+): Promise<{ inserted: number; linked_vendor: number; registered_cards: number; records_confirmed: number } | { error: string }> {
   const order = await loadOrderCollectSummary(admin, orderId)
   if ('error' in order) return order
   const rows = allocations.map(a => ({ ...a, amount: Math.round(Number(a.amount)) })).filter(a => a.amount > 0 && a.source_id)
@@ -267,11 +275,13 @@ export async function allocateToOrder(
     if (r.amount > rem) return { error: `결제 잔액(${rem.toLocaleString('ko-KR')}원)보다 큰 금액(${r.amount.toLocaleString('ko-KR')}원)은 배분할 수 없습니다.` }
   }
 
-  const { error: ie } = await admin.from('erp_payment_matches').insert(rows.map(r => ({
+  const { error: ie } = await insertMatches(admin, rows.map(r => ({
     order_id: orderId, source_type: r.source_type, source_id: r.source_id, amount: r.amount,
     paid_date: paidDate.get(`${r.source_type}:${r.source_id}`), matched_by: 'manual', memo: opts.memo?.trim() || '주문 쪽 수금 매칭',
-  })))
+  })), '주문 쪽 수금 매칭', opts.editor)
   if (ie) return { error: ie.message }
+  const sync = await syncRecordsForOrders(admin, [orderId], opts.editor ?? { employeeId: null, employeeName: null }, '주문 쪽 수금 매칭')
+  await syncInvoicesForOrders(admin, [orderId])   // 연결된 계산서의 입금으로도 넘김 (1302 2단계)
 
   // 거래처 없는 카드결제 → 주문 거래처로 연결 (+ 카드번호 등록)
   let linked = 0, registered = 0
@@ -292,5 +302,5 @@ export async function allocateToOrder(
       }
     }
   }
-  return { inserted: rows.length, linked_vendor: linked, registered_cards: registered }
+  return { inserted: rows.length, linked_vendor: linked, registered_cards: registered, records_confirmed: sync.confirmed }
 }

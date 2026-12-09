@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { computeOrderDeliveryStatus } from '@/lib/erp-delivery-status'
 import { contactLabel } from '@/lib/contact-label'
@@ -38,10 +39,14 @@ export interface HubListRow {
   billing_vendor_name: string | null
   individual: boolean     // 개인 고객 전용 매출처(115) — 목록 배지 · 칩
   alias_names: string[]   // ERP 표기 검색용
+  old_names: string[]     // 옛 이름(match_aliases) — 검색용 (2026-11-19: '중소기업은행 …'으로도 IBK기업은행 지점이 찾아지게)
+  parent_vendor_id: string | null    // 상위 조직(120) — 목록 조직도 보기 · 경로 표시. 미적용이면 null
+  location_vendor_id: string | null  // 위치(소재 지점, 120)
   alias_count: number
   card_count: number
   staff_primary: string | null
   staff_extra: number
+  staff_names: string[]   // 현재 담당 전원(주 담당 먼저) — 담당직원 필터는 주 · 보조 담당 모두 본다 (2026-12-03)
   contact_rep: string | null
   contact_extra: number
   order_count: number
@@ -78,7 +83,7 @@ interface OrderLite {
 }
 
 // net = 비제외 품목 합(표준 순매출) / excluded = 제외 품목 합(참고)
-interface FlagAgg { net: number; excluded: number; vip: number; vipCanceled: number }
+interface FlagAgg { net: number; excluded: number; vip: number; vipCanceled: number; prepay?: number }   // prepay: 유효 선결제 — 미수 상한에 더한다(1308)
 
 const today = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso: string, days: number) => {
@@ -129,8 +134,9 @@ async function loadFlaggedLines(admin: SupabaseClient) {
   const byOrder = new Map<string, FlagAgg>()
   for (const it of r.data) {
     let a = byOrder.get(it.order_id)
-    if (!a) { a = { net: 0, excluded: 0, vip: 0, vipCanceled: 0 }; byOrder.set(it.order_id, a) }
+    if (!a) { a = { net: 0, excluded: 0, vip: 0, vipCanceled: 0, prepay: 0 }; byOrder.set(it.order_id, a) }
     const amt = it.line_total ?? 0
+    if ((it.is_prepayment || it.is_vip) && !it.is_canceled) a.prepay = (a.prepay ?? 0) + amt   // 순매출 밖의 받을 돈 = 선결제(1308) + VIP(1312)
     if (it.is_canceled || it.is_vip || it.is_prepayment) a.excluded += amt
     else a.net += amt
     if (it.is_vip) {
@@ -152,8 +158,8 @@ export async function buildHubList(
     fetchAllRows<{ id: string; vendor_id: string; erp_name: string | null }>((f, t) =>
       admin.from('erp_vendor_aliases').select('id, vendor_id, erp_name')
         .eq('alias_type', 'customer').not('vendor_id', 'is', null).range(f, t)),
-    fetchAllRows<{ id: string; name: string; card_numbers: string[] | null; biz_number: string | null; is_active: boolean | null; type: string | null; status: string | null }>((f, t) =>
-      admin.from('vendors').select('id, name, card_numbers, biz_number, is_active, type, status').range(f, t)),
+    fetchAllRows<{ id: string; name: string; card_numbers: string[] | null; biz_number: string | null; is_active: boolean | null; type: string | null; status: string | null; match_aliases: string[] | null }>((f, t) =>
+      admin.from('vendors').select('id, name, card_numbers, biz_number, is_active, type, status, match_aliases').range(f, t)),
     fetchAllRows<{ vendor_id: string; is_primary: boolean; employees: unknown }>((f, t) =>
       admin.from('vendor_staff').select('vendor_id, is_primary, employees(name)')
         .is('ended_at', null).range(f, t)),
@@ -222,13 +228,17 @@ export async function buildHubList(
     }
   }
   const vInfo = new Map(vendorsResult.data.map(v => [v.id, v]))
-  const staffByVendor = new Map<string, { primary: string | null; extra: number }>()
+  const staffByVendor = new Map<string, { primary: string | null; extra: number; names: string[] }>()
   for (const s of staffResult.data) {
     const name = (s.employees as { name?: string } | null)?.name ?? null
     let e = staffByVendor.get(s.vendor_id)
-    if (!e) { e = { primary: null, extra: 0 }; staffByVendor.set(s.vendor_id, e) }
+    if (!e) { e = { primary: null, extra: 0, names: [] }; staffByVendor.set(s.vendor_id, e) }
     if (s.is_primary && name) { if (e.primary) e.extra++; e.primary = name }
     else if (name) { if (e.primary) e.extra++; else { e.primary = name } }
+    if (name && !e.names.includes(name)) e.names.push(name)
+  }
+  for (const e of Array.from(staffByVendor.values())) {
+    if (e.primary) e.names = [e.primary, ...e.names.filter(n => n !== e.primary)]
   }
 
   // 거래처 담당자(현재 배정) — 대표 우선
@@ -283,7 +293,7 @@ export async function buildHubList(
       const inPeriod = (!fromDate || o.order_date >= fromDate) && (!toDate || o.order_date <= toDate)
       if (!inPeriod) continue
       const net = flags?.net ?? 0
-      const out = outstandingOf(o, { net, alloc: cutoffAlloc(o, fallback.payEvents.get(o.id)) })
+      const out = outstandingOf(o, { net, prepay: flags?.prepay ?? 0, alloc: cutoffAlloc(o, fallback.payEvents.get(o.id)) })
       a.order_count++
       a.net += net
       a.outstanding += out
@@ -297,6 +307,13 @@ export async function buildHubList(
   }
 
   const [billingMap, individualIds] = await Promise.all([loadBillingMap(admin), loadIndividualVendorIds(admin)])
+  // 하위 조직 · 위치(120) — 미적용이면 빈 값
+  const orgOf = new Map<string, { parent: string | null; location: string | null }>()
+  {
+    const r = await fetchAllRows<{ id: string; parent_vendor_id: string | null; location_vendor_id: string | null }>((f, t) =>
+      admin.from('vendors').select('id, parent_vendor_id, location_vendor_id').or('parent_vendor_id.not.is.null,location_vendor_id.not.is.null').range(f, t))
+    if (!('error' in r)) for (const v of r.data) orgOf.set(v.id, { parent: v.parent_vendor_id, location: v.location_vendor_id })
+  }
   const rows: HubListRow[] = []
   for (const [vid, a] of Array.from(acc.entries())) {
     const v = vInfo.get(vid)
@@ -319,10 +336,14 @@ export async function buildHubList(
       billing_vendor_name: billingMap.get(vid)?.name ?? null,
       individual: individualIds.has(vid),
       alias_names: aliasNames.get(vid) ?? [],
+      old_names: v?.match_aliases ?? [],
+      parent_vendor_id: orgOf.get(vid)?.parent ?? null,
+      location_vendor_id: orgOf.get(vid)?.location ?? null,
       alias_count: aliasCount.get(vid) ?? 0,
       card_count: v?.card_numbers?.length ?? 0,
       staff_primary: st?.primary ?? null,
       staff_extra: st?.extra ?? 0,
+      staff_names: st?.names ?? [],
       contact_rep: ct?.rep ?? null,
       contact_extra: ct?.extra ?? 0,
       order_count: a.order_count,
@@ -390,6 +411,11 @@ export interface HubPrepayEntry {
   entry_type: 'deposit' | 'deduction'
   amount: number
   memo: string | null
+  id?: string
+  legacy?: boolean                 // 기존 ERP 주문 미수 차감(1314) — 주문 없는 차감 줄
+  cross?: boolean                  // 다른 부서 사용(1317) — 같은 업체 다른 매출처의 주문에 이 잔액을 씀
+  created_by_name?: string | null
+  created_at?: string | null
 }
 
 export interface HubDetail {
@@ -474,18 +500,18 @@ export async function buildHubDetail(
   const cardP = fetchAllRows<{ id: string; tx_date: string; amount: number | null; transaction_type: string | null; cancelled_at: string | null; acquirer: string | null; card_number: string | null; approval_number: string | null }>((f, t) =>
     admin.from('card_sales')
       .select('id, tx_date, amount, transaction_type, cancelled_at, acquirer, card_number, approval_number')
-      .eq('vendor_id', vendorId)
+      .eq('vendor_id', vendorId).or(NOT_VOID_OR)   // 중복해제 제외 (2026-11-17)
       .order('tx_date', { ascending: false })
       .range(f, t))
   const prepayP = aliasIds.length
-    ? fetchAllRows<{ entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null }>((f, t) =>
+    ? fetchAllRows<{ entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null; id?: string; kind?: string | null; created_by_name?: string | null; created_at?: string | null }>((f, t) =>
         admin.from('erp_prepayments')
-          .select('entry_date, entry_type, amount, memo')
+          .select('*')   // 1314 칸(kind · created_by_name)이 없는 환경에서도 깨지지 않게
           .eq('direction', 'customer')
           .in('alias_id', aliasIds)
           .order('entry_date', { ascending: false })
           .range(f, t))
-    : Promise.resolve({ data: [] as { entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null }[] })
+    : Promise.resolve({ data: [] as { entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null; id?: string; kind?: string | null; created_by_name?: string | null; created_at?: string | null }[] })
   const staffP = admin
     .from('vendor_staff')
     .select('id, employee_id, is_primary, started_at, employees(name, team)')
@@ -590,7 +616,9 @@ export async function buildHubDetail(
         const amt = e.amount ?? 0
         if (e.entry_type === 'deposit') prepayDeposit += amt
         else prepayDeduction += amt
-        prepayLedger.push({ entry_date: e.entry_date, entry_type: e.entry_type, amount: amt, memo: e.memo })
+        prepayLedger.push({ entry_date: e.entry_date, entry_type: e.entry_type, amount: amt, memo: e.memo, id: e.id,
+          ...(e.kind === 'legacy_order' ? { legacy: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}),
+          ...(e.kind === 'cross_use' ? { cross: true, created_by_name: e.created_by_name ?? null, created_at: e.created_at ?? null } : {}) })
       }
     }
   }
@@ -629,9 +657,10 @@ export async function buildHubDetail(
   // ── 집계 ──
   const flaggedLocal = new Map<string, FlagAgg>()
   for (const [oid, items] of Array.from(itemsByOrder.entries())) {
-    const a: FlagAgg = { net: 0, excluded: 0, vip: 0, vipCanceled: 0 }
+    const a: FlagAgg = { net: 0, excluded: 0, vip: 0, vipCanceled: 0, prepay: 0 }
     for (const it of items) {
       const amt = it.line_total ?? 0
+      if ((it.is_prepayment || it.is_vip) && !it.is_canceled) a.prepay = (a.prepay ?? 0) + amt   // 순매출 밖의 받을 돈 = 선결제(1308) + VIP(1312)
       if (it.is_canceled || it.is_vip || it.is_prepayment) a.excluded += amt
       else a.net += amt
       if (it.is_vip && !it.is_canceled) a.vip += amt
@@ -653,7 +682,7 @@ export async function buildHubDetail(
     vipTotal += flags?.vip ?? 0
     const oNet = flags?.net ?? 0
     // 표준 미수 (lib/receivable.ts = DB 뷰 v_erp_order_receivable과 동일 규칙)
-    const oOut = outstandingOf(o, { net: oNet, alloc: cutoffAlloc(o, payEventsByOrder.get(o.id)) })
+    const oOut = outstandingOf(o, { net: oNet, prepay: flags?.prepay ?? 0, alloc: cutoffAlloc(o, payEventsByOrder.get(o.id)) })
     if (oOut > 0) {
       const age = Math.floor((new Date(t0).getTime() - new Date(o.order_date).getTime()) / 86400000)
       if (age <= 30) aging.b30 += oOut

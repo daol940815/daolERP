@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { purchaseAmount } from '@/lib/purchase-price'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { isOrderAssignee } from '@/lib/order-request'
 import { decryptPayment, maskPayment } from '@/lib/payment-crypto'
+import { cardBrief, cardLine } from '@/lib/customer-cards'
 import { loadBillingFamily } from '@/lib/billing'
 import { findRoster } from '@/lib/delivery-roster-server'
 import { normalizeSeason } from '@/lib/order-season'
@@ -53,15 +55,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   // 결제정보 — ERP 열람 규칙: 본인 작성분 또는 결제정보 열람 권한자만 복호화, 평문은 ?payment=plain + 권한
   const isOwner = !!me.employeeId && c.employee_id === me.employeeId
   const canPayment = isOwner || !!me.canViewPaymentInfo
-  const wantPlain = new URL(req.url).searchParams.get('payment') === 'plain'
-  const paymentPlain = wantPlain && canPayment
+  // 2026-12-07 사용자 결정: 출력 양식에는 카드번호 · 결제정보를 항상 가려서 넣는다(파일로 시스템 밖에 나가므로 평문 옵션 폐지 — ?payment=plain 은 무시)
   let payment: string | null = null
   if (c.payment_info_enc) {
     if (!canPayment) payment = '(저장됨 — 열람 권한 없음)'
     else {
       const plain = decryptPayment(String(c.payment_info_enc))
-      payment = plain === null ? '(복호화 실패)' : paymentPlain ? plain : maskPayment(plain)
+      payment = plain === null ? '(복호화 실패)' : maskPayment(plain)
     }
+  }
+
+  // 결제 카드(122): 가려진 번호(번호 비공개 계정은 이름만)
+  const paymentPlain = false
+  if (c.card_id) {
+    const brief = await cardBrief(admin, String(c.card_id), me.cardView)
+    if (brief) payment = [cardLine(brief), payment].filter(Boolean).join(' / ')
   }
 
   // 이름들: 작성자 · 주문 진행 담당 · 종결자 · 상담자(= 고객의 다올 담당, 112)
@@ -103,14 +111,15 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const sheetItems: ConsultSheetItem[] = items.map(it => ({
     line_no: n(it.line_no), parent_line_no: it.parent_line_no ? n(it.parent_line_no) : null, is_shipping: it.is_shipping === true,
     item_code: s(it.item_code), order_kind: s(it.order_kind), item_name: s(it.item_name),
+    purchase_vendor_name: s(it.purchase_vendor_name),
     quantity: n(it.quantity), sale_price: n(it.sale_price),
     discount_amount: n(it.discount_amount), discount_mode: s(it.discount_mode), discount_unit: n(it.discount_unit),
     line_total: n(it.line_total),
     purchase_price: n(it.purchase_price), purchase_shipping: n(it.purchase_shipping),
     purchase_discount: n(it.purchase_discount), purchase_discount_mode: s(it.purchase_discount_mode), purchase_discount_unit: n(it.purchase_discount_unit),
     // purchase_total 컬럼이 없는(구) 환경 대비 — 708 정의로 재계산
-    purchase_total: it.purchase_total != null ? n(it.purchase_total) : n(it.purchase_price) * n(it.quantity) + n(it.purchase_shipping) - n(it.purchase_discount),
-    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note),
+    purchase_total: it.purchase_total != null ? n(it.purchase_total) : purchaseAmount(n(it.purchase_price), n(it.quantity)) + n(it.purchase_shipping) - n(it.purchase_discount),
+    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note), line_key: s(it.line_key),
   }))
 
   const hasShip = ['ship_name', 'ship_phone', 'ship_zip', 'ship_addr1', 'ship_addr2'].some(k => s(c[k]))

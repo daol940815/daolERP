@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { loadPurchaseSection, nextPoNo, poPriceAndMemo, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
+import { loadRevisions } from '@/lib/po-revise'
+import { loadPurchaseSection, nextPoNo, poLineValues, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
+import { resolveMethod, isDone, isRequestMethod, poClassOf, REQUEST_PO_EMAIL, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
+import { loadMethodContext } from '@/lib/order-method-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,31 +20,94 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if ('error' in section) return NextResponse.json({ error: section.error }, { status: 500 })
   const { order, items, pos, poItemMap, vendorInfo, deliveryNote } = section
 
-  // 발주서별 품목 수·연결 끊김 수 (주문 수정으로 품목 행이 교체되면 링크가 NULL —
-  // 발주서 내용은 스냅샷으로 보존되지만 재발주 검토가 필요하므로 경고 표시)
+  // 발주서별 품목 수·연결 끊김 수 — 발주서 내용은 스냅샷으로 보존되지만 재발주 검토가 필요하므로 경고 표시.
+  // 끊김 = 링크 NULL(품목 행 삭제) 또는 링크가 취소된 품목 행을 가리킴. 주문 수정은 바뀐 품목을 지우지 않고
+  // 취소 + 새 행으로 바꾸므로 뒤쪽이 실제로 생기는 경우다 (2026-11-19 — NULL만 세서 경고가 한 번도 뜨지 않았음)
+  const canceledItemIds = new Set((items as OrderItemRow[]).filter(it => it.is_canceled).map(it => it.id))
   const poStats = new Map<string, { item_count: number; broken_count: number }>()
   if (pos.length) {
-    const { data: poItems } = await admin.from('erp_purchase_order_items')
-      .select('po_id, order_item_id').in('po_id', pos.map(p => p.id))
+    // '수정 내용 반영'에서 짝 없음으로 표시한 줄(519 removed_at)은 세지 않는다 — 미적용 DB면 조건 없이 다시 조회
+    const first = await admin.from('erp_purchase_order_items')
+      .select('po_id, order_item_id').in('po_id', pos.map(p => p.id)).is('removed_at', null)
+    let poItems = first.data
+    if (first.error && /removed_at/i.test(first.error.message)) {
+      poItems = (await admin.from('erp_purchase_order_items').select('po_id, order_item_id').in('po_id', pos.map(p => p.id))).data
+    }
     for (const pi of poItems ?? []) {
       let s = poStats.get(pi.po_id as string)
       if (!s) { s = { item_count: 0, broken_count: 0 }; poStats.set(pi.po_id as string, s) }
       s.item_count += 1
-      if (!pi.order_item_id) s.broken_count += 1
+      if (!pi.order_item_id || canceledItemIds.has(pi.order_item_id as string)) s.broken_count += 1
     }
   }
   const poNoById = new Map(pos.map(p => [p.id, p.po_no]))
+  const revisions = await loadRevisions(admin, pos.map(p => p.id))   // 발주서 수정 반영 이력 (519)
+
+  // 주문 방법 (1000, 2026-12-02 — lib/order-method.ts): 발주서 · 비용 품목은 아래 매입처 묶음(발주서 만들기),
+  // 온라인 구매 · 발주서 없이 주문 · 발주 없음은 따로 — 완료 체크 · 자동 완료. '이 줄만' 지정도 여기서 읽는다
+  type ItemX = OrderItemRow & {
+    product_id?: string | null; is_vip?: boolean | null; order_method?: string | null; order_method_reason?: string | null
+    order_method_by?: string | null; order_method_at?: string | null; bought_at?: string | null; bought_by?: string | null; bought_memo?: string | null
+  }
+  const live = (items as ItemX[]).filter(it => !it.is_canceled)
+  const ctx = await loadMethodContext(admin, live)
+  const methodOf = new Map<string, { method: EffectiveMethod; source: MethodSource }>()
+  for (const it of live) methodOf.set(it.id, resolveMethod(it, ctx))
+  // 체크 · 지정한 사람 이름
+  const empIds = Array.from(new Set(live.flatMap(it => [it.order_method_by, it.bought_by]).filter(Boolean))) as string[]
+  const empName = new Map<string, string>()
+  if (empIds.length) {
+    const { data: emps } = await admin.from('employees').select('id, name').in('id', empIds)
+    for (const e of emps ?? []) empName.set(e.id as string, e.name as string)
+  }
+  const methodInfo = (it: ItemX) => {
+    const m = methodOf.get(it.id)!
+    return {
+      method: m.method, method_source: m.source,
+      row_method: it.order_method ?? null, row_reason: it.order_method_reason ?? null,
+      row_by: it.order_method_by ? empName.get(it.order_method_by) ?? null : null, row_at: it.order_method_at ?? null,
+      bought_at: it.bought_at ?? null, bought_memo: it.bought_memo ?? null,
+      bought_by: it.bought_by ? empName.get(it.bought_by) ?? null : null,
+    }
+  }
+  // 직접 구매 · 주문할 품목과 발주 · 구매가 없는 줄
+  const others = live
+    // 온라인 구매 · 발주서 없이 주문도 발주서(구매 요청 — 자사 메일 발송)로 끝나므로 아래 묶음으로 (2026-12-03 실무자 회의 결정).
+    // 여기는 발주 없음 줄과, 이전에 '완료' 체크로 끝낸 구매 요청 줄(1001 · 1002 정리분)만
+    .filter(it => { const m = methodOf.get(it.id)!.method; return m === 'none' || (isRequestMethod(m) && !!it.bought_at) })
+    .map(it => {
+      const poId = poItemMap.get(it.id) ?? null
+      const info = methodInfo(it)
+      return {
+        id: it.id, line_no: it.line_no, item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind,
+        purchase_vendor_name: it.purchase_vendor_name, quantity: it.quantity, ...info,
+        po_no: poId ? poNoById.get(poId) ?? null : null,
+        done: isDone(info.method, { inPo: !!poId, poSent: !!poId && !!pos.find(p => p.id === poId)?.sent_at, boughtAt: info.bought_at }),
+      }
+    })
+
+  // 부자재(부가상품) — 품목 관리 '부가상품(옵션)' 체크 또는 본 상품 아래 └ 줄(parent_line_no). 발주서 품목 표엔 들어가고 배송명단에서만 빠진다 (lib/po-assemble.ts와 같은 기준)
+  const addonPids = new Set<string>()
+  const pidList = Array.from(new Set(live.map(it => it.product_id).filter(Boolean))) as string[]
+  for (let i = 0; i < pidList.length; i += 150) {
+    const { data } = await admin.from('erp_products').select('id, is_addon').in('id', pidList.slice(i, i + 150))
+    for (const p of (data ?? []) as { id: string; is_addon?: boolean }[]) if (p.is_addon) addonPids.add(p.id)
+  }
+  const isAddonItem = (it: ItemX) => !!it.parent_line_no || (!!it.product_id && addonPids.has(it.product_id))
 
   // 매입처별 품목 묶음 (취소 품목 제외) — 발주서 1장 = 주문 1건 × 매입처 1곳
   const groupMap = new Map<string, {
     key: string; alias_id: string | null; vendor_name: string
     vendor_id: string | null; email: string | null; payment_term: string | null
     uses_custom_po: boolean; po_use_sale_price: boolean
-    items: (OrderItemRow & { po_id: string | null; po_no: string | null })[]
+    request?: boolean   // 온라인 구매 · 발주서 없이 주문 품목만 — 발주서 = 구매 요청(자사 메일 발송, 2026-12-03)
+    items: (OrderItemRow & { po_id: string | null; po_no: string | null; is_fee: boolean } & Record<string, unknown>)[]
   }>()
-  for (const it of items as OrderItemRow[]) {
-    if (it.is_canceled) continue
-    const key = it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`
+  for (const it of live) {
+    const em = methodOf.get(it.id)!.method
+    if (em !== 'po' && em !== 'fee' && !(isRequestMethod(em) && !it.bought_at)) continue   // 위 others로
+    // 같은 매입처라도 발주서 줄과 구매 요청 줄은 묶음을 나눈다 — 섞이면 구매 요청 줄이 매입처 발주서에 실려 나감 (2026-12-07 사용자 승인)
+    const key = (it.purchase_alias_id ?? `name:${it.purchase_vendor_name ?? '미지정'}`) + (isRequestMethod(em) ? ':req' : '')
     let g = groupMap.get(key)
     if (!g) {
       const info = it.purchase_alias_id ? vendorInfo.get(it.purchase_alias_id) : undefined
@@ -59,12 +125,30 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       groupMap.set(key, g)
     }
     const poId = poItemMap.get(it.id) ?? null
-    g.items.push({ ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null })
+    // 발주서에 찍힐 단가 · 금액(판매가 발주 매입처는 판매가 기준) — 화면 표 · 합계가 발주서와 같은 값을 보이게 (2026-12-07)
+    const pv = poLineValues(it, g.po_use_sale_price)
+    g.items.push({
+      ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it),
+      po_price: pv.purchase_price, po_total: pv.purchase_total, is_addon: isAddonItem(it),
+    })
+  }
+
+  // 구매 요청 묶음 · 발주서 (2026-12-03 실무자 회의) — 담긴 품목이 모두 온라인 구매 · 발주서 없이 주문이면 매입처 대신 자사 메일로 발송
+  const isReq = (id: string) => { const m = methodOf.get(id)?.method; return !!m && isRequestMethod(m) }
+  for (const g of Array.from(groupMap.values())) {
+    g.request = g.items.length > 0 && g.items.every(it => isReq(it.id))
+    if (g.request) g.email = REQUEST_PO_EMAIL   // 받는 메일 = 자사 메일
+  }
+  const poOnline = new Map<string, boolean>()
+  for (const p of pos) {
+    const its = live.filter(it => poItemMap.get(it.id) === p.id)
+    poOnline.set(p.id, its.length > 0 && its.every(it => isReq(it.id)))
   }
 
   return NextResponse.json({
     order,
     groups: Array.from(groupMap.values()),
+    others,
     pos: pos.map(p => {
       const info = p.purchase_alias_id ? vendorInfo.get(p.purchase_alias_id as string) : undefined
       return {
@@ -73,8 +157,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         sender: undefined,
         item_count: poStats.get(p.id)?.item_count ?? 0,
         broken_count: p.status === 'active' ? poStats.get(p.id)?.broken_count ?? 0 : 0,
+        revisions: revisions.get(p.id) ?? [],
         uses_custom_po: info?.uses_custom_po ?? false,
         po_use_sale_price: info?.po_use_sale_price ?? false,
+        is_request: poOnline.get(p.id) ?? false,   // 구매 요청 — 자사 메일로 발송
       }
     }),
     delivery_note: deliveryNote,
@@ -114,18 +200,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (keys.size > 1) {
     return NextResponse.json({ error: '발주서 1장에는 같은 매입처의 품목만 담을 수 있습니다.' }, { status: 400 })
   }
+  // 주문 방법 검사 (2026-12-07) — 발주 없음 줄은 담지 않고, 매입처 발주서와 구매 요청(자사 메일)은 한 장에 섞지 않는다
+  const mctx = await loadMethodContext(admin, picked)
+  const classes = new Set<string>()
+  for (const it of picked) {
+    const cls = poClassOf(resolveMethod(it, mctx).method)
+    if (!cls) return NextResponse.json({ error: `발주 없음으로 처리되는 줄은 발주서에 담을 수 없습니다: ${it.item_name ?? it.line_no}` }, { status: 400 })
+    classes.add(cls)
+  }
+  if (classes.size > 1) {
+    return NextResponse.json({ error: "발주서로 보낼 줄과 구매 요청 줄(온라인 구매 · 발주서 없이 주문)은 한 발주서에 담을 수 없습니다 — 묶음별로 따로 만들어 주세요." }, { status: 400 })
+  }
+  const isReqPo = classes.has('req')
 
   const first = picked[0]
   const info = first.purchase_alias_id ? vendorInfo.get(first.purchase_alias_id) : undefined
-  // 판매가 발주 매입처(요아럽 — 사용자 확정 2026-08-19): 발주서 금액을 매입가 대신
-  // 판매가로 스냅샷 — 단가=판매가, 배송비=판매 배송비, 합계=판매합계(할인 반영)
+  // 판매가 발주 매입처(요아럽): 발주서 금액을 판매가로 스냅샷 — 규칙은 lib/purchase-orders.ts poLineValues
   const useSale = info?.po_use_sale_price ?? false
-  // 택배비(2026-11-12 확정): 매입배송비가 0인 품목의 고객 택배비는 업체와 무관한 매출 — 발주서에 줄을 만들지 않으므로
-  // 판매가 발주(요아럽)의 배송비 · 합계에서도 뺀다(발주서 표와 합계가 어긋나지 않게). 매입배송비가 있으면 판매 배송비 그대로.
-  const saleShip = (it: OrderItemRow) => ((it.purchase_shipping ?? 0) > 0 ? (it.shipping_fee ?? 0) : 0)
-  const saleTotal = (it: OrderItemRow) => (it.line_total ?? 0) - ((it.shipping_fee ?? 0) - saleShip(it))
   const totalAmount = picked.reduce(
-    (s, it) => s + ((useSale ? saleTotal(it) : it.purchase_total) ?? 0), 0)
+    (s, it) => s + Number(poLineValues(it, useSale).purchase_total ?? 0), 0)
 
   // 발번 → 생성 (동시 생성으로 번호가 겹치면 1회 재시도)
   let poId: string | null = null
@@ -140,7 +233,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       vendor_name: first.purchase_vendor_name ?? '매입처 미지정',
       total_amount: totalAmount,
       delivery_note: body?.delivery_note?.trim() || deliveryNote,
-      email_to: body?.email_to?.trim() || info?.email || null,
+      email_to: body?.email_to?.trim() || (isReqPo ? REQUEST_PO_EMAIL : info?.email) || null,   // 구매 요청은 자사 메일
       created_by: me.employeeId ?? null,
     }).select('id').single()
     if (!error) { poId = created.id as string; break }
@@ -151,23 +244,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const rows = picked
     .sort((a, b) => a.line_no - b.line_no)
-    .map((it, i) => {
-      // 매입할인(708): 개당 할인은 할인 후 단가, 정액 할인은 비고에 할인액 — 판매가 발주는 판매 기준이라 해당 없음
-      const pm = useSale ? { price: it.sale_price ?? 0, memo: it.memo } : poPriceAndMemo(it)
-      return {
-        po_id: poId,
-        line_no: i + 1,
-        order_item_id: it.id,
-        item_code: it.item_code,
-        item_name: it.item_name,
-        order_kind: it.order_kind,
-        quantity: it.quantity ?? 0,
-        purchase_price: pm.price,
-        purchase_shipping: (useSale ? saleShip(it) : it.purchase_shipping) ?? 0,
-        purchase_total: (useSale ? saleTotal(it) : it.purchase_total) ?? 0,
-        memo: pm.memo,
-      }
-    })
+    .map((it, i) => ({ po_id: poId, line_no: i + 1, order_item_id: it.id, ...poLineValues(it, useSale) }))
   const { error: itemErr } = await admin.from('erp_purchase_order_items').insert(rows)
   if (itemErr) {
     await admin.from('erp_purchase_orders').delete().eq('id', poId!)

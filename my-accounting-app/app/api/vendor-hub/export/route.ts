@@ -14,7 +14,7 @@ const OTYPE_LABEL: Record<string, string> = {
   both: '명절+상시', regular_only: '상시만', season_only: '명절만', none: '주문없음',
 }
 
-interface Flag { vendor_id: string; is_new: boolean; is_churn: boolean; otype: string; tier: string }
+interface Flag { vendor_id: string; is_new: boolean; is_churn: boolean; otype: string; tier: string; total2y?: number }
 
 // GET /api/vendor-hub/export — 매출처 관리 (지점) 목록을 화면 필터 그대로 XLSX로.
 // Query: from, to, mine, q, staff, status, vip, outstanding, inactive, cat
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
   let rows = result.rows
 
-  // 내 고객 (화면과 동일 — 현재 담당 지정 기준)
+  // mine=1 — 옛 '내 고객' 주소 호환(2026-12-03 메뉴 폐지, 화면은 이제 staff=이름으로 보낸다)
   if (sp.get('mine') === '1') {
     const me = await getCurrentUser()
     if (!me?.employeeId) rows = []
@@ -55,17 +55,18 @@ export async function GET(req: NextRequest) {
     if (!f) return false
     if (cat === 'new') return f.is_new
     if (cat === 'churn') return f.is_churn
-    if (['t1', 't2', 't3', 't4'].includes(cat)) return f.tier === cat
+    if (['t1', 't2', 't3', 't4'].includes(cat)) return f.tier === cat && (f.total2y ?? 0) > 0   // 금액대 = 주문 있는 곳만 (화면과 동일)
     return f.otype === cat
   }
   rows = rows.filter((r: HubListRow) => {
     if (q) {
       const hit = norm(r.vendor_name).includes(norm(q))
         || r.alias_names.some(a => norm(a).includes(norm(q)))
+        || (r.old_names ?? []).some(a => norm(a).includes(norm(q)))
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staff && r.staff_primary !== staff) return false
+    if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
     if (status && r.status !== status) return false
     if (sp.get('vip') === '1' && r.vip_total <= 0) return false
     if (sp.get('outstanding') === '1' && r.outstanding <= 0) return false
@@ -76,10 +77,12 @@ export async function GET(req: NextRequest) {
     return true
   })
 
+  const nameById = new Map(result.rows.map(r => [r.vendor_id, r.vendor_name]))   // 상위 조직 이름(120)
   const out = rows.map(r => {
     const f = flagMap.get(r.vendor_id)
     return {
       '매출처명': r.vendor_name,
+      '상위 조직': r.parent_vendor_id ? nameById.get(r.parent_vendor_id) ?? '' : '',
       '활성': r.is_active === false ? '비활성' : '활성',
       '사업자번호': r.biz_number ?? '',
       '담당직원': r.staff_primary ?? '',

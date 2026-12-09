@@ -1,310 +1,56 @@
-'use client'
-
-import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { kstTime, LEAVE_TYPE_LABEL, LEAVE_STATUS_LABEL, type LeaveType, type LeaveStatus } from '@/lib/attendance'
-import { TodoPanel } from '@/components/layout/NotificationCenter'
-import type { NotifData } from '@/lib/notifications'
-import { useNotifRefresh } from '@/lib/use-notif-refresh'
+import PageTabs from '@/components/ui/PageTabs'
+import { chipCls } from '@/components/ui/kit'
+import CalendarView from '@/components/schedule/CalendarView'
+import EventsList from '@/components/schedule/EventsList'
+import AttendanceClient from '@/app/(hr)/hr/attendance/attendance-client'
+import { getCurrentUser } from '@/lib/user-role'
+import DashboardSummary from './dashboard-summary'
+import MyLeaveTab from './my-leave-tab'
 
-// 내 대시보드 (직원 개인화면 홈)
-// 본인 관련 정보만 모아 보여준다 — 이번 달 내 주문 · 미수 · 담당 거래처 ·
-// 업무일지 · 오늘 근태. 숫자는 해당 화면으로 드릴다운(링크)한다.
-// 영업일지는 영업팀만 쓰므로 기록이 있는 직원에게만 보인다 (2026-09-29 사용자 결정).
+// 내 대시보드 — 탭 [요약 | 일정 | 근태 | 내 연차] (2026-12-07 사용자 결정, 시안 docs/mockups/내업무_메뉴정리_대시보드탭_시안.html)
+//  요약   = 기존 내 대시보드(dashboard-summary.tsx)
+//  일정   = 옛 내 일정 /me/schedule (캘린더 | 목록, ?view=list). 스케줄러 트랙 부품(CalendarView · EventsList)을 그대로 쓴다.
+//           ?event=<id> — PC 알림을 누르면 그 일정 상세가 열린다(옛 주소도 이리로 넘어온다)
+//  근태   = 옛 근태 /hr/attendance (출퇴근 + 월별 기록). 인사 · 총무 트랙 부품(attendance-client)을 그대로 쓴다.
+//  내 연차 = 연차 신청 · 본인 휴가 · 본인 부여 내역. 전 직원 휴가 목록은 연차 내역(권한자만, lib/leave-visibility.ts).
+//           아르바이트는 연차 대상이 아니라 이 탭이 없다(휴가는 근태 탭에서).
+// 탭은 누를 때만 그 탭 부품을 그린다(요약이 기본).
+type Tab = 'summary' | 'schedule' | 'attendance' | 'leave'
 
-interface Summary {
-  month: string
-  orders_month: { cnt: number; total: number; outstanding: number }
-  outstanding_total: { outstanding: number; cnt: number }
-  consult_month: { item_cnt: number; order_cnt: number }
-  vendor_cnt: number
-  journal: { month_cnt: number; total_cnt: number }
-}
-
-interface Data {
-  me: { name: string | null; role: string; linked: boolean; canCustomers?: boolean }
-  month: string
-  today: string
-  summary: Summary | null
-  summaryError: string | null
-  recentOrders: {
-    id: string; order_no: string | null; order_date: string
-    customer: string; total_amount: number; outstanding_amount: number
-  }[]
-  recentJournal: {
-    id: string; activity_date: string; activity_type: string
-    content: string; contact_name: string | null; vendor_name: string | null
-  }[]
-  attendance: { check_in_at: string | null; check_out_at: string | null } | null
-  attendanceReady: boolean
-  leaves: { id: string; leave_type: LeaveType; start_date: string; end_date: string; status: LeaveStatus }[]
-}
-
-interface WorkRow { id: string; work_date: string; action: string; category: string | null; content: string | null }
-
-const won = (n: number) => Math.round(n).toLocaleString('ko-KR')
-
-export default function MyDashboardPage() {
-  const [data, setData] = useState<Data | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [work, setWork] = useState<{ rows: WorkRow[]; month: string } | null>(null)
-  // 업무 요청 요약 (900) — 받은/보낸 카드
-  const [wr, setWr] = useState<Record<string, number> | null>(null)
-  // 확인할 것 패널 (알림 센터와 같은 데이터) — 영역 1개 직원은 업무 선택 화면을 보지 않으므로 홈에서
-  const [notif, setNotif] = useState<NotifData | null>(null)
-  const loadLive = useCallback(() => {
-    fetch('/api/work-requests?summary=1').then(r => r.ok ? r.json() : null).then(j => setWr(j?.summary ?? null)).catch(() => setWr(null))
-    fetch('/api/notifications', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => setNotif(j ?? null)).catch(() => setNotif(null))
-  }, [])
-  useEffect(() => { loadLive() }, [loadLive])
-  useNotifRefresh(loadLive)   // 알림이 바뀌면 요청 카드·확인할 것 패널 자동 갱신 (⑥ 1단계)
-
-  useEffect(() => {
-    fetch('/api/me/worklog')
-      .then(r => r.json())
-      .then(j => setWork({ rows: Array.isArray(j.rows) ? j.rows : [], month: j.month ?? '' }))
-      .catch(() => setWork({ rows: [], month: '' }))
-  }, [])
-
-  useEffect(() => {
-    fetch('/api/me/summary')
-      .then(async res => {
-        const json = await res.json()
-        if (!res.ok) throw new Error(json.error ?? '조회 실패')
-        setData(json)
-      })
-      .catch(e => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
-
-  if (error) return <div className="px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>
-  if (!data) return <div className="text-center py-16 text-gray-400">로딩 중...</div>
-
-  const s = data.summary
-  const kpis = [
-    ...(wr ? [
-      {
-        label: '받은 요청', href: '/me/requests',
-        value: `미확인 ${wr.inbox_unread ?? 0}`,
-        sub: `진행 중 ${wr.inbox_active ?? 0} · 지남 ${wr.inbox_overdue ?? 0}${wr.inbox_reported ? ` · 완료 확정 대기 ${wr.inbox_reported}` : ''}`,
-      },
-      {
-        label: '보낸 요청', href: '/me/requests?tab=outbox',
-        value: `진행 중 ${wr.outbox_open ?? 0}`,
-        sub: `${wr.outbox_awaiting ? `완료 확정 대기 ${wr.outbox_awaiting}` : ''}${wr.outbox_awaiting && wr.outbox_rejected ? ' · ' : ''}${wr.outbox_rejected ? `반려 ${wr.outbox_rejected}` : ''}` || null,
-      },
-    ] : []),
-    {
-      label: '이번 달 내 주문', href: '/orders',
-      value: s ? `${s.orders_month.cnt}건` : '-',
-      sub: s ? `${won(s.orders_month.total)}원` : null,
-    },
-    {
-      label: '내 미수 잔액', href: '/orders',
-      value: s ? `${won(s.outstanding_total.outstanding)}원` : '-',
-      sub: s ? `미수 주문 ${s.outstanding_total.cnt}건` : null,
-    },
-    {
-      // 거래처 관리 권한자는 내 고객 목록으로, 없으면 내 정보 › 내 업무 요약(담당 거래처 표)으로 (2026-10-05)
-      label: '담당 거래처', href: data.me.canCustomers ? '/sales-hub?mine=1' : '/me/profile?tab=work',
-      value: s ? `${s.vendor_cnt}곳` : '-',
-      sub: s && s.consult_month.order_cnt > 0 ? `이번 달 상담 주문 ${s.consult_month.order_cnt}건` : null,
-    },
-    {
-      label: '이번 달 업무일지', href: '/me/worklog',
-      value: work ? `${work.rows.length}건` : '-',
-      sub: work && work.rows.length ? `최근 ${work.rows[0].work_date}` : null,
-    },
-    ...(s && s.journal.total_cnt > 0 ? [{
-      label: '이번 달 영업일지', href: '/me/journal',
-      value: `${s.journal.month_cnt}건`,
-      sub: `누적 ${s.journal.total_cnt}건`,
-    }] : []),
+export default async function MyDashboardPage({ searchParams }: { searchParams: { tab?: string; view?: string; event?: string } }) {
+  const me = await getCurrentUser()
+  const parttime = me?.employmentType === 'parttime'
+  const t = searchParams.tab
+  const tab: Tab = t === 'schedule' || t === 'attendance' || (t === 'leave' && !parttime) ? t : 'summary'
+  const tabs = [
+    { key: 'summary', label: '요약', href: '/me' },
+    { key: 'schedule', label: '일정', href: '/me?tab=schedule' },
+    { key: 'attendance', label: '근태', href: '/me?tab=attendance' },
+    ...(parttime ? [] : [{ key: 'leave', label: '내 연차', href: '/me?tab=leave' }]),
   ]
-  const showJournal = (s?.journal.total_cnt ?? 0) > 0 || data.recentJournal.length > 0
-
-  const inTime = kstTime(data.attendance?.check_in_at ?? null)
-  const outTime = kstTime(data.attendance?.check_out_at ?? null)
-
+  const listView = searchParams.view === 'list'
   return (
     <div>
-      <div className="flex items-baseline gap-3 flex-wrap">
-        <h1 className="text-xl font-bold text-gray-900">대시보드</h1>
-        <span className="text-sm text-gray-500">{data.me.name ?? ''} · {data.month}</span>
-      </div>
-
-      {!data.me.linked && (
-        <div className="mt-4 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">
-          직원 정보와 연결되지 않은 계정입니다. 직원·계정 관리에서 연결하면 본인 데이터가 표시됩니다.
-        </div>
-      )}
-      {data.summaryError && (
-        <div className="mt-4 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">{data.summaryError}</div>
-      )}
-
-      {notif && notif.items.length > 0 && <div className="mt-4"><TodoPanel variant="light" data={notif} /></div>}
-
-      {/* KPI 카드 — 클릭 시 해당 화면으로 드릴다운 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
-        {kpis.map(k => {
-          const body = (
-            <>
-              <p className="text-xs text-gray-500">{k.label}</p>
-              <p className="text-lg font-bold text-gray-900 mt-1 tabular-nums">{k.value}</p>
-              {k.sub && <p className="text-xs text-gray-400 mt-0.5 tabular-nums">{k.sub}</p>}
-            </>
-          )
-          return k.href ? (
-            <Link key={k.label} href={k.href}
-              className="block bg-white border border-gray-200 rounded-xl px-4 py-3 hover:border-slate-400 transition-colors">
-              {body}
-            </Link>
-          ) : (
-            <div key={k.label} className="bg-white border border-gray-200 rounded-xl px-4 py-3">{body}</div>
-          )
-        })}
-      </div>
-
-      <div className="grid lg:grid-cols-3 gap-4 mt-4 items-start">
-        {/* 오늘 근태 */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-900">오늘 근태</h2>
-            <Link href="/hr/attendance" className="text-xs text-slate-500 hover:text-slate-900">근태·휴가 화면</Link>
+      <h1 className="text-2xl font-bold text-slate-900">내 대시보드</h1>
+      <PageTabs className="mt-3 mb-4" active={tab} tabs={tabs} />
+      {tab === 'summary' && <DashboardSummary />}
+      {tab === 'schedule' && (
+        <div>
+          <div className="flex items-center gap-2 flex-wrap mb-3">
+            <p className="text-sm text-slate-700 mr-auto">{parttime
+              ? '나와 관련된 일정과 내 휴가 · 공휴일을 봅니다.'
+              : '회사 일정과 내가 관련된 일정, 동료 휴가(이름만)를 봅니다. 회의 · 외근 · 교육 · 행사는 여기서 직접 등록하면 관련 인원에게 PC 알림이 갑니다.'}</p>
+            <Link href="/me?tab=schedule" className={chipCls(!listView)}>캘린더</Link>
+            <Link href="/me?tab=schedule&view=list" className={chipCls(listView)}>목록</Link>
           </div>
-          {data.attendanceReady ? (
-            <div className="mt-3 text-sm text-gray-700">
-              {inTime ? (
-                <p>출근 <span className="font-semibold tabular-nums">{inTime}</span>
-                  {outTime && <> · 퇴근 <span className="font-semibold tabular-nums">{outTime}</span></>}
-                </p>
-              ) : (
-                <p className="text-gray-400">아직 출근 체크 전입니다. 사이드바에서 체크할 수 있습니다.</p>
-              )}
-            </div>
-          ) : (
-            <p className="mt-3 text-xs text-gray-400">근태(200) 마이그레이션 적용 후 표시됩니다.</p>
-          )}
-          {data.leaves.length > 0 && (
-            <div className="mt-3 border-t border-gray-100 pt-2.5">
-              <p className="text-xs text-gray-500 mb-1.5">최근 휴가 신청</p>
-              {data.leaves.map(l => (
-                <p key={l.id} className="text-xs text-gray-600 mb-1 tabular-nums">
-                  {l.start_date}{l.end_date !== l.start_date ? ` ~ ${l.end_date}` : ''} · {LEAVE_TYPE_LABEL[l.leave_type] ?? l.leave_type}
-                  <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${
-                    l.status === 'approved' ? 'bg-emerald-100 text-emerald-700'
-                    : l.status === 'requested' ? 'bg-amber-100 text-amber-700'
-                    : 'bg-gray-100 text-gray-500'}`}>
-                    {LEAVE_STATUS_LABEL[l.status] ?? l.status}
-                  </span>
-                </p>
-              ))}
-            </div>
-          )}
+          {listView
+            ? <EventsList myId={me?.employeeId ?? null} />
+            : <CalendarView api="/api/me/schedule" initialEventId={searchParams.event} myId={me?.employeeId ?? null} />}
         </div>
-
-        {/* 최근 내 주문 */}
-        <div className="bg-white border border-gray-200 rounded-xl p-4 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-gray-900">최근 내 주문</h2>
-            <Link href="/orders" className="text-xs text-slate-500 hover:text-slate-900">주문내역 전체</Link>
-          </div>
-          {data.recentOrders.length ? (
-            <table className="w-full text-sm mt-2">
-              <thead>
-                <tr className="text-gray-500 text-xs border-b border-gray-100">
-                  <th className="py-1.5 pr-3 text-left font-medium">주문일</th>
-                  <th className="py-1.5 pr-3 text-left font-medium">주문처</th>
-                  <th className="py-1.5 pr-3 text-right font-medium">주문금액</th>
-                  <th className="py-1.5 text-right font-medium">미수</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.recentOrders.map(o => (
-                  <tr key={o.id} className="border-b border-gray-50">
-                    <td className="py-1.5 pr-3 tabular-nums text-xs text-gray-500">{o.order_date}</td>
-                    <td className="py-1.5 pr-3 font-medium">{o.customer}</td>
-                    <td className="py-1.5 pr-3 text-right tabular-nums">{won(o.total_amount)}</td>
-                    <td className={`py-1.5 text-right tabular-nums ${o.outstanding_amount > 0 ? 'text-red-600' : 'text-gray-400'}`}>
-                      {won(o.outstanding_amount)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="mt-3 text-sm text-gray-400">내 이름으로 입력된 주문이 없습니다.</p>
-          )}
-        </div>
-      </div>
-
-      {/* 최근 업무일지 — ERP에서 한 일이 자동 기록된다 */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mt-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-900">최근 업무일지</h2>
-          <Link href="/me/worklog" className="text-xs text-slate-500 hover:text-slate-900">전체 보기</Link>
-        </div>
-        {work && work.rows.length ? (
-          <table className="w-full text-sm mt-2">
-            <thead>
-              <tr className="text-gray-500 text-xs border-b border-gray-100">
-                <th className="py-1.5 pr-3 text-left font-medium">날짜</th>
-                <th className="py-1.5 pr-3 text-left font-medium">업무</th>
-                <th className="py-1.5 text-left font-medium">내용</th>
-              </tr>
-            </thead>
-            <tbody>
-              {work.rows.slice(0, 5).map(w => (
-                <tr key={w.id} className="border-b border-gray-50 align-top">
-                  <td className="py-1.5 pr-3 tabular-nums text-xs text-gray-500">{w.work_date}</td>
-                  <td className="py-1.5 pr-3 text-xs">{w.category ?? w.action}</td>
-                  <td className="py-1.5 text-gray-600">{w.content ?? '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-3 text-sm text-gray-400">이번 달 업무일지 기록이 없습니다. 상담일지·주문·발주를 작성하면 자동으로 기록됩니다.</p>
-        )}
-      </div>
-
-      {/* 최근 영업일지 — 영업일지 기록이 있는 직원에게만 */}
-      {showJournal && (
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mt-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-900">최근 영업일지</h2>
-          <Link href="/me/journal" className="text-xs text-slate-500 hover:text-slate-900">전체 보기 · 작성</Link>
-        </div>
-        {data.recentJournal.length ? (
-          <table className="w-full text-sm mt-2">
-            <thead>
-              <tr className="text-gray-500 text-xs border-b border-gray-100">
-                <th className="py-1.5 pr-3 text-left font-medium">날짜</th>
-                <th className="py-1.5 pr-3 text-left font-medium">유형</th>
-                <th className="py-1.5 pr-3 text-left font-medium">인물 · 거래처</th>
-                <th className="py-1.5 text-left font-medium">내용</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentJournal.map(a => (
-                <tr key={a.id} className="border-b border-gray-50 align-top">
-                  <td className="py-1.5 pr-3 tabular-nums text-xs text-gray-500">{a.activity_date}</td>
-                  <td className="py-1.5 pr-3 text-xs">{a.activity_type}</td>
-                  <td className="py-1.5 pr-3">
-                    <span className="font-medium">{a.contact_name ?? '-'}</span>
-                    {a.vendor_name && <span className="text-xs text-gray-400 ml-1">{a.vendor_name}</span>}
-                  </td>
-                  <td className="py-1.5 text-gray-600">{a.content}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-3 text-sm text-gray-400">
-            아직 영업일지가 없습니다. <Link href="/me/journal" className="underline">영업일지</Link>에서 작성할 수 있습니다.
-          </p>
-        )}
-      </div>
       )}
+      {tab === 'attendance' && <AttendanceClient />}
+      {tab === 'leave' && <MyLeaveTab />}
     </div>
   )
 }

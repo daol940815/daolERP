@@ -1,9 +1,14 @@
+import { notStockDoc } from '@/lib/stock-doc-no'
+import { loadNewBranchOrderIds } from '@/lib/new-branch'
+import { loadOrderProjects, type OrderProjectTag } from '@/lib/projects-server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from './user-role'
 import { fetchAllRows } from './fetch-all-rows'
 import type { PayState } from './pay-state'
 import { loadPayStateMap } from './pay-state-server'
 import { loadReplyMap, REPLY_START, type ReplyInfo } from './order-reply'
+import { lineStage, needsAction, resolveMethod, type MethodItem } from './order-method'
+import { loadMethodContext, METHOD_ITEM_COLS } from './order-method-server'
 import { decodeCond, parseFreeText, parseMine, type MineFilter, type SearchCond, type SearchField } from './order-search-fields'
 
 // 주문 현황 목록·엑셀 내보내기 공용 필터 로직.
@@ -61,6 +66,8 @@ export interface OrderListFilter {
   prepayOnly?: boolean
   vipOnly?: boolean          // 품명 'VIP' 품목이 있는 주문 (2026-11-09)
   invoiceOnly?: boolean
+  newBranchOnly?: boolean    // 신규 지점의 첫 주문만 (2026-12-03, lib/new-branch.ts)
+  project?: 'exclude' | 'only' | 'all'   // 프로젝트 주문(1600 2단계) — 주문 현황 기본 = 빼기, 칩 = 그것만. 비우면 전부
   mine?: MineFilter          // all|journal(내 상담일지 건)|counselor(내 상담자 건)|handled(내 주문처리 건)
   reply?: string | null      // all|wait|my_wait|my_req_wait|to_me|unable — 완료 회신 (515)
 }
@@ -77,6 +84,8 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
     prepayOnly: sp.get('prepay') === '1',
     vipOnly: sp.get('vip') === '1',
     invoiceOnly: sp.get('invoice') === '1',
+    newBranchOnly: sp.get('new_branch') === '1',
+    project: sp.get('project') === 'only' ? 'only' : sp.get('project') === 'all' ? 'all' : 'exclude',
     mine: parseMine(sp.get('mine')),
     reply: sp.get('reply') ?? 'all',
   }
@@ -85,7 +94,7 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
 // ── 발주 상태 (3단계) ──────────────────────────────────
 // direct 주문만 대상 — 업로드 주문은 기존 ERP에서 이미 발주 처리된 건.
 // 유효(active) 발주서에 연결된 품목 수 vs 취소 제외 품목 수로 판정한다.
-export type PoStatus = 'none' | 'partial' | 'full'
+export type PoStatus = 'none' | 'partial' | 'unsent' | 'full'   // unsent = 발주서는 다 만들었지만 아직 안 보냄 (2026-12-03)
 
 const chunk = <T,>(arr: T[], n: number): T[][] => {
   const out: T[][] = []
@@ -103,43 +112,64 @@ export async function loadPoStatusMap(
 
   // 유효 발주서 (507 마이그레이션 미적용이면 전부 미발주로 표시)
   const poOrder = new Map<string, string>()   // po_id → order_id
+  const poSent = new Set<string>()             // 보낸 발주서 (메일 발송 · 수동 발송 기록) — '발송까지 해야 완료' (2026-12-03)
   const poResults = await Promise.all(chunks.map(ch =>
-    admin.from('erp_purchase_orders').select('id, order_id').eq('status', 'active').in('order_id', ch),
+    admin.from('erp_purchase_orders').select('id, order_id, sent_at').eq('status', 'active').in('order_id', ch),
   ))
   for (const r of poResults) {
     if (r.error) { for (const id of orderIds) map.set(id, 'none'); return map }
-    for (const p of r.data ?? []) poOrder.set(p.id as string, p.order_id as string)
+    for (const p of r.data ?? []) { poOrder.set(p.id as string, p.order_id as string); if (p.sent_at) poSent.add(p.id as string) }
   }
 
   // 발주서에 연결된 주문 품목 id (주문 수정으로 연결이 끊긴 행은 제외 → 미발주로 복귀)
-  const linked = new Set<string>()
+  const linked = new Map<string, boolean>()   // 주문 품목 id → 담긴 발주서가 발송됐는지
   await Promise.all(chunk(Array.from(poOrder.keys()), 150).map(async ch => {
-    const r = await fetchAllRows<{ order_item_id: string }>((pf, pt) =>
-      admin.from('erp_purchase_order_items').select('order_item_id')
+    const r = await fetchAllRows<{ po_id: string; order_item_id: string }>((pf, pt) =>
+      admin.from('erp_purchase_order_items').select('po_id, order_item_id')
         .in('po_id', ch).not('order_item_id', 'is', null).range(pf, pt),
     )
-    if (!('error' in r)) for (const row of r.data) linked.add(row.order_item_id)
+    if (!('error' in r)) for (const row of r.data) linked.set(row.order_item_id, (linked.get(row.order_item_id) ?? false) || poSent.has(row.po_id))
   }))
 
-  // 주문별 유효 품목 수 대비 발주된 품목 수
-  const counts = new Map<string, { total: number; done: number }>()
+  // 주문별 '할 일이 있는 품목' 수 대비 끝난 품목 수 (1000 주문 방법, 2026-12-02 — lib/order-method.ts)
+  //  - 발주서 · 온라인 구매 · 발주서 없이 주문: 발주서에 담고 **발송**까지 해야 끝(2026-12-03) — 이전 '완료' 체크(bought_at) 줄은 끝
+  //  - 발주 없음(VIP · 선결제 · 재고 출고 · 사무실 재고 · 조정 줄 · 경비성) · 비용 품목: 판정에서 빠짐
+  type Row = MethodItem & { id: string; order_id: string; is_canceled: boolean; bought_at?: string | null }
+  const rows: Row[] = []
   await Promise.all(chunks.map(async ch => {
-    const r = await fetchAllRows<{ id: string; order_id: string; is_canceled: boolean; is_prepayment: boolean }>((pf, pt) =>
-      admin.from('erp_order_items').select('id, order_id, is_canceled, is_prepayment').in('order_id', ch).range(pf, pt),
-    )
-    if ('error' in r) return
-    for (const it of r.data) {
-      if (it.is_canceled || it.is_prepayment) continue   // 선결제는 발주 대상 아님
-      let c = counts.get(it.order_id)
-      if (!c) { c = { total: 0, done: 0 }; counts.set(it.order_id, c) }
-      c.total += 1
-      if (linked.has(it.id)) c.done += 1
+    for (const cols of METHOD_ITEM_COLS) {
+      const r = await fetchAllRows<Row>((pf, pt) =>
+        admin.from('erp_order_items').select(cols).in('order_id', ch).range(pf, pt) as unknown as PromiseLike<{ data: Row[] | null; error: { message: string } | null }>,
+      )
+      if ('error' in r) continue   // 1000 · 1400 미적용이면 그 열 없이 다시
+      rows.push(...r.data)
+      return
     }
   }))
+  const ctx = await loadMethodContext(admin, rows.filter(it => !it.is_canceled))
+
+  const counts = new Map<string, { total: number; done: number; unsent: number }>()
+  const nothingToOrder = new Set<string>()   // 할 일이 없는 줄만 있는 주문 — 발주할 품목이 하나도 없으면 발주 완료로 본다
+  for (const it of rows) {
+    if (it.is_canceled) continue
+    const { method } = resolveMethod(it, ctx)
+    if (!needsAction(method)) { nothingToOrder.add(it.order_id); continue }
+    let c = counts.get(it.order_id)
+    if (!c) { c = { total: 0, done: 0, unsent: 0 }; counts.set(it.order_id, c) }
+    c.total += 1
+    const stage = lineStage(method, { inPo: linked.has(it.id), poSent: linked.get(it.id) === true, boughtAt: it.bought_at })
+    if (stage === 'done') c.done += 1
+    else if (stage === 'unsent') c.unsent += 1
+  }
 
   for (const id of orderIds) {
     const c = counts.get(id)
-    map.set(id, !c || c.done === 0 ? 'none' : c.done >= c.total ? 'full' : 'partial')
+    if (!c && nothingToOrder.has(id)) { map.set(id, 'full'); continue }
+    // 발주완료 = 모두 발송까지 끝 / 발송 전 = 모두 발주서에 담겼지만 안 보낸 것이 있음 / 부분발주 = 발주서 없는 품목이 남음 (2026-12-03)
+    if (!c) { map.set(id, 'none'); continue }
+    if (c.done >= c.total) map.set(id, 'full')
+    else if (c.done + c.unsent >= c.total) map.set(id, 'unsent')
+    else map.set(id, c.done + c.unsent === 0 ? 'none' : 'partial')
   }
   return map
 }
@@ -148,7 +178,8 @@ export async function loadPoStatusMap(
 // erp_orders.outstanding_amount는 원본값이라 수금 매칭(erp_payment_matches)을 반영하지 않는다.
 // 매칭 차감은 DB 뷰 v_erp_order_receivable(406·416, = lib/receivable.ts)에서만 이뤄지므로
 // 주문 화면의 미수·수금 상태는 반드시 이 뷰 값으로 표시한다. (2026-11-04)
-export interface ReceivableInfo { outstanding: number; net_sales: number }
+// billable = 청구 금액(받을 돈) = 순매출 + 유효 선결제, prepay = 그중 선결제 (1308, 2026-11-19). 1308 미적용이면 billable = net_sales, prepay = 0
+export interface ReceivableInfo { outstanding: number; net_sales: number; billable: number; prepay: number }
 
 export async function loadReceivableMap(
   admin: SupabaseClient,
@@ -156,13 +187,16 @@ export async function loadReceivableMap(
 ): Promise<Map<string, ReceivableInfo> | null> {
   const map = new Map<string, ReceivableInfo>()
   if (!orderIds.length) return map
-  const results = await Promise.all(chunk(orderIds, 150).map(ch =>
-    admin.from('v_erp_order_receivable').select('order_id, outstanding, net_sales').in('order_id', ch),
+  const read = (cols: string) => Promise.all(chunk(orderIds, 150).map(ch =>
+    admin.from('v_erp_order_receivable').select(cols).in('order_id', ch),
   ))
+  let results = await read('order_id, outstanding, net_sales, billable, prepay_amount')
+  if (results.some(r => r.error)) results = await read('order_id, outstanding, net_sales')   // 1308 미적용
   for (const r of results) {
     if (r.error) return null   // 뷰 미적용 등 — 호출 측이 원본값으로 폴백
-    for (const v of r.data ?? []) {
-      map.set(v.order_id as string, { outstanding: Number(v.outstanding ?? 0), net_sales: Number(v.net_sales ?? 0) })
+    for (const v of (r.data ?? []) as unknown as Record<string, unknown>[]) {
+      const net = Number(v.net_sales ?? 0)
+      map.set(v.order_id as string, { outstanding: Number(v.outstanding ?? 0), net_sales: net, billable: v.billable != null ? Number(v.billable) : net, prepay: Number(v.prepay_amount ?? 0) })
     }
   }
   return map
@@ -171,7 +205,7 @@ export async function loadReceivableMap(
 // 수금 상태도 데이터에서 판정: 미수 0 = 수금완료 / 일부 수금 = 수금진행중 / 그 외 미수금
 export function collectStatusFrom(rawStatus: string | null, r: ReceivableInfo): string {
   if (rawStatus === 'collected' || r.outstanding <= 0) return 'collected'
-  if (r.outstanding < r.net_sales) return 'in_progress'
+  if (r.outstanding < (r.billable ?? r.net_sales)) return 'in_progress'
   return 'outstanding'
 }
 
@@ -180,11 +214,12 @@ export async function loadFilteredOrders(
   admin: SupabaseClient,
   me: CurrentUser,
   f: OrderListFilter,
-): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
+): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; projectMap: Map<string, OrderProjectTag>; projectCount: number; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number } | { error: string }> {
   // 1) 기간 필터로 주문 로드 (나머지 필터는 메모리) — 511 미적용이면 기존 컬럼으로 폴백
   const baseCols = 'id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, outstanding_amount, collect_status, source, memo, created_at, counselor_employee_id, created_by_employee_id, consultation_id, contact_id'
   const loadBase = (cols: string) => fetchAllRows<OrderListRow>((pf, pt) => {
-    let query = admin.from('erp_orders').select(cols)
+    // 선매입 문서(S…)는 주문내역에 나오지 않는다 — 재고 관리 › 선매입 재고 (2026-12-07)
+    let query = notStockDoc(admin.from('erp_orders').select(cols))
     if (f.from) query = query.gte('order_date', f.from)
     if (f.to) query = query.lte('order_date', f.to)
     return query.order('order_date', { ascending: false }).range(pf, pt) as unknown as PromiseLike<{ data: OrderListRow[] | null; error: { message: string } | null }>
@@ -216,7 +251,7 @@ export async function loadFilteredOrders(
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
-  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult] = await Promise.all([
+  const [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, newBranchIds, projectMap] = await Promise.all([
     fetchAllRows<{ order_id: string }>((pf, pt) =>
       admin.from('erp_order_items').select('order_id').eq('is_prepayment', true).range(pf, pt),
     ),
@@ -236,6 +271,8 @@ export async function loadFilteredOrders(
           admin.from('erp_order_items').select('order_id').eq('channel', me.employeeName as string).range(pf, pt),
         )
       : Promise.resolve({ data: [] as { order_id: string }[] }),
+    loadNewBranchOrderIds(admin),   // 신규 지점 첫 주문 (2026-12-03)
+    loadOrderProjects(admin).catch(() => new Map<string, OrderProjectTag>()),   // 프로젝트 주문 (1600 2단계)
   ])
   const prepayIds = new Set('error' in prepayResult ? [] : prepayResult.data.map(r => r.order_id))
   const vipIds = new Set('error' in vipResult ? [] : vipResult.data.map(r => r.order_id))
@@ -281,8 +318,13 @@ export async function loadFilteredOrders(
     if (f.prepayOnly && !prepayIds.has(o.id)) return false
     if (f.vipOnly && !vipIds.has(o.id)) return false
     if (f.invoiceOnly && !invoiceIds.has(o.id)) return false
+    if (f.newBranchOnly && !newBranchIds.has(o.id)) return false
     return true
   })
+  // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준
+  const projectCount = filtered.filter(o => projectMap.has(o.id)).length
+  if (f.project === 'only') filtered = filtered.filter(o => projectMap.has(o.id))
+  else if (f.project === 'exclude') filtered = filtered.filter(o => !projectMap.has(o.id))
 
   // 3-0) 내 주문 버튼 — 버튼 숫자는 이 필터 적용 전, 아래 수금 · 발주 · 회신 필터 적용 후 기준
   const mineOf = (rows: OrderListRow[]): MineCounts => ({
@@ -358,7 +400,7 @@ export async function loadFilteredOrders(
       ? (a.order_date < b.order_date ? 1 : -1)
       : (a.created_at < b.created_at ? 1 : -1))
 
-  return { filtered, prepayIds, vipIds, invoiceIds, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
+  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount }
 }
 
 export interface MineCounts { journal: number; counselor: number; handled: number }
