@@ -1323,8 +1323,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 )}
               </div>
               <div>
-                <label className={label}>지점명 <span className="text-slate-500">(없으면 단일 업체)</span></label>
-                <input value={regBranch} disabled={regBusy || !!vendorId}
+                <label className={label}>지점명 {vendorId
+                  ? <span className="text-blue-600">(선택됨)</span>
+                  : <span className="text-slate-500">(없으면 단일 업체)</span>}</label>
+                {/* 위에서 기존 지점을 골랐으면 그 지점에 담당자만 등록 — 고른 지점 이름을 보여준다 (2026-12-09, 빈 칸으로 보였음) */}
+                <input value={vendorId ? (branchText || NO_BRANCH) : regBranch} disabled={regBusy || !!vendorId}
                   onChange={e => setRegBranch(e.target.value)}
                   className={free} placeholder="예: 오류동지점" />
                 {!vendorId && groupId && (
