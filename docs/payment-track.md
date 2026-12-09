@@ -1169,3 +1169,5 @@
   ② 구현: `lib/journal/bank-resync.ts` `loadSplitTargets`(저장된 분개 ≠ 새 규칙 분개인 입금 + 바뀌기 전 · 후 줄) · `resyncSplitTargets`(고른 것만 `syncTransactionJournal`, 실행 뒤 다시 계산해 남은 건수 검증).
   API `GET · POST /api/journal/bank-split`(POST = 결산 · 세무 자료 수정 권한). 화면: 분개장 `/journal` 위쪽 카드 `bank-split-card.tsx`(대상이 있을 때만 보임 — 미리보기 표 · 체크 · [고른 N건 다시 전기]).
   ③ 은 사용자가 화면에서 실행(나는 DB 접근 없음) — 실행 결과를 받아 여기에 검증 기록을 남길 것. 빌드 통과 · 실데이터 미검증.
+- 2026-12-09 사용자 보고 — 분개장에 재전기 카드가 안 보임. 추정 원인(코드 확인 · 실데이터 미확인): `loadSplitTargets` 가 계산서 입금이 붙은 **모든** 확정 입금(대부분 1101 확정)에 분할 계산을 순서대로 돌려 조회 수천 번 → 시간 초과, 화면은 조회 실패를 조용히 숨김.
+  수정: 수익 계정으로 확정된 입금만 먼저 거른다(`confirmed_account_id in 수익 계정`) · 조회 실패는 카드 자리에 빨간 안내로 보여 준다.
