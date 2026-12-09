@@ -311,6 +311,8 @@ export async function syncInvoicePaymentsFromOrders(admin: SupabaseClient, invoi
     if (touchedTx.size) {
       const { resyncBankJournals } = await import('./journal/bank-posting')
       await resyncBankJournals(admin, Array.from(touchedTx))
+      const { suggestInvoiceLinked } = await import('./classifier.server')
+      await suggestInvoiceLinked(admin, Array.from(touchedTx)).catch(() => 0)   // 넘어온 계산서 입금이 생긴 내역에도 계정 추천
     }
   } catch { /* 동기화 실패는 원래 조작(수금 매칭 · 계산서 연결)에 영향을 주지 않는다 */ }
   return out

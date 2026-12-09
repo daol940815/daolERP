@@ -188,6 +188,8 @@ export async function addInvoicePayment(
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 연결')
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])   // 직접 붙인 것과 겹치는 넘어온 행을 정리
   await resyncBankJournals(admin, [transactionId])   // 수익 계정으로 확정된 입금이면 계산서 몫을 외상매출금 회수로 나눠 다시 전기
+  // 아직 계정이 없는 내역이면 추천을 채운다(거래 내역 화면에 '외상매출금' 추천으로 보인다 — 확정은 사람)
+  { const { suggestInvoiceLinked } = await import('./classifier.server'); await suggestInvoiceLinked(admin, [transactionId]).catch(() => 0) }
   return { ok: true }
 }
 
