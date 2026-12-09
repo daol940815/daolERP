@@ -1,6 +1,7 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
+import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
 import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -94,6 +95,7 @@ function MatchPickerModal({
   const [confirmTarget, setConfirmTarget] = useState<{ txId: string; label: string; suggestion: string } | null>(null)
   const [confirmAmount, setConfirmAmount] = useState('')
   const [linking, setLinking]             = useState(false)
+  const restDlg = useInvoiceRestDialog()   // 계산서 대금이 입금 · 출금의 일부일 때 나머지 금액의 계정을 묻는 창 (1319)
   const [linkError, setLinkError]         = useState<string | null>(null)
   const [removingId, setRemovingId]       = useState<string | null>(null)
 
@@ -174,6 +176,7 @@ function MatchPickerModal({
     const json = await res.json()
     setLinking(false)
     if (!res.ok || !json.data) { setLinkError(json.error ?? '연결에 실패했습니다.'); return }
+    restDlg.ask(json.need_rest)
 
     const updated: TaxInvoice = json.data
     setCurrentInvoice(updated)
@@ -323,7 +326,7 @@ function MatchPickerModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50" onClick={onClose}>
-      <div onClick={e => e.stopPropagation()}>{reasonDlg.node}</div>
+      <div onClick={e => e.stopPropagation()}>{reasonDlg.node}{restDlg.node}</div>
       <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <h2 className="text-lg font-bold text-slate-900 mb-1">거래내역 매칭</h2>
         <p className="text-sm text-slate-600 mb-4">

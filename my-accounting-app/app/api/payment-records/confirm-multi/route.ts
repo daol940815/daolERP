@@ -25,5 +25,6 @@ export async function POST(req: NextRequest) {
   // 확정으로 주문 수금이 바뀌면, 그 주문에 연결된 계산서의 입금도 맞춘다 (1302)
   const { data } = await admin.from('order_payment_record_orders').select('order_id').in('record_id', r.confirmed)
   await syncInvoicesForOrders(admin, Array.from(new Set((data ?? []).map(x => x.order_id as string))))
-  return NextResponse.json(r)
+  const { loadInvoiceRest } = await import('@/lib/journal/bank-invoice-confirm')
+  return NextResponse.json({ ...r, need_rest: await loadInvoiceRest(admin, txIds) })
 }

@@ -6,6 +6,7 @@ import { confirmRecord, releaseRecord, type ConfirmSource, type ExcessChoice } f
 import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { resolveReason } from '@/lib/payment-reasons'
 import { releaseViaInvoice } from '@/lib/payment-invoice-prior'
+import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,7 +38,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const r = await confirmRecord(admin, params.id, body.sources ?? [], g.editor, { learnKeyword: typeof body.learn_keyword === 'string' ? body.learn_keyword : null, excess: ex })
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   await syncInvoicesOfRecord(admin, params.id)
-  return NextResponse.json(r)
+  // 통장 입금 중 계산서 대금이 일부인 것 — 화면이 나머지 금액의 계정을 묻는다(1319)
+  const need_rest = await loadInvoiceRest(admin, (body.sources ?? []).filter(x => x?.source_type === 'bank').map(x => x.source_id))
+  return NextResponse.json({ ...r, need_rest })
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {

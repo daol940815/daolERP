@@ -123,6 +123,58 @@ function isTransfer(description: string): boolean {
 //         채널·방향 값(인터넷·모바일·타행송금·대체·입금·출금 …)은 lib/tx-kind.ts가 걸러낸다.
 // Step 1: 적요 키워드 매칭 → suggested_account_id  (신뢰도 0.8)
 // Step 2: 계정별 방향 규칙(side_on_in / side_on_out) → suggested_side
+// 계산서가 연결된 통장 내역에 계정 추천을 채운다 (2026-12-09 사용자 지적 — 거래 내역 화면에는 추천이 없었다. 분류 작업 탭의 묶음 추천과 같은 규칙).
+//   매출 계산서 → 외상매출금 1101(수금 = 매출채권 상계 / 환불 = 되살림), 매입 계산서 → 미지급금 2001.
+//   연결된 계산서가 모두 분류돼 있고 방향이 한 가지일 때만. 미확정(pending) · 계정 미지정 행만 — 확정된 값은 건드리지 않는다. 추천일 뿐 확정은 사람이 한다.
+//   txIds 를 주면 그 내역만, 없으면 계산서가 연결된 전체.
+export async function suggestInvoiceLinked(admin: SupabaseClient, txIds?: (string | null | undefined)[]): Promise<number> {
+  type Link = { transaction_id: string; tax_invoices: { direction: string; confirmed_account_id: string | null } | { direction: string; confirmed_account_id: string | null }[] | null }
+  const ids = txIds ? Array.from(new Set(txIds.filter((x): x is string => !!x))) : null
+  if (ids && !ids.length) return 0
+  const links: Link[] = []
+  if (ids) {
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data, error } = await admin.from('tax_invoice_payments').select('transaction_id, tax_invoices(direction, confirmed_account_id)').in('transaction_id', ids.slice(i, i + 150))
+      if (error) return 0
+      links.push(...((data ?? []) as unknown as Link[]))
+    }
+  } else {
+    const r = await fetchAllRows<Link>((f, t) => admin.from('tax_invoice_payments').select('transaction_id, tax_invoices(direction, confirmed_account_id)').order('id').range(f, t) as unknown as PromiseLike<{ data: Link[] | null; error: { message: string } | null }>)
+    if ('error' in r) return 0
+    links.push(...r.data)
+  }
+  const byTx = new Map<string, { dirs: Set<string>; unclassified: boolean }>()
+  for (const l of links) {
+    const inv = Array.isArray(l.tax_invoices) ? l.tax_invoices[0] : l.tax_invoices
+    if (!inv) continue
+    const cur = byTx.get(l.transaction_id) ?? { dirs: new Set<string>(), unclassified: false }
+    cur.dirs.add(inv.direction); if (!inv.confirmed_account_id) cur.unclassified = true
+    byTx.set(l.transaction_id, cur)
+  }
+  const want = Array.from(byTx).filter(([, v]) => v.dirs.size === 1 && !v.unclassified).map(([id, v]) => ({ id, sales: v.dirs.has('sales') }))
+  if (!want.length) return 0
+  const { data: accs } = await admin.from('accounts').select('id, code').in('code', ['1101', '2001'])
+  const recv = accs?.find(a => a.code === '1101')?.id as string | undefined, pay = accs?.find(a => a.code === '2001')?.id as string | undefined
+  let n = 0
+  for (let i = 0; i < want.length; i += 150) {
+    const part = want.slice(i, i + 150)
+    const { data: txs } = await admin.from('transactions').select('id, amount_in, suggested_account_id')
+      .in('id', part.map(w => w.id)).eq('status', 'pending').is('confirmed_account_id', null).is('transfer_pair_id', null)
+    for (const t of txs ?? []) {
+      const w = part.find(x => x.id === t.id)!
+      const acc = w.sales ? recv : pay
+      if (!acc || t.suggested_account_id === acc) continue
+      const inflow = Number(t.amount_in ?? 0) > 0
+      const { error } = await admin.from('transactions').update({
+        suggested_account_id: acc, suggested_side: inflow ? 'credit' : 'debit', ai_confidence: 0.95,
+        ai_reason: w.sales ? (inflow ? '매출 계산서 수금 — 외상매출금 상계' : '매출 계산서 환불 — 외상매출금 되살림') : (inflow ? '매입 계산서 환입 — 미지급금 되살림' : '매입 계산서 지급 — 미지급금 상계'),
+      }).eq('id', t.id as string).eq('status', 'pending').is('confirmed_account_id', null)
+      if (!error) n++
+    }
+  }
+  return n
+}
+
 export async function classifyByKeywords(
   admin: SupabaseClient,
   uploadLogId?: string,

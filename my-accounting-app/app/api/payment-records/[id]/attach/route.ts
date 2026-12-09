@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { attachRecordDeposit, syncRecordsForOrders } from '@/lib/payment-records'
 import { syncInvoicesForOrders } from '@/lib/link-sync'
+import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,5 +27,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const sync = await syncRecordsForOrders(admin, r.order_ids, editor, '결제 확인 — 일부 입금')
   await syncInvoicesForOrders(admin, r.order_ids)
   const { data: after } = await admin.from('order_payment_records').select('confirmed_at').eq('id', params.id).maybeSingle()
-  return NextResponse.json({ ok: true, attached: r.attached, rest: r.rest, confirmed: !!after?.confirmed_at, records_confirmed: sync.confirmed })
+  return NextResponse.json({ ok: true, attached: r.attached, rest: r.rest, confirmed: !!after?.confirmed_at, records_confirmed: sync.confirmed, need_rest: await loadInvoiceRest(admin, [body.source_id]) })
 }
