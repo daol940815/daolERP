@@ -109,3 +109,7 @@
   원천 `/api/me/schedule`(일정 탭과 같음 — 두 달에 걸친 주는 두 달 조회), 토 · 일에는 다음 주 월~금, 하루 4건 넘으면 '외 N건', 줄 클릭 = `/me?tab=schedule&event=`.
   '내 일정만'은 일정 탭 저장값(localStorage `daol:cal-mine-only:/api/me/schedule`)을 따름 — 시안 질문 3에 답이 없어 권장안으로 진행(사용자에게 보고).
   색 표는 `lib/schedule.ts` `SCHEDULE_COLOR` 로 옮겨 캘린더와 공유(그래서 `tailwind.config.ts` content 에 `./lib/**` 추가).
+- 2026-12-09 (사용자 제안 → 반영): 요약 이번 주 일정은 **계정과 관련된 일정만** — `mine`(내가 등록 · 관련 인원 · 내 휴가 · 나를 대상으로 한 규칙 일정) + `forAll`(대상 직원 없는 회사 공통 규칙 일정, 전체 공개 · 관련 인원 없는 회사 행사).
+  동료 휴가 · 생일 · 아르바이트 기간 · 다른 직원 대상 규칙 · 남의 전체 공개 일정은 제외(일정 탭에서). 공휴일은 날짜 줄에 이름. 일정 탭 '내 일정만' 설정은 더 이상 따르지 않음(요약은 항상 이 기준).
+  `ScheduleEvent.forAll` 추가(`lib/schedule.ts`), `/api/me/schedule` 규칙 일정 태깅(나 대상 → mine — 캘린더 '내 일정만'에도 이제 보임), `eventsAsSchedule` 회사 행사 forAll.
+  회사 공통 일정(급여일 · 정기 회의 등)을 넣은 것은 세션 판단 — 빼려면 카드 필터에서 `e.forAll` 만 지우면 됨(사용자에게 보고).

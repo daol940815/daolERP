@@ -53,7 +53,7 @@ export default function ScheduleTab({ projectId, projectName, attendees, myId, o
       {list?.hint && <div className="px-4 py-2.5 bg-amber-50 text-amber-900 text-sm rounded-lg">{list.hint}</div>}
 
       <p className="text-xs text-slate-600">
-        캘린더에는 이 프로젝트 일정과 관련 인원(담당 · 참여 인원)의 휴가 · 다른 일정이 함께 보입니다(회계 관련 일정 제외). 보라 테두리가 이 프로젝트 일정이고, &ldquo;이 프로젝트 일정만&rdquo; 칩으로 좁힐 수 있습니다.
+        &lsquo;이 프로젝트 일정만&rsquo;(처음 열 때) = 이 프로젝트 일정 + 관련 인원(담당 · 참여 인원)의 휴가. &lsquo;전체 보기&rsquo; = 관련 인원의 전체 일정(다른 프로젝트 · 회의 · 외근 등, 회계 관련 제외). 보라 테두리가 이 프로젝트 일정입니다.
       </p>
       <CalendarView key={calKey} api={api} myId={myId} project={project} onChanged={changed}
         notReadyText="프로젝트 일정은 1601 마이그레이션(프로젝트 일정)을 실행한 뒤 등록할 수 있습니다." />

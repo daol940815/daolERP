@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { syncTransactionJournal } from '@/lib/journal/bank-posting'
+import { resyncBankJournals, syncTransactionJournal } from '@/lib/journal/bank-posting'
 import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
 import { FROM_ORDER_BLOCK, syncInvoicePaymentsFromOrders, syncOrderMatchesFromInvoices } from '@/lib/link-sync'
 import { logLink } from './match-log'
@@ -187,6 +187,7 @@ export async function addInvoicePayment(
   // 이 계산서가 주문에 연결돼 있으면 붙인 입금을 주문 수금으로도 넘긴다 (1302 — 매출 계산서만, 내부에서 판정)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 연결')
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])   // 직접 붙인 것과 겹치는 넘어온 행을 정리
+  await resyncBankJournals(admin, [transactionId])   // 수익 계정으로 확정된 입금이면 계산서 몫을 외상매출금 회수로 나눠 다시 전기
   return { ok: true }
 }
 
@@ -201,6 +202,7 @@ export async function removeInvoicePayment(admin: Admin, invoiceId: string, paym
   await recalcInvoiceStatus(admin, invoiceId)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 해제', reason)   // 넘어갔던 주문 수금도 함께 푼다
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])                       // 직접 행이 빠진 자리를 주문 수금이 채울 수 있으면 채운다
+  await resyncBankJournals(admin, [row?.transaction_id as string | undefined])
   return { ok: true }
 }
 
@@ -212,6 +214,7 @@ export async function clearInvoicePayments(admin: Admin, invoiceId: string, reas
   await recalcInvoiceStatus(admin, invoiceId)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 해제', reason)
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])
+  await resyncBankJournals(admin, (rows ?? []).map(r => r.transaction_id as string))
   const { count } = await admin.from('tax_invoice_payments').select('id', { count: 'exact', head: true }).eq('tax_invoice_id', invoiceId).eq('from_order_sync', true)
   return (count ?? 0) > 0 ? { ok: false, error: `직접 붙인 입금은 해제했습니다. 남은 ${count}건은 ${FROM_ORDER_BLOCK}` } : { ok: true }
 }

@@ -65,3 +65,18 @@ export async function lastPricesByVendor(admin: SupabaseClient, productId: strin
   }
   return out
 }
+
+/** 별칭 id → 매입처 관리 이름(vendors.name) — 화면 표시용 (2026-12-09)
+ *  주문 행 purchase_vendor_name 은 별칭 글자(옛 ERP 줄임 이름일 수 있음, 예: 'GB컴퍼')라 화면에는 매입처 이름을 보여 준다. 저장값은 그대로. */
+export async function vendorNameByAlias(admin: SupabaseClient, aliasIds: (string | null | undefined)[]): Promise<Map<string, string>> {
+  const ids = Array.from(new Set(aliasIds.filter(Boolean) as string[]))
+  const out = new Map<string, string>()
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await admin.from('erp_vendor_aliases').select('id, vendor:vendors(name)').in('id', ids.slice(i, i + 150))
+    for (const a of (data ?? []) as { id: string; vendor: { name: string } | { name: string }[] | null }[]) {
+      const v = Array.isArray(a.vendor) ? a.vendor[0] : a.vendor
+      if (v?.name) out.set(a.id, v.name)
+    }
+  }
+  return out
+}

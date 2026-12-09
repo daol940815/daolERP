@@ -165,3 +165,4 @@ FROM schedule_rules WHERE repeat_kind = 'once' AND finance_only = false ORDER BY
 - 2026-12-07 (사용자 결정): 프로젝트 일정 탭도 다른 직원 휴가는 **승인분만**(승인 대기는 본인 것만) — 내 일정과 같은 기준. `/api/me/projects/[id]/schedule` 조회 조건.
 
 - 2026-12-08 (프로젝트 내역 트랙): 프로젝트 일정 탭 캘린더는 회사 전체가 아니라 이 프로젝트 일정 + 관련 인원(담당 · 참여 · 만든 사람)의 휴가 · 일정만. 세부 docs/project-track.md.
+- 2026-12-09 (프로젝트 내역 트랙): `CalendarView` 프로젝트 모드(`project` prop)만 — 보기 스위치 '이 프로젝트 일정만(기본) | 전체 보기', 기타 · 공휴일 · 내 일정만 칩 숨김, 휴가 칩 묶음, 종류 칩 건수 = 보기 기준. 다른 캘린더는 변화 없음.

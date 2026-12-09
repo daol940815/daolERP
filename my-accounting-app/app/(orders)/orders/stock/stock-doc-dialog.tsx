@@ -25,6 +25,22 @@ interface VendorOpt { vendor_id: string; name: string; alias_name: string; alias
 type LastPrices = Record<string, { price: number; date: string }>
 export interface StockDocDraft { order_date: string; memo: string; ship: ShipInput; items: StockDocRow[] }
 
+// 상세 조회(/api/stock/docs/[id])의 order · items → 수정 창 초기값 (문서 상세 · 문서 목록 [수정] 공용, 2026-12-09)
+type DocRow = Record<string, unknown>
+export function draftFromDoc(o: DocRow, items: DocRow[]): StockDocDraft {
+  const str = (v: unknown) => (v == null ? null : String(v))
+  return {
+    order_date: String(o.order_date), memo: String(o.memo ?? ''),
+    ship: { ship_name: str(o.ship_name), ship_phone: str(o.ship_phone), ship_zip: str(o.ship_zip), ship_addr1: str(o.ship_addr1), ship_addr2: str(o.ship_addr2) },
+    items: items.filter(it => !it.is_canceled).map((it, i) => ({
+      key: 10000 + i, product_id: str(it.product_id), item_code: String(it.item_code ?? ''), item_name: String(it.item_name ?? ''),
+      purchase_vendor_name: String(it.purchase_vendor_name ?? ''), quantity: Number(it.quantity) || 0, purchase_price: Number(it.purchase_price) || 0,
+      purchase_discount: Number(it.purchase_discount) || 0, purchase_shipping: Number(it.purchase_shipping) || 0, memo: String(it.memo ?? ''),
+      carton_unit: 0, carton_shipping_fee: 0, loose_shipping_fee: 0,
+    })),
+  }
+}
+
 const EMPTY_SHIP: ShipInput = { ship_name: null, ship_phone: null, ship_zip: null, ship_addr1: null, ship_addr2: null }
 let seq = 1
 const emptyRow = (): StockDocRow => ({

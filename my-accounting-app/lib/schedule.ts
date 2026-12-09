@@ -48,6 +48,7 @@ export interface ScheduleEvent {
   time?: string | null       // 시작 시각 'HH:MM' (직접 등록 일정)
   cancelled?: boolean        // 취소된 직접 등록 일정 (기본 숨김)
   mine?: boolean             // 내가 등록 · 관련된 일정, 내 휴가 ("내 일정만" 칩)
+  forAll?: boolean           // 대상 직원이 없는 회사 공통 규칙 일정(급여일 · 정기 회의 등) — 내 대시보드 요약 카드에 내 일정과 함께 보임 (2026-12-09)
   project?: boolean          // 프로젝트 일정 탭에서 그 프로젝트에 붙은 일정 ("이 프로젝트 일정만" 칩 · 보라 테두리, 1601)
 }
 

@@ -7,6 +7,7 @@ import {
   type Editor, type OrderInput, type OrderItemInput,
 } from '@/lib/orders-portal'
 import { hasShip, type ShipInput } from '@/lib/ship-address'
+import { vendorNameByAlias } from '@/lib/stock-vendor'
 import { loadLots, loadMoves, stockPrecheck, syncOrderStock, STOCK_MIGRATION_HINT, isStockMissing } from '@/lib/stock'
 import { loadPoStatusMap } from '@/lib/orders-portal-list'
 
@@ -228,10 +229,10 @@ export async function listStockDocs(admin: SupabaseClient, opts: { includeCancel
   const docs = os.data.filter(o => opts.includeCanceled || !o.canceled_at)
   if (!docs.length) return { rows: [] }
   const ids = docs.map(d => d.id)
-  const items: { order_id: string; item_name: string | null; quantity: number; purchase_total: number | null; purchase_vendor_name: string | null; product_id: string | null; is_canceled: boolean }[] = []
+  const items: { order_id: string; item_name: string | null; quantity: number; purchase_total: number | null; purchase_vendor_name: string | null; purchase_alias_id: string | null; product_id: string | null; is_canceled: boolean }[] = []
   for (let i = 0; i < ids.length; i += 150) {
     const r = await fetchAllRows<typeof items[number]>((f, t) => admin.from('erp_order_items')
-      .select('order_id, item_name, quantity, purchase_total, purchase_vendor_name, product_id, is_canceled').in('order_id', ids.slice(i, i + 150)).order('id').range(f, t))
+      .select('order_id, item_name, quantity, purchase_total, purchase_vendor_name, purchase_alias_id, product_id, is_canceled').in('order_id', ids.slice(i, i + 150)).order('id').range(f, t))
     if ('error' in r) return { error: r.error }
     items.push(...r.data)
   }
@@ -245,12 +246,13 @@ export async function listStockDocs(admin: SupabaseClient, opts: { includeCancel
     lotByDoc.set(l.order_id, a)
   }
   const po = await loadPoStatusMap(admin, ids)
+  const vname = await vendorNameByAlias(admin, items.map(it => it.purchase_alias_id))   // 매입처 관리 이름으로 표시
   const rows = docs.map(d => {
     const its = items.filter(it => it.order_id === d.id && (d.canceled_at ? true : !it.is_canceled))
     const names = its.map(it => it.item_name ?? '')
     return {
       id: d.id, order_no: d.order_no, order_date: d.order_date, staff_name: d.staff_name, canceled: !!d.canceled_at,
-      vendor: its[0]?.purchase_vendor_name ?? '-',
+      vendor: (its[0]?.purchase_alias_id && vname.get(its[0].purchase_alias_id)) || (its[0]?.purchase_vendor_name ?? '-'),
       item_summary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}` : (names[0] ?? '-'),
       quantity: its.reduce((s, it) => s + (it.quantity || 0), 0),
       purchase_total: its.reduce((s, it) => s + (Number(it.purchase_total) || 0), 0),
@@ -287,7 +289,9 @@ export async function loadStockDoc(admin: SupabaseClient, docId: string) {
     }
     uses.sort((a, b) => a.date.localeCompare(b.date))
   }
-  return { order: snap.order, items: snap.items, remaining, uses, po_active: await activePoNo(admin, docId), cancel_check: await stockDocCancelCheck(admin, docId), today: kstToday() }
+  const live = (snap.items as Record<string, unknown>[]).find(it => !it.is_canceled) ?? (snap.items as Record<string, unknown>[])[0]
+  const vendor_name = live ? ((await vendorNameByAlias(admin, [live.purchase_alias_id as string | null])).get(live.purchase_alias_id as string) ?? (live.purchase_vendor_name as string | null) ?? null) : null
+  return { order: snap.order, items: snap.items, vendor_name, remaining, uses, po_active: await activePoNo(admin, docId), cancel_check: await stockDocCancelCheck(admin, docId), today: kstToday() }
 }
 
 /** 새 문서 배송지 기본값 — 가장 최근 선매입 문서의 배송지(사무실) */

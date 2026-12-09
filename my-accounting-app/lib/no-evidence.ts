@@ -58,11 +58,8 @@ export async function processNoEvidence(admin: SupabaseClient, orderId: string, 
   const { count: rcCount } = await admin.from('cash_receipt_payments').select('id', { count: 'exact', head: true }).in('transaction_id', txIds)
   if ((rcCount ?? 0) > 0) return { error: '이 주문의 입금에 현금영수증이 연결돼 있습니다. 증빙 없이 처리할 대상이 아닙니다.' }
 
-  // 계산서 입금이 붙은 통장 입금이면 증빙이 있는 것이다 (2026-12-08 분개 점검) — 한 입금을 이 주문(계산서 없음)과 계산서가 연결된 다른 주문이 함께 쓴 경우.
-  //   통장 분개는 입금 전액을 한 계정으로 잡으므로 이 입금을 상품매출(4001)로 확정하면 계산서 분개의 매출과 겹친다(이중 계상).
-  const { count: ipCount } = await admin.from('tax_invoice_payments').select('id', { count: 'exact', head: true }).in('transaction_id', txIds)
-  if ((ipCount ?? 0) > 0) return { error: '이 주문의 입금에 매출 계산서가 연결돼 있습니다(같은 입금을 계산서가 있는 다른 주문과 함께 씀). 이 입금을 상품매출로 확정하면 계산서 매출과 겹치므로 증빙 없이 처리할 수 없습니다 — 회계 › 통장 내역에서 계정을 직접 정하세요.' }
-
+  // 한 입금을 이 주문(계산서 없음)과 계산서가 연결된 다른 주문이 함께 쓴 경우 (2026-12-08 분개 점검):
+  //   통장 분개가 계산서 몫을 외상매출금 회수로 나눠 잡는다(lib/journal/bank-posting.ts 금액 분할) — 상품매출로 확정해도 계산서 매출과 겹치지 않는다.
   const { data: acc } = await admin.from('accounts').select('id').eq('code', SALES_CODE).maybeSingle()
   if (!acc) return { error: '상품매출(4001) 계정을 찾을 수 없습니다.' }
   const salesId = acc.id as string

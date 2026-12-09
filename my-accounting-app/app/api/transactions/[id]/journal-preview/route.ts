@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
-import { buildBankPosting, type BankTxForPosting } from '@/lib/journal/bank-posting'
+import { buildBankPosting, loadInvoiceSplit, type BankTxForPosting } from '@/lib/journal/bank-posting'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +23,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
 
   const draft = glAccountId
-    ? buildBankPosting(tx as BankTxForPosting, glAccountId)
+    ? buildBankPosting(tx as BankTxForPosting, glAccountId, await loadInvoiceSplit(admin, tx as BankTxForPosting))   // 계산서 몫 분할도 저장과 같게 보여 준다
     : { error: '보통예금(1001) 계정을 찾을 수 없습니다.' }
   if ('error' in draft) return NextResponse.json({ preview: null, reason: draft.error })
 
