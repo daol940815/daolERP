@@ -346,7 +346,13 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         구매 요청 — 자사 메일 발송
                       </span>
                     )}
-                    {g.payment_term && <span className="text-xs text-slate-500">{g.payment_term}</span>}
+                    {/* 정산유형(608, 매입처 관리에서 지정 — 별칭 payment_term에 함께 맞춰짐). 일정산은 입금해야 출고되므로 발주 단계에서 알린다 */}
+                    {g.payment_term === 'advance'
+                      ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800"
+                          title="일정산(선입금 후출고) 매입처 — 입금해야 출고됩니다. 발주서를 보낸 뒤 입금 일정을 확인하세요(계산서는 발주 후 또는 입금 후에 옵니다).">
+                          일정산 — 입금 후 출고
+                        </span>
+                      : g.payment_term === 'monthly' ? <span className="text-xs text-slate-500">월정산</span> : null}
                     {g.uses_custom_po && (
                       <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600"
                         title="자체 발주서 양식을 쓰는 매입처 — 자사 양식은 참고용, 발송 후 수동 발송 기록 권장">자체 양식</span>

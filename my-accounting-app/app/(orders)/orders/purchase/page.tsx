@@ -188,7 +188,11 @@ export default function PurchaseHistoryPage() {
                     )}
                   </td>
                   <td className="py-2 px-3 text-xs text-slate-600">{r.email_to ?? '-'}</td>
-                  <td className="py-2 px-3 text-xs text-slate-600">{r.payment_term ?? '-'}</td>
+                  <td className="py-2 px-3 text-xs text-slate-600">
+                    {r.payment_term === 'advance'
+                      ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-800" title="일정산(선입금 후출고) — 입금해야 출고">일정산 · 입금 후 출고</span>
+                      : r.payment_term === 'monthly' ? '월정산' : '-'}
+                  </td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
                     <button onClick={() => setOpenPo(v => v === r.id ? null : r.id)}
                       className={btnCls('secondary', 'sm', 'mr-1.5')}>

@@ -28,6 +28,7 @@ export async function PATCH(
     note?: string | null
     email?: string | null
     purchase_kind?: string
+    settlement_type?: string
     name?: string
     biz_number?: string | null
     is_active?: boolean
@@ -83,6 +84,25 @@ export async function PATCH(
     return NextResponse.json({ ok: true })
   }
 
+  // 정산유형 (608) — monthly 월정산 / advance 일정산(선입금 후출고).
+  // 별칭의 payment_term(019)도 함께 맞춘다 — ERP 매입 정산 화면 · 발주 화면이 아직 별칭 값을 읽는다
+  if ('settlement_type' in body) {
+    const st = body.settlement_type
+    if (st !== 'monthly' && st !== 'advance') {
+      return NextResponse.json({ error: 'settlement_type은 monthly · advance 중 하나여야 합니다.' }, { status: 400 })
+    }
+    const { error } = await admin.from('vendors').update({ settlement_type: st }).eq('id', params.vendorId)
+    if (error) {
+      return NextResponse.json(
+        { error: `${error.message} — 608 마이그레이션(vendors.settlement_type) 적용이 필요합니다.` },
+        { status: 500 },
+      )
+    }
+    await admin.from('erp_vendor_aliases').update({ payment_term: st })
+      .eq('vendor_id', params.vendorId).eq('alias_type', 'purchase')
+    return NextResponse.json({ ok: true })
+  }
+
   // 발주 이메일 (vendors.email) — 원가표 적재(508) 누락분을 여기서 보완
   if ('email' in body) {
     const email = body.email?.trim() || null
@@ -129,7 +149,7 @@ export async function PATCH(
   }
 
   return NextResponse.json(
-    { error: 'name · biz_number · is_active · note · email · purchase_kind · opening 중 하나가 필요합니다.' },
+    { error: 'name · biz_number · is_active · note · email · purchase_kind · settlement_type · opening 중 하나가 필요합니다.' },
     { status: 400 })
 }
 
