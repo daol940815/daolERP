@@ -56,11 +56,12 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
 
   // ── 그룹 접기 (localStorage 유지 + 현재 화면 그룹 자동 열기) ──
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(groups.map(g => [g.key, !g.foldDefault])))
+    Object.fromEntries(groups.map(g => [g.id ?? g.key, !g.foldDefault])))
   useEffect(() => {
     let saved: Record<string, boolean> = {}
     try { saved = JSON.parse(localStorage.getItem('sidebar-groups-v2') ?? '{}') } catch { /* 무시 */ }
-    const active = groups.find(g => g.items.some(it => isActive(it)))?.key
+    const activeG = groups.find(g => g.items.some(it => isActive(it)))
+    const active = activeG ? (activeG.id ?? activeG.key) : undefined
     setOpen(o => ({ ...o, ...saved, ...(active ? { [active]: true } : {}) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
@@ -334,21 +335,21 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
       <div className="pt-2 border-b border-slate-800"><PushBanner /><NotificationBell data={notif.data} seenAt={notif.seenAt} onSeen={notif.markAllSeen} live={notif.live} /></div>
 
       <nav className="flex-1 px-3 py-4 overflow-y-auto">
-        {groups.map(g => (
-          <div key={g.key} className="mb-5">
-            <button onClick={() => toggle(g.key)}
-              aria-expanded={!!open[g.key]} title={open[g.key] ? '접기' : '펼치기'}
+        {groups.map(g => { const gk = g.id ?? g.key; return (
+          <div key={gk} className="mb-5">
+            <button onClick={() => toggle(gk)}
+              aria-expanded={!!open[gk]} title={open[gk] ? '접기' : '펼치기'}
               className="group/grp w-full flex items-center justify-between pl-3 mb-1.5 text-xs font-medium text-slate-500 uppercase tracking-wider hover:text-slate-300 transition-colors">
               <span>{g.label}</span>
-              <span className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 group-hover/grp:text-white group-hover/grp:bg-slate-700"><Chevron open={!!open[g.key]} /></span>
+              <span className="w-7 h-7 flex items-center justify-center rounded-md text-slate-300 group-hover/grp:text-white group-hover/grp:bg-slate-700"><Chevron open={!!open[gk]} /></span>
             </button>
-            {open[g.key] && (
+            {open[gk] && (
               <>
                 {g.items.map(renderItem)}
               </>
             )}
           </div>
-        ))}
+        ) })}
       </nav>
 
       {/* 하단 고정 — 업무 선택(영역 2개 이상)·로그아웃은 메뉴가 길어도 항상 보이도록 */}

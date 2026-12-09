@@ -10,7 +10,7 @@ import { MENU } from '@/lib/menu-registry'
 import { questionHref } from '@/components/help/HelpLauncher'
 
 import { btnCls } from '@/components/ui/kit'
-const GROUP_LABEL: Record<string, string> = Object.fromEntries(MENU.map(g => [g.key, g.label]))
+const GROUP_LABEL: Record<string, string> = Object.fromEntries(MENU.filter(g => !g.id).map(g => [g.key, g.label]))   // id 있는 그룹(보고자료)은 같은 권한의 별도 묶음이라 제외
 const menuLabel = (href: string) => { for (const g of MENU) for (const it of g.items) if (it.href === href) return it.label; return href }
 
 export default function HelpClient({ tab, initialQuery }: { tab: 'list' | 'audit'; initialQuery: string }) {
