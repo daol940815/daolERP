@@ -27,12 +27,18 @@ export async function loadSplitTargets(admin: SupabaseClient, onlyIds?: string[]
   if (onlyIds) { const want = new Set(onlyIds); txIds = txIds.filter(id => want.has(id)) }
   if (!txIds.length) return { data: [] }
 
+  // 수익 계정으로 확정된 입금만 — 계산서 입금이 붙은 입금 대부분은 외상매출금(1101)으로 확정돼 있어 대상이 아니다.
+  //   여기서 걸러야 한다: 거르지 않으면 입금마다 분할 계산을 돌려 수천 번 조회하고 시간 초과가 난다(2026-12-09 카드가 안 보인 원인).
+  const { data: incomeAccs, error: ae } = await admin.from('accounts').select('id').eq('type', 'income')
+  if (ae) return { error: ae.message }
+  const incomeIds = (incomeAccs ?? []).map(a => a.id as string)
+  if (!incomeIds.length) return { data: [] }
   type Tx = BankTxForPosting & { status: string; counterparty_name: string | null; bank_accounts: { gl_account_id?: string | null } | null }
   const txs: Tx[] = []
   for (let i = 0; i < txIds.length; i += 100) {
     const { data, error } = await admin.from('transactions')
       .select('id, tx_date, description, counterparty_name, amount_in, amount_out, confirmed_account_id, vendor_id, transfer_pair_id, status, bank_accounts(gl_account_id)')
-      .in('id', txIds.slice(i, i + 100)).eq('status', 'confirmed').not('confirmed_account_id', 'is', null).is('transfer_pair_id', null).gt('amount_in', 0)
+      .in('id', txIds.slice(i, i + 100)).eq('status', 'confirmed').in('confirmed_account_id', incomeIds).is('transfer_pair_id', null).gt('amount_in', 0)
     if (error) return { error: error.message }
     txs.push(...((data ?? []) as unknown as Tx[]))
   }

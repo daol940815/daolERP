@@ -21,15 +21,19 @@ export default function BankSplitCard({ onDone }: { onDone?: () => void }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const [loadErr, setLoadErr] = useState<string | null>(null)   // 조회 실패를 숨기지 않는다
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/journal/bank-split', { cache: 'no-store' })
+    const res = await fetch('/api/journal/bank-split', { cache: 'no-store' }).catch(() => null)
+    if (!res) { setTargets([]); setLoadErr('네트워크 오류'); return }
     const j = await res.json().catch(() => ({}))
-    if (!res.ok) { setTargets([]); return }
+    if (!res.ok) { setTargets([]); setLoadErr(j.error ?? `대상 조회 실패(${res.status})`); return }
+    setLoadErr(null)
     setTargets(j.targets ?? []); setCanEdit(!!j.can_edit); setSel(new Set())
   }, [])
   useEffect(() => { load() }, [load])
 
+  if (loadErr) return <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">계산서 입금 분할 — 다시 전기할 대상을 불러오지 못했습니다: {loadErr}</div>
   if (!targets || (!targets.length && !msg)) return null
   const picked = targets.filter(t => sel.has(t.id))
   const run = async () => {
