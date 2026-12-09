@@ -13,7 +13,7 @@ import type { ContactFlag, KpiCategory, KpiFlags } from '../_components/Customer
 import ContactRegisterDialog, { type RegisterPreset } from './contact-register-dialog'
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import Pager from '@/components/ui/pager'
+import Pager, { pageSlice } from '@/components/ui/pager'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
 
@@ -102,6 +102,10 @@ export default function ContactManagerPage() {
   const [staffMore, setStaffMore] = useState(false)
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 50
+  // 담당 공백 거래처 표 — 상위 200곳만 보이던 제한을 페이지 넘김으로(2026-12-09)
+  const [gapPage, setGapPage] = useState(1)
+  const GAP_PAGE_SIZE = 100
+  const gapRef = useRef<HTMLDivElement>(null)
 
   // 후임 지정/신규 등록 인라인 폼 상태
   const [gapForm, setGapForm] = useState<{ vendor_id: string; q: string } | null>(null)
@@ -201,6 +205,7 @@ export default function ContactManagerPage() {
   }, [bundle, filtered, filterActive])
 
   const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const gapPg = pageSlice(bundle?.gaps.length ?? 0, GAP_PAGE_SIZE, gapPage)
   const staffChips = useMemo(() => {
     if (!bundle) return []
     const shown = bundle.staff_options.slice(0, staffMore ? undefined : 6)
@@ -460,7 +465,7 @@ export default function ContactManagerPage() {
             담당자 배정이 종료됐는데 후임이 없거나, 최근 12개월 매출이 있는데 담당자가 등록된 적 없는 거래처입니다.
             직전 매출이 크고 공백 후 매출이 0인 곳이 최우선 관리 대상입니다.
           </p>
-          <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
+          <div ref={gapRef} className="bg-white border border-slate-300 rounded-xl overflow-x-auto scroll-mt-3">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
@@ -475,7 +480,7 @@ export default function ContactManagerPage() {
                 </tr>
               </thead>
               <tbody>
-                {bundle.gaps.slice(0, 200).map(g => [
+                {bundle.gaps.slice(gapPg.start, gapPg.end).map(g => [
                   <tr key={g.vendor_id} className="border-b border-slate-200 hover:bg-slate-50">
                     <td className="py-2 px-3 font-medium text-slate-900 max-w-[240px] truncate">{g.vendor_name}</td>
                     <td className="py-2 px-3 text-xs">
@@ -541,7 +546,11 @@ export default function ContactManagerPage() {
               </tbody>
             </table>
           </div>
-          {bundle.gaps.length > 200 && <p className="text-xs text-slate-500 mt-2">상위 200곳만 표시 (매출순)</p>}
+          {bundle.gaps.length > 0 && (
+            <Pager className="mt-3" page={gapPg.cur} total={bundle.gaps.length} pageSize={GAP_PAGE_SIZE} unit="곳"
+              note={<span className="text-slate-500">직전 12개월 매출이 큰 순</span>}
+              onPage={n => { setGapPage(n); gapRef.current?.scrollIntoView({ block: 'start' }) }} />
+          )}
         </>
       ) : tab === 'review' ? (
         <>
