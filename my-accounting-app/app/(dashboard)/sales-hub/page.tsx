@@ -263,6 +263,10 @@ export default function SalesHubPage() {
     while (p && rowById.has(p) && guard++ < 10) { names.unshift(rowById.get(p)!.vendor_name); p = rowById.get(p)!.parent_vendor_id }
     return names.length ? names.join(' › ') : null
   }, [pageRows, rowById])
+  const pageSum = useMemo(() => {
+    const own = pageRows.filter(d => !d.context)
+    return { count: own.length, net: own.reduce((t, d) => t + d.r.net, 0), collected: own.reduce((t, d) => t + d.r.collected, 0), outstanding: own.reduce((t, d) => t + d.r.outstanding, 0) }
+  }, [pageRows])
   const goPage = (n: number) => { setPage(n); listRef.current?.scrollIntoView({ block: 'start' }) }
   const contextCount = display.length - visible.length   // 조직도 보기에서 맥락으로 함께 보이는 상위 조직
   const pager = (extra?: string) => (
@@ -679,6 +683,21 @@ export default function SalesHubPage() {
                 <tr><td colSpan={(kpiFlags ? 10 : 9) + (canEdit ? 1 : 0)} className="text-center py-14 text-slate-500 text-sm">조건에 맞는 매출처가 없습니다.</td></tr>
               )}
             </tbody>
+            {/* 이 페이지 소계 — 지금 보이는 줄만 더한 것(위 요약 카드는 전체 기준). 조직도 보기의 맥락 줄(흐린 상위 조직)은 뺀다 */}
+            {pg.pages > 1 && pageSum.count > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-50 font-semibold text-slate-900">
+                  <td colSpan={3 + (kpiFlags ? 1 : 0)} className="py-2 px-3">
+                    이 페이지 소계 <span className="font-normal text-slate-600">{pageSum.count.toLocaleString()}곳 · 전체 합계는 위 요약 카드</span>
+                  </td>
+                  <td className="py-2 px-3 text-right tabular-nums">{won(pageSum.net)}</td>
+                  <td className="py-2 px-3 text-right tabular-nums">{won(pageSum.collected)}</td>
+                  <td className="py-2 px-3 tabular-nums text-xs">{pageSum.net > 0 ? `${((pageSum.collected / pageSum.net) * 100).toFixed(0)}%` : '-'}</td>
+                  <td className={`py-2 px-3 text-right tabular-nums ${pageSum.outstanding > 0 ? 'text-red-600' : ''}`}>{won(pageSum.outstanding)}</td>
+                  <td colSpan={2 + (canEdit ? 1 : 0)} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         )}
       </div>
