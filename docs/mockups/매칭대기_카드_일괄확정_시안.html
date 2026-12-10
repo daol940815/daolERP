@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 매칭 대기 카드 일괄 확정</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #f1f5f9; color: #475569; } .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; } .btn[disabled] { opacity: .4; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; vertical-align: top; } th { background: #e2e8f0; border-bottom: 1px solid #94a3b8; font-weight: 700; }
+  .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .mono { font-family: ui-monospace, Consolas, monospace; } .muted { color: #64748b; }
+  tr.grp td { background: #f5f3ff; } tr.sel td { background: #eef2ff; } tr.off td { color: #64748b; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid #0f172a; background: #f8fafc; border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; }
+  .why { font-size: 12px; color: #b45309; margin-top: 2px; }
+  .cand { font-size: 12px; color: #334155; margin-top: 3px; }
+  .dlg { background: #fff; border: 1px solid #94a3b8; border-radius: 14px; padding: 18px; max-width: 620px; box-shadow: 0 10px 30px #0f172a22; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .res { border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; line-height: 1.7; }
+</style></head><body><div class="wrap">
+
+<h1>매칭 대기 — 카드 일괄 확정 (1단계) 시안</h1>
+<p class="sub">2026-12-10 · 결제처리 트랙 · 결제 확인 › 매칭 대기 · 숫자와 이름은 모두 가상 데이터</p>
+
+<div class="note">
+  요청: 매칭 대기에 체크박스를 두고 체크한 건을 한 번에 확정. 검토 결과 1단계는 <b>카드만</b>, 승인번호가 일치하는 건으로 한정(사용자 결정).<br>
+  판정은 기록 한 건이 아니라 <b>승인번호 묶음</b> 단위 — 한 번 결제한 카드 금액을 주문 여러 건의 기록으로 나눠 적은 경우(예: 카드 100만원 = A 30만 + B 70만)를 함께 본다.<br>
+  묶음의 기록 합계 = 카드에 남은 금액일 때만 대상. 합계가 작으면(남는 금액이 무엇인지 골라야 함) · 크면(기록 금액을 고쳐야 함) 제외. 결제일 · 방식 · 과세 구분 · 연결 카드가 어긋나도 제외.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 목록 — 체크박스</button>
+  <button onclick="go(1)">2. 확인 창</button>
+  <button onclick="go(2)">3. 결과</button>
+  <button onclick="go(3)">4. 판정 기준 정리</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="bar">
+    <b>카드 일괄 확정</b>
+    <span>확정 가능 <b>4건</b>(묶음 3개) 중 <b>4건 선택</b> · 합계 <b>1,450,000원</b></span>
+    <button class="btn btn-line btn-sm">확정 가능한 것 전체 선택</button>
+    <button class="btn btn-line btn-sm">선택 해제</button>
+    <button class="btn btn-dark" style="margin-left:auto" onclick="go(1)">선택 4건 확정</button>
+  </div>
+  <div class="card" style="padding:0;overflow:hidden">
+    <table>
+      <thead><tr><th style="width:34px"><input type="checkbox" checked></th><th>결제일</th><th>수단</th><th>매출처</th><th>주문</th><th class="r">금액</th><th>대조 단서 · 후보</th><th></th></tr></thead>
+      <tbody>
+        <tr class="sel">
+          <td><input type="checkbox" checked></td><td>12-08</td><td><span class="b b-blue">카드 · 단말기</span></td><td>가나은행 다라지점</td><td>D261208-011</td><td class="r"><b>450,000</b></td>
+          <td>승인 <span class="mono">12345678</span><div class="cand"><span class="b b-green">승인번호 일치</span> 카드 매출 12-08 · 450,000 · 결제일 같음 · 등록 카드 일치</div></td>
+          <td><button class="btn btn-line btn-sm">확정</button></td>
+        </tr>
+        <tr class="sel grp">
+          <td><input type="checkbox" checked></td><td>12-08</td><td><span class="b b-blue">카드 · 수기</span></td><td>마바은행 사아지점</td><td>D261208-020</td><td class="r"><b>300,000</b></td>
+          <td>승인 <span class="mono">22223333</span> <span class="b b-violet">같은 승인 2건 묶음</span><div class="cand"><span class="b b-green">승인번호 일치</span> 카드 매출 12-08 · 1,000,000 — 300,000(이 기록) + 700,000(D261208-021) = 1,000,000 · 카드 금액과 같음</div></td>
+          <td><button class="btn btn-line btn-sm">2건 함께 확정</button></td>
+        </tr>
+        <tr class="sel grp">
+          <td><input type="checkbox" checked></td><td>12-08</td><td><span class="b b-blue">카드 · 수기</span></td><td>마바은행 사아지점</td><td>D261208-021</td><td class="r"><b>700,000</b></td>
+          <td>승인 <span class="mono">22223333</span> <span class="b b-violet">같은 승인 2건 묶음</span><div class="cand muted">위 기록과 함께 체크 · 함께 확정됩니다</div></td>
+          <td></td>
+        </tr>
+        <tr class="off">
+          <td><input type="checkbox" disabled title="합계가 카드보다 적음"></td><td>12-07</td><td><span class="b b-blue">카드 · 단말기</span></td><td>자차은행 카타지점</td><td>D261207-004</td><td class="r"><b>300,000</b></td>
+          <td>승인 <span class="mono">44445555</span><div class="cand"><span class="b b-amber">금액 큼</span> 카드 매출 12-07 · 500,000 · 남는 금액 200,000</div><div class="why">일괄 확정 제외 — 남는 200,000원이 무엇인지 골라야 합니다([확정…])</div></td>
+          <td><button class="btn btn-line btn-sm">확정…</button></td>
+        </tr>
+        <tr class="off">
+          <td><input type="checkbox" disabled></td><td>12-07</td><td><span class="b b-blue">카드 · 단말기</span></td><td>파하은행 거너지점</td><td>D261207-009</td><td class="r"><b>220,000</b></td>
+          <td>승인 <span class="mono">66667777</span><div class="cand"><span class="b b-red">구분 다름</span> 카드 매출 12-07 · 220,000 · 원본은 면세</div><div class="why">일괄 확정 제외 — 기록한 과세 구분이 카드 매출과 다릅니다</div></td>
+          <td></td>
+        </tr>
+        <tr class="off">
+          <td><input type="checkbox" disabled></td><td>12-06</td><td><span class="b b-blue">카드 · 단말기</span></td><td>더러은행 머버지점</td><td>D261206-015</td><td class="r"><b>180,000</b></td>
+          <td>승인 <span class="mono">88889999</span><div class="cand muted">후보 없음 — 카드 매출 파일이 아직 올라오지 않았습니다</div><div class="why">일괄 확정 제외 — 승인번호가 같은 카드 매출이 없습니다</div></td>
+          <td><button class="btn btn-line btn-sm">다른 입금 찾기</button></td>
+        </tr>
+        <tr class="off">
+          <td><input type="checkbox" disabled title="1단계는 카드만"></td><td>12-08</td><td><span class="b b-slate">계좌이체</span></td><td>서어은행 저처지점</td><td>D261208-030</td><td class="r"><b>100,000</b></td>
+          <td>입금자 서어저처<div class="cand"><span class="b b-green">거래처 일치</span> 통장 12-08 · 100,000</div><div class="why">일괄 확정 제외 — 1단계는 카드만 대상입니다</div></td>
+          <td><button class="btn btn-line btn-sm">확정</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card explain">
+    <ul>
+      <li>맨 왼쪽에 체크박스 칸이 생긴다. <b>일괄 확정할 수 있는 기록만 체크할 수 있고</b>, 나머지는 비활성 + 제외 이유가 줄 아래에 보인다.</li>
+      <li>같은 승인번호 묶음은 <b>함께 체크 · 함께 해제</b>된다(보라색 바탕 + "같은 승인 N건 묶음"). 한 건만 따로 확정할 수 없다.</li>
+      <li>표 위의 띠에 확정 가능 건수 · 선택 건수 · 합계가 보인다. 건별 [확정] 버튼은 그대로 남는다.</li>
+      <li>필터(기간 · 검색 · 지점 담당 · 수단 칩)로 좁힌 뒤 "확정 가능한 것 전체 선택"을 누르면 화면에 보이는 대상만 체크된다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="dlg">
+    <h2>카드 결제 4건을 확정할까요?</h2>
+    <p class="sub" style="margin-bottom:10px">승인번호가 일치하고 금액이 카드와 같은 건만 모았습니다. 확정하면 주문 미수가 줄어듭니다.</p>
+    <table>
+      <thead><tr><th>주문</th><th>매출처</th><th>카드 매출</th><th class="r">금액</th></tr></thead>
+      <tbody>
+        <tr><td>D261208-011</td><td>가나은행 다라지점</td><td>12-08 승인 <span class="mono">12345678</span></td><td class="r">450,000</td></tr>
+        <tr class="grp"><td>D261208-020<br>D261208-021</td><td>마바은행 사아지점</td><td>12-08 승인 <span class="mono">22223333</span> <span class="b b-violet">묶음</span><div class="muted">카드 1,000,000 = 300,000 + 700,000</div></td><td class="r">300,000<br>700,000</td></tr>
+      </tbody>
+      <tfoot><tr><td colspan="3" style="font-weight:700">합계 — 기록 4건 · 카드 매출 3건</td><td class="r" style="font-weight:700">1,450,000</td></tr></tfoot>
+    </table>
+    <p class="sub" style="margin-top:8px">묶음은 전부 되거나 전부 안 됩니다. 묶음끼리는 따로 처리되어, 하나가 실패해도 나머지는 확정됩니다.</p>
+    <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:12px"><button class="btn btn-line" onclick="go(0)">취소</button><button class="btn btn-dark" onclick="go(2)">4건 확정</button></div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>결과 — 전부 성공</h2>
+    <div class="res" style="background:#dcfce7;border:1px solid #86efac;color:#14532d">카드 결제 4건(카드 매출 3건) 확정 완료 — 1,450,000원. 주문 4건의 미수가 줄었습니다.</div>
+    <h2 style="margin-top:14px">결과 — 일부 실패</h2>
+    <div class="res" style="background:#fef3c7;border:1px solid #fcd34d;color:#78350f">
+      확정 2건 · 실패 2건(묶음 1개)<br>
+      실패: D261208-020 · D261208-021 — 주문 D261208-021의 미수(650,000원)가 기록 금액(700,000원)보다 적습니다. 이미 다른 결제로 수금된 주문입니다.<br>
+      실패한 건은 목록에 그대로 남습니다. 성공한 건만 확정 완료로 옮겨졌습니다.
+    </div>
+  </div>
+  <div class="card explain">
+    <ul>
+      <li>확정 직전에 서버가 조건을 다시 검사한다 — 화면을 연 뒤 다른 사람이 먼저 확정했거나 카드 매출이 바뀌었으면 그 건만 실패로 돌려준다.</li>
+      <li>실패 사유는 건별 확정에서 나오는 문구와 같다. 실패한 건은 사유를 보고 건별로 처리한다.</li>
+      <li>처리 중에는 "확정 중… 2 / 3"처럼 진행 상황을 보여 준다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="screen">
+  <div class="card">
+    <h2>일괄 확정 판정 기준</h2>
+    <table>
+      <thead><tr><th style="width:34%">상황</th><th style="width:30%">예 (카드 1,000,000)</th><th>일괄 확정</th></tr></thead>
+      <tbody>
+        <tr><td>기록 1건 · 금액이 카드에 남은 금액과 같음</td><td>A 1,000,000</td><td><span class="b b-green">대상</span></td></tr>
+        <tr><td>같은 승인번호 기록 여러 건 · 합계가 카드에 남은 금액과 같음</td><td>A 300,000 + B 700,000</td><td><span class="b b-green">대상</span> — 함께 확정</td></tr>
+        <tr><td>일부가 먼저 확정됨 · 남은 기록이 카드에 남은 금액과 같음</td><td>A 300,000 확정됨 → B 700,000</td><td><span class="b b-green">대상</span></td></tr>
+        <tr><td>합계가 카드보다 작음</td><td>A 300,000 + B 500,000</td><td><span class="b b-amber">제외</span> — 남는 금액이 무엇인지 골라야 함</td></tr>
+        <tr><td>합계가 카드보다 큼</td><td>A 300,000 + B 800,000</td><td><span class="b b-red">제외</span> — 기록 금액을 고쳐야 함</td></tr>
+        <tr><td>결제일 · 방식 · 과세 구분 · 연결 카드가 카드 매출과 다름</td><td></td><td><span class="b b-red">제외</span> — 묶음 중 하나라도 어긋나면 묶음 전체</td></tr>
+        <tr><td>승인번호 미기재 · 같은 승인번호의 카드 매출 없음 · 취소된 승인</td><td></td><td><span class="b b-slate">제외</span></td></tr>
+        <tr><td>분할 결제(기록 1건 = 카드 승인 여러 건) · 묶음 일부가 카드 내역에서 이미 직접 붙음</td><td></td><td><span class="b b-slate">제외</span> — 건별 처리</td></tr>
+        <tr><td>계좌이체 · 계산서 발행 기록</td><td></td><td><span class="b b-slate">제외</span> — 1단계는 카드만</td></tr>
+      </tbody>
+    </table>
+    <p class="sub" style="margin-top:8px">"카드에 남은 금액" = 카드 순액(승인 − 취소) − 이미 다른 주문에 쓴 금액 − 이전 처리분(일부). 조건은 지금 건별 [확정] · [N건 함께 확정]이 쓰는 것과 같다 — 새 판정을 만들지 않고 "지금 한 번 누르면 바로 확정되는 건"만 모은다.</p>
+  </div>
+  <div class="card explain">
+    <h3>분개 점검</h3>
+    <ul>
+      <li>카드 확정은 분개를 만들지 않는다 — 카드 매출 분개는 업로드할 때 이미 생겼다. 일괄 확정을 해도 수금 매칭만 생긴다.</li>
+    </ul>
+    <h3 style="margin-top:8px">바뀌지 않는 것</h3>
+    <ul>
+      <li>건별 [확정] · [확정…] · [N건 함께 확정] · 다른 입금 찾기는 그대로다. 권한도 같다(수금 · 정산 작업 수정). 마이그레이션 없음.</li>
+      <li>B 기록이 아직 입력되지 않아 A만 대기에 있으면 "카드보다 적음"으로 제외된다 — 잘못 확정되지 않는 쪽으로 동작한다.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>
