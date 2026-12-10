@@ -180,3 +180,22 @@ Claude 검토(제안, 미승인):
 
 - 2026-12-10 사용자 결정: "그 방향으로 시안 보여 주고 3절 수정은 바로 진행" →
   **주문내역 기본 목록 = 고객 의뢰 프로젝트 주문은 남김**, 내부 행사 · 홍보 · 판촉 프로젝트 주문만 뺌(`lib/orders-portal-list.ts` project 'exclude'). 칩 '프로젝트 주문'은 전부. 신규 주문 안내 문구도 성격별로. 마이그레이션 없음.
+- 2026-12-10 시안 `docs/mockups/프로젝트_유형_명단_시안.html` — 유형(시작 구성 · 묶지 않음) 고르기 / 상세 맨 위 단계 막대 + 명단 진행 카드 / 할 일 단계별 묶음 /
+  체크 명단(줄 = 매출처 · 담당자 마스터 또는 자유 항목, 칸 = 체크 · 선택 · 숫자 · 날짜 · 글 · 직원, 완료 기준 칸, 엑셀 붙여 넣기 — 못 찾은 줄은 노란 줄로 고르게 · 임의 연결 금지) /
+  수금 현황 탭(연결 주문 지점별, 기존 미수 계산). 순서 1602 명단 → 1603 단계 · 유형 → 수금 현황(없음). **사용자 확인 대기** — 확인 5가지:
+  전체 구성 · 유형 기본 구성은 1차 코드에 · 아웃콜 통화를 영업일지에도 남길지 · 수금 현황은 주문 · 발주 조회 권한자만 · 명단 쓰기 = 참여자(아르바이트 포함 여부).
+- **2026-12-10 사용자 "제안대로 진행해줘"** → 확인 5가지 결정:
+  1) 구성 = 유형(시작 구성) + 단계 + 체크 명단 + 수금 현황 그대로. 2) 유형별 기본 구성은 1차 코드(`lib/project-templates.ts` TEMPLATES)에 — 바꿀 때 요청, 유형 관리 화면은 2차.
+  3) 아웃콜 통화는 명단의 칸(통화 완료 · 통화일 · 메모)만 — 영업일지 연동은 하지 않음(필요해지면 추가).
+  4) 수금 현황 탭 = 고객 의뢰 프로젝트 + 주문 · 발주 조회 권한자만(탭 숨김 + API 403). 5) 명단 쓰기 = 참여자 전원(참여 인원인 아르바이트 포함).
+- **2026-12-10 구현(1602 · 1603 미실행 — 사용자 SQL 편집기에서 실행)**:
+  - 1602 `1602_project_lists.sql` — `project_lists`(이름 · 줄 종류 vendor/free · 칸 JSONB · 완료 기준 칸) · `project_list_rows`(vendor_id · contact_id · label · contact_text · vals JSONB) · `project_list_log`(누가 · 언제 · 이전 → 새 값).
+    API `/api/me/projects/[id]/lists`(GET 목록 · `?contacts_of=` · `?download=` 엑셀 / POST list_save · list_delete · list_import · row_add · rows_paste(dry 미리 보기) · row_set · row_match · row_delete), 화면 `components/projects/ListsTab.tsx`, 규칙 `lib/project-lists.ts`(칸 종류 · 값 변환 · 견본 LIST_PRESETS).
+    붙여 넣기 대조: 매출처 = 매출처(customer · both, 사용 중) 이름 + ERP 별칭, 공백 · (주) 무시, 하나로 정해질 때만 연결 / 담당자 = 그 매출처의 현재 배정 이름. 못 찾으면 원문을 label · contact_text 에 두고 노란 줄(임의 연결 금지).
+    값이 든 칸은 지울 수 없고 숨김만. 담당자 연락처 · 지점 담당(vendor_staff)은 마스터에서 읽기만. 상세 GET 에 `lists`(명단별 완료 수) → 맨 위 '명단 진행' 카드(완료 기준 있는 명단 중 줄이 가장 많은 것).
+  - 1603 `1603_project_phases.sql` — `projects.template · phases JSONB · hidden_tabs TEXT[]`, `project_todos.phase_key`. 미적용 환경 대비로 따로 읽는다(`loadProjectExtras` · `loadTodoPhases`, `lib/projects-server.ts`).
+    '지금' 단계 = 끝나지 않은 첫 단계(할 일이 있으면 모두 완료 = 끝, 할 일이 없으면 단계 종료일 지남 = 끝 — `phaseStats`). 상세 맨 위 단계 막대(누르면 할 일 탭이 그 단계로), 할 일 단계별 묶음 · 단계 바꾸기 · 단계 편집 창(참여자),
+    진행 현황 표에 'n/전체 단계명'. 단계를 빼면 그 할 일은 '단계 없음'으로(지우지 않음). 탭 켜고 끄기 = 상세 › 수정(담당자 · 만든 사람, 일정 · 할 일은 늘 보임).
+  - 새 프로젝트 창에 유형 카드 4개 + '기본 구성 깔기'(단계 · 할 일 · 명단 · 숨김 탭, 성격 기본 = 고객 의뢰). 이어 만들기는 이전 회차의 단계 · 숨긴 탭 · 할 일(단계 포함) + 명단(칸만 / 칸 + 줄 / 안 함)을 가져온다 — 유형보다 우선. 공용 `applyStructure`.
+  - 수금 현황 `/api/me/projects/[id]/collect` + `components/projects/CollectTab.tsx` — 연결 주문(취소 제외)을 매출처(별칭 → vendor)별로: 청구 금액 · 미수 = `loadReceivableMap`, 결제 상태 · 기록만 있고 확인 전 = `loadPayStateMap`, 최근 결제 안내 = `order_payment_contacts`. 입력 없음. 마이그레이션 없음.
+  - 검증: 빌드 통과(check-help · check-ui), 값 변환 · 단계 판정은 가짜 데이터로 확인. **실제 DB 화면 확인은 아직** — 1602 · 1603 실행 후 명절 프로젝트 하나로 만들기 → 명단 붙여 넣기 → 체크 → 수금 현황 순서로 확인 필요.

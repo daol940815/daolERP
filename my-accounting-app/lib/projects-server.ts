@@ -14,6 +14,7 @@ import type { CurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { netSalesOf, orderOutstanding, type ReceivableItemLike } from '@/lib/receivable'
 import { marginCostOf } from '@/lib/stock-cost'
+import type { Phase } from '@/lib/project-templates'
 import {
   emptySummary, vendorKeyOf,
   type MoneyLine, type MoneySummary, type ProjectViewer, type SourceType,
@@ -370,4 +371,66 @@ export async function setOrderProject(
     await admin.from('projects').update({ updated_at: now, updated_by: me.employeeId }).eq('id', target.id)
   }
   return { ok: true, changed: true }
+}
+
+// ── 단계 · 유형 · 탭 켜고 끄기 (1603) — 미적용 환경에서 깨지지 않게 따로 읽는다 ──
+export interface ProjectExtras { template: string | null; phases: Phase[]; hidden_tabs: string[] }
+export const HINT_1603 = '1603 마이그레이션(할 일 단계 · 프로젝트 유형)이 아직 적용되지 않았습니다. SQL 편집기에서 1603_project_phases.sql 을 실행하면 단계를 쓸 수 있습니다.'
+/** 프로젝트별 유형 · 단계 · 숨긴 탭. 1603 미적용이면 null */
+export async function loadProjectExtras(admin: SupabaseClient, ids: string[]): Promise<Map<string, ProjectExtras> | null> {
+  const out = new Map<string, ProjectExtras>()
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await admin.from('projects').select('id, template, phases, hidden_tabs').in('id', ids.slice(i, i + 150))
+    if (error) return null
+    for (const r of (data ?? []) as { id: string; template: string | null; phases: Phase[] | null; hidden_tabs: string[] | null }[]) {
+      out.set(r.id, { template: r.template, phases: Array.isArray(r.phases) ? r.phases : [], hidden_tabs: r.hidden_tabs ?? [] })
+    }
+  }
+  return out
+}
+/** 할 일 id → 단계 key. 1603 미적용이면 빈 Map */
+export async function loadTodoPhases(admin: SupabaseClient, projectIds: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>()
+  for (let i = 0; i < projectIds.length; i += 150) {
+    const { data, error } = await admin.from('project_todos').select('id, phase_key').in('project_id', projectIds.slice(i, i + 150)).is('deleted_at', null).limit(5000)
+    if (error) return new Map()
+    for (const r of (data ?? []) as { id: string; phase_key: string | null }[]) out.set(r.id, r.phase_key)
+  }
+  return out
+}
+
+/** 새 프로젝트에 구성(단계 · 할 일 · 명단 · 숨긴 탭)을 깐다 — 유형 · 이어 만들기 공용.
+ *  1603 · 1602 미적용이면 그 부분만 건너뛰고(할 일은 단계 없이) 건너뛴 것을 돌려준다. */
+export async function applyStructure(admin: SupabaseClient, projectId: string, by: string | null, s: {
+  template?: string | null
+  phases?: Phase[]
+  hidden_tabs?: string[]
+  todos?: { title: string; phase_key: string | null; assignee_id?: string | null }[]
+  lists?: { name: string; row_kind: string; columns: unknown; done_key: string | null; rows?: { vendor_id: string | null; contact_id: string | null; label: string | null; contact_text: string | null }[] }[]
+}): Promise<{ todos: number; lists: number; skipped: string[] }> {
+  const skipped: string[] = []
+  if (s.template !== undefined || s.phases?.length || s.hidden_tabs?.length) {
+    const { error } = await admin.from('projects').update({ template: s.template ?? null, phases: s.phases ?? [], hidden_tabs: s.hidden_tabs ?? [] }).eq('id', projectId)
+    if (error) skipped.push('단계(1603 필요)')
+  }
+  let todos = 0
+  if (s.todos?.length) {
+    const rows = s.todos.map((t, i) => ({ project_id: projectId, title: t.title, assignee_id: t.assignee_id ?? null, phase_key: t.phase_key, sort: i, created_by: by }))
+    let { error } = await admin.from('project_todos').insert(rows)
+    if (error) ({ error } = await admin.from('project_todos').insert(rows.map(r => { const c: Partial<typeof r> = { ...r }; delete c.phase_key; return c })))
+    if (!error) todos = rows.length
+  }
+  let lists = 0
+  const ls = s.lists ?? []
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i]
+    const { data, error } = await admin.from('project_lists').insert({ project_id: projectId, name: l.name, row_kind: l.row_kind, columns: l.columns, done_key: l.done_key, sort: i, created_by: by, updated_by: by }).select('id').single()
+    if (error) { skipped.push('명단(1602 필요)'); break }
+    lists++
+    const rs = l.rows ?? []
+    for (let j = 0; j < rs.length; j += 500) {
+      await admin.from('project_list_rows').insert(rs.slice(j, j + 500).map((r, k) => ({ ...r, list_id: data.id, vals: {}, sort: j + k, created_by: by, updated_by: by })))
+    }
+  }
+  return { todos, lists, skipped }
 }

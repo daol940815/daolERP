@@ -5,7 +5,9 @@ import {
   PROJECT_COLS, PROJECT_KINDS, REPEAT_KINDS, isParticipant, kstToday, projectStatus,
   type ProjectKind, type ProjectRow, type RepeatKind,
 } from '@/lib/projects'
-import { HINT_1600, inChunks, isMissing1600, loadMoney, systemPost, viewerOf } from '@/lib/projects-server'
+import { HINT_1600, applyStructure, inChunks, isMissing1600, loadMoney, loadProjectExtras, loadTodoPhases, systemPost, viewerOf } from '@/lib/projects-server'
+import { templateOf } from '@/lib/project-templates'
+import { LIST_PRESETS } from '@/lib/project-lists'
 
 export const dynamic = 'force-dynamic'
 
@@ -171,7 +173,7 @@ export async function POST(req: NextRequest) {
   if (prev && !prev.series_id) await admin.from('projects').update({ series_id: prev.id }).eq('id', prev.id)
 
   const memberIds = new Set((Array.isArray(b.member_ids) ? b.member_ids : []).map(uuidOrNull).filter((x): x is string => !!x))
-  const copy = (b.copy ?? {}) as { members?: boolean; todos?: boolean }
+  const copy = (b.copy ?? {}) as { members?: boolean; todos?: boolean; lists?: 'none' | 'cols' | 'rows' }
   if (prev && copy.members) {
     const { data: pm } = await admin.from('project_members').select('employee_id').eq('project_id', prev.id)
     for (const m of pm ?? []) memberIds.add(m.employee_id as string)
@@ -179,16 +181,49 @@ export async function POST(req: NextRequest) {
   memberIds.delete(row.owner_id)
   if (memberIds.size) await admin.from('project_members').insert(Array.from(memberIds).map(e => ({ project_id: id, employee_id: e })))
 
-  let copiedTodos = 0
-  if (prev && copy.todos) {
-    const { data: tds } = await admin.from('project_todos').select('title, assignee_id, sort').eq('project_id', prev.id).is('deleted_at', null).order('sort')
-    if (tds?.length) {
-      await admin.from('project_todos').insert(tds.map((t, i) => ({ project_id: id, title: t.title, assignee_id: t.assignee_id, sort: i, created_by: me.employeeId })))
-      copiedTodos = tds.length
+  // 시작 구성(1603 · 1602) — 이어 만들기 = 이전 회차의 단계 · 할 일 · 명단 구성(유형보다 우선) / 새로 만들기 = 고른 유형의 기본 구성
+  let note = ''
+  if (prev) {
+    const copy2 = copy as { members?: boolean; todos?: boolean; lists?: 'none' | 'cols' | 'rows' }
+    const ex = (await loadProjectExtras(admin, [prev.id]))?.get(prev.id) ?? null
+    const { data: tds } = copy2.todos
+      ? await admin.from('project_todos').select('id, title, assignee_id, sort').eq('project_id', prev.id).is('deleted_at', null).order('sort')
+      : { data: [] as { id: string; title: string; assignee_id: string | null; sort: number }[] }
+    const tp = copy2.todos ? await loadTodoPhases(admin, [prev.id]) : new Map<string, string | null>()
+    const lists: NonNullable<Parameters<typeof applyStructure>[3]['lists']> = []
+    if (copy2.lists && copy2.lists !== 'none') {
+      const { data: pl } = await admin.from('project_lists').select('id, name, row_kind, columns, done_key').eq('project_id', prev.id).is('deleted_at', null).order('sort')
+      for (const l of (pl ?? []) as { id: string; name: string; row_kind: string; columns: unknown; done_key: string | null }[]) {
+        const rows = copy2.lists === 'rows'
+          ? ((await admin.from('project_list_rows').select('vendor_id, contact_id, label, contact_text').eq('list_id', l.id).is('deleted_at', null).order('sort').limit(5000)).data ?? []) as { vendor_id: string | null; contact_id: string | null; label: string | null; contact_text: string | null }[]
+          : []
+        lists.push({ name: l.name, row_kind: l.row_kind, columns: l.columns, done_key: l.done_key, rows })
+      }
+    }
+    const r = await applyStructure(admin, id, me.employeeId, {
+      template: ex?.template ?? null, phases: ex?.phases ?? [], hidden_tabs: ex?.hidden_tabs ?? [],
+      todos: (tds ?? []).map(t => ({ title: t.title as string, assignee_id: t.assignee_id as string | null, phase_key: tp.get(t.id as string) ?? null })),
+      lists,
+    })
+    note = [r.todos ? `할 일 ${r.todos}개` : '', r.lists ? `명단 ${r.lists}개` : ''].filter(Boolean).join(' · ')
+    note = note ? ` ${note}를 가져왔습니다.` : ''
+  } else {
+    const tpl = templateOf(String(b.template ?? ''))
+    if (tpl && tpl.id !== 'general' && b.apply_template !== false) {
+      const phases = tpl.phases.map((name, i) => ({ key: `p${i + 1}`, name }))
+      const r = await applyStructure(admin, id, me.employeeId, {
+        template: tpl.id, phases, hidden_tabs: tpl.hidden_tabs,
+        todos: tpl.todos.map(t => ({ title: t.title, phase_key: phases[t.phase]?.key ?? null })),
+        lists: tpl.lists.map(pid => LIST_PRESETS.find(x => x.id === pid)).filter((x): x is NonNullable<typeof x> => !!x)
+          .map(x => ({ name: x.name, row_kind: x.row_kind, columns: x.columns, done_key: x.done_key })),
+      })
+      note = ` 유형 "${tpl.name}" 기본 구성(단계 ${phases.length} · 할 일 ${r.todos}${r.lists ? ` · 명단 ${r.lists}` : ''})을 깔았습니다.${r.skipped.length ? ` (${r.skipped.join(', ')} — 건너뜀)` : ''}`
+    } else if (tpl) {
+      await applyStructure(admin, id, me.employeeId, { template: tpl.id })
     }
   }
   await systemPost(admin, id, me.employeeId, prev
-    ? `${me.employeeName ?? ''} 님이 "${prev.name}"(${prev.round}회차)에서 이어 만들었습니다.${copiedTodos ? ` 할 일 ${copiedTodos}개를 가져왔습니다.` : ''}`
-    : `${me.employeeName ?? ''} 님이 프로젝트를 만들었습니다.`)
+    ? `${me.employeeName ?? ''} 님이 "${prev.name}"(${prev.round}회차)에서 이어 만들었습니다.${note}`
+    : `${me.employeeName ?? ''} 님이 프로젝트를 만들었습니다.${note}`)
   return NextResponse.json({ ok: true, id })
 }
