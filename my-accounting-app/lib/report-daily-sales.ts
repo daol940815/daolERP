@@ -7,8 +7,7 @@
 //   마진율  = 이익 ÷ |매출| (엑셀과 같은 식, 매출 0이면 없음)
 //   상품권  = 품명에 '상품권' — 명세에는 적되 집계에서 뺀다(사용자 결정: 기록만, 매출 집계 안 함)
 //   샘플    = 배송 종류 '샘플', 선매입 입고 = stock_role 'in' — 별도 칸, 집계 제외(엑셀과 같음)
-//   묶음    = 품목의 상담자(channel, 없으면 주문의 상담자 직원). 홍창의 · 옥광일 · 김재형은 각자, 그 밖의 직원은 영업지원팀,
-//             직원 명단에 없는 상담자(예: '사장님')와 ETC_COUNSELORS(영업지원팀이 아닌 직원)는 기타
+//   묶음    = 품목의 상담자(channel, 없으면 주문의 상담자 직원). 홍창의 · 옥광일 · 김재형은 각자, 그 밖은 모두 상시
 //   처리자  = 주문을 입력한 직원(created_by_employee_id), 없으면 주문의 '다올직원'(staff_name)
 //   신규    = 그 매출처의 ERP 첫 주문이고 고객관리문서 매출이력(doc_sales_snapshot)에도 없을 때. 매출처를 못 찾으면 판정하지 않는다.
 //   월 누적 = 기간 끝 날짜가 속한 달 1일 ~ 기간 끝.
@@ -24,14 +23,14 @@ import { fixedMonth } from '@/lib/report-sales-history'
 
 export type GroupKey = 'support' | 'hong' | 'ok' | 'kim' | 'etc'
 export const GROUP_LABEL: Record<GroupKey, string> = {
-  support: '영업지원팀', hong: '홍창의', ok: '옥광일', kim: '김재형', etc: '기타',
+  support: '상시', hong: '홍창의', ok: '옥광일', kim: '김재형', etc: '기타',
 }
 const SOLO: { key: GroupKey; name: string }[] = [
   { key: 'hong', name: '홍창의' }, { key: 'ok', name: '옥광일' }, { key: 'kim', name: '김재형' },
 ]
-export const GROUP_ORDER: GroupKey[] = ['support', 'hong', 'ok', 'kim', 'etc']
-/** 직원이지만 영업지원팀이 아닌 상담자 — 기타로 묶는다(2026-12-10 사용자 지시) */
-export const ETC_COUNSELORS = ['강시현', '오철준', '사장님', '조현수']
+// 2026-12-10 사용자 결정: 묶음은 옛 엑셀과 같은 넷 — '영업지원팀'은 '상시'로 부르고, 기타로 나눴던 상담자(강시현 · 오철준 · 사장님 · 조현수,
+// 직원 명단에 없는 상담자 포함)는 다시 상시에 넣는다. 상시 안의 사람별은 화면 [상세보기]로 본다.
+export const GROUP_ORDER: GroupKey[] = ['support', 'hong', 'ok', 'kim']
 
 export const GIFT_WORD = '상품권'
 export const isGiftItem = (name: string | null | undefined) => (name ?? '').includes(GIFT_WORD)
@@ -84,7 +83,7 @@ export interface GroupBlock {
   label: string
   day: Sum
   mtd: Sum
-  people: PersonRow[]       // 영업지원팀 · 기타만 (상담자별)
+  people: PersonRow[]       // 상시만 (상담자별 — 화면 [상세보기])
   lines: DailyLine[]        // 기간 안 품목 (상품권 줄 포함 — flag 로 구분)
 }
 export type MonthSource = 'fixed' | 'erp'
@@ -221,7 +220,6 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   if ('error' in emps) return { error: emps.error }
 
   const empName = new Map(emps.data.map(e => [e.id, (e.name ?? '').trim()]))
-  const empNames = new Set(emps.data.map(e => (e.name ?? '').trim()).filter(Boolean))
 
   const counselorOf = (it: RawItem, o: RawOrder) =>
     (it.channel ?? '').trim() || (o.counselor_employee_id ? empName.get(o.counselor_employee_id) ?? '' : '')
@@ -230,8 +228,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     const nm = baseName(counselor)
     const solo = SOLO.find(s => nm === s.name || counselor.replace(/\s/g, '').startsWith(s.name))
     if (solo) return solo.key
-    if (ETC_COUNSELORS.some(x => nm === x || counselor.replace(/\s/g, '').startsWith(x))) return 'etc'
-    return nm && empNames.has(nm) ? 'support' : 'etc'
+    return 'support'
   }
 
   // ── 월별 총괄 (상품권 · 샘플 · 선매입 입고 제외) ──
@@ -344,8 +341,8 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     if (kind === 'main' && !drop) {
       const g = getGroup(gk)
       const pName = baseName(counselor) || counselor
-      if (inMtd) { add(g.mtd, sales, cost); add(mtd, sales, cost); if (gk === 'support' || gk === 'etc') add(person(g, pName).mtd, sales, cost) }
-      if (inDay) { add(g.day, sales, cost); add(day, sales, cost); if (gk === 'support' || gk === 'etc') add(person(g, pName).day, sales, cost) }
+      if (inMtd) { add(g.mtd, sales, cost); add(mtd, sales, cost); if (gk === 'support') add(person(g, pName).mtd, sales, cost) }
+      if (inDay) { add(g.day, sales, cost); add(day, sales, cost); if (gk === 'support') add(person(g, pName).day, sales, cost) }
     }
     if (!inDay) continue
     const processor = (o.created_by_employee_id ? empName.get(o.created_by_employee_id) : '') || (o.staff_name ?? '').trim()
@@ -373,7 +370,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   }
   excluded.sort((a, b) => EXCLUDED_ORDER.indexOf(a.flag as Exclude<LineFlag, null>) - EXCLUDED_ORDER.indexOf(b.flag as Exclude<LineFlag, null>))   // 안정 정렬 — 같은 구분 안은 주문일 · 주문번호 순
   for (const g of Array.from(groups.values())) g.people.sort((a, b) => b.mtd.sales - a.mtd.sales || a.name.localeCompare(b.name))
-  // 다섯 묶음 모두 실적이 없어도 보여 준다(누적표 가로 배열 — 2026-12-10)
+  // 네 묶음 모두 실적이 없어도 보여 준다(누적표 가로 배열 — 2026-12-10)
   for (const k of GROUP_ORDER) getGroup(k)
 
   return {
