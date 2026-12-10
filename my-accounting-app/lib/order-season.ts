@@ -22,19 +22,9 @@ export function normalizeSeason(raw: string | null | undefined): string {
   return s
 }
 
-// 기본값 제안 — 다가오는 명절이 기준일로부터 60일 안이면 그 시즌, 아니면 상시 (확정은 작성자)
-export const SEASON_LEAD_DAYS = 60
-export function suggestSeason(baseDate: string | null | undefined): string {
-  const d = String(baseDate ?? '').slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return SEASON_ALWAYS
-  const base = Date.parse(`${d}T00:00:00Z`)
-  for (const h of HOLIDAYS) {
-    const t = Date.parse(`${h.date}T00:00:00Z`)
-    if (t < base) continue
-    return (t - base) / 86400000 <= SEASON_LEAD_DAYS ? seasonOf(h) : SEASON_ALWAYS
-  }
-  return SEASON_ALWAYS
-}
+// 기본값 — 항상 '상시' (2026-12-10 사용자 결정). 이전엔 다가오는 명절이 60일 안이면 그 시즌(예: 12-09부터 27설)을 제안했는데,
+// 명절 주문이 아닌 건까지 시즌으로 잡혀 바꿨다. 명절 주문은 작성자가 목록에서 고른다(윗 행에서 고른 값은 다음 행이 이어받음).
+export const defaultSeason = (): string => SEASON_ALWAYS
 
 // 드롭다운 목록: 상시 + 다가오는 설 · 추석 3번(기준일 30일 전에 지난 명절까지 포함) + 이미 쓴 값 (중복 제거, 상시 먼저 · 나머지 가나다순)
 // 2026-12-01 수정: 예전엔 '기준일 해 + 다음 해'라 12월에 지난 26설 · 26추석이 앞에 섰다
