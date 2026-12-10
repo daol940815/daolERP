@@ -248,7 +248,8 @@ export async function loadConsultReqMap(admin: SupabaseClient, rows: ConsultReqR
 
   for (const r of reqRows) {
     if (r.status !== '주문전환') {
-      if (r.order_assignee_id) { map.set(r.id, { state: 'requested', last_memo: null, last_by: null, last_at: null, order_ids: [] }); continue }
+      // 부분 전환(713 — 보내는분 그룹 일부만 주문서로 감)이면 이미 쓴 주문을 함께 알려 준다. 상태는 그대로 '요청됨'(남은 그룹이 있다)
+      if (r.order_assignee_id) { map.set(r.id, { state: 'requested', last_memo: null, last_by: null, last_at: null, order_ids: ordersOf.get(r.id) ?? [] }); continue }
       const cr = consultReply.get(r.id)
       if (cr && (!r.order_requested_at || Date.parse(cr.created_at) >= Date.parse(r.order_requested_at))) {
         map.set(r.id, { state: 'returned', last_memo: cr.memo, last_by: cr.employee_name, last_at: cr.created_at, order_ids: [] })
