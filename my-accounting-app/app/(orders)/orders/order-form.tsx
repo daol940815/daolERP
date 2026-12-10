@@ -917,7 +917,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
         <div className="flex items-center gap-3 mb-3 flex-wrap">
           <div className="text-sm font-bold text-slate-900">
-            주문 정보 <span className="text-xs font-normal text-slate-500 ml-1">고객 · 담당 직원</span>
+            1. 주문 정보 <span className="text-xs font-normal text-slate-500 ml-1">어디서 주문했는가 — 고객 · 담당 직원</span>
           </div>
           <div className="ml-auto inline-flex items-center gap-2" title="행사 등 프로젝트로 쓰는 주문이면 '프로젝트 주문'을 고르세요. 발주서 · 결제는 평소대로 하고, 주문 현황 기본 목록에서는 빠집니다(칩 '프로젝트 주문').">
             <span className="text-xs font-bold text-slate-700">주문 구분</span>
@@ -1156,14 +1156,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
               </>
             )
           })()}
-          <div className="col-span-2 md:col-span-4">
+          <div className="col-span-2 md:col-span-6">
             <label className={label}>메모</label>
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
-          </div>
-          <div className="col-span-2 md:col-span-2">
-            <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 발송인 · 발송인 연락처가 빈칸으로 나갑니다. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
-            <input value={senderName} onChange={e => setSenderName(e.target.value)} disabled={!!groupInfo} className={groupInfo ? auto : free} placeholder="비우면 발송인 빈칸"
-              title={groupInfo ? `보내는분 그룹 주문서 — ${senderLabel(groupInfo.sender)} (그룹 값, 상담에서만 바꿀 수 있습니다)` : undefined} />
           </div>
         </div>
         {projectMode && (
@@ -1285,28 +1280,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         )}
       </div>
 
-      {/* 배송지 (513, 2026-11-04) — 지점·샘플 품목용. 신규·상담 전환만 자동 채움, 수정·재등록은 원본 값 */}
-      {(() => {
-        const c = contacts.find(x => x.contact_id === contactId)
-        return (
-          <ShipCard
-            value={ship} onChange={setShip} vendorId={vendorId} contactId={contactId}
-            contactName={c ? contactLabel(c.name, c.title) : null}
-            contactPhone={c?.phone ?? (phone || null)}
-            autoFill={!orderId && !reissueId && !shipFromConsult}
-            applies={needsShip(items.filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid).map(it => it.order_kind))}
-            disabled={isEdit && !canEdit}
-          />
-        )
-      })()}
-
-      {/* 품목별 배송명단 (712, 2026-12-08) — 상담 전환 · 재등록 주문은 원래 명단을 미리 보여 주고 저장하면 이 주문으로 연결. 저장 전에 고친 명단은 주문 저장 때 함께 저장 */}
-      <RosterCard roster={roster} subject={[orderNo, orderDate].filter(Boolean).join(' · ') || undefined} />
-
       {/* 주문 상품 — 기존 컬럼 순서 그대로 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3 overflow-x-auto">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          주문 상품 <span className="text-xs font-normal text-slate-500 ml-1">품번·품명 검색 시 매입처·가격 자동</span>
+          2. 주문 상품 <span className="text-xs font-normal text-slate-500 ml-1">무엇을 주문하는가 — 품번·품명 검색 시 매입처·가격 자동</span>
         </div>
         {/* 요약 알약 — 표 위 (UI 통일 기준). 마진 = 합계 − 매입합계(선매입 입고 제외) − 재고 원가 */}
         <div className="flex gap-2 flex-wrap items-center mb-2">
@@ -1621,10 +1598,41 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         </button>
       </div>
 
-      {/* 결제 정보 — 주문 상품 아래, 상담일지와 같은 자리 (2026-12-04 사용자 결정 A안) */}
+      {/* 발송 · 배송 — 주문 상품 아래 (2026-12-10 카드 순서 통일: 1 주문처 → 2 품목 → 3 발송 · 배송 → 4 결제, 상담일지와 같음) */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
+          3. 발송 · 배송 <span className="text-xs font-normal text-slate-500 ml-1">어떻게 보내고 어디로 받는가 — 발주서 · 배송명단으로 흘러감</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
+          <div className="col-span-2 md:col-span-2">
+            <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 발송인 · 발송인 연락처가 빈칸으로 나갑니다. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
+            <input value={senderName} onChange={e => setSenderName(e.target.value)} disabled={!!groupInfo} className={groupInfo ? auto : free} placeholder="비우면 발송인 빈칸"
+              title={groupInfo ? `보내는분 그룹 주문서 — ${senderLabel(groupInfo.sender)} (그룹 값, 상담에서만 바꿀 수 있습니다)` : undefined} />
+          </div>
+        </div>
+      {/* 배송지 (513, 2026-11-04) — 지점·샘플 품목용. 신규·상담 전환만 자동 채움, 수정·재등록은 원본 값 */}
+      {(() => {
+        const c = contacts.find(x => x.contact_id === contactId)
+        return (
+          <ShipCard
+            value={ship} onChange={setShip} vendorId={vendorId} contactId={contactId}
+            contactName={c ? contactLabel(c.name, c.title) : null}
+            contactPhone={c?.phone ?? (phone || null)}
+            autoFill={!orderId && !reissueId && !shipFromConsult}
+            applies={needsShip(items.filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid).map(it => it.order_kind))}
+            disabled={isEdit && !canEdit}
+          />
+        )
+      })()}
+
+      {/* 품목별 배송명단 (712, 2026-12-08) — 상담 전환 · 재등록 주문은 원래 명단을 미리 보여 주고 저장하면 이 주문으로 연결. 저장 전에 고친 명단은 주문 저장 때 함께 저장 */}
+      <RosterCard roster={roster} subject={[orderNo, orderDate].filter(Boolean).join(' · ') || undefined} />
+      </div>
+
+      {/* 결제 정보 — 발송 · 배송 아래, 상담일지와 같은 자리 (2026-12-04 사용자 결정 A안 · 2026-12-10 카드 순서 통일) */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
+        <div className="text-sm font-bold text-slate-900 mb-3">
+          4. 결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">어떻게 결제하는가 — 카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div className="col-span-2">
