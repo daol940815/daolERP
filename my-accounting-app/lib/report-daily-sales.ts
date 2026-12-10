@@ -8,16 +8,19 @@
 //   상품권  = 품명에 '상품권' — 명세에는 적되 집계에서 뺀다(사용자 결정: 기록만, 매출 집계 안 함)
 //   샘플    = 배송 종류 '샘플', 선매입 입고 = stock_role 'in' — 별도 칸, 집계 제외(엑셀과 같음)
 //   묶음    = 품목의 상담자(channel, 없으면 주문의 상담자 직원). 홍창의 · 옥광일 · 김재형은 각자, 그 밖의 직원은 영업지원팀,
-//             직원 명단에 없는 상담자(예: '사장님')는 기타
+//             직원 명단에 없는 상담자(예: '사장님')와 ETC_COUNSELORS(영업지원팀이 아닌 직원)는 기타
 //   처리자  = 주문을 입력한 직원(created_by_employee_id), 없으면 주문의 '다올직원'(staff_name)
 //   신규    = 그 매출처의 ERP 첫 주문이고 고객관리문서 매출이력(doc_sales_snapshot)에도 없을 때. 매출처를 못 찾으면 판정하지 않는다.
-//   월 누적 = 기간 끝 날짜가 속한 달 1일 ~ 기간 끝. 월별 총괄은 그해 1월 ~ 기간 끝, 작년은 같은 기간(이번 달은 1일 ~ 같은 날).
+//   월 누적 = 기간 끝 날짜가 속한 달 1일 ~ 기간 끝.
+//   년정산  = 그해 1월 ~ 기간 끝(이번 달은 진행 중) + 작년 1 ~ 12월 전체. ERP 이전 달은 고정값(lib/report-sales-history.ts).
+//             비교는 '같은 범위'(두 해 모두 1월 ~ 지난달)와 달끼리 — 이번 달은 작년 같은 달 전체와(2026-12-10 사용자 결정).
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { marginCostOf, stockCostPending } from '@/lib/stock-cost'
 import { honorify } from '@/lib/contact-label'
 import { isOffDate, type HolidayMap } from '@/lib/attendance'
+import { fixedMonth } from '@/lib/report-sales-history'
 
 export type GroupKey = 'support' | 'hong' | 'ok' | 'kim' | 'etc'
 export const GROUP_LABEL: Record<GroupKey, string> = {
@@ -26,7 +29,9 @@ export const GROUP_LABEL: Record<GroupKey, string> = {
 const SOLO: { key: GroupKey; name: string }[] = [
   { key: 'hong', name: '홍창의' }, { key: 'ok', name: '옥광일' }, { key: 'kim', name: '김재형' },
 ]
-const GROUP_ORDER: GroupKey[] = ['support', 'hong', 'ok', 'kim', 'etc']
+export const GROUP_ORDER: GroupKey[] = ['support', 'hong', 'ok', 'kim', 'etc']
+/** 직원이지만 영업지원팀이 아닌 상담자 — 기타로 묶는다(2026-12-10 사용자 지시) */
+export const ETC_COUNSELORS = ['강시현', '오철준', '사장님', '조현수']
 
 export const GIFT_WORD = '상품권'
 export const isGiftItem = (name: string | null | undefined) => (name ?? '').includes(GIFT_WORD)
@@ -47,7 +52,9 @@ export interface DailyLine {
   order_id: string
   order_no: string
   order_date: string
-  customer: string
+  customer: string          // 업체명 + 지점명
+  bank: string              // 업체명
+  branch: string            // 지점명
   manager: string
   is_new: boolean
   counselor: string
@@ -79,7 +86,8 @@ export interface GroupBlock {
   people: PersonRow[]       // 영업지원팀 · 기타만 (상담자별)
   lines: DailyLine[]        // 기간 안 품목 (상품권 줄 포함 — flag 로 구분)
 }
-export interface MonthCell { month: number; cur: Sum | null; prev: Sum | null; partial: boolean }
+export type MonthSource = 'fixed' | 'erp'
+export interface MonthCell { month: number; cur: Sum | null; prev: Sum | null; partial: boolean; curSrc: MonthSource | null; prevSrc: MonthSource | null }
 
 export interface DailySalesReport {
   from: string
@@ -90,7 +98,15 @@ export interface DailySalesReport {
   mtd: Sum
   gift: { count: number; sales: number }
   excluded: DailyLine[]     // 집계 제외 내역(상품권은 묶음 명세에 표시) — 취소 · VIP · 선결제 · 샘플 · 선매입 입고 순
-  monthly: { year: number; months: MonthCell[]; cur: Sum; prev: Sum; prevFrom: string; prevTo: string }
+  monthly: {
+    year: number
+    months: MonthCell[]     // 1 ~ 12월 (올해는 기간 끝 달까지만 값)
+    cur: Sum                // 올해 1월 ~ 기간 끝
+    prev: Sum               // 작년 1 ~ 12월 전체
+    sameTo: number          // 같은 범위 = 1월 ~ sameTo월 (기간 끝 달의 지난달, 1월이면 0)
+    curSame: Sum
+    prevSame: Sum
+  }
 }
 
 // ── 날짜 ────────────────────────────────────────────────
@@ -155,13 +171,15 @@ interface RawOrder {
 const ITEM_COLS = 'id, order_id, line_no, item_name, order_kind, quantity, sale_price, shipping_fee, discount_amount, line_total, purchase_vendor_name, purchase_price, purchase_shipping, purchase_total, stock_role, stock_cost, channel, memo, is_canceled, is_vip, is_prepayment'
 const ORDER_COLS = 'order_no, order_date, bank_name, branch_name, manager_name, staff_name, vendor_id, customer_alias_id, counselor_employee_id, created_by_employee_id, canceled_at'
 
+type LoadedRow = { it: RawItem; o: RawOrder; drop: 'canceled' | 'vip' | 'prepay' | null }
+
 async function loadItems(admin: SupabaseClient, from: string, to: string) {
   const r = await fetchAllRows<RawItem>((f, t) => admin.from('erp_order_items')
     .select(`${ITEM_COLS}, erp_orders!inner(${ORDER_COLS})`)
     .gte('erp_orders.order_date', from).lte('erp_orders.order_date', to)
     .order('id').range(f, t))
   if ('error' in r) return r
-  const out: { it: RawItem; o: RawOrder; drop: 'canceled' | 'vip' | 'prepay' | null }[] = []
+  const out: LoadedRow[] = []
   for (const it of r.data) {
     const o = (Array.isArray(it.erp_orders) ? it.erp_orders[0] : it.erp_orders) as RawOrder | null
     if (!o) continue
@@ -184,12 +202,17 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   const monthStart = `${to.slice(0, 7)}-01`
   const yearStart = `${year}-01-01`
   const prevFrom = `${year - 1}-01-01`
-  const prevTo = lastYearOf(to)
+  const prevTo = `${year - 1}-12-31`
   const detailFrom = from < monthStart ? from : monthStart
 
+  // 고정값이 있는 달은 ERP를 읽지 않는다(그해 첫 '고정값 없는 달'부터)
+  let firstErpMonth = 1
+  while (firstErpMonth <= 12 && fixedMonth(year, firstErpMonth)) firstErpMonth++
+  const curLoadFrom = firstErpMonth > 12 ? detailFrom : `${year}-${String(firstErpMonth).padStart(2, '0')}-01`
+  const prevAllFixed = Array.from({ length: 12 }, (_, i) => i + 1).every(m => fixedMonth(year - 1, m))
   const [cur, prev, emps] = await Promise.all([
-    loadItems(admin, yearStart < detailFrom ? yearStart : detailFrom, to),
-    loadItems(admin, prevFrom, prevTo),
+    loadItems(admin, curLoadFrom < detailFrom ? curLoadFrom : detailFrom, to),
+    prevAllFixed ? Promise.resolve({ data: [] as LoadedRow[] }) : loadItems(admin, prevFrom, prevTo),
     fetchAllRows<{ id: string; name: string }>((f, t) => admin.from('employees').select('id, name').order('id').range(f, t)),
   ])
   if ('error' in cur) return { error: cur.error }
@@ -206,6 +229,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     const nm = baseName(counselor)
     const solo = SOLO.find(s => nm === s.name || counselor.replace(/\s/g, '').startsWith(s.name))
     if (solo) return solo.key
+    if (ETC_COUNSELORS.some(x => nm === x || counselor.replace(/\s/g, '').startsWith(x))) return 'etc'
     return nm && empNames.has(nm) ? 'support' : 'etc'
   }
 
@@ -225,14 +249,21 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     add(monthPrev.get(m)!, n(it.line_total), marginCostOf(it))
   }
   const toMonth = Number(to.slice(5, 7))
+  const sameTo = toMonth - 1
   const months: MonthCell[] = []
-  const curTot = zero(); const prevTot = zero()
-  for (let m = 1; m <= toMonth; m++) {
-    const c = monthCur.get(m) ?? null
-    const p = monthPrev.get(m) ?? null
-    if (c) { curTot.sales += c.sales; curTot.cost += c.cost; curTot.count += c.count }
-    if (p) { prevTot.sales += p.sales; prevTot.cost += p.cost; prevTot.count += p.count }
-    months.push({ month: m, cur: c, prev: p, partial: m === toMonth })
+  const curTot = zero(); const prevTot = zero(); const curSame = zero(); const prevSame = zero()
+  const plus = (t: Sum, x: Sum) => { t.sales += x.sales; t.cost += x.cost; t.count += x.count }
+  const pick = (y: number, m: number, erp: Sum | undefined): [Sum | null, MonthSource | null] => {
+    const f = fixedMonth(y, m)
+    if (f) return [{ sales: f.sales, cost: f.cost, count: 1 }, 'fixed']
+    return erp ? [erp, 'erp'] : [null, null]
+  }
+  for (let m = 1; m <= 12; m++) {
+    const [c, cs] = m <= toMonth ? pick(year, m, monthCur.get(m)) : [null, null]
+    const [p, ps] = pick(year - 1, m, monthPrev.get(m))
+    if (c) { plus(curTot, c); if (m <= sameTo) plus(curSame, c) }
+    if (p) { plus(prevTot, p); if (m <= sameTo) plus(prevSame, p) }
+    months.push({ month: m, cur: c, prev: p, partial: m === toMonth, curSrc: cs, prevSrc: ps })
   }
 
   // ── 신규 판정 준비: 기간 안 주문의 매출처 ──
@@ -321,13 +352,13 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     const kindText = (it.order_kind ?? '').trim()
     const line: DailyLine = {
       order_id: it.order_id, order_no: o.order_no, order_date: o.order_date,
-      customer, manager: honorify(o.manager_name), is_new: drop ? false : isNewOrder(o),
+      customer, bank: (o.bank_name ?? '').trim(), branch: (o.branch_name ?? '').trim(), manager: honorify(o.manager_name), is_new: drop ? false : isNewOrder(o),
       counselor, processor, item_name: it.item_name ?? '', kind: kindText,
       qty: n(it.quantity), discount: n(it.discount_amount), sale_price: n(it.sale_price), shipping: n(it.shipping_fee), sales,
       purchase_vendor: (it.purchase_vendor_name ?? '').trim(), purchase_shipping: n(it.purchase_shipping),
       purchase_price: n(it.purchase_price), cost,
       profit: sales - cost, margin: marginOf(sales, cost),
-      memo: [kindText && kindText !== '지점' ? kindText : '', (it.memo ?? '').trim()].filter(Boolean).join(' · '),
+      memo: (it.memo ?? '').trim(),
       flag: drop ?? (kind === 'main' ? null : kind),
       cost_pending: stockCostPending(it),
     }
@@ -339,13 +370,13 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
   }
   excluded.sort((a, b) => EXCLUDED_ORDER.indexOf(a.flag as Exclude<LineFlag, null>) - EXCLUDED_ORDER.indexOf(b.flag as Exclude<LineFlag, null>))   // 안정 정렬 — 같은 구분 안은 주문일 · 주문번호 순
   for (const g of Array.from(groups.values())) g.people.sort((a, b) => b.mtd.sales - a.mtd.sales || a.name.localeCompare(b.name))
-  // 고정 네 묶음은 실적이 없어도 보여 준다(엑셀과 같게). 기타는 있을 때만.
-  for (const k of ['support', 'hong', 'ok', 'kim'] as GroupKey[]) getGroup(k)
+  // 다섯 묶음 모두 실적이 없어도 보여 준다(누적표 가로 배열 — 2026-12-10)
+  for (const k of GROUP_ORDER) getGroup(k)
 
   return {
     from, to, monthStart,
     groups: GROUP_ORDER.filter(k => groups.has(k)).map(k => groups.get(k)!),
     day, mtd, gift, excluded,
-    monthly: { year, months, cur: curTot, prev: prevTot, prevFrom, prevTo },
+    monthly: { year, months, cur: curTot, prev: prevTot, sameTo, curSame, prevSame },
   }
 }
