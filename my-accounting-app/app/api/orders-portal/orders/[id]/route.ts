@@ -1,3 +1,4 @@
+import { autoRelinkAfterEdit } from '@/lib/po-revise'
 import { loadOrderRequesters } from '@/lib/order-people'
 import { NextRequest, NextResponse } from 'next/server'
 import { loadOrderProjects, setOrderProject } from '@/lib/projects-server'
@@ -338,6 +339,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }, { employeeId: me.employeeId, employeeName: me.employeeName })
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
   const stockWarn = await syncOrderStock(admin, params.id, result.released)
+  // 발주서 자동 재연결 (2026-12-10) — 발주서에 적힐 값이 그대로인 줄은 새 품목 줄로 옮겨 '주문 수정됨'이 뜨지 않게(lib/po-revise.ts)
+  await autoRelinkAfterEdit(admin, params.id, result.released, { employeeId: me.employeeId, employeeName: me.employeeName }).catch(() => 0)
   // 고객 다올 담당이 비어 있으면 상담자로 자동 저장 (112 — 빈 경우만)
   await fillCustomerStaffIfEmpty(admin, parsed.input.vendor_id, parsed.input.contact_id, parsed.input.counselor_employee_id)
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만)

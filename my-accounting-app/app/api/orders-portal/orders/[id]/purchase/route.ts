@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { loadRevisions } from '@/lib/po-revise'
+import { loadRevisions, loadReviseWaits, loadUnsentRevisions } from '@/lib/po-revise'
 import { loadPurchaseSection, nextPoNo, poLineValues, smtpReady, type OrderItemRow } from '@/lib/purchase-orders'
 import { resolveMethod, isDone, isRequestMethod, poClassOf, REQUEST_PO_EMAIL, type EffectiveMethod, type MethodSource } from '@/lib/order-method'
 import { loadMethodContext } from '@/lib/order-method-server'
@@ -42,6 +42,14 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
   const poNoById = new Map(pos.map(p => [p.id, p.po_no]))
   const revisions = await loadRevisions(admin, pos.map(p => p.id))   // 발주서 수정 반영 이력 (519)
+  // 수정본 발송 전(반영 뒤 아직 안 보냄) · 수정 반영 대기 줄 (2026-12-10)
+  const [unsentRev, reviseWaits] = await Promise.all([
+    loadUnsentRevisions(admin, pos.map(p => p.id)),
+    pos.some(p => p.status === 'active' && (poStats.get(p.id)?.broken_count ?? 0) > 0) ? loadReviseWaits(admin, params.id) : Promise.resolve(new Map()),
+  ])
+  const effSent = (id: string) => !!pos.find(p => p.id === id)?.sent_at && !unsentRev.has(id)
+  const waitPo = new Map<string, { po_id: string; po_no: string }>()
+  for (const [poId, w] of Array.from(reviseWaits.entries())) for (const x of w.waits) waitPo.set(x.id, { po_id: poId, po_no: w.po_no })
 
   // 주문 방법 (1000, 2026-12-02 — lib/order-method.ts): 발주서 · 비용 품목은 아래 매입처 묶음(발주서 만들기),
   // 온라인 구매 · 발주서 없이 주문 · 발주 없음은 따로 — 완료 체크 · 자동 완료. '이 줄만' 지정도 여기서 읽는다
@@ -82,7 +90,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         id: it.id, line_no: it.line_no, item_code: it.item_code, item_name: it.item_name, order_kind: it.order_kind,
         purchase_vendor_name: it.purchase_vendor_name, quantity: it.quantity, ...info,
         po_no: poId ? poNoById.get(poId) ?? null : null,
-        done: isDone(info.method, { inPo: !!poId, poSent: !!poId && !!pos.find(p => p.id === poId)?.sent_at, boughtAt: info.bought_at }),
+        done: isDone(info.method, { inPo: !!poId, poSent: !!poId && effSent(poId), boughtAt: info.bought_at }),
       }
     })
 
@@ -128,7 +136,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     // 발주서에 찍힐 단가 · 금액(판매가 발주 매입처는 판매가 기준) — 화면 표 · 합계가 발주서와 같은 값을 보이게 (2026-12-07)
     const pv = poLineValues(it, g.po_use_sale_price)
     g.items.push({
-      ...it, po_id: poId, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it),
+      ...it, po_id: poId, revise_po_id: waitPo.get(it.id)?.po_id ?? null, revise_po_no: waitPo.get(it.id)?.po_no ?? null, po_no: poId ? poNoById.get(poId) ?? null : null, is_fee: em === 'fee', ...methodInfo(it),
       po_price: pv.purchase_price, po_total: pv.purchase_total, is_addon: isAddonItem(it),
     })
   }
@@ -161,6 +169,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         uses_custom_po: info?.uses_custom_po ?? false,
         po_use_sale_price: info?.po_use_sale_price ?? false,
         is_request: poOnline.get(p.id) ?? false,   // 구매 요청 — 자사 메일로 발송
+        revision_unsent: unsentRev.has(p.id),       // 수정 반영 뒤 아직 안 보냄 → 발주 상태 '발송 전' (2026-12-10)
+        revise_wait: reviseWaits.get(p.id)?.waits ?? [],
       }
     }),
     delivery_note: deliveryNote,
@@ -175,7 +185,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const admin = createAdminClient()
 
   const body = await req.json().catch(() => null) as {
-    item_ids?: string[]; email_to?: string | null; delivery_note?: string | null
+    item_ids?: string[]; email_to?: string | null; delivery_note?: string | null; confirm_separate?: boolean
   } | null
   const itemIds = Array.from(new Set(body?.item_ids ?? []))
   if (!itemIds.length) return NextResponse.json({ error: '발주할 품목을 선택해주세요.' }, { status: 400 })
@@ -212,6 +222,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "발주서로 보낼 줄과 구매 요청 줄(온라인 구매 · 발주서 없이 주문)은 한 발주서에 담을 수 없습니다 — 묶음별로 따로 만들어 주세요." }, { status: 400 })
   }
   const isReqPo = classes.has('req')
+  // 수정 반영 대기 줄로 새 발주서를 만들려면 확인 한 번 (2026-12-10 — 기존 발주서에 반영할 줄을 중복 발주하지 않게)
+  if (!(body as { confirm_separate?: boolean } | null)?.confirm_separate) {
+    const waits = await loadReviseWaits(admin, params.id)
+    for (const w of Array.from(waits.values())) {
+      const hit = picked.find(it => w.waits.some(x => x.id === it.id))
+      if (hit) return NextResponse.json({ need_confirm: true, error: `${hit.item_name ?? '이 품목'}은(는) 기존 발주서 ${w.po_no}의 수정 반영 대상입니다. 그래도 별도 발주서로 만들까요?` }, { status: 409 })
+    }
+  }
 
   const first = picked[0]
   const info = first.purchase_alias_id ? vendorInfo.get(first.purchase_alias_id) : undefined

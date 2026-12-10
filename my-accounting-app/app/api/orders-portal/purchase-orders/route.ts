@@ -1,3 +1,4 @@
+import { loadUnsentRevisions } from '@/lib/po-revise'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -67,6 +68,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: missing ? PO_MIGRATION_HINT : base.error }, { status: 500 })
   }
 
+  // 수정 반영 뒤 아직 안 보낸 발주서는 미발송으로 본다 (2026-12-10 — lib/po-revise.ts loadUnsentRevisions)
+  const unsentRev = await loadUnsentRevisions(admin, base.data.filter(p => p.sent_at).map(p => p.id as string))
   const rows = base.data
     .map(p => {
       const order = one(p.order)
@@ -78,7 +81,8 @@ export async function GET(req: NextRequest) {
         total_amount: p.total_amount ?? 0,
         email_to: p.email_to,
         send_method: p.send_method,
-        sent_at: p.sent_at,
+        sent_at: unsentRev.has(p.id as string) ? null : p.sent_at,
+        revision_unsent: unsentRev.has(p.id as string),
         send_error: p.send_error,
         status: p.status,
         created_at: p.created_at,

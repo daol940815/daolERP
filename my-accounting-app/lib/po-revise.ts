@@ -7,7 +7,10 @@
 //  - 수정본에 함께 넣어 보낸 새 품목을 이 발주서에 더한다(add, 선택)
 // 시스템은 짝을 추천만 하고 직원이 확인한다. 추천 = 같은 품목 연결(product_id) → 같은 품번 → 남은 후보가 하나뿐일 때.
 // 품목명 글자와 업로드한 엑셀 내용은 보지 않는다(사용자 지적 2026-11-19 — 고친 품목명이 품목 관리와 달라 집계가 틀어질 수 있음).
-// 반영 조건(사용자 결정): 주문 수정 뒤에 이 발주서의 발송 기록(메일 또는 수동)이 있어야 한다 — 업체에 안 알린 채 발주완료가 되지 않게.
+// 반영 순서(2026-12-10 사용자 결정 — 시안 docs/mockups/발주서_수정반영_발송흐름_시안.html): 먼저 반영 → 발송 화면에서 고친 발주서를 보낸다.
+//   주문 수정 뒤 발송 기록이 없이 반영하면 '수정본 발송 전'(loadUnsentRevisions) — 발주 상태는 보낼 때까지 '발송 전'(업체에 안 알린 채 발주완료가 되지 않게, 11-27 규칙의 목적 유지).
+//   이미 수정본을 따로 보낸 기록(메일 · 수동)이 있으면 그 기록을 근거로 반영 = 바로 발송됨.
+// 자동 재연결(2026-12-10, autoRelinkAfterEdit): 주문 수정으로 줄이 바뀌어도 발주서에 적힐 값이 모두 같으면(판매가 · 주문시기만 바뀜 등) 발주서 줄을 새 줄로 옮긴다.
 // 주문 품목 · 매출 · 매입 집계는 바꾸지 않는다. 바뀌는 것은 발주서 줄과 발주서 합계뿐이다.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { poLineValues, type OrderItemRow } from './purchase-orders'
@@ -90,10 +93,10 @@ async function loadContext(admin: SupabaseClient, poId: string) {
     if (!vErr) useSale = (v as { po_use_sale_price?: boolean } | null)?.po_use_sale_price === true
   }
   // 주문 방법별 발주서 종류 (2026-12-07) — 이 발주서와 같은 종류의 줄만 짝 후보로(발주 없음 · 다른 종류는 빼서 구매 요청 줄이 매입처 발주서에 끼지 않게)
-  const live = items.filter(it => !it.is_canceled)
-  const mctx = await loadMethodContext(admin, live)
+  // 취소된 줄도 종류를 구한다 — 발주서 줄이 모두 바뀐(취소 줄을 가리키는) 구매 요청 발주서가 매입처 발주서로 잘못 분류되지 않게 (2026-12-10 수정)
+  const mctx = await loadMethodContext(admin, items)
   const classOf = new Map<string, PoClass | null>()
-  for (const it of live) classOf.set(it.id, poClassOf(resolveMethod(it as Parameters<typeof resolveMethod>[0], mctx).method))
+  for (const it of items) classOf.set(it.id, poClassOf(resolveMethod(it as Parameters<typeof resolveMethod>[0], mctx).method))
   const lineIds = lines.map(l => l.order_item_id).filter(Boolean) as string[]
   const poClass: PoClass = lineIds.length > 0 && lineIds.every(id => classOf.get(id) === 'req') ? 'req' : 'po'
   return { po: po as AnyRow, allLines, lines, items, linked, useSale, classOf, poClass }
@@ -217,7 +220,7 @@ export async function applyRevision(
   poId: string,
   input: ReviseInput,
   editor: { employeeId: string | null; employeeName: string | null },
-): Promise<{ ok: true; total_before: number; total_after: number } | { error: string; status: number }> {
+): Promise<{ ok: true; total_before: number; total_after: number; needs_send: boolean } | { error: string; status: number }> {
   const ctx = await loadContext(admin, poId)
   if ('error' in ctx) return { error: ctx.error as string, status: ctx.status as number }
   const { po, allLines, lines, useSale } = ctx
@@ -226,10 +229,7 @@ export async function applyRevision(
   if (!stale.length && !input.add_item_ids.length) return { error: '반영할 내용이 없습니다 — 주문 수정으로 바뀐 줄이 없습니다.', status: 400 }
 
   const editedAt = await editedAtOf(admin, po.order_id as string, candidates)
-  const basis = await basisOf(admin, po, editedAt)
-  if (!basis) {
-    return { error: '주문 수정 뒤에 이 발주서를 보낸 기록이 없습니다. 발송 페이지에서 수정본을 보내거나 수동 발송 기록을 남긴 뒤 반영하세요.', status: 409 }
-  }
+  const basis = await basisOf(admin, po, editedAt)   // 없으면 반영 뒤 '수정본 발송 전' (2026-12-10 — 이전엔 409로 막았음)
 
   // 검증: 바뀐 줄은 모두 짝(또는 짝 없음)이 정해져야 하고, 후보는 한 번씩만
   const candById = new Map(candidates.map(c => [c.id, c]))
@@ -293,7 +293,7 @@ export async function applyRevision(
   if (tErr) return { error: `발주서 합계 갱신 실패: ${tErr.message}`, status: 500 }
 
   const { error: rErr } = await admin.from('erp_po_revisions').insert({
-    po_id: poId, basis_send_log_id: basis.id, total_before: Math.round(totalBefore), total_after: totalAfter,
+    po_id: poId, basis_send_log_id: basis?.id ?? null, total_before: Math.round(totalBefore), total_after: totalAfter,
     changes, revised_by: editor.employeeId,
   })
   if (rErr) return { error: /erp_po_revisions|relation/i.test(rErr.message) ? PO_REVISE_MIGRATION_HINT : `반영 이력 저장 실패: ${rErr.message}`, status: 500 }
@@ -304,7 +304,97 @@ export async function applyRevision(
     before: `${po.po_no} 합계 ${won(totalBefore)}원`,
     after: `${po.po_no} 합계 ${won(totalAfter)}원 — ${reviseSummary(changes)}`,
   }])
-  return { ok: true, total_before: Math.round(totalBefore), total_after: totalAfter }
+  return { ok: true, total_before: Math.round(totalBefore), total_after: totalAfter, needs_send: !basis }
+}
+
+/** 수정 반영 대기 (2026-12-10 사용자 승인 — 시안 1번): 주문이 바뀐 유효 발주서마다, 그 발주서와 짝이 될 수 있는 아직 발주 안 된 줄.
+ *  주문 상세 발주 칸은 이 줄을 '발주서 생성' 묶음에서 빼고 발주서 카드 아래에 보여 준다(중복 발주 방지). pair_line_no = 추천 짝인 발주서 줄(없으면 새로 추가한 품목) */
+export interface ReviseWait { id: string; item_name: string | null; quantity: number; purchase_total: number; pair_line_no: number | null; diff: string | null }
+export async function loadReviseWaits(admin: SupabaseClient, orderId: string): Promise<Map<string, { po_no: string; waits: ReviseWait[] }>> {
+  const out = new Map<string, { po_no: string; waits: ReviseWait[] }>()
+  const { data: pos } = await admin.from('erp_purchase_orders').select('id').eq('order_id', orderId).eq('status', 'active')
+  for (const p of pos ?? []) {
+    const plan = await buildRevisePlan(admin, p.id as string)
+    if ('error' in plan) continue
+    const staleLines = plan.lines.filter(l => l.stale)
+    if (!staleLines.length) continue
+    out.set(plan.po.id, {
+      po_no: plan.po.po_no,
+      waits: plan.candidates.map(c => {
+        const pl = staleLines.find(l => l.suggested === c.id)
+        return { id: c.id, item_name: c.item_name, quantity: c.quantity, purchase_total: c.purchase_total, pair_line_no: pl?.line_no ?? null, diff: pl ? c.diff[pl.po_item_id] ?? null : null }
+      }),
+    })
+  }
+  return out
+}
+
+/** '수정본 발송 전' 발주서 — 마지막 반영이 발송 근거 없이 이뤄졌고, 그 뒤 성공한 발송 기록(메일 · 수동)이 없는 것 (2026-12-10).
+ *  발주 상태 · 발송 여부를 판정하는 곳은 sent_at 과 함께 이 집합을 빼야 한다. 519 · 510 미적용이면 빈 집합 */
+export async function loadUnsentRevisions(admin: SupabaseClient, poIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  const ids = Array.from(new Set(poIds.filter(Boolean)))
+  for (let i = 0; i < ids.length; i += 150) {
+    const ch = ids.slice(i, i + 150)
+    const { data: revs, error } = await admin.from('erp_po_revisions')
+      .select('po_id, revised_at, basis_send_log_id').in('po_id', ch).order('revised_at', { ascending: false })
+    if (error) return out
+    const latest = new Map<string, { revised_at: string; basis: string | null }>()
+    for (const r of revs ?? []) if (!latest.has(r.po_id as string)) latest.set(r.po_id as string, { revised_at: r.revised_at as string, basis: (r.basis_send_log_id as string | null) ?? null })
+    const noBasis = Array.from(latest.entries()).filter(([, v]) => !v.basis)
+    if (!noBasis.length) continue
+    const { data: logs, error: lErr } = await admin.from('erp_po_send_logs')
+      .select('po_id, sent_at').in('po_id', noBasis.map(([id]) => id)).eq('ok', true)
+    if (lErr) continue
+    const lastSend = new Map<string, string>()
+    for (const l of logs ?? []) {
+      const t = l.sent_at as string, k = l.po_id as string
+      if (!lastSend.has(k) || t > lastSend.get(k)!) lastSend.set(k, t)
+    }
+    for (const [id, v] of noBasis) { const t = lastSend.get(id); if (!t || t <= v.revised_at) out.add(id) }
+  }
+  return out
+}
+
+/** 주문 수정 뒤 자동 재연결 (2026-12-10 사용자 승인 — 3번 권장안).
+ *  주문 수정은 바뀐 품목 줄을 취소 + 새 줄로 바꾼다. 발주서 줄이 가리키던 줄이 이번에 취소됐을 때, 같은 매입처 · 같은 종류의 아직 발주 안 된 새 줄 중
+ *  발주서에 적힐 값(poLineValues — 품번 · 품명 · 배송종류 · 수량 · 단가 · 배송비 · 금액 · 비고, 판매가 발주면 판매 기준)이 발주서 줄과 모두 같은 것이 '딱 하나'면
+ *  그 줄로 옮긴다 — 발주서 내용은 그대로라 다시 보낼 필요가 없다. 둘 이상이거나 값이 다르면 손대지 않는다(수정 반영으로). */
+export async function autoRelinkAfterEdit(
+  admin: SupabaseClient, orderId: string, releasedIds: string[],
+  editor: { employeeId: string | null; employeeName: string | null },
+): Promise<number> {
+  if (!releasedIds.length) return 0
+  const released = new Set(releasedIds)
+  const { data: pos } = await admin.from('erp_purchase_orders').select('id').eq('order_id', orderId).eq('status', 'active')
+  let moved = 0
+  const logs: { field: string; before: string | null; after: string | null }[] = []
+  for (const p of pos ?? []) {
+    const ctx = await loadContext(admin, p.id as string)
+    if ('error' in ctx) continue
+    const { po, lines, useSale } = ctx
+    const targets = lines.filter(l => l.order_item_id && released.has(l.order_item_id))
+    if (!targets.length) continue
+    const { candidates } = staleAndCandidates(ctx)
+    const used = new Set<string>()
+    const same = (l: PoLine, c: ItemRow) => {
+      const v = poLineValues(c, useSale)
+      return (l.item_code ?? '') === (v.item_code ?? '') && (l.item_name ?? '') === (v.item_name ?? '') && (l.order_kind ?? '') === (v.order_kind ?? '')
+        && Number(l.quantity) === Number(v.quantity) && Number(l.purchase_price) === Number(v.purchase_price)
+        && Number(l.purchase_shipping) === Number(v.purchase_shipping) && Number(l.purchase_total) === Number(v.purchase_total)
+        && (l.memo ?? '') === (v.memo ?? '')
+    }
+    for (const l of targets) {
+      const hits = candidates.filter(c => !used.has(c.id) && same(l, c))
+      if (hits.length !== 1) continue
+      const { error } = await admin.from('erp_purchase_order_items').update({ order_item_id: hits[0].id }).eq('id', l.id)
+      if (error) continue
+      used.add(hits[0].id); moved++
+      logs.push({ field: '발주서 자동 연결', before: `${po.po_no} ${l.line_no}줄`, after: `${l.item_name ?? ''} — 발주서 내용 변화 없음(다시 보낼 필요 없음)` })
+    }
+  }
+  if (logs.length) await writeEditLogs(admin, orderId, editor, logs)
+  return moved
 }
 
 // 반영 내용 한 줄 요약 — 주문 변경 이력 · 발주서 카드 공용
