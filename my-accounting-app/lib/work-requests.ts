@@ -266,7 +266,8 @@ export const WR_ORDER_REQUESTS_HREF = '/orders/requests'   // 주문 진행 요�
 export interface WrRef { ref_type: 'order'; ref_id: string; amount: number | null }
 // 결제 진행 요청의 입력값 — 결제 기록(1300)의 수단 · 방식 · 과세 구분과 같은 정보
 export type PayReqMethod = 'card_manual' | 'card_terminal' | 'transfer' | 'invoice'
-export const PAY_REQ_METHODS: PayReqMethod[] = ['card_manual', 'card_terminal', 'transfer', 'invoice']
+// 나열 순서 = 자주 쓰는 순(2026-12-10 사용자 결정 — 단말기 결제가 가장 많다). 화면의 목록 · 기본값이 이 순서를 따른다
+export const PAY_REQ_METHODS: PayReqMethod[] = ['card_terminal', 'card_manual', 'transfer', 'invoice']
 export const PAY_REQ_METHOD_LABEL: Record<PayReqMethod, string> = { card_manual: '카드 · 수기 결제', card_terminal: '카드 · 단말기', transfer: '계좌이체 확인', invoice: '계산서 발행' }
 export type PayReqVat = 'taxable' | 'exempt'
 export const PAY_REQ_VAT_LABEL: Record<PayReqVat, string> = { taxable: '과세', exempt: '면세' }
