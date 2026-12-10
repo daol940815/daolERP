@@ -84,11 +84,11 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const [contactTel, setContactTel] = useState('')
   const [phone, setPhone] = useState('')
   const [memo, setMemo] = useState('')
-  // 프로젝트 (1600 2단계) — 고르면 프로젝트 주문: 주문 현황 기본 목록에서 빠지고 프로젝트 내역에 모인다
+  // 프로젝트 (1600 2단계) — 고르면 프로젝트 주문: 프로젝트 내역에 모인다. 주문 현황 기본 목록에서는 내부 행사 · 홍보 프로젝트 주문만 빠진다(고객 의뢰는 남음, 2026-12-10)
   const [projectId, setProjectId] = useState('')
   // 주문 구분 스위치 (2026-12-04 사용자 결정 나안): 일반 주문 | 프로젝트 주문 — 프로젝트 주문이면 프로젝트 칸이 열린다
   const [projectMode, setProjectMode] = useState(false)
-  const [projectOpts, setProjectOpts] = useState<{ id: string; name: string; round: number; start_date: string }[]>([])
+  const [projectOpts, setProjectOpts] = useState<{ id: string; name: string; round: number; start_date: string; kind?: string }[]>([])
   // 결제 카드 · 계산서 이메일 (122) — 카드는 매출처 · 고객에 저장된 것을 연결만(선택 사항, 결제 뒤 결제 기록에서 골라도 됨).
   // 계산서 이메일은 지점 → 청구처 → 고객 이메일 순으로 자동 입력하고 주문마다 저장한다. 사람이 고친 값은 덮어쓰지 않는다.
   const [cardId, setCardId] = useState<string | null>(null)
@@ -152,7 +152,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   // 프로젝트 칸 목록 — 마감 안 된 프로젝트 (1600 미적용이면 빈 목록)
   useEffect(() => {
     fetch('/api/me/projects?pick=1').then(r => r.ok ? r.json() : null).then(j => {
-      const list = (j?.projects ?? []) as { id: string; name: string; round: number; start_date: string }[]
+      const list = (j?.projects ?? []) as { id: string; name: string; round: number; start_date: string; kind?: string }[]
       setProjectOpts(prev => [...list, ...prev.filter(x => !list.some(y => y.id === x.id))])
     }).catch(() => {})
   }, [])
@@ -210,7 +210,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setMemo(ord.memo ?? '')
           if (o.project) {
             setProjectId(o.project.id); setProjectMode(true)
-            setProjectOpts(prev => prev.some(x => x.id === o.project.id) ? prev : [...prev, { id: o.project.id, name: o.project.name, round: o.project.round ?? 1, start_date: '' }])
+            setProjectOpts(prev => prev.some(x => x.id === o.project.id) ? prev : [...prev, { id: o.project.id, name: o.project.name, round: o.project.round ?? 1, start_date: '', kind: o.project.kind }])
           }
           setCardId(ord.card_id ?? null); setInvoiceEmail(ord.invoice_email ?? '')
           setShip({
@@ -1128,7 +1128,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
               </select>
             </div>
             <div className="col-span-2 md:col-span-4 self-end text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
-              프로젝트 주문 — 저장하면 이 주문은 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다. 발주서 · 결제 처리는 평소와 같습니다.
+              {projectOpts.find(x => x.id === projectId)?.kind === 'client'
+                ? <>프로젝트 주문(고객 의뢰) — 고객 매출이라 주문 현황 기본 목록에 그대로 남고, &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에도 모입니다. 발주서 · 결제 처리는 평소와 같습니다.</>
+                : <>프로젝트 주문 — 내부 행사 · 홍보 · 판촉 프로젝트면 저장 후 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다(고객 의뢰 프로젝트는 기본 목록에 남음). 발주서 · 결제 처리는 평소와 같습니다.</>}
             </div>
           </div>
         )}

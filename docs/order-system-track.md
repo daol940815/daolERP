@@ -1571,3 +1571,5 @@
   한자는 글꼴에 넣지 않음(답 없어 권장대로 — 필요하면 서브셋에 CJK 한자 범위 추가). 날짜 칸: 엑셀 'mm-dd-yy'는 짧은 날짜 기본 형식이라 한국어 엑셀에서 2026-12-07로 보임 → PDF도 YYYY-MM-DD로 수정(사용자 지적).
   배포 묶음에 글꼴 포함 확인(next.config outputFileTracingIncludes → route.js.nft.json에 assets/fonts).
 - 2026-12-08 (재고 관리 트랙): `form-shared.tsx` `Combo`에 `strict` 옵션 추가(목록에서 고르지 않고 닫으면 선택을 비움). 기본값 false라 기존 화면 동작은 그대로. 선매입 발주 창 매입처 칸에서만 사용.
+
+- 2026-12-10 (프로젝트 내역 트랙): 주문내역 기본 목록에서 빼는 프로젝트 주문 = 내부 행사 · 홍보 · 판촉 프로젝트만. 고객 의뢰 프로젝트(명절 · 바자회 · 특판) 주문은 기본 목록에 남음(`lib/orders-portal-list.ts`). 세부 docs/project-track.md.
