@@ -40,6 +40,9 @@ interface Row {
   approval_number: string | null; card_last4: string | null; depositor_name: string | null; due_date: string | null
   card_name?: string | null   // 등록 카드 이름(122)
   partial_paid?: number   // 이미 직접 붙어 있는 통장 수금(일부 입금)
+  // 카드 일괄 확정 — 대상이면 bulk(같은 카드 매출에 붙는 기록 묶음), 아니면 bulk_skip(이유)
+  bulk?: { source_id: string; record_ids: string[]; card_amount: number; tx_date: string } | null
+  bulk_skip?: string | null
   memo: string | null; vendor_id?: string | null; vendor_name: string | null; created_by_name: string | null; created_at: string
   confirmed_by_name: string | null; confirmed_at: string | null
   orders: { order_id: string; order_no: string | null; amount: number }[]
@@ -121,6 +124,10 @@ export default function MatchTab() {
   const [withRecs, setWithRecs] = useState<Set<string>>(new Set())
   // ① 계산서 연결 창 (계산서 발행 기록, 2026-11-25)
   const [linkFor, setLinkFor] = useState<Row | null>(null)
+  // 카드 일괄 확정 (2026-12-10) — 체크한 묶음(카드 매출 id)들
+  const [bulkSel, setBulkSel] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null)
+  const [bulkResult, setBulkResult] = useState<{ ok: number; fail: { label: string; error: string }[]; amount: number } | null>(null)
   // 계산서 대금이 입금의 일부일 때 나머지 금액의 계정을 묻는 창 (1319)
   const restDlg = useInvoiceRestDialog()
 
@@ -158,6 +165,47 @@ export default function MatchTab() {
   const noneCount = useMemo(() => rows.filter(r => !(r.staff_ids ?? []).length).length, [rows])
   // 화면에는 100건씩 그린다(검색 · 필터 · 건수는 전체 기준) — 기록이 수천 건이 돼도 화면이 버벅이지 않게 (2026-11-18)
   const [shown, setShown] = useState(100)
+  // 일괄 확정 묶음 — 화면에 보이는(필터를 거친) 대기 기록 기준. 묶음의 기록이 모두 대기 목록에 있어야 한다
+  const bulkUnits = useMemo(() => {
+    const byId = new Map(rows.map(r => [r.id, r]))
+    const m = new Map<string, { key: string; record_ids: string[]; rows: Row[]; card_amount: number; tx_date: string; sum: number }>()
+    if (tab !== 'pending') return m
+    for (const r of filtered.slice(0, shown)) {   // 화면에 보이는 줄만
+      const b = r.bulk; if (!b || m.has(b.source_id)) continue
+      const rs = b.record_ids.map(id => byId.get(id)).filter((x): x is Row => !!x)
+      if (rs.length !== b.record_ids.length) continue
+      m.set(b.source_id, { key: b.source_id, record_ids: b.record_ids, rows: rs, card_amount: b.card_amount, tx_date: b.tx_date, sum: rs.reduce((x, y) => x + y.amount, 0) })
+    }
+    return m
+  }, [rows, filtered, tab, shown])
+  const bulkPicked = useMemo(() => Array.from(bulkUnits.values()).filter(u => bulkSel.has(u.key)), [bulkUnits, bulkSel])
+  const bulkCount = (us: { record_ids: string[] }[]) => us.reduce((x, u) => x + u.record_ids.length, 0)
+  const toggleBulk = (key: string) => setBulkSel(prev => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n })
+  const runBulk = async () => {
+    const units = bulkPicked
+    if (!units.length) return
+    const total = units.reduce((x, u) => x + u.sum, 0)
+    const lines = units.slice(0, 15).map(u => `${u.rows.map(r => r.orders.map(o => o.order_no ?? '').join(', ')).join(' + ')} · ${u.rows[0].vendor_name ?? ''} · 카드 ${u.tx_date.slice(5)} ${won(u.card_amount)}원${u.rows.length > 1 ? ` = ${u.rows.map(r => won(r.amount)).join(' + ')}` : ''}`)
+    if (!(await confirmDialog(`카드 결제 ${bulkCount(units)}건(카드 매출 ${units.length}건)을 확정할까요?\n합계 ${won(total)}원 — 승인번호가 일치하고 금액이 카드와 같은 건만 모았습니다.\n\n${lines.join('\n')}${units.length > 15 ? `\n… 외 ${units.length - 15}건` : ''}\n\n같은 승인번호 묶음은 전부 되거나 전부 안 됩니다. 묶음끼리는 따로 처리되어 하나가 실패해도 나머지는 확정됩니다.`))) return
+    setMsg(null); setBulkResult(null)
+    let ok = 0, amount = 0
+    const fail: { label: string; error: string }[] = []
+    const byKey = new Map(units.map(u => [u.record_ids.join(','), u]))
+    for (let i = 0; i < units.length; i += 10) {   // 10묶음씩 — 건마다 확정 · 동기화라 나눠 보낸다
+      setBulkBusy(`확정 중… ${Math.min(i + 10, units.length)} / ${units.length}`)
+      const part = units.slice(i, i + 10)
+      const res = await fetch('/api/payment-records/confirm-bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ units: part.map(u => ({ record_ids: u.record_ids, source_id: u.key })) }) })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { for (const u of part) fail.push({ label: u.rows.map(r => r.orders.map(o => o.order_no ?? '').join(', ')).join(' · '), error: json.error ?? '확정 실패' }); continue }
+      for (const x of (json.results ?? []) as { record_ids: string[]; ok: boolean; error?: string }[]) {
+        const u = byKey.get(x.record_ids.join(','))
+        if (x.ok) { ok += x.record_ids.length; amount += u?.sum ?? 0 }
+        else fail.push({ label: u ? u.rows.map(r => r.orders.map(o => o.order_no ?? '').join(', ')).join(' · ') : '기록', error: x.error ?? '확정 실패' })
+      }
+    }
+    setBulkBusy(null); setBulkSel(new Set()); setBulkResult({ ok, fail, amount })
+    requestNotifRefresh(); load()
+  }
   useEffect(() => { setShown(100) }, [filter, tab, kpi, method, mineOnly])
 
   type Src = { source_type: 'bank' | 'card'; source_id: string; tx_date: string; label: string; learn?: string | null
@@ -614,10 +662,37 @@ export default function MatchTab() {
           {rows.length === 0 ? (tab === 'pending' ? '확인을 기다리는 결제 기록이 없습니다. 결제 기록은 주문 상세 › 결제 내역에서 남깁니다.' : '확인된 결제 기록이 아직 없습니다.') : '조건에 맞는 기록이 없습니다.'}
         </div>
       ) : (
+        <>
+        {tab === 'pending' && canEdit && (bulkUnits.size > 0 || bulkResult || bulkBusy) && (
+          <div className="mb-2 rounded-xl border border-slate-900 bg-slate-50 px-3 py-2">
+            <div className="flex items-center gap-2 flex-wrap text-xs text-slate-800">
+              <b className="text-sm text-slate-900">카드 일괄 확정</b>
+              <span>확정 가능 <b>{bulkCount(Array.from(bulkUnits.values()))}건</b>(카드 매출 {bulkUnits.size}건){bulkPicked.length > 0 && <> 중 <b>{bulkCount(bulkPicked)}건 선택</b> · 합계 <b className="tabular-nums">{won(bulkPicked.reduce((x, u) => x + u.sum, 0))}원</b></>}</span>
+              <button onClick={() => setBulkSel(new Set(bulkUnits.keys()))} disabled={!!bulkBusy || bulkUnits.size === 0} className={btnCls('secondary', 'sm')}>확정 가능한 것 전체 선택</button>
+              {bulkPicked.length > 0 && <button onClick={() => setBulkSel(new Set())} disabled={!!bulkBusy} className={btnCls('secondary', 'sm')}>선택 해제</button>}
+              <span className="text-slate-500">승인번호가 일치하고 금액이 카드와 같은 카드 결제만 · 화면에 보이는 것만</span>
+              <button onClick={runBulk} disabled={!!bulkBusy || bulkPicked.length === 0} className={btnCls('primary', 'sm', 'ml-auto')}>{bulkBusy ?? `선택 ${bulkCount(bulkPicked)}건 확정`}</button>
+            </div>
+            {bulkResult && (
+              <div className={`mt-2 rounded-lg border px-2.5 py-1.5 text-xs ${bulkResult.fail.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-green-300 bg-green-50 text-green-900'}`}>
+                <b>확정 {bulkResult.ok}건{bulkResult.ok > 0 && ` · ${won(bulkResult.amount)}원`}{bulkResult.fail.length > 0 && ` · 실패 ${bulkResult.fail.length}묶음`}</b>
+                {bulkResult.fail.map((f, i) => <div key={i}>실패: {f.label} — {f.error}</div>)}
+                {bulkResult.fail.length > 0 && <div>실패한 건은 목록에 그대로 남습니다. 사유를 보고 건별로 처리하세요.</div>}
+              </div>
+            )}
+          </div>
+        )}
         <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
           <table className="w-full text-sm min-w-[64rem]">
             <thead>
               <tr className="text-left text-xs text-slate-600 border-b border-slate-300 bg-slate-50">
+                {tab === 'pending' && canEdit && (
+                  <th className="py-2.5 pl-3 pr-1 w-8">
+                    <input type="checkbox" title="일괄 확정할 수 있는 카드 결제 전체 선택" disabled={bulkUnits.size === 0 || !!bulkBusy}
+                      checked={bulkUnits.size > 0 && bulkPicked.length === bulkUnits.size}
+                      onChange={e => setBulkSel(e.target.checked ? new Set(bulkUnits.keys()) : new Set())} />
+                  </th>
+                )}
                 <th className="py-2.5 px-3 font-medium">결제일</th>
                 <th className="py-2.5 px-3 font-medium">수단</th>
                 <th className="py-2.5 px-3 font-medium">매출처 · 주문</th>
@@ -631,7 +706,16 @@ export default function MatchTab() {
             <tbody>
               {filtered.slice(0, shown).map(r => (
                 <Fragment key={r.id}>
-                  <tr className="border-b border-slate-200 align-top">
+                  <tr className={`border-b border-slate-200 align-top ${r.bulk && bulkSel.has(r.bulk.source_id) ? 'bg-indigo-50' : r.bulk && r.bulk.record_ids.length > 1 ? 'bg-violet-50' : ''}`}>
+                    {tab === 'pending' && canEdit && (
+                      <td className="py-2.5 pl-3 pr-1">
+                        {r.method === 'card' && (
+                          <input type="checkbox" disabled={!r.bulk || !bulkUnits.has(r.bulk.source_id) || !!bulkBusy}
+                            title={r.bulk ? (r.bulk.record_ids.length > 1 ? `같은 승인번호 ${r.bulk.record_ids.length}건이 함께 선택됩니다` : '일괄 확정 대상') : `일괄 확정 제외 — ${r.bulk_skip ?? '조건이 맞지 않습니다'}`}
+                            checked={!!r.bulk && bulkSel.has(r.bulk.source_id)} onChange={() => r.bulk && toggleBulk(r.bulk.source_id)} />
+                        )}
+                      </td>
+                    )}
                     <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{r.pay_date}</td>
                     <td className="py-2.5 px-3">
                       <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${BADGE[r.method]}`}>{SHORT[r.method]}</span>
@@ -658,6 +742,8 @@ export default function MatchTab() {
                     </td>
                     <td className="py-2.5 px-3 text-xs text-slate-800">
                       {clue(r)}
+                      {tab === 'pending' && r.bulk && r.bulk.record_ids.length > 1 && <div><span className="inline-block px-1.5 py-px rounded bg-violet-100 text-violet-800 text-xs font-semibold whitespace-nowrap">같은 승인 {r.bulk.record_ids.length}건 묶음</span></div>}
+                      {tab === 'pending' && canEdit && r.method === 'card' && !r.bulk && r.bulk_skip && <div className="text-xs text-amber-700">일괄 확정 제외 — {r.bulk_skip}</div>}
                       {r.method === 'invoice' && r.invoice_linked != null && (
                         <div className={`text-xs ${r.invoice_linked === 0 ? 'text-slate-500' : r.invoice_linked === r.amount ? 'text-emerald-700' : 'text-red-600'}`}>
                           {r.invoice_linked === 0 ? '홈택스 계산서 미연결' : r.invoice_linked === r.amount ? '홈택스 계산서 연결됨' : `홈택스 계산서 ${won(r.invoice_linked)}원 — 기록과 다름`}
@@ -839,7 +925,7 @@ export default function MatchTab() {
                   </tr>
                   {relId === r.id && tab === 'confirmed' && (
                     <tr className="border-b border-slate-200 bg-orange-50">
-                      <td colSpan={8} className="px-3 py-3">
+                      <td colSpan={9} className="px-3 py-3">
                         <div className="text-xs text-slate-800 mb-2">
                           <b>매칭 해제</b> — 이 결제의 수금 처리를 되돌립니다. 기록은 매칭 대기로 돌아가고 주문 미수가 {won(r.amount)}원 다시 늘어납니다. 사유 · 해제한 사람 · 시각이 남습니다.
                         </div>
@@ -854,7 +940,7 @@ export default function MatchTab() {
                   )}
                   {findId === r.id && (
                     <tr className="border-b border-slate-200 bg-slate-50">
-                      <td colSpan={8} className="px-3 py-3">
+                      <td colSpan={9} className="px-3 py-3">
                         <div className="flex items-center gap-2 flex-wrap mb-2">
                           <span className="text-xs font-semibold text-slate-800">{r.method === 'card' ? '카드 매출' : '통장 입금'}에서 직접 찾기</span>
                           <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') runFind(r) }}
@@ -983,6 +1069,7 @@ export default function MatchTab() {
             </div>
           )}
         </div>
+        </>
       )}
 
       {restDlg.node}
