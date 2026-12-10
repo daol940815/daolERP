@@ -1,3 +1,4 @@
+import { loadUnsentRevisions } from './po-revise'
 import { notStockDoc } from '@/lib/stock-doc-no'
 import { loadNewBranchOrderIds } from '@/lib/new-branch'
 import { loadOrderProjects, type OrderProjectTag } from '@/lib/projects-server'
@@ -120,6 +121,8 @@ export async function loadPoStatusMap(
     if (r.error) { for (const id of orderIds) map.set(id, 'none'); return map }
     for (const p of r.data ?? []) { poOrder.set(p.id as string, p.order_id as string); if (p.sent_at) poSent.add(p.id as string) }
   }
+  // 수정 반영 뒤 아직 안 보낸 발주서는 '발송 전' (2026-12-10 — lib/po-revise.ts loadUnsentRevisions)
+  if (poSent.size) for (const id of Array.from(await loadUnsentRevisions(admin, Array.from(poSent)))) poSent.delete(id)
 
   // 발주서에 연결된 주문 품목 id (주문 수정으로 연결이 끊긴 행은 제외 → 미발주로 복귀)
   const linked = new Map<string, boolean>()   // 주문 품목 id → 담긴 발주서가 발송됐는지

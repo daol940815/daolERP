@@ -6,6 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildPoExcel, sendPoMail, smtpReady } from '@/lib/purchase-orders'
 import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
+import { loadUnsentRevisions } from '@/lib/po-revise'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
@@ -96,6 +97,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
       // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
       is_request: await isRequestPo(admin, linkedIds),
+      // 수정 반영 뒤 아직 안 보냄 — 발송 화면 '수정본 발송 전' 표시 · 발주 상태 '발송 전' (2026-12-10)
+      revision_unsent: (await loadUnsentRevisions(admin, [data.po.id])).has(data.po.id),
     },
     send_logs: (logs ?? []).map(l => ({
       ...l,

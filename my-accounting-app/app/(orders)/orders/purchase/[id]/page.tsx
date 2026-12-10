@@ -21,6 +21,7 @@ interface Po {
   send_method: string | null; sent_at: string | null; status: string; created_at: string
   uses_custom_po?: boolean; po_use_sale_price?: boolean
   is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
+  revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -256,6 +257,8 @@ export default function PoSendPage() {
         {po.po_use_sale_price && badge('bg-blue-50 text-blue-600', '판매가 발주', '발주서 금액이 매입가 대신 판매가로 기재됩니다')}
         {po.status === 'canceled'
           ? badge('bg-slate-100 text-slate-500', '취소됨')
+          : po.revision_unsent
+            ? badge('bg-amber-100 text-amber-800', '수정본 발송 전', '수정 내용을 반영했지만 아직 업체에 보내지 않았습니다 — 보내기 전까지 발주완료가 아닙니다')
           : po.sent_at
             ? badge('bg-emerald-100 text-emerald-700', po.is_request ? '자사 메일 발송됨' : po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
             : badge('bg-amber-100 text-amber-800', '미발송')}
@@ -267,10 +270,17 @@ export default function PoSendPage() {
 
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+      {active && po.revision_unsent && revisions[0] && (
+        <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-lg">
+          수정 내용을 반영했습니다({new Date(revisions[0].revised_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}{revisions[0].reviser_name ? ` · ${revisions[0].reviser_name}` : ''}) — {revisions[0].summary}
+          {revisions[0].total_before !== revisions[0].total_after ? ` · 합계 ${revisions[0].total_before.toLocaleString('ko-KR')} → ${revisions[0].total_after.toLocaleString('ko-KR')}원` : ''}.
+          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.
+        </div>
+      )}
       {active && brokenCount > 0 && (
         <div className="mt-3 flex items-center gap-2 flex-wrap px-4 py-2.5 bg-red-50 rounded-lg">
           <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {brokenCount}건 바뀜</span>
-          <span className="text-sm text-slate-700">수정본을 보내거나 수동 발송 기록을 남긴 뒤 &lsquo;수정 내용 반영&rsquo;을 누르세요. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
+          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 업체에 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
           <button onClick={() => setRevising(true)} className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-sm font-semibold">수정 내용 반영</button>
         </div>
       )}

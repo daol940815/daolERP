@@ -1,3 +1,4 @@
+import { loadUnsentRevisions } from './po-revise'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendPush } from './push-server'
 
@@ -283,7 +284,7 @@ export async function loadOrderReplyDetail(admin: SupabaseClient, orderId: strin
     loadReplyMap(admin, [orderId]).then(m => m.get(orderId) ?? null),
     admin.from('erp_order_replies').select('id, result, memo, employee_name, created_at')
       .eq('order_id', orderId).order('created_at', { ascending: false }),
-    admin.from('erp_purchase_orders').select('po_no, vendor_name, sent_at')
+    admin.from('erp_purchase_orders').select('id, po_no, vendor_name, sent_at')
       .eq('order_id', orderId).eq('status', 'active').order('created_at'),
   ])
   if (rp.error) return empty
@@ -299,7 +300,11 @@ export async function loadOrderReplyDetail(admin: SupabaseClient, orderId: strin
     recipients: (info?.recipients ?? []).map(id => ({ id, name: nm.get(id) ?? '' })),
     entrant_name: info?.entrant ? nm.get(info.entrant) ?? null : null,
     replies: (rp.data ?? []) as OrderReplyDetail['replies'],
-    pos: (po.data ?? []) as OrderReplyDetail['pos'],
+    pos: await (async () => {   // 수정 반영 뒤 아직 안 보낸 발주서는 미발송으로 (2026-12-10)
+      const rows = (po.data ?? []) as (OrderReplyDetail['pos'][number] & { id?: string })[]
+      const unsent = await loadUnsentRevisions(admin, rows.map(r => r.id ?? '').filter(Boolean))
+      return rows.map(({ id, ...r }) => (id && unsent.has(id) ? { ...r, sent_at: null } : r))
+    })(),
     ready: true,
   }
 }
