@@ -1102,10 +1102,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
 
+      {/* 카드 순서 (2026-12-10 사용자 결정 — 상담 흐름대로, 주문서와 같음): 1 주문처 → 2 품목 → 3 발송 · 배송 → 4 결제 → 요청 · 저장 */}
       {/* 상담 정보 — 실물 컬럼 순서 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">필수는 상담일·상담 종류뿐 — 아는 만큼만</span>
+          1. 상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">어디서 주문했는가 — 필수는 상담일·상담 종류뿐, 아는 만큼만</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div>
@@ -1500,7 +1501,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       {/* 상담 품목 — 주문 입력과 동일 규칙 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3 overflow-x-auto">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          상담 품목 <span className="text-xs font-normal text-slate-500 ml-1">품번 검색 시 원가표 기준 자동 — 수정 가능</span>
+          2. 상담 품목 <span className="text-xs font-normal text-slate-500 ml-1">무엇을 주문하는가 — 품번 검색 시 원가표 기준 자동, 수정 가능</span>
         </div>
         {/* 품목마다 보내는분 (713, 2026-12-10) — 켜면 품목 아래 줄에 보내는분 칸. 보내는분별로 주문서가 나뉜다 */}
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap mb-2 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50">
@@ -1872,10 +1873,68 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         )}
       </div>
 
-      {/* 결제 정보 — 발송 정보와 분리 (사용자 피드백 1) */}
+      {/* 발송 정보 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className="text-sm font-bold text-slate-900 mb-3">
-          결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
+          3. 발송 · 배송 <span className="text-xs font-normal text-slate-500 ml-1">어떻게 보내고 어디로 받는가 — 발주서 · 배송명단으로 흘러감</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
+          {/* 보내는분 명의 — 결제에서 발송으로 이동 (실무자 피드백 3, 선물대행배송 다수) */}
+          <div>
+            <label className={label}>보내는분 명의</label>
+            <input value={senderName} disabled={locked} onChange={e => setSenderName(e.target.value)} className={free} />
+          </div>
+          <div>
+            <label className={label}>배송요청일</label>
+            <input value={deliveryRequest} disabled={locked} onChange={e => setDeliveryRequest(e.target.value)} className={free} placeholder="예: 9/16" />
+          </div>
+          <div>
+            <label className={label}>인사장·명함</label>
+            <input value={greetingCard} disabled={locked} onChange={e => setGreetingCard(e.target.value)} className={free} />
+          </div>
+          <div>
+            <label className={label} title="명단 주소의 수령인에게 확인 전화를 했는지 — 배송지 기재란이 아님 (개별 주문용)">주소확인여부</label>
+            <input value={addressChecked} disabled={locked} onChange={e => setAddressChecked(e.target.value)} className={free}
+              placeholder="확인 전화 여부 (개별 주문)" />
+          </div>
+          <div>
+            <label className={label}>고객명단수단</label>
+            <input value={rosterMethod} disabled={locked} onChange={e => setRosterMethod(e.target.value)} className={free} placeholder="엑셀/문자 등" />
+          </div>
+          <div className="col-span-2 md:col-span-2">
+            <label className={label}>메모 (감사 문구 등)</label>
+            <textarea value={memo} rows={2} disabled={locked} onChange={e => setMemo(e.target.value)}
+              className={fieldBox({ area: true, extra: 'resize-y' })} />
+          </div>
+        </div>
+
+        {/* 배송지 (706, 2026-11-06) — 주문서 ShipCard 그대로. 신규만 자동 채움, 수정·복사는 저장값.
+            주문 전환 시 여기 값이 주문처 최근 배송지보다 우선 (사용자 확정) */}
+        {(() => {
+          const c = contacts.find(x => x.contact_id === contactId)
+          return (
+            <div className="mt-3">
+              <ShipCard
+                value={ship} onChange={setShip} vendorId={vendorId} contactId={contactId}
+                contactName={c ? contactLabel(c.name, c.title) : (managerText.trim() || null)}
+                contactPhone={c?.phone ?? (phone || null)}
+                autoFill={!isEdit && !copyId}
+                applies={needsShip(items.filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid).map(it => it.order_kind))}
+                disabled={locked}
+              />
+            </div>
+          )
+        })()}
+
+        {/* 품목별 배송명단 (712, 2026-12-08) — 품목 줄의 '배송명단' 버튼으로 연다. 저장 전 상담은 상담 저장 때 함께 저장, 상담 복사 시 명단은 복사되지 않는다 */}
+        <RosterCard roster={roster} subject={[bankText, branchText].filter(Boolean).join(' ') + ' 상담' || undefined} />
+
+      </div>
+
+      {/* 결제 정보 — 발송 · 배송 아래(2026-12-10 카드 순서 통일) */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
+        <div className="text-sm font-bold text-slate-900 mb-3">
+          4. 결제 정보 <span className="text-xs font-normal text-slate-500 ml-1">어떻게 결제하는가 — 카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용 포함</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div className="col-span-2">
@@ -1949,62 +2008,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         )}
       </div>
 
-      {/* 발송 정보 */}
-      <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
-        <div className="text-sm font-bold text-slate-900 mb-3">
-          발송 정보 <span className="text-xs font-normal text-slate-500 ml-1">발주서·배송 관리(3단계)로 흘러감</span>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
-          {/* 보내는분 명의 — 결제에서 발송으로 이동 (실무자 피드백 3, 선물대행배송 다수) */}
-          <div>
-            <label className={label}>보내는분 명의</label>
-            <input value={senderName} disabled={locked} onChange={e => setSenderName(e.target.value)} className={free} />
-          </div>
-          <div>
-            <label className={label}>배송요청일</label>
-            <input value={deliveryRequest} disabled={locked} onChange={e => setDeliveryRequest(e.target.value)} className={free} placeholder="예: 9/16" />
-          </div>
-          <div>
-            <label className={label}>인사장·명함</label>
-            <input value={greetingCard} disabled={locked} onChange={e => setGreetingCard(e.target.value)} className={free} />
-          </div>
-          <div>
-            <label className={label} title="명단 주소의 수령인에게 확인 전화를 했는지 — 배송지 기재란이 아님 (개별 주문용)">주소확인여부</label>
-            <input value={addressChecked} disabled={locked} onChange={e => setAddressChecked(e.target.value)} className={free}
-              placeholder="확인 전화 여부 (개별 주문)" />
-          </div>
-          <div>
-            <label className={label}>고객명단수단</label>
-            <input value={rosterMethod} disabled={locked} onChange={e => setRosterMethod(e.target.value)} className={free} placeholder="엑셀/문자 등" />
-          </div>
-          <div className="col-span-2 md:col-span-2">
-            <label className={label}>메모 (감사 문구 등)</label>
-            <textarea value={memo} rows={2} disabled={locked} onChange={e => setMemo(e.target.value)}
-              className={fieldBox({ area: true, extra: 'resize-y' })} />
-          </div>
-        </div>
-
-        {/* 배송지 (706, 2026-11-06) — 주문서 ShipCard 그대로. 신규만 자동 채움, 수정·복사는 저장값.
-            주문 전환 시 여기 값이 주문처 최근 배송지보다 우선 (사용자 확정) */}
-        {(() => {
-          const c = contacts.find(x => x.contact_id === contactId)
-          return (
-            <div className="mt-3">
-              <ShipCard
-                value={ship} onChange={setShip} vendorId={vendorId} contactId={contactId}
-                contactName={c ? contactLabel(c.name, c.title) : (managerText.trim() || null)}
-                contactPhone={c?.phone ?? (phone || null)}
-                autoFill={!isEdit && !copyId}
-                applies={needsShip(items.filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid).map(it => it.order_kind))}
-                disabled={locked}
-              />
-            </div>
-          )
-        })()}
-
-        {/* 품목별 배송명단 (712, 2026-12-08) — 품목 줄의 '배송명단' 버튼으로 연다. 저장 전 상담은 상담 저장 때 함께 저장, 상담 복사 시 명단은 복사되지 않는다 */}
-        <RosterCard roster={roster} subject={[bankText, branchText].filter(Boolean).join(' ') + ' 상담' || undefined} />
-
+      {/* 요청 · 저장 — 주문 진행 요청 → 결제 진행 요청 → 버튼 (카드 순서 통일 2026-12-10: 1 주문처 → 2 품목 → 3 발송 · 배송 → 4 결제) */}
+      <div className="mt-1">
         {/* 주문 진행 요청 (705, 2026-11-05) — 상담만 하고 주문 입력은 다른 직원에게. 비우면 내가 직접 진행 */}
         {!locked && !reqExists && (() => {
           const picked = employees.find(e => e.id === reqAssignee)
