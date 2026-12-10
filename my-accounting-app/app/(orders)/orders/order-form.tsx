@@ -32,6 +32,8 @@ import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
 import { cartonShipping } from './form-shared'
 
 import { alertDialog } from '@/components/ui/confirm-dialog'
+import PayRequestBox from '@/components/orders/pay-request-box'
+import { normSender, payPresetProblem, samePayPreset, senderLabel, type PayGroupEntry, type PayRequestPreset } from '@/lib/consult-groups'
 // 선매입 재고 안내 (1400) — /api/stock/available 응답
 type StockAvail = Record<string, { qty: number; lots: { date: string; order_no: string | null; remaining: number; unit_cost: number }[] }>
 const mmdd = (d: string) => d.slice(5).replace('-', '/')
@@ -56,8 +58,9 @@ function enforceStock(it: ItemDraft): ItemDraft {
 // reissueId가 오면 취소·재등록 모드: 원본 내용 프리필(주문일 포함 — 수정 가능),
 // 저장 시 원본이 취소 처리되고 새 주문번호로 등록된다 (2026-08-25 확정).
 
-export default function OrderForm({ orderId, consultId, reissueId }: {
+export default function OrderForm({ orderId, consultId, reissueId, groupSender }: {
   orderId?: string; consultId?: string; reissueId?: string
+  groupSender?: string   // 보내는분 그룹(713) — 상담의 이 그룹만 주문서로. undefined = 그룹 지정 없음
 }) {
   const router = useRouter()
   const isEdit = !!orderId
@@ -114,6 +117,12 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const nextUid = () => uidRef.current++
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem(1)])
   const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 빈칸(2026-12-10)
+  // 보내는분 그룹 주문서 (713) — 보내는분이 둘 이상인 상담에서 온 주문서: 명의 잠금 · 그 그룹 품목만
+  const [groupInfo, setGroupInfo] = useState<{ sender: string; label: string; index: number; count: number } | null>(null)
+  const [consultGroup, setConsultGroup] = useState<string | null>(null)   // 서버에 알려 줄 그룹(상담 전환이면 항상)
+  // 결제 진행 요청 상자 (713) — 주문을 저장하는 순간 이 값으로 요청이 나간다. 상담에서 정했으면 미리 채워진다
+  const [payReq, setPayReq] = useState<PayRequestPreset | null>(null)
+  const [payFromConsult, setPayFromConsult] = useState<PayRequestPreset | null>(null)
 
   // 수정 모드 정보 (당일 직접 수정만 — 익일 이후는 취소·재등록)
   const [canEdit, setCanEdit] = useState(true)
@@ -263,6 +272,19 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           const c = await cRes.json()
           if (!cRes.ok) throw new Error(c.error ?? '상담일지 조회 실패')
           const consult = c.consult
+          // 보내는분 그룹 (713): 둘 이상이면 그룹을 정해서 들어와야 한다 — 아니면 보내는분별 주문서 화면으로
+          type G = { sender: string; label: string; index: number; line_nos: number[]; converted: boolean; card_id: string | null; invoice_email: string | null; entry: PayGroupEntry }
+          const gState = (c.group_state ?? null) as { multi: boolean; groups: G[] } | null
+          let grp: G | null = null
+          if (gState?.multi) {
+            grp = groupSender === undefined ? null : gState.groups.find(g => g.sender === normSender(groupSender)) ?? null
+            if (!grp) { router.replace(`/orders/consultations/${consultId}/split`); return }
+            setGroupInfo({ sender: grp.sender, label: grp.label, index: grp.index, count: gState.groups.length })
+          } else grp = gState?.groups[0] ?? null
+          setConsultGroup(grp ? grp.sender : null)
+          // 상담에서 정해 둔 결제 진행 요청 — 아직 나가지 않았고 이 그룹의 첫 주문일 때만 미리 채운다(사람이 나눈 분할 주문은 첫 주문에만)
+          const preset = grp && !grp.converted && !grp.entry.sent ? grp.entry.pay_request : null
+          setPayReq(preset); setPayFromConsult(preset)
           setVendorId(consult.vendor_id)
           keepVendor(consult.vendor_id, [consult.bank_name, consult.branch_name].filter(Boolean).join(' '))
           setGroupId(consult.vendor_group_id
@@ -293,8 +315,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           setPhone(consult.phone ?? '')
           setContactTel(consult.tel ?? '')
           setMemo(consult.memo ?? '')
-          setSenderName(consult.sender_name ?? '')   // 보내는분 명의 승계 (712)
-          setCardId(consult.card_id ?? null); setInvoiceEmail(consult.invoice_email ?? '')   // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122)
+          setSenderName(gState?.multi && grp ? grp.sender : (consult.sender_name ?? ''))   // 보내는분 명의 승계 (712) — 그룹 주문서는 그룹의 보내는분
+          // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122) — 그룹이 결제 정보를 따로 적었으면 그 값(713)
+          setCardId((grp ? grp.card_id : consult.card_id) ?? null); setInvoiceEmail((grp ? grp.invoice_email : consult.invoice_email) ?? '')
           // 배송지 (706): 상담에 입력한 배송지가 주문처 최근 배송지보다 우선 (사용자 확정 2026-11-06)
           if (hasShip(consult)) {
             setShip({
@@ -309,7 +332,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
             needMaster: !consult.vendor_id || !consult.contact_id,
           })
           const prodList: Product[] = pRes.ok ? (p.products ?? []) : []
-          const cItems = (c.items ?? []) as Record<string, unknown>[]
+          const allItems = (c.items ?? []) as Record<string, unknown>[]
+          // 그룹 주문서는 그 그룹의 줄만 (713)
+          const cItems = gState?.multi && grp ? allItems.filter(s => grp!.line_nos.includes(s.line_no as number)) : allItems
           if (cItems.length) {
             // 상담 품목의 옵션 연결(parent_line_no)도 전환 시 그대로 복원 (701)
             // 배송비 처리 (703 확정): 배송비 "품목"(product_id 있음, 판매 0·매입만)은
@@ -371,7 +396,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       }
       setLoading(false)
     })()
-  }, [orderId, consultId, reissueId])
+  }, [orderId, consultId, reissueId, groupSender, router])
 
   // 개인 고객 모드 판정 — 모임(심통회 등)을 고르면 일반 지점과 같다
   const selGroup = groups.find(g => g.id === groupId)
@@ -765,6 +790,13 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       return
     }
 
+    // 결제 진행 요청 (713) — 신규 · 상담 전환만. 저장 전에 화면에서 한 번 본다(서버가 다시 검사)
+    const sendPay = !isEdit && !reissueId ? payReq : null
+    if (sendPay) {
+      const prob = payPresetProblem(sendPay, { hasCard: !!cardId, total: totals.total })
+      if (prob) { setError(prob); return }
+    }
+
     setSaving(true)
     try {
       if (!isEdit) {
@@ -773,8 +805,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...payload,
-            ...(consultId ? { consultation_id: consultId } : {}),
+            ...(consultId ? { consultation_id: consultId, ...(consultGroup != null ? { consult_group: consultGroup } : {}) } : {}),
             ...(reissueId ? { reissue_of: reissueId } : {}),
+            ...(sendPay ? { pay_request: sendPay } : {}),
           }),
         })
         const json = await res.json()
@@ -785,8 +818,15 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           const rErr = await roster.flush({ orderId: json.id })
           if (rErr) await alertDialog(rErr)
         }
+        if (consultId && json.consult_multi) {
+          // 보내는분 그룹 주문서 (713) — 보내는분별 주문서 화면으로 돌아가 다음 그룹
+          if (json.pay_request_id) await alertDialog(`주문 ${json.order_no} 저장 — 결제 진행 요청을 보냈습니다.`)
+          router.push(`/orders/consultations/${consultId}/split`)
+          return
+        }
         if (andContinue && !reissueId) {
-          setNotice(`주문 ${json.order_no} 저장 완료 — 이어서 입력하세요.`)
+          setPayReq(null); setPayFromConsult(null)
+          setNotice(`주문 ${json.order_no} 저장 완료${json.pay_request_id ? ' · 결제 진행 요청을 보냈습니다' : ''} — 이어서 입력하세요.`)
           setGroupId(null); setVendorId(null); setContactId(null); setContactTel(''); setPhone(''); setMemo(''); setProjectId(''); setProjectMode(false)
           setCardId(null); setInvoiceEmail(''); emailAutoRef.current = null; setEmailAuto(null); setSenderName('')
           setItems([emptyItem(nextUid())])
@@ -854,6 +894,13 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
       {consultInfo && (
         <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-800 text-sm rounded-lg">
           상담일지에서 전환 중: {consultInfo.label}
+          {groupInfo && (
+            <span className="block mt-0.5">
+              <b>보내는분 그룹 {groupInfo.index + 1}/{groupInfo.count} · {groupInfo.label}</b>
+              <span className="text-xs text-blue-700"> — 이 그룹 품목만 들어 있습니다. 보내는분 명의는 그룹 값이라 여기서 바꿀 수 없고(바꾸려면 상담에서), 다른 그룹 품목은 그 그룹의 주문서에 씁니다.
+                택배비 · 매입배송비는 이 주문의 박스 수로 다시 계산되니 합계를 확인하세요.</span>
+            </span>
+          )}
           {consultInfo.needMaster && (
             <span className="block text-xs mt-0.5 text-blue-600">
               상담에 자유 입력된 주문처·담당자가 있습니다 — 마스터에 같은 이름이 있으면 자동
@@ -1115,7 +1162,8 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           </div>
           <div className="col-span-2 md:col-span-2">
             <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 발송인 · 발송인 연락처가 빈칸으로 나갑니다. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
-            <input value={senderName} onChange={e => setSenderName(e.target.value)} className={free} placeholder="비우면 발송인 빈칸" />
+            <input value={senderName} onChange={e => setSenderName(e.target.value)} disabled={!!groupInfo} className={groupInfo ? auto : free} placeholder="비우면 발송인 빈칸"
+              title={groupInfo ? `보내는분 그룹 주문서 — ${senderLabel(groupInfo.sender)} (그룹 값, 상담에서만 바꿀 수 있습니다)` : undefined} />
           </div>
         </div>
         {projectMode && (
@@ -1599,6 +1647,26 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
           <div className="mt-3 text-xs px-3 py-2 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800">
             이 주문처의 선결제 잔액 <b className="tabular-nums">{prepayBalance.toLocaleString('ko-KR')}원</b> — 저장 후 주문 상세 › 결제 내역에서
             &lsquo;선결제 사용&rsquo;으로 결제에 쓸 수 있습니다.
+          </div>
+        )}
+        {/* 결제 진행 요청 (713, 2026-12-10) — 주문을 저장하는 순간 이 주문을 가리키는 업무 요청(결제 진행)이 나간다 */}
+        {!isEdit && !reissueId && (
+          <div className="mt-3 pt-3 border-t border-slate-200">
+            <PayRequestBox value={payReq} onChange={setPayReq} staff={employees} hasCard={!!cardId} total={totals.total}
+              title="결제 진행 요청 보내기"
+              hint="결제를 다른 직원에게 맡길 때 — 주문을 저장하면 이 주문으로 요청이 나갑니다"
+              offHint={consultId ? '상담에서 정하지 않았습니다 — 여기서 정하거나, 저장 뒤 주문 상세에서 보낼 수 있습니다' : '저장 뒤 주문 상세의 결제 기록 줄에서도 보낼 수 있습니다'}
+              badge={payFromConsult
+                ? <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-bold ${payReq && samePayPreset(payFromConsult, payReq) ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800'}`}>
+                    {payReq && samePayPreset(payFromConsult, payReq) ? `상담에서 정한 값${payFromConsult.set_by_name ? ` · ${payFromConsult.set_by_name}` : ''}` : '주문서에서 변경'}
+                  </span>
+                : undefined} />
+            {payReq && (
+              <div className="mt-2 text-xs text-slate-600">
+                카드 · 계산서 이메일은 위 결제 정보 칸의 값을 씁니다. 요청자 = 상담에서 정한 값 그대로면 상담에서 정한 사람, 여기서 고치거나 새로 정하면 이 주문서를 저장하는 사람.
+                마감은 오늘 18시(지났으면 다음 날 18시)로 잡히고, 업무 요청 화면에서 바꿀 수 있습니다.
+              </div>
+            )}
           </div>
         )}
       </div>
