@@ -78,7 +78,6 @@ async function excel() {
   merge('B3:Z3', '<영업지원팀 / 홍창의 / 옥광일 / 김재형 / 기타>', { sz: 26 })
   for (const r of [4, 5, 6]) ws.getRow(r).height = 70
   merge('B4:E4', new Date(Date.UTC(2026, 11, 4)), { sz: 26, b: true, al: 'left', fmt: '[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy' })
-  merge('B5:E5', '작성자 : 김보현 주임', { sz: 26, b: true, al: 'left' })
   // 결재
   ws.mergeCells('W4:W6'); cell('W4', '결재', { box: true }); ws.getCell('W5').border = box; ws.getCell('W6').border = box
   ;['X', 'Y', 'Z'].forEach((c, i) => { cell(`${c}4`, ['부 장', '대 표', '대 표'][i], { box: true }); ws.mergeCells(`${c}5:${c}6`); ws.getCell(`${c}5`).border = box; ws.getCell(`${c}6`).border = box })
@@ -292,7 +291,7 @@ function html() {
   <div class="memo"><b>시안 안내</b> — 보내 주신 12월 4일 시트 숫자로 만든 권장안입니다. <b>예시</b>라고 적힌 줄(기타 · 집계 제외 · 사람별 월 누적)은 구성을 보여 주기 위한 가짜 숫자입니다.
   엑셀 다운로드 시안은 같은 폴더의 <b>매입매출현황표_시안_2026-12-04.xlsx</b>(첨부 양식 기준)입니다. 이 HTML은 화면 미리보기 · A3 인쇄본 시안입니다.</div>
   <div class="paper">
-    <div class="top"><div><h1>일일 매출정산 (매입매출현황표)</h1><div style="font-size:13px;margin-top:4px">기준일 <b>2026년 12월 4일 (금)</b> · 작성자 김보현 · 묶음: 영업지원팀 / 홍창의 / 옥광일 / 김재형 / 기타</div></div>
+    <div class="top"><div><h1>일일 매출정산 (매입매출현황표)</h1><div style="font-size:13px;margin-top:4px">기준일 <b>2026년 12월 4일 (금)</b> · 묶음: 영업지원팀 / 홍창의 / 옥광일 / 김재형 / 기타</div></div>
     <table class="sign"><tr><th rowspan="2" class="th">결<br>재</th><th class="th">부 장</th><th class="th">대 표</th><th class="th">대 표</th></tr><tr><td></td><td></td><td></td></tr></table></div>
     <div style="font-size:12px;color:#334155;margin-top:6px">단위: 원 · 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제</div>
 
