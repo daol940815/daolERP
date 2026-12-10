@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수정 반영 후 발송 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width:1200px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--s600); margin:0 0 18px; line-height:1.7; }
+  h2 { font-size:17px; margin:32px 0 6px; } .note { color:var(--s600); font-size:13px; margin:0 0 10px; line-height:1.7; }
+  .step { display:inline-flex; width:22px; height:22px; border-radius:999px; background:var(--s900); color:#fff; font-size:12px; font-weight:700; align-items:center; justify-content:center; margin-right:6px; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:16px; }
+  .po { border:1px solid var(--s300); border-radius:10px; background:var(--s50); padding:10px 14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:8px; padding:4px 10px; font-size:12px; font-weight:600; }
+  .btn-p { background:var(--s900); color:#fff; border-color:var(--s900); }
+  .btn-b { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:600; }
+  .b-red { background:#fee2e2; color:#b91c1c; } .b-amber { background:#fef3c7; color:#92400e; } .b-green { background:#d1fae5; color:#047857; } .b-gray { background:var(--s100); color:var(--s600); } .b-blue { background:#dbeafe; color:#1d4ed8; }
+  .alert { margin-top:8px; padding:8px 12px; border-radius:8px; font-size:13px; line-height:1.6; }
+  .a-red { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; } .a-amber { background:#fffbeb; border:1px solid #fde68a; color:#92400e; } .a-green { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; } .a-blue { background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border-bottom:1px solid var(--s200); padding:6px 8px; text-align:left; white-space:nowrap; }
+  thead th { background:var(--s100); font-weight:700; border-bottom:1px solid var(--s300); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .hl { outline:3px solid #2563eb; outline-offset:2px; border-radius:10px; }
+  .muted { color:var(--s500); font-size:12px; } .strike { text-decoration:line-through; color:var(--s500); }
+  .modal { border:1px solid var(--s400); border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.18); background:#fff; padding:18px; }
+  .arrow { text-align:center; color:#1d4ed8; font-weight:700; margin:10px 0; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+  .grp { border:1px solid var(--s300); border-radius:10px; overflow:hidden; margin-top:10px; }
+  .grp-h { padding:8px 14px; background:var(--s50); border-bottom:1px solid var(--s200); display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>발주 뒤 주문 수정 — 수정 반영 후 발송 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 새로 생기거나 바뀌는 곳.<br>
+    예: 발주서 PO261210-05(가상상사)를 보낸 뒤 주문에서 '가상 선물세트 A' 수량을 40 → 30으로 고침 · '가상 쇼핑백'을 새로 추가.</p>
+
+  <!-- 1 -->
+  <h2><span class="step">1</span>주문 상세 › 발주 칸 — 주문을 고친 직후</h2>
+  <p class="note">바뀐 줄(새로 생긴 주문 품목 줄)은 <b>'발주서 생성' 묶음에 나오지 않고</b> 그 발주서 카드 아래 '수정 반영 대기'로 모입니다. 중복 발주서를 만들 수 있는 버튼이 보이지 않습니다.</p>
+  <div class="card">
+    <div class="po">
+      <div class="row"><b>PO261210-05</b><span>가상상사</span><span class="muted">품목 2건 · 640,000원</span><span class="badge b-green">메일 발송됨</span>
+        <span style="margin-left:auto" class="row"><span class="btn">내용 보기</span><span class="btn">엑셀</span><span class="btn btn-p">발송 상세</span></span></div>
+      <div class="alert a-red hl">
+        <div class="row"><b>주문 수정됨 — 품목 1건 바뀜</b><span>· 수정 반영 대기 2줄</span>
+          <span class="btn btn-b" style="margin-left:auto">수정 내용 반영</span></div>
+        <table style="margin-top:6px; background:#fff; border-radius:6px">
+          <thead><tr><th>주문 품목</th><th>바뀐 것</th><th class="num">수량</th><th class="num">매입합계</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>가상 선물세트 A</td><td>수량 40 → 30</td><td class="num">30</td><td class="num">450,000원</td><td class="muted">발주서 1줄과 짝</td></tr>
+            <tr><td>가상 쇼핑백</td><td>새로 추가</td><td class="num">30</td><td class="num">9,000원</td><td><span class="btn">별도 발주서로 만들기</span></td></tr>
+          </tbody>
+        </table>
+        <div class="muted" style="margin-top:6px">'수정 내용 반영'을 누르면 이 발주서를 고친 뒤 발송 화면으로 넘어갑니다. 새로 추가한 품목을 다른 발주서로 따로 보내려면 '별도 발주서로 만들기'.</div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:12px">미발주 품목 — 매입처별로 선택해 발주서를 만드세요</div>
+    <div class="grp"><div class="grp-h"><b>가상코스메틱</b><span class="muted">(다른 매입처 — 그대로)</span><span class="btn btn-p" style="margin-left:auto">발주서 생성</span></div>
+      <table><tbody><tr><td><input type="checkbox" checked></td><td>B-202</td><td>가상 핸드크림 세트</td><td class="num">5</td><td class="num">60,000원</td></tr></tbody></table></div>
+    <div class="callout">가상상사 묶음은 '발주서 생성'에서 빠졌습니다(대기 줄은 위 발주서 카드에). 서버에서도 대기 줄로 새 발주서를 만들면 "PO261210-05의 수정 반영 대상입니다" 확인을 한 번 거칩니다.</div>
+  </div>
+
+  <div class="arrow">↓ [수정 내용 반영]</div>
+
+  <!-- 2 -->
+  <h2><span class="step">2</span>수정 내용 반영 창 — 발송 기록이 없어도 반영 가능</h2>
+  <p class="note">지금은 '먼저 보낸 뒤 반영'이라 발송 기록이 없으면 반영 버튼이 막혀 있었습니다. 이제 먼저 반영하고, 반영한 내용으로 발송합니다.</p>
+  <div class="modal">
+    <div style="font-size:16px; font-weight:700">수정 내용 반영 — PO261210-05 · 가상상사</div>
+    <div class="muted" style="margin-top:2px">발주서 줄을 바뀐 주문 품목에 다시 연결하고, 발주서에 적힌 수량 · 금액을 새 값으로 바꿉니다. 반영한 뒤 발송 화면에서 업체에 보냅니다.</div>
+    <div class="alert a-amber hl">주문 수정(12-10 14:20) 뒤에 이 발주서를 보낸 기록이 없습니다 — <b>반영하면 '수정본 발송 전'이 되고 발송 화면으로 넘어갑니다.</b> 보내기 전까지 이 주문은 발주완료가 아닙니다.</div>
+    <table style="margin-top:10px">
+      <thead><tr><th>발주서 줄</th><th>발주서에 적힌 내용</th><th>지금 주문 품목 (짝)</th><th>바뀌는 칸</th><th class="num">발주서 금액</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>가상 선물세트 A × 40</b><div class="muted">단가 15,000 · 주문에서 바뀐 줄</div></td><td><span class="btn">3줄 · 가상 선물세트 A × 30 (추천 — 같은 품목)</span></td><td style="color:#b45309;font-weight:600">수량 40 → 30</td><td class="num"><div class="strike">600,000</div>450,000</td></tr>
+        <tr><td>2</td><td>가상 선물세트 B × 4<div class="muted">단가 10,000 · 바뀌지 않음</div></td><td class="muted">그대로</td><td class="muted">-</td><td class="num">40,000</td></tr>
+      </tbody>
+    </table>
+    <div style="margin-top:10px; font-weight:700; font-size:13px">같은 매입처의 아직 발주 안 된 품목</div>
+    <table><thead><tr><th>이 발주서에</th><th>품목</th><th class="num">수량</th><th class="num">발주서 금액</th></tr></thead>
+      <tbody><tr><td><label><input type="checkbox" checked> 함께 넣기</label></td><td>4줄 · 가상 쇼핑백</td><td class="num">30</td><td class="num">9,000</td></tr></tbody></table>
+    <div class="row" style="margin-top:14px"><span class="muted">주문 품목 · 매출 · 매입 집계는 바뀌지 않습니다.</span>
+      <span style="margin-left:auto" class="row"><span class="btn">닫기</span><span class="btn btn-p hl">반영하고 발송 화면으로</span></span></div>
+  </div>
+  <div class="callout">이미 수정본을 따로 보냈다면(직접 고친 엑셀 업로드 · 카톡 등 수동 발송 기록) 창 위에 초록 '수정 뒤 발송 기록 있음'이 보이고 버튼은 <b>'반영'</b> — 반영만 하고 바로 발주완료(지금과 같음), 발송 화면으로 넘기지 않습니다.</div>
+
+  <div class="arrow">↓ 반영 완료 → 발송 화면으로 이동</div>
+
+  <!-- 3 -->
+  <h2><span class="step">3</span>발송 화면 — 고친 내용이 들어간 발주서를 보낸다</h2>
+  <div class="card">
+    <div class="row"><b style="font-size:18px">PO261210-05</b><span>가상상사</span><span class="badge b-amber hl">수정본 발송 전</span></div>
+    <div class="alert a-blue hl">수정 내용을 반영했습니다(12-10 14:32 · 가상직원) — 선물세트 A 수량 40 → 30, 쇼핑백 30개 추가 · 합계 640,000 → 499,000원.
+      <b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 '수동 발송 기록'을 남기세요.</div>
+    <div class="row" style="margin-top:12px"><span class="btn">발주서 엑셀 받기 (수정본)</span><span class="btn">PDF</span><span class="muted">받는 메일 order@example.com</span>
+      <span style="margin-left:auto" class="row"><span class="btn">수동 발송 기록</span><span class="btn btn-p">메일 발송</span></span></div>
+  </div>
+
+  <div class="arrow">↓ 발송(메일 또는 수동 기록)</div>
+
+  <!-- 4 -->
+  <h2><span class="step">4</span>주문 상세로 돌아오면</h2>
+  <div class="card">
+    <div class="po">
+      <div class="row"><b>PO261210-05</b><span>가상상사</span><span class="muted">품목 3건 · 499,000원</span><span class="badge b-green">메일 발송됨</span><span class="badge b-blue">수정 반영</span></div>
+      <div class="muted" style="margin-top:6px">12-10 14:32 수정 반영 · 가상직원 — 선물세트 A 40 → 30, 쇼핑백 추가 (합계 640,000 → 499,000원) · 12-10 14:35 수정본 메일 발송</div>
+    </div>
+    <div class="callout">반영만 하고 아직 보내지 않았다면 이 자리에 <span class="badge b-amber">수정본 미발송</span> + '발송 상세' 안내가 남고, 주문 목록의 발주 상태도 '발송 전'입니다(업체에 알리지 않은 채 발주완료가 되지 않게 — 11-27 규칙의 목적 유지).</div>
+  </div>
+
+  <div class="callout warn" style="margin-top:24px">
+    정해 주실 것 — ① 반영 창 버튼 이름 '반영하고 발송 화면으로'(발송 기록이 이미 있으면 '반영') ② '별도 발주서로 만들기'는 새로 추가한 품목 줄에만(바뀐 줄은 기존 발주서와 짝) — 맞는지
+    ③ 수정본 발송 전 표시 문구 '수정본 발송 전'(발송 화면) · '수정본 미발송'(주문 상세 카드)
+  </div>
+</div>
+</body>
+</html>
