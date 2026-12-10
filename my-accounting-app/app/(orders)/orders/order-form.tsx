@@ -113,7 +113,7 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
   const uidRef = useRef(2)
   const nextUid = () => uidRef.current++
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem(1)])
-  const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 다올커머스
+  const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 빈칸(2026-12-10)
 
   // 수정 모드 정보 (당일 직접 수정만 — 익일 이후는 취소·재등록)
   const [canEdit, setCanEdit] = useState(true)
@@ -1114,8 +1114,8 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
             <input value={memo} onChange={e => setMemo(e.target.value)} className={free} />
           </div>
           <div className="col-span-2 md:col-span-2">
-            <label className={label} title="발주서 발송인 — 비우면 다올커머스. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
-            <input value={senderName} onChange={e => setSenderName(e.target.value)} className={free} placeholder="비우면 다올커머스" />
+            <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 발송인 · 발송인 연락처가 빈칸으로 나갑니다. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
+            <input value={senderName} onChange={e => setSenderName(e.target.value)} className={free} placeholder="비우면 발송인 빈칸" />
           </div>
         </div>
         {projectMode && (
