@@ -153,7 +153,7 @@ export async function buildConsultSheetExcel(d: ConsultSheetData): Promise<Buffe
 
   // ── 시트2 배송명단 — 발주서 시트2와 완전히 동일 (addPoRosterSheet · poRosterRows 공용, 2026-11-16 사용자 요청):
   //    품목마다 명단(712 품목 줄 단위)이 있으면 명단 줄마다 1행, 없으면 지점 · 샘플 = 상담 배송지(706) 1행, 개별 = 빈 1행, 비용 · 부자재 행 제외,
-  //    발송인 = 명단 줄 발송인 → 보내는분 명의 → 다올커머스 · 회사 TEL, 배송지 없으면 수령인 · 연락처는 담당자. 발주서는 매입처별 품목만, 여기는 상담 품목 전체.
+  //    발송인 = 명단 줄 발송인 → 보내는분 명의 → 빈칸(2026-12-10) · 회사 TEL(발송인 있을 때), 배송지 없으면 수령인 · 연락처는 담당자. 발주서는 매입처별 품목만, 여기는 상담 품목 전체.
   const rosterItems = items.filter(it => !it.parent_line_no && !it.is_shipping && it.item_name)
   if (rosterItems.length) {
     const poLike: PoExcelData = {

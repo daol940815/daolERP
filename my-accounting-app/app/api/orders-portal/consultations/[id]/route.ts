@@ -12,6 +12,8 @@ import { isOrderAssignee, parseOrderRequest, saveOrderRequest, transferOrderRequ
 import { loadConsultStatusMap } from '@/lib/consult-status'
 import { loadConsultReqMap, CONSULT_REQ_LABEL } from '@/lib/order-reply'
 import { REASON_MAX } from '@/lib/cancel-reasons'
+import { CONSULT_713_HINT, is713Missing, senderLabel } from '@/lib/consult-groups'
+import { buildPayGroupsForSave, consultLines, loadConsultGroupState } from '@/lib/consult-groups-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -125,10 +127,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     loadRequestHistory(admin, c),
   ])
   const requester = (c.order_requested_by as string | null) ?? null
+  // 보내는분 그룹 (713) — 그룹별 품목 · 결제 설정 · 어느 주문으로 갔는지
+  const groupState = await loadConsultGroupState(admin, c, snap.items as Row[])
+  const payIds = Array.from(new Set(groupState.groups.flatMap(g => [...(g.entry.pay_request?.assignee_ids ?? []), g.entry.pay_request?.set_by]).filter((x): x is string => !!x)))
+  const payNames: Record<string, string> = {}
+  if (payIds.length) {
+    const { data: emps } = await admin.from('employees').select('id, name').in('id', payIds)
+    for (const e of emps ?? []) payNames[e.id as string] = e.name as string
+  }
 
   return NextResponse.json({
     consult: rest,
     items: snap.items,
+    group_state: groupState,
+    pay_names: payNames,
+    me_id: me.employeeId,
     order_request: orderRequest,
     request_status: requestStatus,
     can_transfer: canTransfer,   // 전달 = 진행자 · 관리자급
@@ -176,12 +189,34 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ ok: true })
   }
 
+  // 보내는분 그룹 전환 마감 (713) — 남은 그룹은 주문하지 않고 상담을 '주문전환'으로. 작성자 · 관리자급 · 주문 진행을 맡은 직원
+  if (body.action === 'finish_split') {
+    if (!canView(snap.consult, me)) return NextResponse.json({ error: '본인 상담일지 또는 나에게 주문 진행이 요청된 상담만 마감할 수 있습니다.' }, { status: 403 })
+    if (snap.consult.status !== '진행중') return NextResponse.json({ error: '진행중인 상담만 마감할 수 있습니다.' }, { status: 409 })
+    const st = await loadConsultGroupState(admin, snap.consult as Row, snap.items as Row[])
+    if (!st.partial) return NextResponse.json({ error: '일부 보내는분 그룹만 주문서로 전환된 상담이 아닙니다.' }, { status: 409 })
+    const left = st.groups.filter(g => !g.converted).map(g => senderLabel(g.sender))
+    const { error } = await admin.from('erp_consultations').update({ status: '주문전환' }).eq('id', params.id)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    const c = snap.consult as Row
+    await recordWorkLog(admin, {
+      employeeId: me.employeeId, action: '상담수정',
+      content: `${where(c) ? `${where(c)} ` : ''}보내는분 그룹 전환 마감 — 주문하지 않은 그룹: ${left.join(', ')}`,
+      refType: 'consultation', refId: params.id,
+    })
+    return NextResponse.json({ ok: true })
+  }
+
   if (!canAccess(snap.consult, me)) {
     return NextResponse.json({ error: '본인 작성 상담일지만 수정할 수 있습니다.' }, { status: 403 })
   }
   if (parttimeBlocked(snap.consult, me)) {
     return NextResponse.json({ error: PARTTIME_MSG }, { status: 403 })
   }
+  // 부분 전환(713) — 보내는분 그룹 일부가 이미 주문서로 간 상담은 수정 · 종결을 막는다(주문과 상담이 어긋나지 않게)
+  const liveOrders = snap.consult.status === '진행중' && body.action !== 'request'
+    ? (await loadConsultGroupState(admin, snap.consult as Row, snap.items as Row[])).live_order_count : 0
+  const PARTIAL_MSG = '일부 보내는분 그룹이 이미 주문서로 전환된 상담입니다 — 남은 그룹은 주문서에서 고치고, 주문하지 않을 그룹은 보내는분별 주문서 화면에서 전환 마감하세요.'
 
   // 주문 진행 요청만 변경 (목록 행 "요청" 버튼) — 작성자 · 관리자급
   if (body.action === 'request') {
@@ -202,6 +237,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     if (body.action === 'close') {
       if (c.status !== '진행중') return NextResponse.json({ error: '이미 종결된 상담입니다.' }, { status: 409 })
+      if (liveOrders > 0) return NextResponse.json({ error: PARTIAL_MSG }, { status: 409 })
       const reason = String(body.reason ?? '').trim().slice(0, REASON_MAX)
       if (!reason) return NextResponse.json({ error: '종결 사유를 고르거나 적어주세요.' }, { status: 400 })
       const { error } = await admin.from('erp_consultations').update({
@@ -236,12 +272,22 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (snap.consult.status === '종결') {
     return NextResponse.json({ error: '종결된 상담일지는 수정할 수 없습니다. 고치려면 먼저 재개하세요.' }, { status: 409 })
   }
+  if (liveOrders > 0) return NextResponse.json({ error: PARTIAL_MSG }, { status: 409 })
   const parsed = parseConsultBody(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란)
   await applyIndividualToConsultFields(admin, parsed.fields)
 
   parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
+  // 보내는분 그룹별 결제 정보 · 결제 진행 요청 대기 (713) — 저장 전에 검사
+  const itemRows = consultItemRows(parsed.items)
+  const prevGroups = (snap.consult as Row).pay_groups
+  const pg = await buildPayGroupsForSave(admin, {
+    raw: body.pay_groups, lines: consultLines(itemRows as unknown as Row[]), docSender: parsed.fields.sender_name,
+    commonCardId: parsed.fields.card_id, prev: prevGroups, me: editor,
+  })
+  if ('error' in pg) return NextResponse.json({ error: pg.error }, { status: 400 })
+  const sendGroups = pg.entries.length > 0 || (Array.isArray(prevGroups) && prevGroups.length > 0)
   // 결제정보: 빈 값이면 기존 유지, '__clear__'면 삭제, 새 값이면 재암호화
   let paymentEnc = (snap.consult as Row).payment_info_enc as string | null
   if (parsed.paymentPlain === '__clear__') paymentEnc = null
@@ -253,8 +299,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const { error } = await admin.from('erp_consultations')
-    .update({ ...compatConsultFields(parsed.fields), payment_info_enc: paymentEnc }).eq('id', params.id)
+    .update({ ...compatConsultFields(parsed.fields), payment_info_enc: paymentEnc, ...(sendGroups ? { pay_groups: pg.entries } : {}) }).eq('id', params.id)
   if (error) {
+    if (is713Missing(error.message)) return NextResponse.json({ error: CONSULT_713_HINT }, { status: 500 })
     if (/ship_name|ship_phone|ship_zip|ship_addr/i.test(error.message)) {
       return NextResponse.json({ error: CONSULT_706_HINT }, { status: 500 })
     }
@@ -267,7 +314,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const { error: dErr } = await admin.from('erp_consultation_items')
     .delete().eq('consultation_id', params.id)
   if (dErr) return NextResponse.json({ error: `품목 교체 실패: ${dErr.message}` }, { status: 500 })
-  const itemErr = await insertConsultItems(admin, params.id, consultItemRows(parsed.items))
+  const itemErr = await insertConsultItems(admin, params.id, itemRows)
   if (itemErr) return NextResponse.json({ error: `품목 저장 실패: ${itemErr}` }, { status: 500 })
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만)
   const phoneFilled = await fillContactPhonesIfEmpty(admin, parsed.fields.contact_id, { phone: parsed.fields.phone, tel: parsed.fields.tel })
@@ -300,6 +347,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (snap.consult.deleted_at) return NextResponse.json({ error: '이미 삭제된 상담일지입니다.' }, { status: 409 })
   if (snap.consult.status !== '진행중') {
     return NextResponse.json({ error: '진행중 상태의 상담만 삭제할 수 있습니다.' }, { status: 409 })
+  }
+  // 부분 전환(713) — 주문서가 이미 만들어진 상담은 삭제하지 않는다
+  if ((await loadConsultGroupState(admin, snap.consult as Row, snap.items as Row[])).live_order_count > 0) {
+    return NextResponse.json({ error: '이미 주문서로 전환된 보내는분 그룹이 있어 삭제할 수 없습니다.' }, { status: 409 })
   }
   // 숨김 삭제 (709) — 사유 필수, 행 · 품목은 보존
   const reason = (new URL(req.url).searchParams.get('reason') ?? '').trim().slice(0, REASON_MAX)

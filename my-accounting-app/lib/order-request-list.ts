@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetch-all-rows'
 import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow, type ConsultReqState } from './order-reply'
+import { loadPartialMap } from './consult-groups-server'
 
 // 주문 진행 요청 목록 (2026-12-02 실무자 요청 · 사용자 승인) — 화면 /orders/requests
 // 상담일지 목록 위 요청 카드 4개(내 상담 · 나에게 요청됨 · 내가 요청함 · 주문 입력됨)를 떼어 별도 메뉴로.
@@ -96,10 +97,15 @@ export async function loadOrderRequestList(admin: SupabaseClient, employeeId: st
     for (const o of os ?? []) orderNo.set(o.id as string, (o.order_no as string | null) ?? null)
   }))
 
+  // 부분 전환 (713) — 진행중인데 이미 쓴 주문이 있는 요청: 남은 보내는분 그룹이 있다
+  const partialMap = await loadPartialMap(admin, data.filter(r => r.status === '진행중' && (reqMap.get(r.id as string)?.order_ids.length ?? 0) > 0).map(r => r.id as string))
+    .catch(() => new Map<string, { done: number; total: number }>())
+
   return data.map(r => {
     const id = r.id as string
     const info = reqMap.get(id) ?? null
     const status = (r.status as string) ?? '진행중'
+    const part = partialMap.get(id)
     // 손으로 종결한 상담은 요청 상태와 상관없이 '종결'. 요청 표시가 없는(드문) 행은 진행 대기로 둔다.
     const group: ReqListGroup = status === '종결' ? 'closed' : info ? REQ_GROUP[info.state] : 'requested'
     const names = mains.get(id) ?? []
@@ -120,7 +126,7 @@ export async function loadOrderRequestList(admin: SupabaseClient, employeeId: st
       consult_total: totals.get(id) ?? 0,
       master_linked: !!r.vendor_id && !!r.contact_id,
       state: info?.state ?? null,
-      state_label: group === 'closed' ? '종결' : info ? CONSULT_REQ_LABEL[info.state] : CONSULT_REQ_LABEL.requested,
+      state_label: group === 'closed' ? '종결' : part && part.done < part.total ? `부분 전환 ${part.done}/${part.total}` : info ? CONSULT_REQ_LABEL[info.state] : CONSULT_REQ_LABEL.requested,
       group,
       last_by: info?.last_by ?? null,
       last_memo: info?.last_memo ?? null,

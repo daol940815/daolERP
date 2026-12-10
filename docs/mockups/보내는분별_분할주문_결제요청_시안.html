@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>보내는분별 분할 주문 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; --a:#1d4ed8; --b:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--s600); margin:0 0 18px; line-height:1.7; }
+  h2 { font-size:17px; margin:34px 0 6px; } h3 { font-size:15px; margin:18px 0 6px; }
+  .note { color:var(--s600); font-size:13px; margin:0 0 10px; line-height:1.7; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:16px; overflow-x:auto; }
+  .ttl { font-size:14px; font-weight:700; margin-bottom:10px; } .ttl small { font-weight:400; color:var(--s500); font-size:12px; margin-left:6px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--s300); padding:6px 8px; white-space:nowrap; text-align:left; }
+  thead th { background:var(--s100); font-weight:700; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px 12px; }
+  .lbl { display:block; font-size:12px; font-weight:700; color:var(--s700); margin-bottom:4px; }
+  .inp { border:1px solid var(--s400); border-radius:8px; padding:5px 10px; background:#fff; font-size:13px; min-height:32px; display:flex; align-items:center; }
+  .pick { background:#eff6ff; } .auto { background:var(--s100); color:var(--s700); border-color:var(--s300); } .ph { color:var(--s500); }
+  .muted { color:var(--s500); font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .radio { display:inline-flex; align-items:center; gap:4px; margin-right:10px; font-size:13px; }
+  .hl { outline:3px solid #2563eb; outline-offset:-3px; background:#eff6ff; }
+  .hlbox { outline:3px solid #2563eb; outline-offset:3px; border-radius:10px; }
+  .chip { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid; }
+  .ga { background:#dbeafe; color:var(--a); border-color:#93c5fd; } .gb { background:#fef3c7; color:var(--b); border-color:#fcd34d; }
+  .box { margin-top:10px; padding:12px; border-radius:10px; border:1px solid var(--s300); background:var(--s50); }
+  .box.a { border-left:5px solid var(--a); } .box.b { border-left:5px solid var(--b); }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:8px; padding:6px 12px; font-size:13px; font-weight:600; }
+  .btn-p { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:6px; font-size:12px; font-weight:600; }
+  .b-amber { background:#fef3c7; color:#92400e; } .b-green { background:#d1fae5; color:#047857; } .b-gray { background:var(--s200); color:var(--s700); }
+  .alert { margin-top:10px; padding:9px 12px; border-radius:8px; font-size:13px; line-height:1.6; }
+  .a-amber { background:#fffbeb; border:1px solid #fde68a; color:#92400e; } .a-green { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .opt { border:2px solid var(--s300); border-radius:12px; padding:14px; background:#fff; }
+  .opt h3 { margin-top:0; }
+  .blank { background:#fef2f2; }
+  @media (max-width:900px) { .two { grid-template-columns:1fr; } .grid { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>보내는분별 분할 주문 · 상담일지 결제 진행 요청 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 새로 생기는 곳. 예: 한 상담에 지점장 명의 품목 2개 · 여신팀장 명의 품목 1개.<br>
+    상담은 품목마다 보내는분을 정하고, 주문서는 <b>보내는분별로 1건씩</b> 만들어집니다(주문서 한 건 = 보내는분 한 명). 결제 정보 · 결제 진행 요청은 <b>상담에서도, 주문서에서도</b> 정할 수 있습니다(2 · 4번 — 2026-12-10 합친 방식).</p>
+
+  <h2>1. 상담일지 — 품목마다 보내는분 </h2>
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <span class="lbl" style="margin:0">보내는분 명의</span><span class="inp" style="min-width:220px">가상은행 테스트지점장</span>
+      <label class="row hlbox" style="padding:4px 10px"><input type="checkbox" checked> <b>품목마다 보내는분 다르게</b></label>
+      <span class="muted">켜면 품목 줄에 보내는분 칸 — 비운 줄은 왼쪽 명의를 따름</span>
+    </div>
+    <div class="row hlbox" style="padding:6px 10px; margin-bottom:10px; width:fit-content">
+      <b>보내는분 2그룹</b> <span class="chip ga">가상은행 테스트지점장 · 2품목 · 425,000원</span> <span class="chip gb">가상은행 여신팀장 · 1품목 · 60,000원</span>
+      <span class="muted">→ 주문서 2건으로 전환됩니다</span>
+    </div>
+    <table>
+      <thead><tr><th>품번 · 상품명</th><th>배송종류</th><th class="hl">보내는분</th><th>수량</th><th>판매가</th><th>합계</th><th>배송명단</th></tr></thead>
+      <tbody>
+        <tr><td>A-101 · 가상 선물세트 A</td><td>지점</td><td class="hl"><span class="inp ph">가상은행 테스트지점장 (명의)</span></td><td class="num">10</td><td class="num">30,000</td><td class="num">300,000</td><td class="muted">없음</td></tr>
+        <tr><td>└ X-01 · 가상 쇼핑백 <span class="muted">(부자재 — 본 상품을 따라감)</span></td><td>지점</td><td class="hl muted">↑ 선물세트 A와 같음</td><td class="num">10</td><td class="num">0</td><td class="num">0</td><td class="muted">-</td></tr>
+        <tr><td>A-102 · 가상 선물세트 B</td><td>지점</td><td class="hl"><span class="inp ph">가상은행 테스트지점장 (명의)</span></td><td class="num">5</td><td class="num">25,000</td><td class="num">125,000</td><td class="muted">없음</td></tr>
+        <tr><td>Y-11 · 가상 디퓨저</td><td>개별</td><td class="hl"><span class="inp">가상은행 여신팀장</span></td><td class="num">3</td><td class="num">20,000</td><td class="num">60,000</td><td><span class="chip gb">명단 3줄</span></td></tr>
+      </tbody>
+    </table>
+    <div class="callout">한 품목 안에서 받는 사람마다 명의가 다른 경우는 지금처럼 <b>배송명단 줄의 발송인</b>으로 적습니다 — 그 품목은 품목 보내는분의 주문서에 들어가고, 명단 줄 발송인이 그 줄만 덮어씁니다.</div>
+  </div>
+
+  <h2>2. 결제 정보 · 결제 진행 요청 — 합친 방식 (2026-12-10 결정: 상담에서도, 주문서에서도 정할 수 있음)</h2>
+  <p class="note">규칙 하나: <b>상담에서 정한 값은 주문서에 미리 채워지고, 실제로 보내는 것은 주문서를 저장하는 시점의 값</b>입니다.
+    상담의 결제 정보는 기본 한 벌(공통)이고, 그룹마다 다를 때만 그 그룹에서 펼쳐 따로 적습니다. 결제 진행 요청은 그룹마다 — 상담에서 정해도 되고 비워 두었다가 주문서에서 정해도 됩니다.</p>
+  <div class="card">
+    <div class="ttl">결제 정보 <small>공통 한 벌 — 지금 그대로</small></div>
+    <div class="grid">
+      <div><span class="lbl">결제 카드</span><div class="inp pick">가상카드 ****-1234</div></div>
+      <div><span class="lbl">계산서 이메일</span><div class="inp">tax@example.com</div></div>
+      <div><span class="lbl">사업자등록번호 · 대표자명 · 팩스</span><div class="inp auto">그룹 공통</div></div>
+    </div>
+    <div class="ttl hlbox" style="margin-top:16px; padding:2px 6px; width:fit-content">보내는분 그룹별 결제 <small>그룹마다 — 결제 정보를 따로 둘지 · 결제 진행 요청을 보낼지</small></div>
+    <div class="box a">
+      <div class="row"><span class="chip ga">가상은행 테스트지점장 · 425,000원</span>
+        <label class="radio"><input type="checkbox"> 이 그룹은 결제 정보 따로</label><span class="muted">끄면 위 공통 값(가상카드 ****-1234 · tax@example.com)</span></div>
+      <div class="row" style="margin-top:8px"><label class="radio"><input type="checkbox" checked> 결제 진행 요청</label><span class="inp pick">이가상 대리</span>
+        <label class="radio"><input type="radio"> 카드 단말기</label><label class="radio"><input type="radio" checked> 카드 수기</label><label class="radio"><input type="radio"> 이체</label><label class="radio"><input type="radio"> 계산서</label><span class="inp auto">과세 · 전액</span></div>
+    </div>
+    <div class="box b">
+      <div class="row"><span class="chip gb">가상은행 여신팀장 · 60,000원</span>
+        <label class="radio"><input type="checkbox" checked> 이 그룹은 결제 정보 따로</label></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr; margin-top:8px">
+        <div><span class="lbl">결제 카드</span><div class="inp pick ph">— 없음(계산서 결제) —</div></div>
+        <div><span class="lbl">계산서 이메일</span><div class="inp">loan-tax@example.com</div></div>
+      </div>
+      <div class="row" style="margin-top:8px"><label class="radio"><input type="checkbox"> 결제 진행 요청</label><span class="muted">비워 둠 — 주문서에서 정하거나, 주문 상세에서 나중에 보낼 수 있음</span></div>
+    </div>
+    <div class="callout">결제 진행 요청을 하나라도 켰으면 '저장'만은 할 수 없습니다(주문서로 전환하거나 주문 진행 요청으로 맡김). 하나도 안 켰으면 지금처럼 저장만 가능.
+      품목의 보내는분을 바꿔 그룹이 없어지면 그 그룹에 적어 둔 결제 정보 · 요청은 안내 후 지워집니다. 전환이 끝난 그룹은 이 칸이 잠기고 실제로 나간 내용이 보입니다.</div>
+  </div>
+
+  <h2>3. '저장 후 주문서로 전환' — 보내는분별 주문서 화면 </h2>
+  <p class="note">보내는분이 하나면 지금처럼 바로 주문서가 열립니다. 둘 이상이면 이 화면에서 그룹마다 주문서를 씁니다.</p>
+  <div class="card">
+    <div class="ttl">보내는분별 주문서 <small>가상은행 테스트지점 상담 · 12-10</small></div>
+    <table>
+      <thead><tr><th>보내는분</th><th>품목</th><th class="num">상담 합계</th><th>결제 진행 요청</th><th>주문서</th></tr></thead>
+      <tbody>
+        <tr><td><span class="chip ga">가상은행 테스트지점장</span></td><td>선물세트 A 10 (+쇼핑백) · 선물세트 B 5</td><td class="num">425,000원</td><td>이가상 대리 · 카드 수기 · 전액</td><td><span class="badge b-green">전환 완료</span> D261210-07</td></tr>
+        <tr class="hl"><td><span class="chip gb">가상은행 여신팀장</span></td><td>디퓨저 3 (명단 3줄)</td><td class="num">60,000원</td><td class="muted">상담에서 안 정함 — 주문서에서 정함</td><td><span class="btn btn-p">이 그룹 주문서 작성</span></td></tr>
+      </tbody>
+    </table>
+    <div class="alert a-amber">1그룹이 남았습니다 — 모든 그룹의 주문서를 써야 상담이 '주문전환'이 됩니다. 지금 나가도 상담일지 목록에 <b>'부분 전환 1/2'</b>로 남습니다.</div>
+  </div>
+
+  <h2>4. 그룹 주문서 </h2>
+  <div class="card">
+    <div class="row"><b style="font-size:16px">신규 주문 — 상담에서 전환</b><span class="chip gb hlbox">보내는분 그룹 2/2 · 가상은행 여신팀장</span></div>
+    <div class="grid" style="margin-top:10px">
+      <div><span class="lbl">보내는분 명의</span><div class="inp auto">가상은행 여신팀장</div><span class="muted">그룹 값 — 이 주문서에서는 바꿀 수 없음(바꾸려면 상담에서)</span></div>
+      <div><span class="lbl">결제 카드 <span class="badge b-gray">상담에서 정한 값</span></span><div class="inp pick ph">— 없음(계산서 결제) — · 고칠 수 있음</div></div>
+      <div><span class="lbl">계산서 이메일 <span class="badge b-gray">상담에서 정한 값</span></span><div class="inp">loan-tax@example.com · 고칠 수 있음</div></div>
+    </div>
+    <table style="margin-top:10px"><thead><tr><th>품번 · 품명</th><th>배송종류</th><th>갯수</th><th>판매가</th><th>택배비(판매)</th><th>합계금액</th></tr></thead>
+      <tbody><tr><td>Y-11 · 가상 디퓨저</td><td>개별</td><td class="num">3</td><td class="num">20,000</td><td class="num">0</td><td class="num">60,000</td></tr></tbody></table>
+    <div class="alert a-amber">택배비 · 매입배송비는 이 주문의 박스 수로 다시 계산됩니다 — 주문을 나누면 상담 때 합계와 달라질 수 있으니 확인하세요. 다른 그룹 품목은 이 주문서에 추가할 수 없습니다.</div>
+    <div class="box hlbox" style="border-color:#a7f3d0; background:#ecfdf566; margin-top:14px">
+      <div class="row" style="justify-content:space-between"><div class="ttl" style="margin:0">결제 진행 요청 <small>주문서에도 같은 상자 — 상담에서 정했으면 미리 채워짐, 비워 뒀으면 여기서 정함 · 상담 없이 쓰는 주문서에서도 사용</small></div>
+        <label class="radio"><input type="checkbox" checked> 결제 진행 요청 설정</label></div>
+      <div class="row" style="margin-top:8px"><span class="inp pick">이가상 대리</span><label class="radio"><input type="radio"> 카드 단말기</label><label class="radio"><input type="radio"> 카드 수기</label><label class="radio"><input type="radio"> 이체</label><label class="radio"><input type="radio" checked> 계산서</label><span class="inp auto">과세 · 전액(이 주문의 미결제 금액)</span>
+        <span class="badge b-amber">주문서에서 변경</span></div>
+      <div class="muted" style="margin-top:4px">카드 · 계산서 이메일은 위 이 주문서의 결제 정보 칸을 씁니다. 요청자 = 상담에서 정한 값 그대로면 상담에서 정한 사람, 여기서 고치거나 새로 정하면 주문서를 저장하는 사람.</div>
+    </div>
+    <div class="alert a-green">저장하면: 주문 저장 + <b>이 주문서에 적힌 값으로 결제 진행 요청을 보냄</b>(이가상 대리 · 계산서 · 60,000원) → 3번 화면으로 돌아가 다음 그룹</div>
+  </div>
+
+  <h2>5. 상태 표시 </h2>
+  <div class="card">
+    <div class="row"><span class="badge b-amber hlbox">부분 전환 1/2</span><span class="muted">상담일지 목록 · 상담 상세 — 남은 그룹이 있으면. 누르면 3번 화면</span></div>
+    <div class="row" style="margin-top:8px"><span class="badge b-gray">주문전환</span><span class="muted">모든 그룹을 전환하면 지금과 같은 표시 + 주문번호 2건</span></div>
+    <div class="row" style="margin-top:8px"><span class="muted">주문 진행 요청으로 다른 직원에게 맡긴 경우: 그 직원의 '요청받은 일'에도 '부분 전환 1/2'가 보이고, 남은 그룹이 있으면 아침 알림에 포함됩니다.</span></div>
+  </div>
+
+  <h2>6. 보내는분을 어디에도 적지 않은 경우 — 발주서 배송명단 (결정 4)</h2>
+  <div class="card">
+    <table><thead><tr><th>NO.</th><th>발송인</th><th>발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>가상은행 여신팀장</td><td>031-922-4582</td><td>이가상 님</td><td>부산시 가상구 1</td><td>010-1111-1111</td><td>가상 디퓨저</td><td class="num">1</td></tr>
+        <tr><td>1</td><td class="blank hl"></td><td class="blank hl"></td><td>최가상 님</td><td>서울시 가상구 9</td><td>010-9999-9999</td><td>가상 선물세트 C</td><td class="num">2</td></tr>
+      </tbody></table>
+    <div class="muted" style="margin-top:6px">위: 보내는분이 있으면 발송인 = 그 명의, 연락처 = 회사 대표번호 · 아래: 명의도 명단 줄 발송인도 없으면 둘 다 빈칸(전에는 다올커머스 · 대표번호 — 2026-12-10 운영 반영)</div>
+  </div>
+
+  <div class="callout warn" style="margin-top:24px">
+    결정된 것 — 합친 방식 · 발송인 연락처 = 회사 대표번호(발송인이 있을 때만) · 그룹 주문서의 보내는분 명의 잠금 · 비용 줄은 보내는분을 정하지 않으면 첫 그룹 · 결제 진행 요청은 그룹마다(사람이 나눈 분할 주문은 첫 주문에만) · '이번 결제에만 사용' 카드는 대기 중 요청이 있는 동안 유지<br>
+    남은 것 — 이 시안 확인 · 마이그레이션 713 승인(상담 품목 보내는분 칸 + 상담의 그룹별 결제 정보 · 결제 진행 요청 대기 칸)
+  </div>
+</div>
+</body>
+</html>

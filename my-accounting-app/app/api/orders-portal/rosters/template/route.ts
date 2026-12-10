@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/user-role'
 import { buildRosterTemplate } from '@/lib/delivery-roster'
-import { COMPANY_NAME, COMPANY_TEL } from '@/lib/po-form'
+import { COMPANY_TEL } from '@/lib/po-form'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const sp = req.nextUrl.searchParams
   const item = (sp.get('item') ?? '').trim().slice(0, 200) || null
-  const sender = (sp.get('sender') ?? '').trim().slice(0, 100) || COMPANY_NAME
+  const sender = (sp.get('sender') ?? '').trim().slice(0, 100)   // 없으면 빈칸 — 발송인 · 연락처 모두 (2026-12-10)
   const buf = await buildRosterTemplate({
     sender, tel: COMPANY_TEL, item, quantity: Number(sp.get('qty')) || 1, individual: sp.get('kind') === '개별',
   })

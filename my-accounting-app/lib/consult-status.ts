@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadPoStatusMap } from './orders-portal-list'
 import { loadReplyMap } from './order-reply'
 import { fetchAllRows } from './fetch-all-rows'
+import { loadPartialMap } from './consult-groups-server'
 
 // ── 상담 상태 · 주문일 (2026-11-26 사용자 승인 — 시안 docs/mockups/상담_요청흐름_시안.html) ──
 //  - 주문일 = 그 상담으로 만든 주문서의 주문일(취소 주문 제외). 2건 이상이면 가장 이른 날 + "외 N"
@@ -21,6 +22,7 @@ export interface ConsultStatusInfo {
   order_count: number                           // 취소 제외 주문 수
   order_nos: string[]
   order_ids: string[]                           // 취소 제외 주문 id (결제 단계 계산용, 2026-11-30)
+  partial?: { done: number; total: number }     // 부분 전환 (713) — 보내는분 그룹 중 일부만 주문서로 감(진행중)
 }
 
 const kstDate = (iso: string | null | undefined) =>
@@ -79,6 +81,10 @@ export async function loadConsultStatusMap(
     }))
   }
 
+  // 부분 전환 (713) — 진행중인데 주문이 있는 상담 = 보내는분 그룹 일부만 주문서로 간 상담
+  const partialMap = await loadPartialMap(admin, consults.filter(c => c.status !== '종결' && c.status !== '주문전환' && (byConsult.get(c.id)?.length ?? 0) > 0).map(c => c.id))
+    .catch(() => new Map<string, { done: number; total: number }>())
+
   for (const c of consults) {
     const os = (byConsult.get(c.id) ?? []).sort((a, b) => a.order_date.localeCompare(b.order_date) || a.created_at.localeCompare(b.created_at))
     const base = { order_date: os[0]?.order_date ?? null, order_count: os.length, order_nos: os.map(o => o.order_no), order_ids: os.map(o => o.id) }
@@ -102,7 +108,10 @@ export async function loadConsultStatusMap(
       }
       continue
     }
-    out.set(c.id, { ...base, status: '진행중', kind: 'open', label: '진행중', date: null })
+    const part = partialMap.get(c.id)
+    out.set(c.id, part && part.done < part.total
+      ? { ...base, status: '진행중', kind: 'open', label: `부분 전환 ${part.done}/${part.total}`, date: kstDate(os.map(o => o.created_at).sort()[0] ?? null), partial: part }
+      : { ...base, status: '진행중', kind: 'open', label: '진행중', date: null })
   }
   return out
 }

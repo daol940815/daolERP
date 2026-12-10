@@ -378,7 +378,7 @@ export default function OrderDetailPage() {
             ['결제 카드', cardLine ?? '-'],
             ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
-            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인 다올커머스)'],
+            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인 빈칸)'],
             // 프로젝트 (1600 2단계) — 내부 행사 · 홍보 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다(고객 의뢰 프로젝트는 남음, 2026-12-10)
             ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],
           ].map(([k, v]) => (
