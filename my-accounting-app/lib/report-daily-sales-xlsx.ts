@@ -2,8 +2,9 @@
 // (보고자료 출력 트랙, docs/report-print-track.md — 2026-12-10 사용자 결정, 시안 docs/mockups/매출정산_권장안/)
 //
 //   머리: 제목 → 묶음 → 기준일 → 결재(부장 · 대표 · 대표). 작성자 줄 없음(사용자 지시).
-//   <총괄표>(년정산) → <월 누적> → <일 누적>(가로 배열, 기타 열 때문에 Z열까지) → <영업지원팀 · 기타 사람별>
-//   → 묶음별 명세(<영업지원팀> · <홍창의> · <옥광일> · <김재형> · <기타>) → <샘플> → <선매입> → <집계 제외 (취소 · VIP · 선결제)>
+//   <총괄표>(년정산) → <월 누적> → <일 누적>(묶음 가로 배열 — 양식과 같은 B:F · G:J · K:N · O:R · 합계 S:X)
+//   → 묶음별 명세(<상시> · <홍창의> · <옥광일> · <김재형>) → <샘플> → <선매입> → <집계 제외 — 취소 · VIP · 선결제>(사유별)
+//   모든 표가 B ~ X열(시작 · 끝 넓이 동일, 2026-12-10). 합계 칸은 하늘색. 상시 사람별 표는 싣지 않는다(화면 전용).
 //   매입합계 = ERP 값(재고 원가 포함), 이익금 · 마진율 · 소계 · 합계 = 수식(칸을 고치면 다시 계산). 주문번호 칸 없음(양식과 같음).
 
 import ExcelJS from 'exceljs'
@@ -15,6 +16,8 @@ const UNIT = '_-* #,##0.##_-;\\-* #,##0.##_-;_-* "-"_-;_-@_-'
 const PCT = '0.0%'
 const GRAY = 'FFD9D9D9'
 const LIGHT = 'FFF2F2F2'
+const TOTAL_HEAD = 'FFBDD7EE'   // 합계 머리 (하늘색)
+const TOTAL = 'FFDDEBF7'        // 합계 값
 const thin: Partial<ExcelJS.Border> = { style: 'thin' }
 const box: Partial<ExcelJS.Borders> = { top: thin, left: thin, bottom: thin, right: thin }
 
@@ -43,7 +46,8 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   ws.properties.defaultRowHeight = 26.25
   ws.getColumn(1).width = 9
   ws.getColumn(2).width = 9.125
-  for (let c = 3; c <= 26; c++) ws.getColumn(c).width = 32.625
+  // 양식은 32.6 — 24pt 글자로 -1,000,000,000(10억 단위)이 "###"으로 바뀌지 않게 조금 넓힌다(2026-12-10)
+  for (let c = 3; c <= 24; c++) ws.getColumn(c).width = 38
 
   const cell = (addr: string, v: ExcelJS.CellValue, o: CellOpt = {}) => {
     const c = ws.getCell(addr)
@@ -71,15 +75,15 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   const lastDay = Number(rep.to.slice(8))
 
   // ── 머리 ──
-  height(2, 200.1); merge('B2:Z2', '매입매출현황표', { sz: 72 })
-  height(3, 85); merge('B3:Z3', `<${rep.groups.map(g => g.label).join(' / ')}>`, { sz: 26 })
+  height(2, 200.1); merge('B2:X2', '매입매출현황표', { sz: 72 })
+  height(3, 85); merge('B3:X3', `<${rep.groups.map(g => g.label).join(' / ')}>`, { sz: 26 })
   for (const r of [4, 5, 6]) height(r, 70)
   if (rep.from === rep.to) {
     const [y, m, d] = rep.to.split('-').map(Number)
     merge('B4:E4', new Date(Date.UTC(y, m - 1, d)), { sz: 26, b: true, al: 'left', fmt: '[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy' })
   } else merge('B4:E4', `${rep.from} ~ ${rep.to}`, { sz: 26, b: true, al: 'left' })
-  ws.mergeCells('W4:W6'); cell('W4', '결재', { box: true }); ws.getCell('W5').border = box; ws.getCell('W6').border = box
-  ;(['X', 'Y', 'Z'] as const).forEach((c, i) => {
+  ws.mergeCells('U4:U6'); cell('U4', '결재', { box: true }); ws.getCell('U5').border = box; ws.getCell('U6').border = box
+  ;(['V', 'W', 'X'] as const).forEach((c, i) => {
     cell(`${c}4`, ['부 장', '대 표', '대 표'][i], { box: true })
     ws.mergeCells(`${c}5:${c}6`); ws.getCell(`${c}5`).border = box; ws.getCell(`${c}6`).border = box
   })
@@ -93,8 +97,8 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
     height(r, 69.95)
     merge(`B${r}:D${r}`, `${isCur ? year : year - 1}년`, { fill: GRAY, box: true })
     for (const m of months) cell(`${col(4 + m.month)}${r}`, isCur && m.month === toMonth ? `${m.month}월(~${lastDay}일, 진행 중)` : `${m.month}월`, { fill: GRAY, box: true, wrap: true })
-    merge(`Q${r}:T${r}`, sameLabel, { fill: GRAY, box: true })
-    merge(`U${r}:X${r}`, isCur ? `연 합계 (~${toMonth}/${lastDay})` : '연 합계', { fill: GRAY, box: true })
+    merge(`Q${r}:T${r}`, sameLabel, { fill: TOTAL_HEAD, box: true })
+    merge(`U${r}:X${r}`, isCur ? `연 합계 (~${toMonth}/${lastDay})` : '연 합계', { fill: TOTAL_HEAD, box: true })
     r++
     const rows = { s: 0, t: 0, p: 0 }
     const same = isCur ? rep.monthly.curSame : rep.monthly.prevSame
@@ -116,8 +120,8 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
       const val = (x: Sum) => (k === 's' ? x.sales : k === 't' ? x.cost : x.sales - x.cost)
       const sameV = !sameTo ? '' : k === 'm' ? F(`IFERROR(Q${rows.p}/Q${rows.s},0)`, rate(same.sales, same.cost)) : F(`SUM(E${r}:${lastSame}${r})`, val(same))
       const allV = k === 'm' ? F(`IFERROR(U${rows.p}/U${rows.s},0)`, rate(all.sales, all.cost)) : F(`SUM(E${r}:P${r})`, val(all))
-      merge(`Q${r}:T${r}`, sameV, { box: true, fmt: k === 'm' ? PCT : NUM })
-      merge(`U${r}:X${r}`, allV, { box: true, fmt: k === 'm' ? PCT : NUM })
+      merge(`Q${r}:T${r}`, sameV, { box: true, fill: TOTAL, b: true, fmt: k === 'm' ? PCT : NUM })
+      merge(`U${r}:X${r}`, allV, { box: true, fill: TOTAL, b: true, fmt: k === 'm' ? PCT : NUM })
       r++
     }
     return rows
@@ -139,84 +143,59 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
       cell(`${col(4 + m.month)}${r}`, v == null ? null : F(fn(col(4 + m.month)), v), { box: true, fmt })
     }
     const sv = dv(pr(rep.monthly.curSame), pr(rep.monthly.prevSame))[j]
-    merge(`Q${r}:T${r}`, sameTo && sv != null ? F(fn('Q'), sv) : '', { box: true, fmt })
-    merge(`U${r}:X${r}`, '', { box: true })
+    merge(`Q${r}:T${r}`, sameTo && sv != null ? F(fn('Q'), sv) : '', { box: true, fill: TOTAL, b: true, fmt })
+    merge(`U${r}:X${r}`, '-', { box: true, fill: TOTAL })
     r++
   }
   height(r, 48)
   const srcNote = months.filter(m => m.curSrc === 'fixed').length || months.filter(m => m.prevSrc === 'fixed').length
     ? 'ERP 이전 달 = 이전 엑셀 실적(고정값), 그 뒤는 ERP 주문 원본 계산. ' : ''
-  merge(`B${r}:Z${r}`, `${srcNote}이번 달은 진행 중 — 작년 같은 달 전체와 비교. 같은 범위 합계 = 두 해 모두 1월 ~ 지난달. 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제.`, { sz: 18, al: 'left' })
+  merge(`B${r}:X${r}`, `${srcNote}이번 달은 진행 중 — 작년 같은 달 전체와 비교. 같은 범위 합계 = 두 해 모두 1월 ~ 지난달. 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제.`, { sz: 18, al: 'left' })
   r += 2
 
-  // ── <월 누적> · <일 누적> — 가로 배열 ──
+  // ── <월 누적> · <일 누적> — 가로 배열(양식과 같은 칸: 첫 묶음 B:C 합친 매출 + D E F, 다음 묶음부터 4칸씩, 합계 S:T · U:V · W · X) ──
   const groups = rep.groups
-  // 첫 묶음 = B:C 합친 매출 + D E F, 그다음부터 4칸씩(G~), 합계는 그 뒤 4칸
-  const startOf = (i: number) => (i === 0 ? 2 : 3 + i * 4)
-  const totalStart = startOf(groups.length)
+  const colsOf = (i: number) => (i === 0 ? ['B', 'D', 'E', 'F'] : [0, 1, 2, 3].map(k => col(3 + i * 4 + k)))
   const sumBlock = (title: string, pickSum: (x: { day: Sum; mtd: Sum }) => Sum) => {
     merge(`B${r}:E${r}`, title, { sz: 26, b: true, al: 'left' }); r++
     height(r, 69.95)
     groups.forEach((g, i) => {
-      const s = startOf(i); const e = i === 0 ? 6 : s + 3
-      merge(`${col(s)}${r}:${col(e)}${r}`, g.label, { fill: i === 0 ? GRAY : LIGHT, box: true })
+      const cs = colsOf(i)
+      merge(`${cs[0]}${r}:${cs[3]}${r}`, g.label, { fill: i === 0 ? GRAY : LIGHT, box: true })
     })
-    merge(`${col(totalStart)}${r}:${col(totalStart + 3)}${r}`, '합계', { fill: GRAY, box: true }); r++
+    merge(`S${r}:X${r}`, '합계', { fill: TOTAL_HEAD, box: true, b: true }); r++
     height(r, 69.95)
     const labs = ['매출', '매입', '이익금', '마진율']
-    const colsOf = (i: number) => (i === 0 ? ['B', 'D', 'E', 'F'] : [0, 1, 2, 3].map(k => col(startOf(i) + k)))
     groups.forEach((_, i) => {
       if (i === 0) { ws.mergeCells(`B${r}:C${r}`); ws.getCell(`C${r}`).border = box }
       colsOf(i).forEach((c, k) => cell(`${c}${r}`, labs[k], { box: true }))
     })
-    labs.forEach((l, k) => cell(`${col(totalStart + k)}${r}`, l, { box: true })); r++
+    merge(`S${r}:T${r}`, '매출', { box: true, fill: TOTAL_HEAD }); merge(`U${r}:V${r}`, '매입', { box: true, fill: TOTAL_HEAD })
+    cell(`W${r}`, '이익금', { box: true, fill: TOTAL_HEAD }); cell(`X${r}`, '마진율', { box: true, fill: TOTAL_HEAD }); r++
     height(r, 69.95)
-    const put = (cs: string[], v: Sum, bold = false) => {
+    const put = (cs: string[], v: Sum, o: CellOpt = {}) => {
       const [sc, tc, pc, mc] = cs
-      cell(`${sc}${r}`, v.sales, { box: true, fmt: NUM, b: bold }); cell(`${tc}${r}`, v.cost, { box: true, fmt: NUM, b: bold })
-      cell(`${pc}${r}`, F(`${sc}${r}-${tc}${r}`, v.sales - v.cost), { box: true, fmt: NUM, b: bold })
-      cell(`${mc}${r}`, F(`IFERROR(${pc}${r}/${sc}${r},0)`, rate(v.sales, v.cost)), { box: true, fmt: PCT, b: bold })
+      cell(`${sc}${r}`, v.sales, { box: true, fmt: NUM, ...o }); cell(`${tc}${r}`, v.cost, { box: true, fmt: NUM, ...o })
+      cell(`${pc}${r}`, F(`${sc}${r}-${tc}${r}`, v.sales - v.cost), { box: true, fmt: NUM, ...o })
+      cell(`${mc}${r}`, F(`IFERROR(${pc}${r}/${sc}${r},0)`, rate(v.sales, v.cost)), { box: true, fmt: PCT, ...o })
     }
     ws.mergeCells(`B${r}:C${r}`); ws.getCell(`C${r}`).border = box
     groups.forEach((g, i) => put(colsOf(i), pickSum(g)))
     const tot = pickSum(rep)
-    const [ts, tt, tp, tm] = [0, 1, 2, 3].map(k => col(totalStart + k))
+    ws.mergeCells(`S${r}:T${r}`); ws.mergeCells(`U${r}:V${r}`)
+    for (const c of ['T', 'V']) ws.getCell(`${c}${r}`).border = box
     const sumOfCol = (k: number) => groups.map((_, i) => `${colsOf(i)[k]}${r}`).join('+')
-    cell(`${ts}${r}`, F(sumOfCol(0), tot.sales), { box: true, fmt: NUM, b: true })
-    cell(`${tt}${r}`, F(sumOfCol(1), tot.cost), { box: true, fmt: NUM, b: true })
-    cell(`${tp}${r}`, F(`${ts}${r}-${tt}${r}`, tot.sales - tot.cost), { box: true, fmt: NUM, b: true })
-    cell(`${tm}${r}`, F(`IFERROR(${tp}${r}/${ts}${r},0)`, rate(tot.sales, tot.cost)), { box: true, fmt: PCT, b: true })
+    const T = { box: true, b: true, fill: TOTAL } as CellOpt
+    cell(`S${r}`, F(sumOfCol(0), tot.sales), { ...T, fmt: NUM })
+    cell(`U${r}`, F(sumOfCol(1), tot.cost), { ...T, fmt: NUM })
+    cell(`W${r}`, F(`S${r}-U${r}`, tot.sales - tot.cost), { ...T, fmt: NUM })
+    cell(`X${r}`, F(`IFERROR(W${r}/S${r},0)`, rate(tot.sales, tot.cost)), { ...T, fmt: PCT })
     r += 2
   }
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
   const dayTitle = rep.from === rep.to ? md(rep.to) : `${md(rep.from)} ~ ${md(rep.to)}`
-  sumBlock(`<월 누적 (${md(rep.monthStart)} ~ ${md(rep.to)})>`, x => x.mtd)
+  sumBlock('<월 누적>', x => x.mtd)   // 월정산 제목에는 기간을 넣지 않는다(2026-12-10 사용자 요청)
   sumBlock(`<일 누적 (${dayTitle})>`, x => x.day)
-
-  // ── 사람별 (영업지원팀 · 기타) ──
-  const people = groups.filter(g => g.key === 'support' || g.key === 'etc').flatMap(g => g.people.map(p => ({ g: g.label, p })))
-  if (people.length) {
-    merge(`B${r}:E${r}`, '<영업지원팀 · 기타 사람별>', { sz: 26, b: true, al: 'left' }); r++
-    height(r, 69.95)
-    merge(`B${r}:C${r}`, '묶음', { fill: GRAY, box: true }); cell(`D${r}`, '이름', { fill: GRAY, box: true })
-    merge(`E${r}:H${r}`, `일 누적 (${dayTitle})`, { fill: LIGHT, box: true })
-    merge(`I${r}:L${r}`, `월 누적 (${md(rep.monthStart)} ~ ${md(rep.to)})`, { fill: LIGHT, box: true }); r++
-    height(r, 69.95)
-    merge(`B${r}:C${r}`, '', { box: true }); cell(`D${r}`, '', { box: true })
-    ;['매출', '매입', '이익금', '마진율', '매출', '매입', '이익금', '마진율'].forEach((l, i) => cell(`${col(5 + i)}${r}`, l, { box: true })); r++
-    for (const { g, p } of people) {
-      height(r, 60)
-      merge(`B${r}:C${r}`, g, { box: true, sz: 21 }); cell(`D${r}`, p.name, { box: true, sz: 21 })
-      for (const [o, v] of [[5, p.day], [9, p.mtd]] as [number, Sum][]) {
-        const [s, t, pc, m] = [col(o), col(o + 1), col(o + 2), col(o + 3)]
-        cell(`${s}${r}`, v.sales, { box: true, fmt: NUM, sz: 21 }); cell(`${t}${r}`, v.cost, { box: true, fmt: NUM, sz: 21 })
-        cell(`${pc}${r}`, F(`${s}${r}-${t}${r}`, v.sales - v.cost), { box: true, fmt: NUM, sz: 21 })
-        cell(`${m}${r}`, F(`IFERROR(${pc}${r}/${s}${r},0)`, rate(v.sales, v.cost)), { box: true, fmt: PCT, sz: 21 })
-      }
-      r++
-    }
-    r += 1
-  }
 
   // ── 명세 ──
   const HEAD: [string, string][] = [['B', 'No.'], ['C', '업체명'], ['D', '지점명'], ['E', '담당자'], ['F', '신규'], ['G', '상담자'], ['H', '처리자'], ['I', '품명'],
@@ -256,16 +235,19 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
       if (l?.flag) skip.push(r)
       r++
     })
-    const last = r - 1
+    const lastRow = r - 1
     height(r, 48)
     const inc = counted ? lines.filter(l => !l.flag) : lines
     const ss = inc.reduce((acc, l) => ({ s: acc.s + l.sales, t: acc.t + l.cost }), { s: 0, t: 0 })
     const minus = (c: string) => (counted ? skip.map(x => `-${c}${x}`).join('') : '')
-    cell(`P${r}`, F(`SUM(P${first}:P${last})${minus('P')}`, ss.s), { sz: 21, fmt: NUM, b: true })
-    cell(`T${r}`, F(`SUM(T${first}:T${last})${minus('T')}`, ss.t), { sz: 21, fmt: NUM, b: true })
+    // 소계 줄 — 합계 색으로 B ~ X 전체를 칠한다
+    for (let c = 2; c <= 24; c++) { const x = ws.getCell(r, c); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } }; x.border = box }
+    cell(`B${r}`, '소계', { sz: 21, b: true, fill: TOTAL, box: true })
+    cell(`P${r}`, F(`SUM(P${first}:P${lastRow})${minus('P')}`, ss.s), { sz: 21, fmt: NUM, b: true, fill: TOTAL, box: true })
+    cell(`T${r}`, F(`SUM(T${first}:T${lastRow})${minus('T')}`, ss.t), { sz: 21, fmt: NUM, b: true, fill: TOTAL, box: true })
     if (counted) {
-      cell(`U${r}`, F(`P${r}-T${r}`, ss.s - ss.t), { sz: 21, fmt: NUM, b: true })
-      cell(`V${r}`, F(`IFERROR((P${r}-T${r})/ABS(P${r}),0)`, rate(ss.s, ss.t)), { sz: 21, fmt: PCT, b: true })
+      cell(`U${r}`, F(`P${r}-T${r}`, ss.s - ss.t), { sz: 21, fmt: NUM, b: true, fill: TOTAL, box: true })
+      cell(`V${r}`, F(`IFERROR((P${r}-T${r})/ABS(P${r}),0)`, rate(ss.s, ss.t)), { sz: 21, fmt: PCT, b: true, fill: TOTAL, box: true })
     }
     r += 2
   }
@@ -278,6 +260,6 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
     if (ls.length) detail(`집계 제외 — ${FLAG_LABEL[f]}`, ls, false)
   }
 
-  ws.pageSetup.printArea = `B1:Z${r}`
+  ws.pageSetup.printArea = `B1:X${r}`
   return Buffer.from(await wb.xlsx.writeBuffer())
 }
