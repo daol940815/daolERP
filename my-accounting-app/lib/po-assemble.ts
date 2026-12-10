@@ -150,7 +150,7 @@ export async function assembleForm(
 
   // 배송명단 (707 · 712) — 이 주문에 연결된 수령인 행. 미적용 DB면 빈 배열
   const rosterRows = await rosterRowsForOrder(admin, po.order_id).catch(() => [])
-  // 보내는분 명의 (712) — 발주서 발송인. 비면 다올커머스
+  // 보내는분 명의 (712) — 발주서 발송인. 비면 빈칸(2026-12-10)
   const senderName = await docSenderName(admin, { orderId: po.order_id }).catch(() => null)
 
   return {

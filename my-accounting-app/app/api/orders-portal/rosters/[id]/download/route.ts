@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { ROSTER_BUCKET, buildRosterExcel, lineLabel, normName, type RosterRowInput } from '@/lib/delivery-roster'
 import { docSenderName, rosterCandidates } from '@/lib/delivery-roster-server'
-import { COMPANY_NAME, COMPANY_TEL } from '@/lib/po-form'
+import { COMPANY_TEL } from '@/lib/po-form'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return dup.has(normName(c.item_name)) ? lineLabel(c) : c.item_name
   }
   const docSender = await docSenderName(admin, key)
-  const buf = await buildRosterExcel((rows ?? []) as unknown as RosterRowInput[], { docSender, company: COMPANY_NAME, tel: COMPANY_TEL, labelOf })
+  const buf = await buildRosterExcel((rows ?? []) as unknown as RosterRowInput[], { docSender, tel: COMPANY_TEL, labelOf })
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

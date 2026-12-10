@@ -104,7 +104,7 @@
   `400번대` 회계 트랙(인수인계: docs/accounting-track.md) /
   `500번대` 주문시스템 트랙(인수인계: docs/order-system-track.md) /
   **`600번대` 매입처 허브 트랙(인수인계: docs/purchase-hub-track.md)** /
-  `700번대` 상담·영업·업무일지 트랙(인수인계: docs/consultation-journal-track.md — **배송명단은 품목 줄(`line_key`)에 붙는다**(712, 2026-12-08): 상담 · 주문 품목 줄을 다시 만드는 코드는 `line_key` 를 유지할 것(전환 · 수정 · 재등록 승계), 발주서 발송인 = 명단 줄 → 보내는분 명의(`docSenderName`) → 다올커머스) /
+  `700번대` 상담·영업·업무일지 트랙(인수인계: docs/consultation-journal-track.md — **배송명단은 품목 줄(`line_key`)에 붙는다**(712, 2026-12-08): 상담 · 주문 품목 줄을 다시 만드는 코드는 `line_key` 를 유지할 것(전환 · 수정 · 재등록 승계), 발주서 발송인 = 명단 줄 → 보내는분 명의(`docSenderName`) → **빈칸**(2026-12-10 사용자 결정 — 다올커머스 기본값 폐지, 발송인 연락처도 발송인이 있을 때만 회사 대표번호 `rosterSenderTel`)) /
   **`800번대` 요아럽 샘플 재고 트랙(인수인계: docs/sample-stock-track.md)** /
   **UI 디자인 트랙(마이그레이션 없음, 인수인계: docs/ui-design-track.md — 엑셀형 셀 표 · 묶음 색 · 전체 색감(선명도), 2026-11-25 개설. 통일 기준 확정 · 1~4단계 적용 2026-11-25~26 — 색 · 글자 → 공용 부품 → 화면 이전 → 빌드 검사)** /
   **도움말 트랙(마이그레이션 없음, 인수인계: docs/help-track.md — 화면별 도움말 `lib/help-registry.ts` 단일 원천, 질문하기 = 업무 요청,
