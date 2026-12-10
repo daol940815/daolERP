@@ -3,11 +3,11 @@
 // 보고자료 › 매출정산 (docs/report-print-track.md — 2026-12-09 개설). 일일 매출정산.
 // 조건 → A3 가로 미리보기(주문번호 = 주문 상세 새 창) → 인쇄 · PDF(브라우저 인쇄) / 엑셀. 출력물은 저장하지 않는다.
 
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Button, Card, Input, KpiCard, KpiGrid, Page, PageHeader, Select, btnCls } from '@/components/ui/kit'
 import { FLAG_LABEL, type DailyLine, type DailySalesReport, type GroupBlock, type Sum } from '@/lib/report-daily-sales'
 
-type Resp = DailySalesReport & { presets: { yesterday: string; prevBiz: { from: string; to: string } }; today: string; writer: string }
+type Resp = DailySalesReport & { presets: { yesterday: string; prevBiz: { from: string; to: string } }; today: string }
 type Layout = 'full' | 'summary'
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
 
@@ -129,13 +129,14 @@ export default function ReportPrintPage() {
               <SignBox />
             </div>
             <div className="flex justify-between text-xs text-slate-700 my-3">
-              <span>작성자 : {data.writer} · 출력 {printedAt}</span>
+              <span>출력 {printedAt}</span>
               <span>단위: 원 · 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제 (내역 끝에 따로 표시)</span>
             </div>
             <div className="space-y-6">
               <MonthlyTable data={data} />
-              <SumTable data={data} title={`2. 월정산 (${shortDay(data.monthStart)} ~ ${shortDay(data.to)})`} pickSum={x => x.mtd} />
-              <SumTable data={data} title={`3. 일정산 — ${dayHead}`} pickSum={x => x.day} />
+              <AcrossTable data={data} title={`2. 월정산 — 월 누적 (${shortDay(data.monthStart)} ~ ${shortDay(data.to)})`} pickSum={x => x.mtd} />
+              <AcrossTable data={data} title={`3. 일정산 — ${dayHead}`} pickSum={x => x.day} />
+              <PeopleTable data={data} dayHead={dayHead} />
             </div>
           </section>
 
@@ -169,58 +170,92 @@ function SignBox() {
 }
 
 function MonthlyTable({ data }: { data: Resp }) {
-  const { months, cur, prev, year } = data.monthly
-  const val = (s: Sum | null, f: (s: Sum) => string) => (s ? f(s) : '')
-  const rows: { label: string; f: (s: Sum) => string; src: 'cur' | 'prev' }[] = [
-    { label: '매출', f: s => won(s.sales), src: 'cur' },
-    { label: '매입', f: s => won(s.cost), src: 'cur' },
-    { label: '이익', f: s => won(s.sales - s.cost), src: 'cur' },
-    { label: '마진율', f: s => pctText(marginOf(s)), src: 'cur' },
+  const { months, cur, prev, curSame, prevSame, sameTo, year } = data.monthly
+  const lastDay = Number(data.to.slice(8))
+  const profit = (s: Sum | null) => (s ? s.sales - s.cost : null)
+  const lines: { label: (cur: boolean) => string; f: (s: Sum) => string }[] = [
+    { label: () => '매출', f: s => won(s.sales) },
+    { label: () => '매입', f: s => won(s.cost) },
+    { label: c => (c ? '이익금 ①' : '이익금 ②'), f: s => won(s.sales - s.cost) },
+    { label: () => '마진율', f: s => pctText(marginOf(s)) },
   ]
-  const prevRows: typeof rows = [
-    { label: '매출', f: s => won(s.sales), src: 'prev' },
-    { label: '이익', f: s => won(s.sales - s.cost), src: 'prev' },
-  ]
-  const mLabel = (m: number, partial: boolean) => `${m}월${partial ? ` (~${Number(data.to.slice(8))}일)` : ''}`
-  const diff = (m: (typeof months)[number]) => (m.cur && m.prev ? won((m.cur.sales - m.cur.cost) - (m.prev.sales - m.prev.cost)) : '')
+  const srcText = (src: string | null) => (src === 'fixed' ? '고정' : src === 'erp' ? 'ERP' : '')
+  const head = (isCur: boolean) => (
+    <tr>
+      <th className={th}>{isCur ? year : year - 1}년</th>
+      {months.map(m => (
+        <th key={m.month} className={thN}>
+          {m.month}월
+          {isCur && m.partial && <div className="text-xs text-amber-700">~{lastDay}일 · 진행 중</div>}
+          {isCur && m.cur && <div className="text-xs font-normal">{srcText(m.curSrc)}</div>}
+        </th>
+      ))}
+      <th className={thN}>{sameTo ? `1~${sameTo}월 (같은 범위)` : '같은 범위'}</th>
+      <th className={thN}>연 합계{isCur ? ` (~${data.to.slice(5, 7)}/${data.to.slice(8)})` : ''}</th>
+    </tr>
+  )
+  const body = (isCur: boolean) => lines.map(r => (
+    <tr key={`${isCur}-${r.label(isCur)}`}>
+      <td className={cx(td, 'font-semibold whitespace-nowrap')}>{r.label(isCur)}</td>
+      {months.map(m => { const s = isCur ? m.cur : m.prev; return <td key={m.month} className={tdN}>{s ? r.f(s) : ''}</td> })}
+      <td className={cx(tdN, 'font-bold')}>{sameTo && (isCur ? curSame : prevSame).count ? r.f(isCur ? curSame : prevSame) : ''}</td>
+      <td className={tdN}>{(isCur ? cur : prev).count ? r.f(isCur ? cur : prev) : ''}</td>
+    </tr>
+  ))
+  const diff = (a: number | null, b: number | null) => (a == null || b == null ? null : a - b)
+  const rate = (a: number | null, b: number | null) => (a == null || b == null || !b ? null : (a - b) / Math.abs(b))
+  const sameOk = sameTo > 0 && curSame.count > 0 && prevSame.count > 0
   return (
     <div className="rp-block">
-      <div className="font-bold text-sm text-slate-900 mb-1">1. 년정산 (월별)</div>
+      <div className="font-bold text-sm text-slate-900 mb-1">1. 년정산</div>
       <table className="w-full border-collapse">
-        <thead><tr><th className={th}>{year}년</th>{months.map(m => <th key={m.month} className={thN}>{mLabel(m.month, m.partial)}</th>)}<th className={thN}>합계</th></tr></thead>
+        <thead>{head(true)}</thead>
         <tbody>
-          {rows.map(r => (
-            <tr key={r.label}><td className={cx(td, 'font-semibold')}>{r.label}</td>{months.map(m => <td key={m.month} className={tdN}>{val(m.cur, r.f)}</td>)}<td className={cx(tdN, 'font-bold')}>{cur.count ? r.f(cur) : ''}</td></tr>
-          ))}
-          <tr><th className={th}>작년 같은 기간</th>{months.map(m => <th key={m.month} className={thN}>{mLabel(m.month, m.partial)}</th>)}<th className={thN}>합계</th></tr>
-          {prevRows.map(r => (
-            <tr key={`p${r.label}`}><td className={cx(td, 'font-semibold')}>{r.label}</td>{months.map(m => <td key={m.month} className={tdN}>{val(m.prev, r.f)}</td>)}<td className={cx(tdN, 'font-bold')}>{prev.count ? r.f(prev) : ''}</td></tr>
-          ))}
-          <tr><td className={cx(td, 'font-semibold')}>이익 증감</td>{months.map(m => <td key={m.month} className={tdN}>{diff(m)}</td>)}<td className={cx(tdN, 'font-bold')}>{cur.count && prev.count ? won((cur.sales - cur.cost) - (prev.sales - prev.cost)) : ''}</td></tr>
+          {body(true)}
+          {head(false)}
+          {body(false)}
+          <tr>
+            <td className={cx(td, 'font-semibold whitespace-nowrap')}>직전 대비 (①-②)</td>
+            {months.map(m => <td key={m.month} className={tdN}>{won(diff(profit(m.cur), profit(m.prev)))}</td>)}
+            <td className={cx(tdN, 'font-bold')}>{sameOk ? won(diff(profit(curSame), profit(prevSame))) : ''}</td>
+            <td className={tdN}>-</td>
+          </tr>
+          <tr>
+            <td className={cx(td, 'font-semibold whitespace-nowrap')}>증감율</td>
+            {months.map(m => <td key={m.month} className={tdN}>{pctText(rate(profit(m.cur), profit(m.prev)))}</td>)}
+            <td className={cx(tdN, 'font-bold')}>{sameOk ? pctText(rate(profit(curSame), profit(prevSame))) : ''}</td>
+            <td className={tdN}>-</td>
+          </tr>
         </tbody>
       </table>
-      <p className="text-xs text-slate-600 mt-1">빈칸 = ERP 기록이 없는 달. 작년은 같은 기간({data.monthly.prevFrom} ~ {data.monthly.prevTo})의 ERP 기록입니다.</p>
+      <p className="text-xs text-slate-600 mt-1">
+        월 머리의 &apos;고정&apos; = ERP 이전 엑셀 실적(고정값), &apos;ERP&apos; = 주문 원본 계산. 이번 달은 진행 중 — 작년 같은 달 전체와 비교합니다.
+        직전 대비 · 증감율의 합계는 &apos;같은 범위&apos;(두 해 모두 1월 ~ 지난달)로 봅니다.
+      </p>
     </div>
   )
 }
 
-function SumTable({ data, title, pickSum }: { data: Resp; title: string; pickSum: (x: { day: Sum; mtd: Sum }) => Sum }) {
-  const cells = (s: Sum) => <>
-    <td className={tdN}>{won(s.sales)}</td><td className={tdN}>{won(s.cost)}</td><td className={tdN}>{won(s.sales - s.cost)}</td><td className={tdN}>{pctText(marginOf(s))}</td>
+const ACROSS_HEAD = ['매출', '매입', '이익금', '마진율']
+
+function AcrossTable({ data, title, pickSum }: { data: Resp; title: string; pickSum: (x: { day: Sum; mtd: Sum }) => Sum }) {
+  const cells = (s: Sum, bold = false) => <>
+    <td className={cx(tdN, bold && 'font-bold')}>{won(s.sales)}</td><td className={tdN}>{won(s.cost)}</td>
+    <td className={tdN}>{won(s.sales - s.cost)}</td><td className={tdN}>{pctText(marginOf(s))}</td>
   </>
   return (
     <div className="rp-block">
       <div className="font-bold text-sm text-slate-900 mb-1">{title}</div>
       <table className="w-full border-collapse">
-        <thead><tr>{['묶음', '매출', '매입', '이익', '마진'].map((l, i) => <th key={l} className={i ? thN : cx(th, 'w-48')}>{l}</th>)}</tr></thead>
+        <thead>
+          <tr>
+            {data.groups.map(g => <th key={g.key} colSpan={4} className={cx(th, 'text-center')}>{g.label}</th>)}
+            <th colSpan={4} className={cx(th, 'text-center')}>합계</th>
+          </tr>
+          <tr>{[...data.groups.map(g => g.key), 'total'].flatMap(k => ACROSS_HEAD.map(l => <th key={`${k}-${l}`} className={thN}>{l}</th>))}</tr>
+        </thead>
         <tbody>
-          {data.groups.map(g => [
-            <tr key={g.key}><td className={cx(td, 'font-bold')}>{g.label}</td>{cells(pickSum(g))}</tr>,
-            ...((g.key === 'support' || g.key === 'etc') ? g.people.map(p => (
-              <tr key={`${g.key}-${p.name}`}><td className={cx(td, 'pl-5 text-slate-700')}>{p.name}</td>{cells(pickSum(p))}</tr>
-            )) : []),
-          ])}
-          <tr className="bg-slate-100 font-bold"><td className={td}>합계</td>{cells(pickSum(data))}</tr>
+          <tr>{data.groups.map(g => <Fragment key={g.key}>{cells(pickSum(g))}</Fragment>)}{cells(pickSum(data), true)}</tr>
         </tbody>
       </table>
       {data.gift.count > 0 && <p className="text-xs text-slate-600 mt-1">상품권은 집계에서 뺐습니다(내역에는 표시).</p>}
@@ -228,8 +263,36 @@ function SumTable({ data, title, pickSum }: { data: Resp; title: string; pickSum
   )
 }
 
-const COLS = ['No.', '주문번호', '매출처', '담당자', '신규', '상담자', '처리자', '품명', '수량', '할인', '판매가', '배송비', '매출합계', '매입처', '매입배송비', '매입단가', '매입합계', '이익', '마진', '비고']
-const NUM_COLS = new Set([8, 9, 10, 11, 12, 14, 15, 16, 17, 18])
+function PeopleTable({ data, dayHead }: { data: Resp; dayHead: string }) {
+  const rows = data.groups.filter(g => g.key === 'support' || g.key === 'etc').flatMap(g => g.people.map(p => ({ g: g.label, p })))
+  if (!rows.length) return null
+  const cells = (s: Sum) => <>
+    <td className={tdN}>{won(s.sales)}</td><td className={tdN}>{won(s.cost)}</td><td className={tdN}>{won(s.sales - s.cost)}</td><td className={tdN}>{pctText(marginOf(s))}</td>
+  </>
+  return (
+    <div className="rp-block">
+      <div className="font-bold text-sm text-slate-900 mb-1">영업지원팀 · 기타 사람별</div>
+      <table className="border-collapse">
+        <thead>
+          <tr>
+            <th rowSpan={2} className={th}>묶음</th><th rowSpan={2} className={th}>이름</th>
+            <th colSpan={4} className={cx(th, 'text-center')}>{dayHead}</th>
+            <th colSpan={4} className={cx(th, 'text-center')}>월 누적 ({shortDay(data.monthStart)} ~ {shortDay(data.to)})</th>
+          </tr>
+          <tr>{[...ACROSS_HEAD, ...ACROSS_HEAD].map((l, i) => <th key={i} className={thN}>{l}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(({ g, p }) => (
+            <tr key={`${g}-${p.name}`}><td className={td}>{g}</td><td className={cx(td, 'whitespace-nowrap')}>{p.name}</td>{cells(p.day)}{cells(p.mtd)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const COLS = ['No.', '주문번호', '업체명', '지점명', '담당자', '신규', '상담자', '처리자', '품명', '배송타입', '수량', '할인금액', '판매가', '배송비', '매출합계', '매입처', '매입배송비', '매입단가', '매입합계', '이익금', '마진율', '비고']
+const NUM_COLS = new Set([10, 11, 12, 13, 14, 16, 17, 18, 19, 20])
 
 function DetailBlocks({ groups, excluded }: { groups: GroupBlock[]; excluded: DailyLine[] }) {
   return (
@@ -256,7 +319,7 @@ function DetailBlock({ title, lines, counted }: { title: string; lines: DailyLin
             {lines.map((l, i) => <DetailRow key={i} no={i + 1} l={l} />)}
             {counted && (
               <tr className="bg-slate-100 font-bold">
-                <td colSpan={12} className={td}>소계 {inc.length}줄{inc.length !== lines.length ? ` (집계 제외 ${lines.length - inc.length}줄)` : ''}</td>
+                <td colSpan={14} className={td}>소계 {inc.length}줄{inc.length !== lines.length ? ` (집계 제외 ${lines.length - inc.length}줄)` : ''}</td>
                 <td className={tdN}>{won(s.sales)}</td><td className={td} colSpan={3} /><td className={tdN}>{won(s.cost)}</td>
                 <td className={tdN}>{won(s.sales - s.cost)}</td><td className={tdN}>{pctText(marginOf(s))}</td><td className={td} />
               </tr>
@@ -281,12 +344,14 @@ function DetailRow({ no, l }: { no: number; l: DailyLine }) {
     <tr className={muted ? 'text-slate-500' : 'text-slate-900'}>
       <td className={td}>{no}</td>
       <td className={cx(td, 'whitespace-nowrap')}><a href={`/orders/${l.order_id}`} target="_blank" rel="noreferrer" className="tabular-nums text-blue-700 underline decoration-dotted underline-offset-2">{l.order_no}</a></td>
-      <td className={td}>{l.customer}</td>
+      <td className={cx(td, 'whitespace-nowrap')}>{l.bank}</td>
+      <td className={td}>{l.branch}</td>
       <td className={cx(td, 'whitespace-nowrap')}>{l.manager}</td>
       <td className={td}>{l.is_new ? '신규' : ''}</td>
       <td className={cx(td, 'whitespace-nowrap')}>{l.counselor}</td>
       <td className={cx(td, 'whitespace-nowrap')}>{l.processor}</td>
       <td className={td}>{l.item_name}</td>
+      <td className={cx(td, 'whitespace-nowrap')}>{l.kind}</td>
       <td className={tdN}>{unit(l.qty)}</td>
       <td className={tdN}>{won(l.discount)}</td>
       <td className={tdN}>{won(l.sale_price)}</td>
