@@ -1,6 +1,6 @@
 'use client'
 
-// 파일 저장 공간 사용량 (1200, 2026-11-11) — 마스터 계정 화면용. Supabase 무료 플랜 1GB 대비 얼마나 찼는지.
+// 파일 저장 공간 사용량 (1200, 2026-11-11) — 마스터 계정 화면용. Supabase Pro 플랜 기본 포함 100GB 대비 얼마나 찼는지(2026-12-10, 무료 1GB 기준에서 변경).
 //  버킷별(공통 첨부 · 발주서 첨부 · 배송 명단 …) + 공통 첨부의 화면별. 80% 를 넘으면 경고색.
 
 import { useEffect, useState } from 'react'
@@ -27,7 +27,7 @@ export default function StorageUsageCard() {
       <div className="flex items-baseline gap-3 flex-wrap">
         <h2 className="text-sm font-bold text-slate-900">파일 저장 공간</h2>
         <span className={`text-sm tabular-nums ${warn ? 'text-amber-700 font-semibold' : 'text-slate-800'}`}>{fmtBytes(u.total_bytes)} / {fmtBytes(u.limit_bytes)} ({pct.toFixed(1)}%)</span>
-        <span className="text-xs text-slate-500">Supabase 무료 플랜 기준 · 마스터 계정만 보입니다</span>
+        <span className="text-xs text-slate-500">Supabase Pro 기본 포함량 기준(넘으면 추가 요금) · 마스터 계정만 보입니다</span>
       </div>
       {u.hint && <p className="text-xs text-amber-700 mt-1">{u.hint}</p>}
       <div className="h-2 bg-slate-100 rounded-full mt-2 overflow-hidden">
@@ -38,7 +38,7 @@ export default function StorageUsageCard() {
         {u.by_owner.length > 0 && <span className="text-slate-500">|</span>}
         {u.by_owner.map(o => <span key={o.owner_type}>{ATTACH_OWNER_LABEL[o.owner_type] ?? o.owner_type} 첨부 <span className="tabular-nums text-slate-900">{fmtBytes(o.bytes)}</span> · {o.files}개</span>)}
       </div>
-      {warn && <p className="text-xs text-amber-700 mt-2">80%를 넘었습니다. 오래된 첨부를 회사 서버로 옮겨 정리하거나 요금제 변경을 검토하세요.</p>}
+      {warn && <p className="text-xs text-amber-700 mt-2">80%를 넘었습니다. 오래된 첨부를 회사 서버로 옮겨 정리하세요. 넘는 만큼 추가 요금이 붙습니다.</p>}
     </div>
   )
 }

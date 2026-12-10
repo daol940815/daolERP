@@ -120,6 +120,7 @@
   **발주할 품목 판정은 `lib/order-method.ts` 주문 방법 한 곳**(발주서 · 온라인 구매 · 발주서 없이 주문 · 발주 없음 — 발주 상태 · 상담 완료 · 주문 상세 발주 칸 공용, 1000 · 1001 · 1002(막힌 주문 정리) 적용 2026-12-02. **발주완료 = 발송까지**(2026-12-03 — 만들기만 하면 '발송 전'), 매입처에 보내지 않는 품목(온라인 · 발주서 없이)은 구매 요청 발주서를 자사 메일 daol825@naver.com으로 발송(수동 기록 불가)))** /
   **`1200번대` 공통 첨부 파일(인수인계: docs/attachments-track.md — 테이블 `attachments` · 비공개 버킷 `attachments` · 브라우저 → Storage 직접 업로드,
   화면 부품 `components/attachments/AttachmentBox.tsx`, 쓰는 곳 등록은 `lib/attachments-server.ts` `ATTACHMENT_OWNERS`. 1차 업무 요청 2026-11-11, 1200 적용 2026-11-11.
+  파일 1개 500MB(2026-12-10, 1201 — Supabase 대시보드 전체 업로드 한도도 500MB 이상 필요, 거래명세서만 메일 한도 10MB), 6MB 넘으면 이어 올리기(TUS) `lib/attachments-upload.ts`.
   새 화면의 첨부는 자체 테이블 · 버킷을 만들지 말고 이 모듈을 쓸 것. 파일을 Vercel 서버로 받지 말 것 — 본문 4.5MB 한도)** /
   **`1300번대` 결제처리 트랙(인수인계: docs/payment-track.md — 결제 기록 `order_payment_records`(1차 수기 입력, 주문 상세) → 결제 확인 `/payments`(2차, 원본 대조 후 확정 = `erp_payment_matches.record_id`).
   미수는 2차 확정에서만 줄어든다. 카드번호 전체는 저장하지 않는다(승인번호 + 뒤 4자리). 1300 적용 2026-11-13.
