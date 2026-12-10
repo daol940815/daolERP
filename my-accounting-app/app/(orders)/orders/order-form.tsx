@@ -16,7 +16,7 @@ import {
   Combo, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText, draftExtrasFromRow, draftFromProduct,
   emptyItem, newLineKey, lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, toInt, withShipUnit, won,
 } from './form-shared'
-import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
+import { defaultSeason, normalizeSeason, seasonOptions } from '@/lib/order-season'
 import type { ContactOpt, Employee, IndividualCustomerOpt, ItemDraft, Product, Vendor, VendorGroup } from './form-shared'
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
@@ -646,9 +646,9 @@ export default function OrderForm({ orderId, consultId, reissueId }: {
     if (!cur) return
     setItem(i, { ...draftFromProduct(p, cur), order_season: seasonFor(i) })
   }
-  // 주문시기 기본값 (708): 이미 적혀 있으면 유지 → 윗 행 값 → 주문일 기준 제안 (확정은 입력자)
+  // 주문시기 기본값 (708): 이미 적혀 있으면 유지 → 윗 행 값 → 상시 (2026-12-10 — 명절 자동 제안 폐지)
   const seasonFor = (i: number) =>
-    items[i]?.order_season || items.slice(0, i).reverse().find(x => x.order_season)?.order_season || suggestSeason(orderDate)
+    items[i]?.order_season || items.slice(0, i).reverse().find(x => x.order_season)?.order_season || defaultSeason()
 
   // 구분 변경 시 마스터 기준으로 판매가·매입가·배송비 재적용 (칸은 수정 가능 — 추천값)
   const setKind = (i: number, kind: string) => {

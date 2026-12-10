@@ -6,7 +6,7 @@ import {
   Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem, newLineKey,
   lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, savedBeforeShipColumn, splitByGroupPrefix, toInt, withShipUnit, won,
 } from '../form-shared'
-import { normalizeSeason, seasonOptions, suggestSeason } from '@/lib/order-season'
+import { defaultSeason, normalizeSeason, seasonOptions } from '@/lib/order-season'
 import type { ContactOpt, IndividualCustomerOpt, ItemDraft, Product, Vendor, VendorGroup } from '../form-shared'
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
@@ -393,7 +393,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 purchase_price: (it.purchase_price as number) ?? 0,
                 purchase_shipping: (it.purchase_shipping as number) ?? 0,
                 ...draftExtrasFromRow(it),
-                order_season: suggestSeason(new Date().toLocaleDateString('sv-SE')),   // 주문시기는 오늘 기준으로 새로 제안
+                order_season: defaultSeason(),   // 복사한 상담의 주문시기는 상시로 새로 시작 (2026-12-10 — 명절 자동 제안 폐지)
                 memo: (it.memo as string) ?? '',
                 status: '',                                  // 상태는 복사 시점 기준 아님 — 새로 판정
                 option_note: (it.option_note as string) ?? '',
@@ -566,9 +566,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     if (!p || !cur) return
     setItem(i, { ...draftFromProduct(p, cur), order_season: seasonFor(i) })
   }
-  // 주문시기 기본값 (708): 이미 적혀 있으면 유지 → 윗 행 값 → 상담일 기준 제안 (확정은 작성자)
+  // 주문시기 기본값 (708): 이미 적혀 있으면 유지 → 윗 행 값 → 상시 (2026-12-10 — 명절 자동 제안 폐지)
   const seasonFor = (i: number) =>
-    items[i]?.order_season || items.slice(0, i).reverse().find(x => x.order_season)?.order_season || suggestSeason(consultDate)
+    items[i]?.order_season || items.slice(0, i).reverse().find(x => x.order_season)?.order_season || defaultSeason()
   const setKind = (i: number, kind: string) => {
     const it = items[i]
     if (!it) return
