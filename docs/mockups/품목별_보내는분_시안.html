@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>품목별 보내는분 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width:1280px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--s600); margin:0 0 18px; line-height:1.6; }
+  h2 { font-size:17px; margin:30px 0 6px; } .note { color:var(--s600); font-size:13px; margin:0 0 10px; line-height:1.7; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:16px; overflow-x:auto; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:600; background:#dbeafe; color:#1d4ed8; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--s300); padding:6px 8px; white-space:nowrap; }
+  thead th { background:var(--s100); font-weight:700; }
+  .band-item{background:#e2e8f0}.band-sale{background:#dbeafe}.band-buy{background:#ffedd5}
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .hl { outline:3px solid #2563eb; outline-offset:-3px; background:#eff6ff; }
+  .muted { color:var(--s500); font-size:12px; }
+  .inp { border:1px solid var(--s400); border-radius:6px; padding:3px 8px; background:#fff; font-size:13px; min-width:170px; display:inline-block; }
+  .ph { color:var(--s500); }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .lbl { font-size:12px; font-weight:700; color:var(--s700); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid; }
+  .b-amber { background:#fffbeb; color:#92400e; border-color:#fcd34d; }
+  .b-blue { background:#eff6ff; color:#1e3a8a; border-color:#bfdbfe; }
+  .pop { margin-top:8px; border:1px solid var(--s400); border-radius:10px; box-shadow:0 6px 18px rgba(15,23,42,.12); background:#fff; padding:10px 12px; max-width:560px; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:10px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+  .src { font-size:11.5px; color:#1d4ed8; }
+  .src-doc { color:var(--s600); }
+  .blank { background:#fef2f2; }
+  .xl th { background:#f1f5f9; } .xl td, .xl th { font-family:"Malgun Gothic",sans-serif; font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>품목별 보내는분 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 새로 생기거나 바뀌는 곳.<br>
+    채우는 순서: <b>배송명단 줄 발송인 → 품목 보내는분 → 문서 보내는분 명의 → 빈칸</b> (다올커머스 기본값 없음 — 2026-12-10 사용자 요청)</p>
+
+  <h2>A. 주문서(상담일지 같음) — 문서 보내는분 명의 + 품목마다 보내는분 <span class="tag">새로</span></h2>
+  <p class="note">경우 1(주문 전체가 한 명의)은 지금처럼 '보내는분 명의' 하나만 적습니다. 경우 2-가(품목마다 다름)는 <b>'품목마다 보내는분 다르게'</b>를 켜면 품목 줄에 보내는분 칸이 나옵니다.
+    비운 줄은 문서의 보내는분 명의를 따르고 칸에 흐리게 보입니다. 품목에 값이 하나라도 있는 주문은 열 때 자동으로 켜집니다.</p>
+  <div class="card">
+    <div class="row" style="margin-bottom:12px">
+      <span class="lbl">보내는분 명의</span><span class="inp">가상은행 테스트지점장</span>
+      <span class="muted">비우면 발주서 · 배송명단의 보내는이 · 연락처가 빈칸 (품목 · 명단 줄에 적은 값은 그대로)</span>
+    </div>
+    <label class="row hl" style="padding:6px 10px; border-radius:8px; width:fit-content; margin-bottom:10px">
+      <input type="checkbox" checked> <b>품목마다 보내는분 다르게</b> <span class="muted">— 끄면 모든 품목이 위 '보내는분 명의'</span>
+    </label>
+    <table>
+      <thead>
+        <tr><th class="band-item" colspan="4">품목</th><th class="band-buy">매입</th><th class="band-sale" colspan="3">판매</th><th class="band-item">배송명단</th></tr>
+        <tr><th>품번 · 품명</th><th>배송종류</th><th class="hl">보내는분</th><th>메모</th><th>매입처</th><th>판매가</th><th>갯수</th><th>합계금액</th><th>배송명단</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A-101 · 가상 선물세트 A</td><td>지점</td><td class="hl"><span class="inp ph">가상은행 테스트지점장 (문서)</span></td><td></td><td>가상상사</td><td class="num">30,000</td><td class="num">10</td><td class="num">300,000</td><td class="muted">없음 (주문 배송지)</td></tr>
+        <tr><td>A-102 · 가상 선물세트 B</td><td>지점</td><td class="hl"><span class="inp">가상은행 여신팀장</span></td><td></td><td>가상상사</td><td class="num">25,000</td><td class="num">5</td><td class="num">125,000</td><td class="muted">없음 (주문 배송지)</td></tr>
+        <tr><td>Y-11 · 가상 디퓨저</td><td>개별</td><td class="hl"><span class="inp">가상은행 지점장</span></td><td></td><td>요아럽(가상)</td><td class="num">20,000</td><td class="num">3</td><td class="num">60,000</td><td><span class="badge b-blue">명단 3줄 · 발송인 다른 줄 1</span></td></tr>
+      </tbody>
+    </table>
+    <div class="callout">줄마다 <b>배송종류 옆</b>에 보내는분 칸 — 표 끝에 두면 놓치기 쉬워 품명 가까이 둡니다. 보내는분만 바꿔도 품목 줄은 그대로 남아 이미 만든 발주서와의 연결이 끊기지 않습니다.</div>
+  </div>
+
+  <h2>B. 주문 상세 — 보내는분이 둘 이상이면 표시 <span class="tag">새로</span></h2>
+  <p class="note">주문 상세 맨 위 주문번호 옆에 <b>'보내는분 3종'</b>이 붙고, 누르면 품목별로 누가 보내는지 한눈에 봅니다(착오 확인용). 한 명의면 표시 없음.</p>
+  <div class="card">
+    <div class="row"><b style="font-size:18px">D261210-07</b><span class="muted">가상은행 테스트지점</span><span class="badge b-amber hl">보내는분 3종</span></div>
+    <div class="pop">
+      <div class="lbl" style="margin-bottom:6px">품목별 보내는분</div>
+      <table>
+        <thead><tr><th style="text-align:left">품목</th><th style="text-align:left">보내는분</th><th style="text-align:left">어디서</th></tr></thead>
+        <tbody>
+          <tr><td>가상 선물세트 A</td><td>가상은행 테스트지점장</td><td class="src src-doc">문서 보내는분 명의</td></tr>
+          <tr><td>가상 선물세트 B</td><td>가상은행 여신팀장</td><td class="src">품목 보내는분</td></tr>
+          <tr><td>가상 디퓨저 — 명단 2줄</td><td>가상은행 지점장</td><td class="src">품목 보내는분</td></tr>
+          <tr><td>가상 디퓨저 — 명단 1줄 (김가상 님)</td><td>가상은행 부지점장</td><td class="src">배송명단 줄 발송인</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>C. 주문 상세 › 발주 칸 — 미발주 줄에 '보내는분' <span class="tag">새로</span></h2>
+  <p class="note">발주서를 만들기 직전에 마지막으로 보는 곳. 명단 줄마다 발송인이 다르면 '명단 줄별'로 표시하고 마우스를 올리면 내역이 보입니다.</p>
+  <div class="card">
+    <table>
+      <thead><tr><th>발주서 포함</th><th>품번</th><th style="text-align:left">품명</th><th>배송종류</th><th class="hl" style="text-align:left">보내는분</th><th>매입가</th><th>수량</th><th>매입합계</th><th>주문 방법</th></tr></thead>
+      <tbody>
+        <tr><td style="text-align:center"><input type="checkbox" checked></td><td>A-101</td><td>가상 선물세트 A</td><td>지점</td><td class="hl">가상은행 테스트지점장 <span class="muted">(문서)</span></td><td class="num">20,000</td><td class="num">10</td><td class="num">200,000원</td><td class="muted">이 줄만 바꾸기 ▾</td></tr>
+        <tr><td style="text-align:center"><input type="checkbox" checked></td><td>A-102</td><td>가상 선물세트 B</td><td>지점</td><td class="hl">가상은행 여신팀장</td><td class="num">17,000</td><td class="num">5</td><td class="num">85,000원</td><td class="muted">이 줄만 바꾸기 ▾</td></tr>
+      </tbody>
+    </table>
+    <div style="height:10px"></div>
+    <table>
+      <thead><tr><th>발주서 포함</th><th>품번</th><th style="text-align:left">품명</th><th>배송종류</th><th class="hl" style="text-align:left">보내는분</th><th>발주 단가(판매가)</th><th>수량</th><th>발주 금액(판매가)</th><th>주문 방법</th></tr></thead>
+      <tbody>
+        <tr><td style="text-align:center"><input type="checkbox" checked></td><td>Y-11</td><td>가상 디퓨저</td><td>개별</td><td class="hl">가상은행 지점장 <span class="badge b-amber">명단 줄별 2종</span></td><td class="num">20,000</td><td class="num">3</td><td class="num">60,000원</td><td class="muted">이 줄만 바꾸기 ▾</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>D. 발주서 엑셀 '배송명단' 시트 (자사 양식) · 명단 시트 받기 — 결과 예시</h2>
+  <p class="note">'발송인'은 위 순서대로 줄마다, '발송인 연락처'는 발송인이 있으면 회사 대표번호(결정 대기 1 — 권장안), 발송인이 없으면 둘 다 빈칸.</p>
+  <div class="card">
+    <div class="muted" style="margin-bottom:6px">가상상사 발주서 — 배송명단</div>
+    <table class="xl">
+      <thead><tr><th>NO.</th><th class="hl">발송인</th><th class="hl">발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th><th>배송메모</th><th style="background:#fff;border:0"></th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>가상은행 테스트지점장</td><td>031-922-4582</td><td>홍길동 과장님</td><td>서울시 가상구 가상로 1</td><td>010-0000-0000</td><td>가상 선물세트 A</td><td class="num">10</td><td></td><td class="src src-doc" style="border:0">← 문서 보내는분 명의</td></tr>
+        <tr><td>2</td><td>가상은행 여신팀장</td><td>031-922-4582</td><td>홍길동 과장님</td><td>서울시 가상구 가상로 1</td><td>010-0000-0000</td><td>가상 선물세트 B</td><td class="num">5</td><td></td><td class="src" style="border:0">← 품목 보내는분</td></tr>
+      </tbody>
+    </table>
+    <div style="height:12px"></div>
+    <div class="muted" style="margin-bottom:6px">요아럽(가상) 발주서 — 배송명단</div>
+    <table class="xl">
+      <thead><tr><th>NO.</th><th>발송인</th><th>발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th><th>배송메모</th><th style="background:#fff;border:0"></th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>가상은행 지점장</td><td>031-922-4582</td><td>이가상 님</td><td>부산시 가상구 1</td><td>010-1111-1111</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="src" style="border:0">← 품목 보내는분</td></tr>
+        <tr><td>2</td><td>가상은행 지점장</td><td>031-922-4582</td><td>박가상 님</td><td>대구시 가상구 2</td><td>010-2222-2222</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="src" style="border:0">← 품목 보내는분</td></tr>
+        <tr><td>3</td><td>가상은행 부지점장</td><td>031-922-4582</td><td>김가상 님</td><td>광주시 가상구 3</td><td>010-3333-3333</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="src" style="border:0">← 배송명단 줄 발송인</td></tr>
+      </tbody>
+    </table>
+    <div style="height:12px"></div>
+    <div class="muted" style="margin-bottom:6px">다른 주문 — 보내는분을 어디에도 적지 않은 경우 (이번 요청: 다올커머스 대신 빈칸)</div>
+    <table class="xl">
+      <thead><tr><th>NO.</th><th>발송인</th><th>발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th><th>배송메모</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td class="blank hl"></td><td class="blank hl"></td><td>최가상 님</td><td>서울시 가상구 9</td><td>010-9999-9999</td><td>가상 선물세트 C</td><td class="num">2</td><td></td></tr>
+      </tbody>
+    </table>
+    <div class="callout">업체 양식 · 자체 양식 발주서의 보내는분 칸도 같은 순서를 따릅니다. 자체 양식의 '비면 주문처 + 고객 담당자' 규칙은 결정 대기 2(권장: 그대로).</div>
+  </div>
+
+  <div class="callout warn" style="margin-top:22px">
+    정해 주실 것 — ① 보내는분이 있을 때 '발송인 연락처' = 회사 대표번호(권장) / 고객 담당자 핸드폰 ② 자체 양식 발주서의 '주문처 + 고객 담당자' 기본값 그대로(권장) / 빈칸
+    ③ 모두 비었을 때 빈칸으로 나가도 괜찮은지(매입처가 송장 발송인을 자기 업체로 넣게 됨) ④ A의 보내는분 칸 위치(배송종류 옆) ⑤ B · C의 확인 표시가 필요한지
+    ⑥ 마이그레이션 1건(주문 품목 · 상담 품목에 보내는분 칸) — 승인 후 SQL 전달
+  </div>
+</div>
+</body>
+</html>
