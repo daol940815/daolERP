@@ -4,8 +4,8 @@
 // 조건 → A3 가로 미리보기(주문번호 = 주문 상세 새 창) → 인쇄 · PDF(브라우저 인쇄) / 엑셀. 출력물은 저장하지 않는다.
 
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { Button, Card, Input, KpiCard, KpiGrid, Page, PageHeader, Select, btnCls } from '@/components/ui/kit'
-import { FLAG_LABEL, type DailyLine, type DailySalesReport, type GroupBlock, type Sum } from '@/lib/report-daily-sales'
+import { Button, Card, Chip, Input, KpiCard, KpiGrid, Page, PageHeader, Select, btnCls } from '@/components/ui/kit'
+import { EXCLUDED_ORDER, FLAG_LABEL, type DailyLine, type DailySalesReport, type GroupBlock, type Sum } from '@/lib/report-daily-sales'
 
 type Resp = DailySalesReport & { presets: { yesterday: string; prevBiz: { from: string; to: string } }; today: string }
 type Layout = 'full' | 'summary'
@@ -298,7 +298,29 @@ function DetailBlocks({ groups, excluded }: { groups: GroupBlock[]; excluded: Da
   return (
     <div className="space-y-8">
       {groups.map(g => <DetailBlock key={g.key} title={g.label} lines={g.lines} counted />)}
-      {excluded.length > 0 && <DetailBlock title="집계 제외 내역 — 취소 · VIP · 선결제 · 샘플 · 선매입 입고" lines={excluded} counted={false} />}
+      {excluded.length > 0 && <ExcludedTabs excluded={excluded} />}
+    </div>
+  )
+}
+
+// 집계 제외 내역 — 화면은 사유별 탭(2026-12-10 사용자 요청: 길게 늘어지지 않게), 인쇄는 사유별 블록을 모두 싣는다
+function ExcludedTabs({ excluded }: { excluded: DailyLine[] }) {
+  const reasons = EXCLUDED_ORDER.filter(f => excluded.some(l => l.flag === f))
+  const [tab, setTab] = useState(reasons[0])
+  const cur = reasons.includes(tab) ? tab : reasons[0]
+  return (
+    <div>
+      <div className="text-base font-bold text-slate-900 mb-2">집계 제외 내역</div>
+      <div className="rp-noprint flex flex-wrap gap-1.5 mb-3">
+        {reasons.map(f => <Chip key={f} on={f === cur} count={`${excluded.filter(l => l.flag === f).length}줄`} onClick={() => setTab(f)}>{FLAG_LABEL[f]}</Chip>)}
+      </div>
+      <div className="space-y-6">
+        {reasons.map(f => (
+          <div key={f} className={f === cur ? '' : 'hidden print:block'}>
+            <DetailBlock title={`제외 사유: ${FLAG_LABEL[f]}`} lines={excluded.filter(l => l.flag === f)} counted={false} />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -335,7 +357,7 @@ function DetailRow({ no, l }: { no: number; l: DailyLine }) {
   const muted = l.flag != null
   const money = (v: number) => (muted ? `(${won(v)})` : won(v))
   const notes = [
-    l.flag === 'gift' ? '상품권 · 집계 제외' : l.flag ? FLAG_LABEL[l.flag] : '',
+    l.flag === 'gift' ? '상품권 · 집계 제외' : l.flag_note || (l.flag ? FLAG_LABEL[l.flag] : ''),
     l.qty < 0 ? '반품' : '',
     l.cost_pending ? '재고 원가 미정' : '',
     l.memo,

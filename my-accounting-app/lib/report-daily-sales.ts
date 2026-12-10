@@ -46,7 +46,7 @@ export type LineFlag = 'gift' | 'sample' | 'stock_in' | 'vip' | 'prepay' | 'canc
 export const FLAG_LABEL: Record<Exclude<LineFlag, null>, string> = {
   gift: '상품권', sample: '샘플', stock_in: '선매입 입고', vip: 'VIP', prepay: '선결제', canceled: '취소',
 }
-const EXCLUDED_ORDER: Exclude<LineFlag, null>[] = ['canceled', 'vip', 'prepay', 'sample', 'stock_in']
+export const EXCLUDED_ORDER: Exclude<LineFlag, null>[] = ['canceled', 'vip', 'prepay', 'sample', 'stock_in']
 
 export interface DailyLine {
   order_id: string
@@ -74,6 +74,7 @@ export interface DailyLine {
   margin: number | null
   memo: string
   flag: LineFlag
+  flag_note: string        // 제외 사유 자세히 — 주문 취소 · 품목 취소 / 선결제 받음 · 선결제 사용(마이너스)
   cost_pending: boolean    // 재고 출고인데 재고 원가가 아직 없음
 }
 
@@ -360,6 +361,8 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
       profit: sales - cost, margin: marginOf(sales, cost),
       memo: (it.memo ?? '').trim(),
       flag: drop ?? (kind === 'main' ? null : kind),
+      flag_note: drop === 'canceled' ? (o.canceled_at ? '주문 취소' : '품목 취소')
+        : drop === 'prepay' ? (sales < 0 ? '선결제 사용(마이너스 줄) — 이 주문의 상품은 집계' : '선결제 받음 — 상품이 나갈 때 매출로 집계') : '',
       cost_pending: stockCostPending(it),
     }
     if (drop || kind === 'sample' || kind === 'stock_in') excluded.push(line)

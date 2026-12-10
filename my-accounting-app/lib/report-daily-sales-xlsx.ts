@@ -222,7 +222,7 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   const HEAD: [string, string][] = [['B', 'No.'], ['C', '업체명'], ['D', '지점명'], ['E', '담당자'], ['F', '신규'], ['G', '상담자'], ['H', '처리자'], ['I', '품명'],
     ['K', '배송타입'], ['L', '수량'], ['M', '할인금액'], ['N', '판매가'], ['O', '배송비'], ['P', '매출합계'], ['Q', '매입처'], ['R', '매입배송비'], ['S', '매입단가'], ['T', '매입합계']]
   const noteOf = (l: DailyLine) => [
-    l.flag === 'gift' ? '상품권 · 집계 제외' : l.flag ? FLAG_LABEL[l.flag] : '',
+    l.flag === 'gift' ? '상품권 · 집계 제외' : l.flag_note || (l.flag ? FLAG_LABEL[l.flag] : ''),
     l.qty < 0 ? '반품' : '', l.cost_pending ? '재고 원가 미정' : '', l.memo,
   ].filter(Boolean).join(' · ')
   const detail = (title: string, lines: DailyLine[], counted: boolean) => {
@@ -272,8 +272,11 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   for (const g of groups) detail(g.label, g.lines, true)
   detail('샘플', rep.excluded.filter(l => l.flag === 'sample'), false)
   detail('선매입', rep.excluded.filter(l => l.flag === 'stock_in'), false)
-  const dropped = rep.excluded.filter(l => l.flag === 'canceled' || l.flag === 'vip' || l.flag === 'prepay')
-  if (dropped.length) detail('집계 제외 (취소 · VIP · 선결제)', dropped, false)
+  // 집계 제외 — 사유별로 따로(2026-12-10 사용자 요청), 있을 때만
+  for (const f of ['canceled', 'vip', 'prepay'] as const) {
+    const ls = rep.excluded.filter(l => l.flag === f)
+    if (ls.length) detail(`집계 제외 — ${FLAG_LABEL[f]}`, ls, false)
+  }
 
   ws.pageSetup.printArea = `B1:Z${r}`
   return Buffer.from(await wb.xlsx.writeBuffer())
