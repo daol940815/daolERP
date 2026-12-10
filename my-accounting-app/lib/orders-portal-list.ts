@@ -323,8 +323,10 @@ export async function loadFilteredOrders(
   })
   // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준
   const projectCount = filtered.filter(o => projectMap.has(o.id)).length
+  // 2026-12-10 사용자 확인: 고객 매출 프로젝트(성격 '고객 의뢰' — 명절 · 바자회 · 특판)의 주문은 실제 고객 매출이라 기본 목록에 남긴다.
+  //  기본 목록에서 빼는 것은 내부 행사 · 홍보 · 판촉 프로젝트 주문만. '프로젝트 주문' 칩은 성격과 관계없이 프로젝트 주문 전부.
   if (f.project === 'only') filtered = filtered.filter(o => projectMap.has(o.id))
-  else if (f.project === 'exclude') filtered = filtered.filter(o => !projectMap.has(o.id))
+  else if (f.project === 'exclude') filtered = filtered.filter(o => { const t = projectMap.get(o.id); return !t || t.kind === 'client' })
 
   // 3-0) 내 주문 버튼 — 버튼 숫자는 이 필터 적용 전, 아래 수금 · 발주 · 회신 필터 적용 후 기준
   const mineOf = (rows: OrderListRow[]): MineCounts => ({
