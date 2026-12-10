@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상담일지 결제 진행 요청 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width:1100px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--s600); margin:0 0 18px; line-height:1.7; }
+  h2 { font-size:17px; margin:30px 0 6px; } .note { color:var(--s600); font-size:13px; margin:0 0 10px; line-height:1.7; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:16px; }
+  .ttl { font-size:14px; font-weight:700; margin-bottom:10px; } .ttl small { font-weight:400; color:var(--s500); font-size:12px; margin-left:6px; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px 12px; }
+  .lbl { display:block; font-size:12px; font-weight:700; color:var(--s700); margin-bottom:4px; }
+  .inp { border:1px solid var(--s400); border-radius:8px; padding:6px 10px; background:#fff; font-size:13px; min-height:34px; display:flex; align-items:center; gap:6px; }
+  .pick { background:#eff6ff; } .auto { background:var(--s100); color:var(--s700); border-color:var(--s300); }
+  .muted { color:var(--s500); font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .radio { display:inline-flex; align-items:center; gap:4px; margin-right:12px; font-size:13px; }
+  .box { margin-top:12px; padding:12px; border-radius:10px; border:1px solid #bfdbfe; background:#eff6ff66; }
+  .box-g { border-color:#a7f3d0; background:#ecfdf566; }
+  .hl { outline:3px solid #2563eb; outline-offset:3px; border-radius:10px; }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:8px; padding:7px 14px; font-size:13px; font-weight:600; }
+  .btn-p { background:#1d4ed8; color:#fff; border-color:#1d4ed8; } .btn-d { opacity:.45; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .b-amber { background:#fef3c7; color:#92400e; } .b-green { background:#d1fae5; color:#047857; } .b-blue { background:#dbeafe; color:#1d4ed8; }
+  .alert { margin-top:10px; padding:9px 12px; border-radius:8px; font-size:13px; line-height:1.6; }
+  .a-red { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; } .a-green { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; } .a-amber { background:#fffbeb; border:1px solid #fde68a; color:#92400e; }
+  .arrow { text-align:center; color:#1d4ed8; font-weight:700; margin:10px 0; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>상담일지 결제 진행 요청 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 새로 생기는 곳.<br>
+    화면에서는 '결제 진행 요청을 정하고 주문서로 전환' — 내부에서는 요청 내용을 상담에 대기로 두었다가, <b>주문이 저장되는 순간 그 주문을 가리키는 결제 진행 요청(업무 요청)</b>을 만듭니다.</p>
+
+  <h2>1. 상담일지 작성 — 결제 정보 카드(지금 그대로)</h2>
+  <p class="note">결제 진행 요청은 카드 · 계산서를 따로 받지 않고 이 카드 값을 씁니다.</p>
+  <div class="card">
+    <div class="ttl">결제 정보 <small>카드는 매출처 · 고객에 저장된 것을 고름 · 계산서 발행용</small></div>
+    <div class="grid">
+      <div><span class="lbl">결제 카드</span><div class="inp pick">가상카드 ****-1234 <span class="muted">(지점 카드 · 계속 보관)</span></div></div>
+      <div><span class="lbl">계산서 이메일</span><div class="inp">tax@example.com</div></div>
+      <div><span class="lbl">사업자등록번호</span><div class="inp">000-00-00000</div></div>
+    </div>
+  </div>
+
+  <h2>2. 상담일지 맨 아래 — 주문 진행 요청(지금) + 결제 진행 요청(새로)</h2>
+  <div class="card">
+    <div class="box">
+      <div class="ttl" style="margin-bottom:6px">주문 진행 요청 <small>상담만 하고 주문 입력은 다른 직원에게 — 비우면 내가 직접 진행</small></div>
+      <div class="row"><div class="inp" style="min-width:220px">— 직접 진행 —</div><div class="inp" style="flex:1">요청 메모 (선택)</div></div>
+    </div>
+    <div class="box box-g hl">
+      <div class="row" style="justify-content:space-between">
+        <div class="ttl" style="margin:0">결제 진행 요청 <small>주문서가 저장되면 그 주문으로 결제 진행 요청을 보냅니다</small></div>
+        <label class="radio"><input type="checkbox" checked> 결제 진행 요청 설정</label>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <div><span class="lbl">결제 진행 담당 *</span><div class="inp pick">이가상 대리 ×</div><span class="muted">여러 명 가능 (업무 요청과 같음)</span></div>
+        <div style="grid-column:span 2"><span class="lbl">결제 수단 *</span>
+          <div class="row" style="min-height:34px">
+            <label class="radio"><input type="radio" checked> 카드 수기</label><label class="radio"><input type="radio"> 카드 단말기</label>
+            <label class="radio"><input type="radio"> 계좌이체</label><label class="radio"><input type="radio"> 계산서</label>
+          </div></div>
+        <div><span class="lbl">과세 구분 *</span><div class="row" style="min-height:34px"><label class="radio"><input type="radio" checked> 과세</label><label class="radio"><input type="radio"> 면세</label></div></div>
+        <div><span class="lbl">금액 *</span><div class="row" style="min-height:34px"><label class="radio"><input type="radio" checked> 전액</label><label class="radio"><input type="radio"> 일부</label><span class="inp auto" style="width:120px">— 원</span></div>
+          <span class="muted">전액 = 주문이 저장될 때의 미결제 금액 (지금 상담 합계 1,500,000원)</span></div>
+        <div><span class="lbl">카드</span><div class="inp auto">위 결제 정보의 가상카드 ****-1234</div><span class="muted">카드 수기는 결제 카드 필수</span></div>
+        <div style="grid-column:span 3"><span class="lbl">요청 메모 (선택)</span><div class="inp">고객 통화 후 오후 결제 부탁드립니다</div></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px; justify-content:flex-end">
+      <span class="muted">결제 진행 요청을 설정하면 '저장'만은 할 수 없습니다 — 주문서로 전환하거나, 위 주문 진행 요청으로 맡기세요</span>
+      <span class="btn btn-d hl" title="결제 진행 요청이 설정되어 있어 저장만 할 수 없습니다">저장</span>
+      <span class="btn btn-p">저장 후 주문서로 전환</span>
+    </div>
+    <div class="callout">주문 진행 요청(다른 직원에게 주문 입력을 맡김)도 함께 정했다면 <b>'저장'</b>이 됩니다 — 그 직원이 주문서로 전환해 저장할 때 결제 진행 요청이 만들어집니다(상담만 하고 주문 입력 · 결제를 모두 넘기는 경우).</div>
+    <div class="alert a-red">카드 수기인데 결제 정보의 결제 카드가 비어 있으면: "결제 수단이 카드 수기입니다 — 위 결제 정보 카드에서 결제 카드를 골라 주세요" (저장 막음)</div>
+  </div>
+
+  <div class="arrow">↓ 저장 후 주문서로 전환 → 주문서 작성 · 저장</div>
+
+  <h2>3. 주문 저장 직후 (주문 상세)</h2>
+  <div class="card">
+    <div class="alert a-green" style="margin-top:0">주문을 저장했습니다 — <b>결제 진행 요청을 보냈습니다</b>: 김가상 → 이가상 대리 · 카드 수기 · 과세 · 1,500,000원(미결제 전액)</div>
+    <div style="margin-top:12px" class="ttl">결제 기록</div>
+    <div class="row"><span class="btn">+ 결제 기록 추가</span><span class="badge b-blue hl">결제 진행 요청 중 — 김가상 → 이가상 (진행 중)</span><span class="muted">(지금 주문 상세에 있는 표시 그대로)</span></div>
+    <div class="alert a-amber">만들지 못했을 때(예: 주문서에서 결제 카드를 지움): "주문은 저장했지만 결제 진행 요청을 보내지 못했습니다 — 결제 카드가 없습니다. 주문 상세의 '결제 진행 요청'으로 다시 보내세요." 상담일지에는 '대기'로 남습니다.</div>
+  </div>
+
+  <h2>4. 상담일지에서 보이는 상태</h2>
+  <div class="card">
+    <div class="row"><span class="badge b-amber hl">결제 진행 요청 — 주문 전환 때 보냄</span><span class="muted">주문 진행 요청으로 맡겨 아직 전환 전 · 이때는 상담일지에서 고치거나 지울 수 있음</span></div>
+    <div class="row" style="margin-top:8px"><span class="badge b-green hl">결제 진행 요청 중 — 김가상 → 이가상 (진행 중)</span><span class="muted">전환 뒤 · 누르면 업무 요청 화면(변경 · 취소는 거기서)</span></div>
+  </div>
+
+  <div class="callout warn" style="margin-top:22px">
+    결정된 것: ② '이번 결제에만 사용' 카드는 대기 중 결제 진행 요청이 있는 동안 파기하지 않음 ③ 전환 전엔 상담일지에서 수정 · 삭제, 만들어진 뒤엔 업무 요청 화면에서 관리<br>
+    정해 주실 것: ① 분할 주문(한 상담을 주문 여러 건으로 전환)일 때 결제 진행 요청을 첫 주문에만 붙일지(권장) ④ 마이그레이션 1건(상담에 대기 칸 · 만들어진 요청 칸) — 승인 후 SQL 전달
+  </div>
+</div>
+</body>
+</html>
