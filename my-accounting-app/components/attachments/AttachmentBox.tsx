@@ -4,14 +4,14 @@
 //  <AttachmentBox ownerType="work_request" ownerId={id} />          — 저장된 건 (권한은 API 가 판정해 can_add · can_delete 로 내려줌)
 //  <AttachmentBox ownerType="work_request" draftKey={uuid} />       — 저장 전 작성 화면. 저장 API 에 draft_key 를 넘기면 연결된다.
 //  파일 선택 · 끌어놓기 · 붙여넣기(Ctrl+V 화면 캡처) 모두 받는다. 사진은 올리기 전에 긴 변 1600px 로 줄인다.
-//  파일은 브라우저 → Storage 로 직접 간다(서버 경유 없음).
+//  파일은 브라우저 → Storage 로 직접 간다(서버 경유 없음). 6MB 넘는 파일은 이어 올리기(lib/attachments-upload.ts), 진행률 · 취소 표시.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createClient } from '@/lib/supabase'
+import { uploadSigned, type UploadHandle } from '@/lib/attachments-upload'
 import { btnCls } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import {
-  ATTACH_BUCKET, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_MAX_PER_OWNER, ATTACH_IMAGE_LONG_SIDE,
+  ATTACH_ACCEPT, ATTACH_KINDS_TEXT, ATTACH_MAX_PER_OWNER, ATTACH_IMAGE_LONG_SIDE, attachMaxBytes,
   isAllowedFile, isImageName, extOf, fmtBytes, shrinkImage, type AttachmentItem,
 } from '@/lib/attachments'
 
@@ -33,7 +33,11 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
   const [uploading, setUploading] = useState<string[]>([])
   const [msg, setMsg] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
+  const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const handleRef = useRef<UploadHandle | null>(null)
+  const cancelAllRef = useRef(false)
+  const maxBytes = attachMaxBytes(ownerType)
   const target = ownerId ? `owner_id=${ownerId}` : draftKey ? `draft_key=${draftKey}` : ''
 
   const load = useCallback(async () => {
@@ -52,15 +56,27 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
   const uploadOne = async (raw: File): Promise<string | null> => {
     const name = raw.name || `붙여넣은_사진_${Date.now()}.png`
     const src = raw.name ? raw : new File([raw], name, { type: raw.type })
-    if (!isAllowedFile(name)) return `${name}: 올릴 수 없는 형식입니다.`
+    if (!isAllowedFile(name)) return `${name}: 올릴 수 없는 형식입니다. ${ATTACH_KINDS_TEXT} 만 받습니다.`
     const { file, width, height } = isImageName(name) ? await shrinkImage(src) : { file: src, width: null, height: null }
-    if (file.size > ATTACH_MAX_BYTES) return `${name}: ${fmtBytes(ATTACH_MAX_BYTES)}를 넘습니다(${fmtBytes(file.size)}). 큰 파일은 회사 서버에 두고 링크로 남겨주세요.`
+    if (file.size > maxBytes) return `${name}: ${fmtBytes(maxBytes)}를 넘습니다(${fmtBytes(file.size)}). 큰 파일은 회사 서버에 두고 링크로 남겨주세요.`
     const post = (b: Record<string, unknown>) => fetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ownerBody, ...b }) })
       .then(async r => ({ ok: r.ok, j: await r.json().catch(() => ({})) }))
     const s = await post({ action: 'sign', file_name: file.name, size: file.size })
     if (!s.ok) return `${name}: ${s.j.error ?? '업로드 준비 실패'}`
-    const up = await createClient().storage.from(ATTACH_BUCKET).uploadToSignedUrl(s.j.path, s.j.token, file, { contentType: file.type || 'application/octet-stream' })
-    if (up.error) return `${name}: 업로드 실패 (${up.error.message})`
+    setProgress({ sent: 0, total: file.size })
+    const h = uploadSigned(s.j.path, s.j.token, file, p => setProgress(p))
+    handleRef.current = h
+    try {
+      await h.promise
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      if (m === '취소했습니다') return `${name}: 올리기를 취소했습니다.`
+      if (/exceeded the maximum allowed size|Payload too large|413/i.test(m)) return `${name}: 저장소의 파일 크기 한도에 걸렸습니다. 관리자에게 Supabase 업로드 한도 설정을 확인해 달라고 해주세요.`
+      return `${name}: 업로드 실패 — 네트워크를 확인하고 다시 올려주세요. (${m.slice(0, 160)})`
+    } finally {
+      handleRef.current = null
+      setProgress(null)
+    }
     const c = await post({ action: 'confirm', path: s.j.path, file_name: file.name, mime: file.type, width, height })
     if (!c.ok) return `${name}: ${c.j.error ?? '기록 실패'}`
     return null
@@ -74,7 +90,9 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
     const list = files.slice(0, room)
     const errors: string[] = files.length > room ? [`${files.length - room}개는 개수 상한(${ATTACH_MAX_PER_OWNER}개)을 넘어 빠졌습니다.`] : []
     setUploading(list.map(f => f.name || '붙여넣은 사진'))
+    cancelAllRef.current = false
     for (const f of list) {   // 순서대로 — 동시에 올리면 개수 상한 판정이 어긋난다
+      if (cancelAllRef.current) { errors.push(`${f.name || '붙여넣은 사진'}: 취소해서 올리지 않았습니다.`); continue }
       const e = await uploadOne(f)
       if (e) errors.push(e)
       setUploading(u => u.slice(1))
@@ -96,6 +114,16 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
   })   // addFiles 가 최신 items 를 보도록 매 렌더 다시 건다
+
+  // 올리는 중에 창을 닫거나 다른 화면으로 가려 하면 브라우저가 한 번 묻는다
+  const busyNow = uploading.length > 0
+  useEffect(() => {
+    if (!busyNow) return
+    const onBefore = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', onBefore)
+    return () => window.removeEventListener('beforeunload', onBefore)
+  }, [busyNow])
+  const cancelUpload = () => { cancelAllRef.current = true; handleRef.current?.cancel() }
 
   const download = async (a: AttachmentItem, inline = false) => {
     const res = await fetch(`/api/attachments?download=${a.id}${inline ? '&inline=1' : ''}`, { cache: 'no-store' })
@@ -126,7 +154,7 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
       onDrop={e => { if (!canAdd) return; e.preventDefault(); setDrag(false); addFiles(Array.from(e.dataTransfer.files)) }}>
       <div className="flex items-baseline gap-2 flex-wrap">
         <span className="text-xs font-medium text-slate-700">{title}{items.length ? ` ${items.length}개` : ''}</span>
-        {canAdd && <span className="text-xs text-slate-500">사진은 긴 변 {ATTACH_IMAGE_LONG_SIDE}px 로 자동 축소 · 그 밖의 파일은 1개 {fmtBytes(ATTACH_MAX_BYTES)}까지 · 최대 {ATTACH_MAX_PER_OWNER}개</span>}
+        {canAdd && <span className="text-xs text-slate-500">사진은 긴 변 {ATTACH_IMAGE_LONG_SIDE}px 로 자동 축소 · 그 밖의 파일은 1개 {fmtBytes(maxBytes)}까지 · 최대 {ATTACH_MAX_PER_OWNER}개</span>}
       </div>
 
       {images.length > 0 && (
@@ -165,7 +193,21 @@ export default function AttachmentBox({ ownerType, ownerId, draftKey, title = '�
           <input ref={inputRef} type="file" multiple accept={ATTACH_ACCEPT} className="hidden"
             onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(f) }} />
           {busy ? (
-            <span className="text-slate-700">올리는 중… {uploading[0]}{uploading.length > 1 ? ` 외 ${uploading.length - 1}개` : ''}</span>
+            <div className="text-slate-700">
+              <div className="flex items-center gap-2 justify-center flex-wrap">
+                <span className="truncate max-w-full">올리는 중… {uploading[0]}{uploading.length > 1 ? ` 외 ${uploading.length - 1}개` : ''}</span>
+                {progress && progress.total > 0 && (
+                  <span className="tabular-nums text-slate-900">{Math.floor((progress.sent / progress.total) * 100)}% ({fmtBytes(progress.sent)} / {fmtBytes(progress.total)})</span>
+                )}
+                <button type="button" onClick={cancelUpload} className={btnCls('secondary', 'sm')}>취소</button>
+              </div>
+              {progress && progress.total > 0 && (
+                <div className="h-1.5 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                  <div className="h-full bg-slate-700 transition-all" style={{ width: `${Math.max(1, (progress.sent / progress.total) * 100)}%` }} />
+                </div>
+              )}
+              {progress && progress.total > 50 * 1024 * 1024 && <p className="mt-1 text-slate-500">큰 파일은 몇 분 걸립니다. 다 올라갈 때까지 이 화면을 닫지 마세요.</p>}
+            </div>
           ) : (
             <span className="text-slate-600">
               <button type="button" onClick={() => inputRef.current?.click()} className={btnCls('secondary', 'sm', 'mr-2')}>파일 선택</button>
