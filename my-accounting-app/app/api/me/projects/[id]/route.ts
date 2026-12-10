@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
+import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { getCurrentUser } from '@/lib/user-role'
 import {
   PROJECT_COLS, PROJECT_KINDS, REPEAT_KINDS, SOURCE_LABEL, SOURCE_TYPES, canLinkProject, canManageProject, canWriteProject,
   addDays, elapsedRatio, kstToday, linkableTypes, progressVerdict, projectStatus, won, type ProjectKind, type ProjectRow, type RepeatKind, type SourceType,
 } from '@/lib/projects'
 import { loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
-import { HINT_1600, inChunks, isMissing1600, loadMoney, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
+import { HINT_1600, HINT_1603, inChunks, isMissing1600, loadMoney, loadProjectExtras, loadTodoPhases, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
+import { OPTIONAL_TABS, cleanPhases, phaseStats } from '@/lib/project-templates'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,7 +58,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       { project_id: string; vendor_key: string; vendor_name: string; role: string | null; note: string | null; author_id: string | null; updated_at: string }[]),
   ])
   const posts = (postsRes.data ?? []) as { id: string; kind: string; body: string; author_id: string | null; created_at: string }[]
-  const todos = (todosRes.data ?? []) as { id: string; title: string; assignee_id: string | null; due_date: string | null; sort: number; done_at: string | null; done_by: string | null; created_at: string }[]
+  const todos0 = (todosRes.data ?? []) as { id: string; title: string; assignee_id: string | null; due_date: string | null; sort: number; done_at: string | null; done_by: string | null; created_at: string }[]
+  // 단계 · 유형 · 숨긴 탭(1603) — 미적용이면 phases_ready = false
+  const [extrasMap, todoPhase] = await Promise.all([loadProjectExtras(admin, [p.id]), loadTodoPhases(admin, [p.id])])
+  const extras = extrasMap?.get(p.id) ?? { template: null, phases: [], hidden_tabs: [] }
+  const todos = todos0.map(t => ({ ...t, phase_key: todoPhase.get(t.id) ?? null }))
 
   const empIds = Array.from(new Set([
     p.owner_id, p.created_by, p.closed_by, ...members, ...posts.map(x => x.author_id), ...todos.map(t => t.assignee_id), ...todos.map(t => t.done_by), ...notes.map(n => n.author_id),
@@ -128,6 +134,18 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     next_event: ne ? { id: ne.id, title: ne.title, start_date: ne.start_date, end_date: ne.end_date, all_day: ne.all_day, start_time: ne.start_time, end_time: ne.end_time, location: ne.location } : null,
   }
 
+  // 명단 진행(1602) — 명단별 완료 기준 칸이 체크된 줄 수. 1602 미적용이면 빈 목록.
+  const listsRes = await admin.from('project_lists').select('id, name, done_key').eq('project_id', p.id).is('deleted_at', null).order('sort').order('created_at')
+  const listRows = listsRes.error ? [] : (listsRes.data ?? []) as { id: string; name: string; done_key: string | null }[]
+  const listVals = listRows.length
+    ? await fetchAllRows<{ list_id: string; vals: Record<string, unknown> }>((f, t) => admin.from('project_list_rows').select('list_id, vals').in('list_id', listRows.map(l => l.id)).is('deleted_at', null).range(f, t))
+    : { data: [] }
+  const lv = 'error' in listVals ? [] : listVals.data
+  const lists = listRows.map(l => {
+    const rs = lv.filter(r => r.list_id === l.id)
+    return { id: l.id, name: l.name, has_done: !!l.done_key, total: rs.length, done: l.done_key ? rs.filter(r => r.vals?.[l.done_key!] === true).length : 0 }
+  })
+
   const isPart = canWriteProject(v, p, members)
   if (isPart && me.employeeId) {
     await admin.from('project_reads').upsert({ project_id: p.id, employee_id: me.employeeId, seen_at: new Date().toISOString() }, { onConflict: 'project_id,employee_id' })
@@ -145,7 +163,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     members: members.map(id => ({ id, name: nm(id) })),
     posts: posts.map(x => ({ ...x, author_name: nm(x.author_id) })),
     todos: todos.map(t => ({ ...t, assignee_name: nm(t.assignee_id), done_by_name: nm(t.done_by) })),
-    summary: mine.summary, lines: mine.lines, vendors, rounds, progress,
+    summary: mine.summary, lines: mine.lines, vendors, rounds, progress, lists,
+    phases: phaseStats(extras.phases, todos, today), template: extras.template, hidden_tabs: extras.hidden_tabs, phases_ready: !!extrasMap,
     perms: { manage: canManageProject(v, p), write: isPart, link: canLinkProject(v, p, members), linkTypes: canLinkProject(v, p, members) ? linkableTypes(v) : [] },
   })
 }
@@ -167,8 +186,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const touch = () => admin.from('projects').update({ updated_at: new Date().toISOString(), updated_by: me.employeeId }).eq('id', p.id)
 
   // ── 정보 · 마감 · 삭제 · 참여 인원 (관리) ──
-  if (['update', 'close', 'reopen', 'delete', 'members'].includes(action)) {
+  if (['update', 'close', 'reopen', 'delete', 'members', 'tabs_save'].includes(action)) {
     if (!canManageProject(v, p)) return deny('프로젝트 정보 수정 · 마감 · 삭제')
+    if (action === 'tabs_save') {
+      const hidden = (Array.isArray(b.hidden_tabs) ? b.hidden_tabs : []).map(String).filter(t => (OPTIONAL_TABS as string[]).includes(t))
+      const { error: e } = await admin.from('projects').update({ hidden_tabs: hidden }).eq('id', p.id)
+      if (e) return NextResponse.json({ error: /hidden_tabs/.test(e.message) ? HINT_1603 : e.message }, { status: 500 })
+      return NextResponse.json({ ok: true })
+    }
     if (action === 'update') {
       const name = String(b.name ?? '').trim()
       const kind = String(b.kind ?? '') as ProjectKind
@@ -215,7 +240,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   // ── 진행 기록 · 할 일 · 업체 평 (참여자) ──
-  if (['post', 'todo_add', 'todo_toggle', 'todo_delete', 'vendor_note', 'delete_post'].includes(action)) {
+  if (['post', 'todo_add', 'todo_toggle', 'todo_delete', 'todo_phase', 'phases_save', 'vendor_note', 'delete_post'].includes(action)) {
     if (action === 'delete_post') {
       const id = uuidOrNull(b.post_id)
       const { data: post } = id ? await admin.from('project_posts').select('id, author_id, kind').eq('id', id).eq('project_id', p.id).maybeSingle() : { data: null }
@@ -239,7 +264,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!title) return NextResponse.json({ error: '할 일을 적어 주세요.' }, { status: 400 })
       const due = b.due_date && DATE_RE.test(String(b.due_date)) ? String(b.due_date) : null
       const { data: last } = await admin.from('project_todos').select('sort').eq('project_id', p.id).order('sort', { ascending: false }).limit(1)
-      const { error: e } = await admin.from('project_todos').insert({ project_id: p.id, title, assignee_id: uuidOrNull(b.assignee_id), due_date: due, sort: Number(last?.[0]?.sort ?? -1) + 1, created_by: me.employeeId })
+      const row = { project_id: p.id, title, assignee_id: uuidOrNull(b.assignee_id), due_date: due, sort: Number(last?.[0]?.sort ?? -1) + 1, created_by: me.employeeId }
+      const phaseKey = typeof b.phase_key === 'string' && b.phase_key ? b.phase_key.slice(0, 30) : null
+      let { error: e } = phaseKey ? await admin.from('project_todos').insert({ ...row, phase_key: phaseKey }) : await admin.from('project_todos').insert(row)
+      if (e && phaseKey) ({ error: e } = await admin.from('project_todos').insert(row))   // 1603 미적용
       if (e) return NextResponse.json({ error: e.message }, { status: 500 })
       await touch()
       return NextResponse.json({ ok: true })
@@ -255,6 +283,27 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         if (done) await systemPost(admin, p.id, me.employeeId, `${who} 님이 할 일 "${t.title}"을(를) 끝냈습니다.`)
       }
       await touch()
+      return NextResponse.json({ ok: true })
+    }
+    // 할 일 단계 바꾸기 · 단계 편집(1603)
+    if (action === 'todo_phase') {
+      const id = uuidOrNull(b.todo_id)
+      const key = typeof b.phase_key === 'string' && b.phase_key ? b.phase_key.slice(0, 30) : null
+      if (!id) return NextResponse.json({ error: '할 일을 찾지 못했습니다.' }, { status: 404 })
+      const { error: e } = await admin.from('project_todos').update({ phase_key: key }).eq('id', id).eq('project_id', p.id)
+      if (e) return NextResponse.json({ error: /phase_key/.test(e.message) ? HINT_1603 : e.message }, { status: 500 })
+      return NextResponse.json({ ok: true })
+    }
+    if (action === 'phases_save') {
+      const phases = cleanPhases(b.phases)
+      const { error: e } = await admin.from('projects').update({ phases, updated_at: new Date().toISOString(), updated_by: me.employeeId }).eq('id', p.id)
+      if (e) return NextResponse.json({ error: /phases/.test(e.message) ? HINT_1603 : e.message }, { status: 500 })
+      // 없어진 단계에 있던 할 일은 '단계 없음'으로(지우지 않음)
+      const keys = phases.map(x => x.key)
+      const tp = await loadTodoPhases(admin, [p.id])
+      const orphan = Array.from(tp.entries()).filter(([, k]) => k && !keys.includes(k)).map(([tid]) => tid)
+      if (orphan.length) await admin.from('project_todos').update({ phase_key: null }).in('id', orphan)
+      await systemPost(admin, p.id, me.employeeId, `${who} 님이 단계를 고쳤습니다: ${phases.map(x => x.name).join(' → ') || '(없음)'}`)
       return NextResponse.json({ ok: true })
     }
     if (action === 'vendor_note') {
