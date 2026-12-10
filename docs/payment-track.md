@@ -1204,4 +1204,9 @@
   = 지금 건별 [확정](strong) · [N건 함께 확정](group strong)이 바로 되는 건만 모은다 — 새 판정을 만들지 않는다.
 - 화면: 대상만 체크 가능(제외 이유 표시) · 묶음은 함께 체크 · 확인 창에 기록 ↔ 카드 매출 목록 · 묶음별 독립 처리(묶음 안은 전부 되거나 전부 안 됨) · 결과 요약(성공 · 실패 사유).
 - 분개 영향: 없음(카드 분개는 업로드 때 생김). 마이그레이션 없음.
-- 시안 docs/mockups/매칭대기_카드_일괄확정_시안.html — 확인 대기.
+- 시안 docs/mockups/매칭대기_카드_일괄확정_시안.html — **2026-12-10 사용자 승인("제안대로 진행") · 구현**. 빌드 통과 · 실데이터 미검증.
+- 구현:
+  - 판정은 서버 한 곳(`loadQueue` 카드 후보 계산 자리): `QueueRow.bulk`(`{ source_id, record_ids, card_amount, tx_date }`) = 일괄 대상 묶음, `bulk_skip` = 제외 이유.
+    묶음(같은 승인번호 2건 이상) = 기존 `groupCand` 가 strong 이고 구분 일치 / 단건 = 승인번호 일치 후보가 strong(금액 = 카드 금액 · 잔액 충분) + 구분 일치 + **결제일 같음 + 연결 카드 불일치 아님**(단건의 건별 [확정]보다 한 단계 엄격).
+  - 실행 `confirmCardBulk` + `POST /api/payment-records/confirm-bulk { units: [{ record_ids, source_id }] }`: 묶음 1건 = 승인번호 · 결제일 재확인 후 `confirmRecordInner`, 2건 이상 = `confirmRecordGroup`(남는 금액 없이 — 있으면 함수가 막는다). 묶음별 결과 반환, 확정분은 `syncInvoicesForOrders`. 한 번에 40묶음.
+  - 화면(`payments/match-tab.tsx`): 체크박스 칸(대상만 활성 · 묶음은 한 키로 함께 체크) · 표 위 띠(확정 가능 · 선택 · 합계 · 전체 선택 · [선택 N건 확정]) · 확인 창(주문 ↔ 카드 매출 15줄까지) · 10묶음씩 전송 · 결과 요약(실패 사유). 대상은 화면에 보이는 줄(필터 · 더 보기 범위)만.
