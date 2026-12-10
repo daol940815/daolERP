@@ -21,16 +21,19 @@ import { KIND_TONE, STATUS_TONE } from '@/components/projects/ProjectsList'
 import ProjectFormModal from '@/components/projects/ProjectFormModal'
 import LinkModal from '@/components/projects/LinkModal'
 import ScheduleTab from '@/components/projects/ScheduleTab'
+import ListsTab from '@/components/projects/ListsTab'
+import CollectTab from '@/components/projects/CollectTab'
+import { cleanPhases, newPhaseKey, templateOf, type PhaseStat } from '@/lib/project-templates'
 import EventDetailModal from '@/components/schedule/EventDetailModal'
 import { eventWhen } from '@/lib/schedule-events'
 import type { Tone } from '@/components/ui/kit'
 
 const VERDICT_TONE: Record<ProgressVerdict, Tone> = { ok: 'green', soon: 'amber', late: 'red', prep: 'gray', wait: 'amber', done: 'blue' }
 
-type Tab = 'posts' | 'money' | 'schedule' | 'vendors' | 'todos' | 'files' | 'rounds'
-const TABS: Tab[] = ['schedule', 'todos', 'posts', 'money', 'vendors', 'files', 'rounds']   // 2026-12-08 일정 · 할 일을 앞으로, 기본 = 일정
+type Tab = 'posts' | 'money' | 'schedule' | 'vendors' | 'todos' | 'lists' | 'collect' | 'files' | 'rounds'
+const TABS: Tab[] = ['schedule', 'todos', 'lists', 'collect', 'posts', 'money', 'vendors', 'files', 'rounds']   // 2026-12-10 명단(1602) · 수금 현황 추가, 숨긴 탭(1603)은 빠짐   // 2026-12-08 일정 · 할 일을 앞으로, 기본 = 일정
 // 2026-12-04 사용자: 탭 '돈' → '금액', '일정' 탭 추가(1601)
-const TAB_LABEL: Record<Tab, string> = { posts: '진행 기록', money: '금액', schedule: '일정', vendors: '관련 업체', todos: '할 일', files: '파일', rounds: '이전 회차' }
+const TAB_LABEL: Record<Tab, string> = { lists: '명단', collect: '수금 현황', posts: '진행 기록', money: '금액', schedule: '일정', vendors: '관련 업체', todos: '할 일', files: '파일', rounds: '이전 회차' }
 
 interface Detail {
   ready: boolean
@@ -38,12 +41,17 @@ interface Detail {
   project: ProjectRow & { owner_name: string | null; created_by_name: string | null; closed_by_name: string | null; customer_name: string | null; expense_account: string | null; status: ProjectStatus }
   members: { id: string; name: string | null }[]
   posts: { id: string; kind: string; body: string; author_id: string | null; author_name: string | null; created_at: string }[]
-  todos: { id: string; title: string; assignee_id: string | null; assignee_name: string | null; due_date: string | null; done_at: string | null; done_by_name: string | null }[]
+  todos: { id: string; title: string; assignee_id: string | null; assignee_name: string | null; due_date: string | null; done_at: string | null; done_by_name: string | null; phase_key: string | null }[]
+  phases?: PhaseStat[]
+  template?: string | null
+  hidden_tabs?: string[]
+  phases_ready?: boolean
   summary: MoneySummary
   lines: MoneyLine[]
   vendors: RelatedVendor[]
   rounds: { id: string; name: string; round: number; start_date: string; end_date: string | null; sales: number; cost: number; profit: number; vendors: string[]; current: boolean }[]
   perms: { manage: boolean; write: boolean; link: boolean; linkTypes: SourceType[] }
+  lists?: { id: string; name: string; has_done: boolean; total: number; done: number }[]
   progress?: {
     today: string; elapsed: number; verdict: ProgressVerdict; upcoming: number
     todo: { total: number; done: number; overdue: number; soon: number }
@@ -70,6 +78,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
   const [edit, setEdit] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
   const [eventId, setEventId] = useState<string | null>(null)
+  const [phaseFocus, setPhaseFocus] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/me/projects/${id}`)
@@ -94,10 +103,15 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
 
   const p = d.project
   const s = d.summary
+  // 숨긴 탭(1603) · 수금 현황은 고객 의뢰이면서 연결 주문을 볼 권한(주문 · 발주 조회)이 있을 때만 — 금액 정보(2026-12-10 사용자 "제안대로")
+  const hidden = new Set(d.hidden_tabs ?? [])
+  const tabs = TABS.filter(t => !hidden.has(t) && (t !== 'collect' || (p.kind === 'client' && d.perms.linkTypes.includes('order'))))
+  const tpl = templateOf(d.template)
+  const cur: Tab = tabs.includes(tab) ? tab : 'schedule'
   const doneTodos = d.todos.filter(t => t.done_at).length
   const counts: Record<Tab, string | number | null> = {
     posts: d.posts.length, money: d.lines.length, schedule: null, vendors: d.vendors.filter(v => v.amount || v.payable).length || null,
-    todos: d.todos.length ? `${doneTodos}/${d.todos.length}` : null, files: null, rounds: d.rounds.length > 1 ? d.rounds.length : null,
+    todos: d.todos.length ? `${doneTodos}/${d.todos.length}` : null, lists: d.lists?.length || null, collect: null, files: null, rounds: d.rounds.length > 1 ? d.rounds.length : null,
   }
 
   return (
@@ -109,6 +123,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
             {p.name}{(p.round > 1 || p.series_id) && <span className="ml-2 text-base font-bold text-violet-700">{p.round}회차</span>}
           </h1>
         </div>
+        {tpl && tpl.id !== 'general' && <span className="mt-2 inline-block px-2 py-px rounded text-xs font-bold bg-violet-100 text-violet-800">{tpl.name}</span>}
         <Badge tone={KIND_TONE[p.kind]} className="mt-2">{PROJECT_KIND_LABEL[p.kind]}</Badge>
         {d.progress && <Badge tone={VERDICT_TONE[d.progress.verdict]} className="mt-2">{PROGRESS_VERDICT_LABEL[d.progress.verdict]}</Badge>}
         {d.perms.manage && (
@@ -135,19 +150,20 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
       {p.memo && <p className="text-sm text-slate-900 mb-2 whitespace-pre-wrap">{p.memo}</p>}
       {msg && <div className={`${errBox} mb-2`}>{msg}</div>}
 
+      {!!d.phases?.length && <PhaseBar phases={d.phases} onPick={k => { setPhaseFocus(k); setTab('todos') }} />}
       {d.progress && <ProgressPanel d={d} onTab={setTab} onEvent={setEventId} />}
 
       <div className="flex gap-1 border-b border-slate-300 mb-4 overflow-x-auto">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button key={t} type="button" onClick={() => setTab(t)}
-            className={`px-4 py-2 -mb-px text-sm font-medium border-b-2 whitespace-nowrap ${tab === t ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            className={`px-4 py-2 -mb-px text-sm font-medium border-b-2 whitespace-nowrap ${cur === t ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
             {TAB_LABEL[t]}{counts[t] !== null && counts[t] !== 0 && <span className="ml-1 text-xs font-normal">{counts[t]}</span>}
           </button>
         ))}
       </div>
 
-      {tab === 'posts' && <PostsTab d={d} myId={myId} act={act} />}
-      {tab === 'money' && <>
+      {cur === 'posts' && <PostsTab d={d} myId={myId} act={act} />}
+      {cur === 'money' && <>
         <div className="flex items-center gap-2 mb-1 text-xs text-slate-700">정산 상태 <Badge tone={STATUS_TONE[p.status]}>{PROJECT_STATUS_LABEL[p.status]}</Badge></div>
         <KpiGrid cols={5}>
           <KpiCard label="매출" value={won(s.sales)} sub={s.counts.order ? `주문 ${s.counts.order}건` : undefined} />
@@ -161,19 +177,21 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
 
         <MoneyTab d={d} act={act} onLink={() => setLinkOpen(true)} />
       </>}
-      {tab === 'schedule' && (
+      {cur === 'schedule' && (
         <ScheduleTab projectId={p.id} projectName={`${p.name}${p.round > 1 ? ` ${p.round}회차` : ''}`} myId={myId}
           attendees={Array.from(new Set([p.owner_id, ...d.members.map(m => m.id)].filter((x): x is string => !!x)))} onChanged={load} />
       )}
-      {tab === 'vendors' && <VendorsTab d={d} act={act} />}
-      {tab === 'todos' && <TodosTab d={d} act={act} />}
-      {tab === 'files' && (
+      {cur === 'vendors' && <VendorsTab d={d} act={act} />}
+      {cur === 'todos' && <TodosTab d={d} act={act} focus={phaseFocus} setFocus={setPhaseFocus} />}
+      {cur === 'lists' && <ListsTab projectId={p.id} onChanged={load} />}
+      {cur === 'collect' && <CollectTab d={d} />}
+      {cur === 'files' && (
         <Card>
           <AttachmentBox ownerType="project" ownerId={p.id} title="파일" pasteAnywhere />
           <p className="mt-2 text-xs text-slate-600">견적서 · 계약서 · 좌석 배치도 · 결과 보고 같은 파일을 올립니다. 보기는 전 직원, 올리기는 참여자.</p>
         </Card>
       )}
-      {tab === 'rounds' && <RoundsTab d={d} />}
+      {cur === 'rounds' && <RoundsTab d={d} />}
 
       {eventId && (
         <EventDetailModal id={eventId} onClose={() => setEventId(null)} onChanged={load}
@@ -183,7 +201,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
         initial={{
           id: p.id, name: p.name, kind: p.kind as ProjectKind, customer_vendor_id: p.customer_vendor_id, customer_name: p.customer_name, customer_label: p.customer_label,
           expense_account_id: p.expense_account_id, start_date: p.start_date, end_date: p.end_date, owner_id: p.owner_id, repeat_kind: p.repeat_kind, memo: p.memo,
-          member_ids: d.members.map(m => m.id),
+          member_ids: d.members.map(m => m.id), hidden_tabs: d.phases_ready ? d.hidden_tabs ?? [] : undefined,
         }} />}
       {linkOpen && <LinkModal projectId={p.id} types={d.perms.linkTypes}
         defaultFrom={addDays(p.start_date, -14)} defaultTo={addDays(p.end_date ?? p.start_date, 14)}
@@ -268,8 +286,11 @@ function ProgressPanel({ d, onTab, onEvent }: { d: Detail; onTab: (t: Tab) => vo
     : today > end ? `기간 끝남 · ${daysBetween(end, today)}일 지남`
     : `종료 ${dl(daysBetween(today, end))} · 기간 ${Math.round(g.elapsed * 100)}% 지남`
   const ne = g.next_event
+  // 명단 진행(1602) — 완료 기준이 있는 명단 중 줄이 가장 많은 것
+  const tracked = (d.lists ?? []).filter(l => l.has_done && l.total > 0).sort((a, b) => b.total - a.total)
+  const ml = tracked[0]
   return (
-    <div className="grid gap-2.5 my-2.5 md:grid-cols-[2fr_1fr_1.4fr_1fr]">
+    <div className={`grid gap-2.5 my-2.5 ${ml ? 'md:grid-cols-[1.6fr_1.2fr_1fr_1.3fr_1fr]' : 'md:grid-cols-[2fr_1fr_1.4fr_1fr]'}`}>
       <div className="bg-white rounded-xl px-3.5 py-2.5 border border-slate-300">
         <div className="flex items-baseline gap-2">
           <span className="text-xs font-bold text-slate-700">진행률</span>
@@ -282,6 +303,14 @@ function ProgressPanel({ d, onTab, onEvent }: { d: Detail; onTab: (t: Tab) => vo
         </div>
         <div className="mt-1 text-xs text-slate-600">막대 = 할 일 완료 · 세로선 = 오늘(기간 경과)</div>
       </div>
+      {ml && (
+        <button type="button" onClick={() => onTab('lists')} className="text-left bg-white rounded-xl px-3.5 py-2.5 border border-slate-300 hover:border-slate-500">
+          <div className="text-xs font-bold text-slate-700">명단 진행</div>
+          <div className="text-xl font-extrabold tabular-nums text-slate-900">{ml.done} / {ml.total}</div>
+          <div className="relative mt-1 h-2.5 rounded-full bg-slate-100 border border-slate-300"><div className="absolute inset-y-0 left-0 rounded-full bg-violet-500" style={{ width: `${(ml.done / ml.total) * 100}%` }} /></div>
+          <div className="mt-0.5 text-xs text-slate-600 truncate">{ml.name}{tracked.length > 1 ? ` 외 ${tracked.length - 1}개` : ''}</div>
+        </button>
+      )}
       <div className="bg-white rounded-xl px-3.5 py-2.5 border border-slate-300">
         <div className="text-xs font-bold text-slate-700">기간</div>
         <div className="text-base font-bold text-slate-900 tabular-nums">{periodText(p)}</div>
@@ -446,49 +475,146 @@ function VendorsTab({ d, act }: { d: Detail; act: Act }) {
   )
 }
 
-// ───────── 할 일 ─────────
-function TodosTab({ d, act }: { d: Detail; act: Act }) {
+// ───────── 단계 막대 (1603 — 시안 2절) ─────────
+// '지금' = 끝나지 않은 첫 단계(할 일 완료에서 계산). 누르면 할 일 탭이 그 단계로 좁혀진다.
+function PhaseBar({ phases, onPick }: { phases: PhaseStat[]; onPick: (key: string) => void }) {
+  return (
+    <div className="flex my-2.5 overflow-x-auto">
+      {phases.map((ph, i) => (
+        <button key={ph.key} type="button" onClick={() => onPick(ph.key)}
+          className={`flex-1 min-w-[9rem] text-left px-3 py-2 border border-slate-300 text-xs text-slate-700 hover:border-slate-500 ${i ? '-ml-px' : 'rounded-l-xl'} ${i === phases.length - 1 ? 'rounded-r-xl' : ''} ${ph.finished ? 'bg-green-50' : ph.current ? 'bg-blue-50 ring-2 ring-inset ring-blue-600' : 'bg-white'}`}>
+          <b className="block text-sm text-slate-900">{ph.name}{ph.current ? ' — 지금' : ph.finished ? ' — 끝남' : ''}</b>
+          {[ph.start || ph.end ? `${(ph.start ?? '').slice(5)}~${(ph.end ?? '').slice(5)}` : null, ph.total ? `할 일 ${ph.done} / ${ph.total}` : '할 일 없음'].filter(Boolean).join(' · ')}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ───────── 할 일 (단계별 묶음, 1603) ─────────
+function TodosTab({ d, act, focus, setFocus }: { d: Detail; act: Act; focus: string | null; setFocus: (k: string | null) => void }) {
   const [title, setTitle] = useState('')
   const [assignee, setAssignee] = useState('')
   const [due, setDue] = useState('')
+  const phases = d.phases ?? []
+  const cur = phases.find(x => x.current)?.key ?? phases[0]?.key ?? ''
+  const [phase, setPhase] = useState(focus ?? cur)
+  const [editPhases, setEditPhases] = useState(false)
+  useEffect(() => { if (focus) setPhase(focus) }, [focus])
   const people = useMemo(() => {
     const m = new Map<string, string>()
     if (d.project.owner_id) m.set(d.project.owner_id, d.project.owner_name ?? '')
     for (const x of d.members) m.set(x.id, x.name ?? '')
     return Array.from(m.entries())
   }, [d])
-  const add = () => { if (title.trim()) act({ action: 'todo_add', title, assignee_id: assignee || null, due_date: due || null }, () => { setTitle(''); setDue('') }) }
+  const add = () => { if (title.trim()) act({ action: 'todo_add', title, assignee_id: assignee || null, due_date: due || null, phase_key: phase || null }, () => { setTitle(''); setDue('') }) }
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+  const keys = new Set(phases.map(x => x.key))
+  const groups: { key: string | null; label: string; stat?: PhaseStat; rows: Detail['todos'] }[] = phases.length
+    ? [
+        ...phases.map(ph => ({ key: ph.key, label: ph.name, stat: ph, rows: d.todos.filter(t => t.phase_key === ph.key) })),
+        { key: null, label: '단계 없음', rows: d.todos.filter(t => !t.phase_key || !keys.has(t.phase_key)) },
+      ].filter(g => g.key !== null || g.rows.length)
+    : [{ key: null, label: '', rows: d.todos }]
+  const shownGroups = focus ? groups.filter(g => g.key === focus) : groups
+  const todoRow = (t: Detail['todos'][number]) => (
+    <div key={t.id} className="flex items-start gap-2.5 py-2 border-t border-slate-200">
+      <input type="checkbox" className="mt-1" checked={!!t.done_at} disabled={!d.perms.write} onChange={() => act({ action: 'todo_toggle', todo_id: t.id })} />
+      <div className="flex-1">
+        <div className={`text-sm ${t.done_at ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{t.title}</div>
+        <div className="text-xs text-slate-600">
+          {[t.assignee_name ?? '담당 없음', t.due_date ? `마감 ${t.due_date}` : null, t.done_at ? `완료 ${kst(t.done_at).slice(5, 10)}${t.done_by_name ? ` · ${t.done_by_name}` : ''}` : null].filter(Boolean).join(' · ')}
+          {!t.done_at && t.due_date && t.due_date < today && <span className="ml-1.5 text-red-700 font-semibold">마감 지남</span>}
+          {/* 하루 전 경고 (2026-12-08 사용자 요청): 내일 · 오늘 마감인데 완료 안 됨 */}
+          {!t.done_at && t.due_date && t.due_date >= today && t.due_date <= addDays(today, 1) && <span className="ml-1.5 text-amber-800 font-semibold">{t.due_date === today ? '오늘 마감' : '내일 마감'}</span>}
+        </div>
+      </div>
+      {d.perms.write && phases.length > 0 && (
+        <Select kind="pick" fieldSize="sm" className="w-36" value={t.phase_key && keys.has(t.phase_key) ? t.phase_key : ''} onChange={e => act({ action: 'todo_phase', todo_id: t.id, phase_key: e.target.value || null })} aria-label="단계">
+          <option value="">단계 없음</option>
+          {phases.map(ph => <option key={ph.key} value={ph.key}>{ph.name}</option>)}
+        </Select>
+      )}
+      {d.perms.write && <button type="button" className="text-xs text-slate-500 hover:text-red-700" onClick={() => act({ action: 'todo_delete', todo_id: t.id })}>지우기</button>}
+    </div>
+  )
   return (
     <Card>
       {d.perms.write && (
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
           <Input className="flex-1 min-w-[14rem]" value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add() }} placeholder="할 일 (예: 케이터링 계약)" />
+          {phases.length > 0 && (
+            <Select kind="pick" className="w-40" value={phase} onChange={e => setPhase(e.target.value)} aria-label="단계">
+              <option value="">단계 없음</option>
+              {phases.map(ph => <option key={ph.key} value={ph.key}>단계: {ph.name}</option>)}
+            </Select>
+          )}
           <Select kind="pick" className="w-36" value={assignee} onChange={e => setAssignee(e.target.value)}>
             <option value="">담당 없음</option>
             {people.map(([pid, nm]) => <option key={pid} value={pid}>{nm}</option>)}
           </Select>
           <Input type="date" className="w-40" value={due} onChange={e => setDue(e.target.value)} />
           <Button variant="primary" disabled={!title.trim()} onClick={add}>추가</Button>
+          {d.phases_ready && <Button onClick={() => setEditPhases(true)}>단계 편집</Button>}
         </div>
       )}
-      {d.todos.map(t => (
-        <div key={t.id} className="flex items-start gap-2.5 py-2 border-t border-slate-200">
-          <input type="checkbox" className="mt-1" checked={!!t.done_at} disabled={!d.perms.write} onChange={() => act({ action: 'todo_toggle', todo_id: t.id })} />
-          <div className="flex-1">
-            <div className={`text-sm ${t.done_at ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{t.title}</div>
-            <div className="text-xs text-slate-600">
-              {[t.assignee_name ?? '담당 없음', t.due_date ? `마감 ${t.due_date}` : null, t.done_at ? `완료 ${kst(t.done_at).slice(5, 10)}${t.done_by_name ? ` · ${t.done_by_name}` : ''}` : null].filter(Boolean).join(' · ')}
-              {!t.done_at && t.due_date && t.due_date < today && <span className="ml-1.5 text-red-700 font-semibold">마감 지남</span>}
-              {/* 하루 전 경고 (2026-12-08 사용자 요청): 내일 · 오늘 마감인데 완료 안 됨 */}
-              {!t.done_at && t.due_date && t.due_date >= today && t.due_date <= addDays(today, 1) && <span className="ml-1.5 text-amber-800 font-semibold">{t.due_date === today ? '오늘 마감' : '내일 마감'}</span>}
+      {focus && (
+        <div className="mb-2 flex items-center gap-2 text-sm text-slate-700">
+          단계 <b className="text-slate-900">{phases.find(x => x.key === focus)?.name}</b>만 보는 중
+          <Button size="sm" onClick={() => setFocus(null)}>전체 단계 보기</Button>
+        </div>
+      )}
+      {shownGroups.map(g => (
+        <div key={g.key ?? 'none'} className={g.label ? 'mb-2' : ''}>
+          {g.label && (
+            <div className="flex items-center gap-2 px-2 py-1.5 rounded bg-slate-100 text-xs font-bold text-slate-700">
+              {g.label}{g.stat ? ` — ${g.stat.done} / ${g.stat.total}` : ` — ${g.rows.length}`}
+              {g.stat?.current && <Badge tone="blue">지금</Badge>}
+              {g.stat?.finished && g.stat.total > 0 && <Badge tone="green">끝남</Badge>}
+              {g.stat && (g.stat.start || g.stat.end) && <span className="font-normal">{g.stat.start ?? ''} ~ {g.stat.end ?? ''}</span>}
             </div>
-          </div>
-          {d.perms.write && <button type="button" className="text-xs text-slate-500 hover:text-red-700" onClick={() => act({ action: 'todo_delete', todo_id: t.id })}>지우기</button>}
+          )}
+          {g.rows.map(todoRow)}
+          {g.label && !g.rows.length && <div className="py-2 text-xs text-slate-600 border-t border-slate-200">할 일이 없습니다.</div>}
         </div>
       ))}
-      {!d.todos.length && <div className={tbl.empty}>할 일이 없습니다.</div>}
+      {!d.todos.length && !phases.length && <div className={tbl.empty}>할 일이 없습니다.</div>}
+      {!d.phases_ready && <p className="mt-2 text-xs text-slate-600">할 일을 단계(준비 → 진행 → 정산 …)로 묶으려면 1603 마이그레이션이 필요합니다.</p>}
+      {d.phases_ready && !phases.length && d.perms.write && <p className="mt-2 text-xs text-slate-600">“단계 편집”으로 단계(예: 준비 → 배포 · 아웃콜 → 주문기간 운영 → 수금 · 정산)를 만들면 할 일을 단계별로 묶고 상세 맨 위에 단계 막대가 보입니다.</p>}
+      {editPhases && <PhasesModal phases={phases} onClose={() => setEditPhases(false)} onSave={list => act({ action: 'phases_save', phases: list }, () => setEditPhases(false))} />}
     </Card>
+  )
+}
+
+function PhasesModal({ phases, onClose, onSave }: { phases: PhaseStat[]; onClose: () => void; onSave: (p: { key: string; name: string; start: string | null; end: string | null }[]) => void }) {
+  const [rows, setRows] = useState(phases.map(p => ({ key: p.key, name: p.name, start: p.start ?? '', end: p.end ?? '', total: p.total })))
+  const upd = (i: number, patch: Partial<typeof rows[number]>) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const move = (i: number, dd: -1 | 1) => setRows(rs => { const n = [...rs]; const t = n[i + dd]; if (!t) return rs; n[i + dd] = n[i]; n[i] = t; return n })
+  const valid = cleanPhases(rows.map(r => ({ ...r, start: r.start || null, end: r.end || null })))
+  return (
+    <Modal size="lg" title="단계 편집" onClose={onClose}
+      desc="단계는 순서대로 진행됩니다. 기간은 선택 — 적어 두면 단계 막대에 보입니다. 단계를 빼면 그 단계의 할 일은 '단계 없음'으로 옮겨집니다(지우지 않음)."
+      footer={<><Button onClick={onClose}>취소</Button><Button variant="primary" onClick={() => onSave(valid.map(v => ({ key: v.key, name: v.name, start: v.start ?? null, end: v.end ?? null })))}>저장</Button></>}>
+      <table className={tbl.table}>
+        <thead><tr><th className={tbl.th}>단계 이름</th><th className={tbl.th}>시작</th><th className={tbl.th}>끝</th><th className={tbl.th}></th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.key} className={tbl.tr}>
+              <td className={tbl.td}><Input fieldSize="sm" value={r.name} onChange={e => upd(i, { name: e.target.value })} placeholder="예: 준비" /></td>
+              <td className={tbl.td}><Input fieldSize="sm" type="date" className="w-36" value={r.start} onChange={e => upd(i, { start: e.target.value })} /></td>
+              <td className={tbl.td}><Input fieldSize="sm" type="date" className="w-36" value={r.end} onChange={e => upd(i, { end: e.target.value })} /></td>
+              <td className={`${tbl.td} whitespace-nowrap`}>
+                <Button size="sm" onClick={() => move(i, -1)}>위</Button>
+                <Button size="sm" className="ml-1" onClick={() => move(i, 1)}>아래</Button>
+                <Button size="sm" variant="danger" className="ml-1" onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}>빼기{r.total ? ` (할 일 ${r.total})` : ''}</Button>
+              </td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4} className="px-3 py-4 text-center text-sm text-slate-600">단계가 없습니다.</td></tr>}
+        </tbody>
+      </table>
+      <Button className="mt-2" onClick={() => setRows(rs => [...rs, { key: newPhaseKey(), name: '', start: '', end: '', total: 0 }])}>+ 단계 추가</Button>
+    </Modal>
   )
 }
 

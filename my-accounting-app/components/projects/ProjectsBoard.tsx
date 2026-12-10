@@ -23,6 +23,7 @@ interface BoardProject {
   owner_name: string | null; member_count: number; mine: boolean
   todo: { total: number; done: number; overdue: number; soon: number }
   elapsed: number; verdict: ProgressVerdict; phase: Phase
+  stage?: { name: string; index: number; count: number } | null
   next: { type: 'event' | 'todo'; id: string; title: string; date: string; start_time: string | null } | null
 }
 interface BoardEvent { id: string; project_id: string; title: string; start_date: string; end_date: string; all_day: boolean; start_time: string | null; end_time: string | null; location: string | null }
@@ -158,7 +159,7 @@ export default function ProjectsBoard() {
                   <td className={tbl.td}>
                     <span className={tbl.name}>{p.name}</span>
                     {(p.round > 1 || p.series_id) && <span className="ml-1.5 text-xs font-bold text-violet-700">{p.round}회차</span>}
-                    <span className={tbl.sub}>{[p.customer_label, `참여 ${p.member_count}명`].filter(Boolean).join(' · ')}</span>
+                    <span className={tbl.sub}>{[p.stage ? `${p.stage.index}/${p.stage.count} ${p.stage.name}` : null, p.customer_label, `참여 ${p.member_count}명`].filter(Boolean).join(' · ')}</span>
                   </td>
                   <td className={tbl.td}><Badge tone={KIND_TONE[p.kind]}>{PROJECT_KIND_LABEL[p.kind]}</Badge></td>
                   <td className={`${tbl.td} whitespace-nowrap`}>{p.owner_name ?? '-'}</td>

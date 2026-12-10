@@ -9,6 +9,10 @@ import {
   KIND_ACCOUNT_CODE, PROJECT_KINDS, PROJECT_KIND_HINT, PROJECT_KIND_LABEL, REPEAT_KINDS, REPEAT_LABEL,
   type ProjectKind, type RepeatKind,
 } from '@/lib/projects'
+import { OPTIONAL_TABS, TEMPLATES, type OptionalTab, type TemplateId } from '@/lib/project-templates'
+import { LIST_PRESETS } from '@/lib/project-lists'
+
+const TAB_NAME: Record<OptionalTab, string> = { lists: '명단', collect: '수금 현황', posts: '진행 기록', money: '금액', vendors: '관련 업체', files: '파일', rounds: '이전 회차' }
 
 interface Person { id: string; name: string; position: string | null }
 interface Account { id: string; code: string; name: string }
@@ -27,6 +31,7 @@ export interface ProjectFormInitial {
   repeat_kind: RepeatKind
   memo: string | null
   member_ids: string[]
+  hidden_tabs?: string[]   // 1603 적용 시에만 — 없으면 탭 켜고 끄기를 숨김
 }
 
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
@@ -42,7 +47,10 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
   const [accounts, setAccounts] = useState<Account[]>([])
   const [series, setSeries] = useState<SeriesRow[]>([])
   const [fromId, setFromId] = useState('')
-  const [copy, setCopy] = useState({ members: true, todos: true })
+  const [copy, setCopy] = useState<{ members: boolean; todos: boolean; lists: 'none' | 'cols' | 'rows' }>({ members: true, todos: true, lists: 'cols' })
+  const [template, setTemplate] = useState<TemplateId>('general')
+  const [applyTpl, setApplyTpl] = useState(true)
+  const [hiddenTabs, setHiddenTabs] = useState<string[]>(initial?.hidden_tabs ?? [])
 
   const [name, setName] = useState(initial?.name ?? '')
   const [kind, setKind] = useState<ProjectKind>(initial?.kind ?? 'internal')
@@ -106,6 +114,7 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
       name, kind, customer_vendor_id: custId, customer_label: custLabel, expense_account_id: accountId || null,
       start_date: start, end_date: end || null, owner_id: ownerId || null, member_ids: memberIds, repeat_kind: repeat, memo,
       ...(mode === 'continue' ? { from_project_id: fromId, copy } : {}),
+      ...(mode === 'create' ? { template, apply_template: applyTpl } : {}),
       ...(mode === 'edit' ? { action: 'update' } : {}),
     }
     const res = await fetch(mode === 'edit' ? `/api/me/projects/${initial!.id}` : '/api/me/projects', {
@@ -114,6 +123,9 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
     const j = await res.json().catch(() => ({}))
     setSaving(false)
     if (!res.ok) { setErr(j.error ?? '저장하지 못했습니다.'); return }
+    if (mode === 'edit' && initial?.hidden_tabs && hiddenTabs.join() !== initial.hidden_tabs.join()) {
+      await fetch(`/api/me/projects/${initial.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tabs_save', hidden_tabs: hiddenTabs }) })
+    }
     onSaved(mode === 'edit' ? initial!.id : j.id)
   }
 
@@ -136,8 +148,41 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
             </Field>
             <div className="flex flex-wrap gap-4 text-sm text-slate-900">
               <label className="flex items-center gap-1.5"><input type="checkbox" checked={copy.members} onChange={e => setCopy(c => ({ ...c, members: e.target.checked }))} /> 참여 인원 가져오기</label>
-              <label className="flex items-center gap-1.5"><input type="checkbox" checked={copy.todos} onChange={e => setCopy(c => ({ ...c, todos: e.target.checked }))} /> 할 일 목록 가져오기(완료 표시는 지움)</label>
+              <label className="flex items-center gap-1.5"><input type="checkbox" checked={copy.todos} onChange={e => setCopy(c => ({ ...c, todos: e.target.checked }))} /> 할 일 목록 가져오기(단계 포함 · 완료 표시는 지움)</label>
+              <label className="flex items-center gap-1.5">명단
+                <Select fieldSize="sm" className="w-56" value={copy.lists} onChange={e => setCopy(c => ({ ...c, lists: e.target.value as 'none' | 'cols' | 'rows' }))}>
+                  <option value="cols">칸 구성만 가져오기</option><option value="rows">칸 + 줄(지점 · 항목) 가져오기</option><option value="none">가져오지 않기</option>
+                </Select>
+              </label>
             </div>
+            <p className="text-xs text-slate-600">단계 · 숨긴 탭도 이전 회차 그대로 가져옵니다. 명단의 체크 · 값은 비운 채로 시작합니다.</p>
+          </div>
+        )}
+
+        {mode === 'create' && (
+          <div>
+            <span className="block mb-1 text-xs font-bold text-slate-700">유형 <span className="font-normal text-slate-600">고르면 단계 · 할 일 · 명단이 미리 깔립니다 — 만든 뒤 자유롭게 고칩니다</span></span>
+            <div className="grid gap-1.5 md:grid-cols-4">
+              {TEMPLATES.map(t => (
+                <button key={t.id} type="button" onClick={() => { setTemplate(t.id); if (t.kind) setKind(t.kind) }}
+                  className={cx('text-left rounded-lg border px-3 py-2', template === t.id ? 'border-blue-600 ring-1 ring-blue-600 bg-white' : 'border-slate-300 bg-white hover:border-slate-500')}>
+                  <div className="text-sm font-bold text-slate-900">{t.name}</div>
+                  <div className="text-xs text-slate-600">{t.short}</div>
+                </button>
+              ))}
+            </div>
+            {template !== 'general' && (() => {
+              const t = TEMPLATES.find(x => x.id === template)!
+              return (
+                <div className="mt-1.5 p-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs text-slate-700 space-y-0.5">
+                  <label className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><input type="checkbox" checked={applyTpl} onChange={e => setApplyTpl(e.target.checked)} /> 기본 구성 깔기</label>
+                  <div><b className="text-slate-900">단계</b> {t.phases.join(' → ')}</div>
+                  <div><b className="text-slate-900">할 일 {t.todos.length}개</b> {t.todos.slice(0, 6).map(x => x.title).join(' · ')}{t.todos.length > 6 ? ' · …' : ''}</div>
+                  {t.lists.length > 0 && <div><b className="text-slate-900">명단</b> {t.lists.map(id => LIST_PRESETS.find(x => x.id === id)?.name).join(' · ')}</div>}
+                  {t.hidden_tabs.length > 0 && <div><b className="text-slate-900">숨김 탭</b> {t.hidden_tabs.map(x => TAB_NAME[x]).join(' · ')}</div>}
+                </div>
+              )
+            })()}
           </div>
         )}
 
@@ -222,6 +267,19 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
             </Select>
           </div>
         </div>
+
+        {mode === 'edit' && initial?.hidden_tabs && (
+          <div>
+            <span className="block mb-1 text-xs font-bold text-slate-700">탭 켜고 끄기 <span className="font-normal text-slate-600">이 프로젝트에서 쓰지 않는 탭은 끕니다(일정 · 할 일은 늘 보임, 꺼도 내용은 지워지지 않음)</span></span>
+            <div className="flex flex-wrap gap-3 text-sm text-slate-900">
+              {OPTIONAL_TABS.map(t => (
+                <label key={t} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={!hiddenTabs.includes(t)} onChange={e => setHiddenTabs(h => e.target.checked ? h.filter(x => x !== t) : [...h, t])} /> {TAB_NAME[t]}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
 
         <Field label="메모"><Textarea rows={2} value={memo} onChange={e => setMemo(e.target.value)} placeholder="예: VIP 고객 120명 초청 · 기념품 + 다과" /></Field>
         {err && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{err}</div>}
