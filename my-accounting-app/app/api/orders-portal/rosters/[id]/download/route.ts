@@ -64,7 +64,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return dup.has(normName(c.item_name)) ? lineLabel(c) : c.item_name
   }
   const docSender = await docSenderName(admin, key)
-  const buf = await buildRosterExcel((rows ?? []) as unknown as RosterRowInput[], { docSender, tel: COMPANY_TEL, labelOf })
+  // 명의가 없을 때 발송인 = 그 품목의 주문시기(상시 = 다올커머스, 명절 = 빈칸 — 2026-12-11). 품목을 못 찾은 줄은 상시로 본다
+  const seasonOf = (r: RosterRowInput) => (r.line_key ? byLine.get(r.line_key)?.order_season ?? null : null)
+  const buf = await buildRosterExcel((rows ?? []) as unknown as RosterRowInput[], { docSender, tel: COMPANY_TEL, labelOf, seasonOf })
   return new NextResponse(new Uint8Array(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

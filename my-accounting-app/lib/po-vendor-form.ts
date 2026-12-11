@@ -8,7 +8,7 @@
 import type { PoExcelData } from './po-form'
 import { purchaseAmount } from './purchase-price'
 import { shipForItem, rosterRowsForItem } from './po-form'
-import { rosterAddr } from './delivery-roster'
+import { ROSTER_COMPANY_SENDER, isAlwaysSeason, rosterAddr, rosterFallbackSender } from './delivery-roster'
 import { FIELD_KEYS, type FormMapping, type SheetMap, type ValueSpec, COMPANY_INFO } from './po-vendor-form-fields'
 
 type Cell = import('exceljs').Cell
@@ -53,6 +53,14 @@ export function buildFormContext(po: PoExcelData, extra: FormExtra): { ctx: Form
   }
   const lines: FormContext['lines'] = []
   let blankRecipients = 0
+  // 보내는분 (2026-12-11 사용자 결정): 명의가 없으면 품목 주문시기로 — 상시 = 다올커머스, 명절 = 빈칸. 명단 줄 발송인이 있으면 그 줄은 그 값.
+  //  머리 칸(주문 1개 값)은 발주 품목이 모두 상시일 때만 다올커머스(명절 품목이 하나라도 있으면 빈칸).
+  const docSender = (extra.sender_name ?? '').trim()
+  const lineSenderOf = (season: string | null | undefined) => docSender || rosterFallbackSender(season)
+  if (!docSender) {
+    const kept = po.items.filter(x => x.role !== 'fee')
+    order.sender = kept.length && kept.every(x => isAlwaysSeason(x.order_season)) ? ROSTER_COMPANY_SENDER : null
+  }
   for (const it of po.items) {
     if (it.role === 'fee') continue   // 비용 품목(배송비 · 퀵비)은 업체 발주 행이 아님
     const base = {
@@ -65,8 +73,8 @@ export function buildFormContext(po: PoExcelData, extra: FormExtra): { ctx: Form
         lines.push({
           ...base, qty: r.quantity ?? 0, amount: purchaseAmount(it.purchase_price, r.quantity),   // 소수 매입가는 원 단위 반올림 (518)
           r_name: r.recipient_name ?? '', r_phone: r.phone ?? '', r_zip: r.zip ?? '', r_addr: rosterAddr(r), r_msg: r.memo ?? '',
-          // 명단 줄에 발송인이 적혀 있으면 그 줄의 보내는분 (712) — 품목 행 칸의 {sender} 가 이 값을 쓴다
-          ...(r.sender_name?.trim() ? { sender: r.sender_name.trim() } : {}),
+          // 명단 줄에 발송인이 적혀 있으면 그 줄의 보내는분 (712) — 품목 행 칸의 {sender} 가 이 값을 쓴다. 없으면 명의 → 주문시기
+          sender: r.sender_name?.trim() || lineSenderOf(it.order_season),
         })
       }
       continue
@@ -74,7 +82,7 @@ export function buildFormContext(po: PoExcelData, extra: FormExtra): { ctx: Form
     const sh = shipForItem(po, it.order_kind)
     if (!sh || !sh.name) blankRecipients += 1
     lines.push({
-      ...base, qty: it.quantity ?? 0, amount: it.purchase_total ?? 0,
+      ...base, qty: it.quantity ?? 0, amount: it.purchase_total ?? 0, sender: lineSenderOf(it.order_season),
       r_name: sh?.name ?? '', r_phone: sh?.phone ?? '', r_zip: sh?.zip ?? '', r_addr: sh?.addr ?? '', r_msg: po.delivery_note ?? '',
     })
   }
@@ -546,7 +554,7 @@ export async function fillVendorForm(template: ArrayBuffer | Buffer, mapping: Fo
   const warnings = [...baseWarnings]
   const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m) }
   for (const sheet of wb.worksheets) sanitizeConditionalFormats(sheet)   // 손대지 않는 시트도 다시 쓰이므로 전부
-  if (!ctx.order.sender) warn('보내는분 명의가 없습니다(주문서 · 상담일지 발송 정보) — 보내는분 칸을 비워 두었습니다.')
+  if (!ctx.order.sender) warn('보내는분 명의가 없고 명절 품목이 있습니다 — 명절 품목의 보내는분 칸은 비워 두었습니다(상시 품목은 다올커머스).')
   const usesShip = mapping.sheets.some(sm => Object.values(sm.cells ?? {}).some(v => v.k === 'tpl' && /\{ship_/.test(v.v)))
   if (usesShip && !ctx.order.ship_memo) warn('배송지가 없습니다(주문 배송지 · 수령인 모두 비어 있음) — 배송지 칸을 비워 두었습니다.')
   if (usesShip && ctx.order.ship_multi) warn('받는분이 여러 명입니다 — 배송지 칸에는 첫 번째 받는분만 넣었습니다. 나머지는 직접 적어 주세요.')
