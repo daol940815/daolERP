@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createAdminClient } from '@/lib/supabase-server'
 import { classifyByKeywords } from '@/lib/classifier.server'
-import { hasTxKindColumn } from '@/lib/tx-kind'
+import { hasHandlingBranchColumn, hasTxKindColumn } from '@/lib/tx-kind'
 import type { ParsedRow, UploadResult } from '@/types/upload'
 
 interface UploadBody {
@@ -171,6 +171,8 @@ export async function POST(req: NextRequest) {
   // ── transactions 배치 삽입 (1000건씩 나눠서) ───────────────
   // 은행 구분(tx_kind)은 409 컬럼이 있을 때만 싣는다 — 없으면 조용히 버린다
   const keepKind = body.rows.some(r => r.tx_kind) && await hasTxKindColumn(admin)
+  // 처리점(428)도 칸이 있을 때만 싣는다
+  const keepBranch = body.rows.some(r => r.handling_branch) && await hasHandlingBranchColumn(admin)
   const insertData = body.rows.map(row => {
     // 통합계좌 파일이면 행의 계좌로, 아니면 화면에서 지정한 계좌로
     const hit = isMulti ? acctByDigits.get(digitsOf(row.account_number)) : undefined
@@ -188,6 +190,7 @@ export async function POST(req: NextRequest) {
       upload_log_id: uploadLogId,
       status: 'pending',
       ...(keepKind ? { tx_kind: row.tx_kind ?? null } : {}),
+      ...(keepBranch ? { handling_branch: row.handling_branch ?? null } : {}),
     }
   })
 
@@ -216,6 +219,11 @@ export async function POST(req: NextRequest) {
       duplicateRows += batch.length - n   // 중복으로 건너뛴 건
     }
   }
+
+  // ── 처리점 채우기 (428, 2026-12-14) — 이미 올라와 있어 중복으로 건너뛴 행에 처리점이 비어 있으면 파일 값으로 채운다.
+  //   처리점 칸이 생기기 전에 올린 내역을 같은 파일로 다시 올려 채우는 경로. 원본 칸(금액 · 적요 …)은 건드리지 않고 빈 처리점만 채운다.
+  let branchFilled = 0
+  if (keepBranch && duplicateRows > 0) branchFilled = await fillHandlingBranch(admin, sendData).catch(() => 0)
 
   // ── upload_logs 결과 업데이트 ────────────────────────────
   const finalStatus = errorRows === 0 ? 'success' : insertedRows > 0 ? 'partial' : 'failed'
@@ -258,6 +266,7 @@ export async function POST(req: NextRequest) {
     insertedRows,
     skippedRows: duplicateRows,
     errorRows: errorRows + unmatchedRows,
+    ...(branchFilled ? { branchFilled } : {}),
   }
 
   // 통합계좌 업로드: 계좌별로 몇 건을 보냈는지 돌려준다
@@ -286,4 +295,30 @@ export async function POST(req: NextRequest) {
 
   // 재검사였음을 화면에 알림 (기존 파일 — 신규 행만 추가됨)
   return NextResponse.json(reuseLogId ? { ...result, recheckedExisting: true } : result)
+}
+
+// 처리점이 비어 있는 기존 행을 파일 값으로 채운다 — 계좌 · 일자 · 시각 · 입금 · 출금 · 잔액 · 적요가 모두 같은 행만(중복 판정 키와 같은 칸)
+async function fillHandlingBranch(admin: ReturnType<typeof createAdminClient>, rows: { bank_account_id: string | null; tx_date: string; tx_time?: string | null; amount_in: number; amount_out: number; balance?: number | null; description: string; handling_branch?: string | null }[]): Promise<number> {
+  const want = rows.filter(r => r.handling_branch && r.bank_account_id)
+  if (!want.length) return 0
+  const hms = (t: string | null | undefined) => { const m = String(t ?? '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? `${m[1].padStart(2, '0')}:${m[2]}:${m[3] ?? '00'}` : '' }
+  const keyOf = (x: { bank_account_id: string | null; tx_date: string; tx_time?: string | null; amount_in: number | null; amount_out: number | null; balance?: number | null; description: string | null }) =>
+    [x.bank_account_id, String(x.tx_date).slice(0, 10), hms(x.tx_time), Math.round(Number(x.amount_in ?? 0)), Math.round(Number(x.amount_out ?? 0)), x.balance == null ? '' : Math.round(Number(x.balance)), (x.description ?? '').trim()].join('|')
+  const fileBranch = new Map<string, string>()
+  for (const r of want) fileBranch.set(keyOf(r), r.handling_branch!)
+  let n = 0
+  const byAcct = new Map<string, string[]>()
+  for (const r of want) byAcct.set(r.bank_account_id!, [...(byAcct.get(r.bank_account_id!) ?? []), String(r.tx_date).slice(0, 10)])
+  for (const [acct, dates] of Array.from(byAcct)) {
+    const from = dates.reduce((m, d) => (d < m ? d : m)), to = dates.reduce((m, d) => (d > m ? d : m))
+    const { data } = await admin.from('transactions').select('id, bank_account_id, tx_date, tx_time, amount_in, amount_out, balance, description')
+      .eq('bank_account_id', acct).gte('tx_date', from).lte('tx_date', to).is('handling_branch', null).limit(5000)
+    for (const x of data ?? []) {
+      const b = fileBranch.get(keyOf(x as never))
+      if (!b) continue
+      const { error } = await admin.from('transactions').update({ handling_branch: b }).eq('id', x.id as string).is('handling_branch', null)
+      if (!error) n++
+    }
+  }
+  return n
 }

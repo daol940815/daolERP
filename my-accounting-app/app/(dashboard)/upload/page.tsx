@@ -102,7 +102,8 @@ function StatusBadge({ item }: { item: QueueItem }) {
       <span className="px-2 py-0.5 text-xs bg-green-100 text-green-700 rounded-full whitespace-nowrap">
         {item.resultText ?? (
           <>완료 신규 {item.uploadResult?.insertedRows.toLocaleString()}건
-          {(item.uploadResult?.skippedRows ?? 0) > 0 && ` · 중복 ${item.uploadResult?.skippedRows.toLocaleString()}건 건너뜀`}</>
+          {(item.uploadResult?.skippedRows ?? 0) > 0 && ` · 중복 ${item.uploadResult?.skippedRows.toLocaleString()}건 건너뜀`}
+          {(item.uploadResult?.branchFilled ?? 0) > 0 && ` · 처리점 ${item.uploadResult?.branchFilled?.toLocaleString()}건 채움`}</>
         )}
       </span>
     )
