@@ -164,8 +164,8 @@ export const CONSULT_706_HINT =
 export function compatConsultFields<T extends Record<string, unknown>>(fields: T): Record<string, unknown> {
   const out: Record<string, unknown> = { ...fields }
   if (!NEW_CONSULT_KEYS.some(k => fields[k] != null)) for (const k of NEW_CONSULT_KEYS) delete out[k]
-  // 706 미적용 호환 — 배송지를 입력하지 않은 저장이면 ship_* 컬럼을 보내지 않는다
-  if (!SHIP_KEYS.some(k => fields[k] != null)) for (const k of SHIP_KEYS) delete out[k]
+  // 배송지(ship_*)는 비어 있어도 그대로 보낸다 — 상담 수정에서 '비우기'한 배송지가 저장되게(2026-12-14 사용자 결정).
+  //   전에는 706 미적용 호환으로 전부 비면 칸을 빼서, 저장된 예전 주소가 남아 주문 전환 때 되살아났다. 706은 2026-11-09 적용.
   return out
 }
 

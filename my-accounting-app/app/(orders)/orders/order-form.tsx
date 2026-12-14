@@ -116,7 +116,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const uidRef = useRef(2)
   const nextUid = () => uidRef.current++
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem(1)])
-  const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 빈칸(2026-12-10)
+  const [senderName, setSenderName] = useState('')   // 보내는분 명의 (712) — 발주서 발송인. 비면 품목 주문시기로(상시 = 다올커머스, 명절 = 빈칸 — 2026-12-11)
   // 보내는분 그룹 주문서 (713) — 보내는분이 둘 이상인 상담에서 온 주문서: 명의 잠금 · 그 그룹 품목만
   const [groupInfo, setGroupInfo] = useState<{ sender: string; label: string; index: number; count: number } | null>(null)
   const [consultGroup, setConsultGroup] = useState<string | null>(null)   // 서버에 알려 줄 그룹(상담 전환이면 항상)
@@ -319,11 +319,16 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122) — 그룹이 결제 정보를 따로 적었으면 그 값(713)
           setCardId((grp ? grp.card_id : consult.card_id) ?? null); setInvoiceEmail((grp ? grp.invoice_email : consult.invoice_email) ?? '')
           // 배송지 (706): 상담에 입력한 배송지가 주문처 최근 배송지보다 우선 (사용자 확정 2026-11-06)
+          // 상담 배송지가 비어 있으면 빈칸 그대로 — 최근 배송지로 다시 채우지 않는다(2026-12-14 사용자 결정: 상담에서 '비우기'한 주소가 전환 때 되살아나던 문제).
+          //   새 상담은 작성 때 이미 최근 배송지가 채워지므로 비어 있으면 일부러 비운 것으로 본다. 필요하면 배송지 칸의 '최근 배송지'에서 고른다.
+          //   예외: 상담 때 주문처가 마스터에 연결되지 않아 자동 채움이 없었던 상담(vendor_id 없음)은 지금처럼 전환 때 최근 배송지를 채운다.
           if (hasShip(consult)) {
             setShip({
               ship_name: consult.ship_name ?? null, ship_phone: consult.ship_phone ?? null, ship_zip: consult.ship_zip ?? null,
               ship_addr1: consult.ship_addr1 ?? null, ship_addr2: consult.ship_addr2 ?? null,
             })
+            setShipFromConsult(true)
+          } else if (consult.vendor_id) {
             setShipFromConsult(true)
           }
           const label = [consult.bank_name, consult.branch_name, consult.manager_name].filter(Boolean).join(' ')
@@ -740,7 +745,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const rosterLines = useMemo<RosterLine[]>(() => items
     .filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid)
     .map(it => ({
-      line_key: it.line_key, item_name: it.item_name.trim(), option: it.memo.trim() || null,
+      line_key: it.line_key, item_name: it.item_name.trim(), option: it.memo.trim() || null, order_season: it.order_season || null,
       order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id, item_code: it.item_code || null,
     })), [items])
   const roster = useRoster({
@@ -1605,8 +1610,8 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div className="col-span-2 md:col-span-2">
-            <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 발송인 · 발송인 연락처가 빈칸으로 나갑니다. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
-            <input value={senderName} onChange={e => setSenderName(e.target.value)} disabled={!!groupInfo} className={groupInfo ? auto : free} placeholder="비우면 발송인 빈칸"
+            <label className={label} title="발주서 · 배송명단의 발송인 — 비우면 품목 주문시기가 상시면 다올커머스 · 031-922-4582, 명절이면 발송인 · 연락처 빈칸. 배송명단 줄에 발송인을 적으면 그 줄은 그 값">보내는분 명의</label>
+            <input value={senderName} onChange={e => setSenderName(e.target.value)} disabled={!!groupInfo} className={groupInfo ? auto : free} placeholder="비우면 상시 = 다올커머스 · 명절 = 빈칸"
               title={groupInfo ? `보내는분 그룹 주문서 — ${senderLabel(groupInfo.sender)} (그룹 값, 상담에서만 바꿀 수 있습니다)` : undefined} />
           </div>
         </div>

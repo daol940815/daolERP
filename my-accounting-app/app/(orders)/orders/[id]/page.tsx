@@ -243,7 +243,7 @@ export default function OrderDetailPage() {
   const rosterLines = useMemo<RosterLine[]>(() => items
     .filter(it => !it.is_canceled && !it.is_cost && !it.parent_line_no && !it.is_prepayment && (it.item_name ?? '').trim())
     .map(it => ({
-      line_key: it.line_key ?? it.id, item_name: (it.item_name ?? '').trim(), option: (it.memo ?? '').trim() || null,
+      line_key: it.line_key ?? it.id, item_name: (it.item_name ?? '').trim(), option: (it.memo ?? '').trim() || null, order_season: it.order_season ?? null,
       order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id ?? null, item_code: it.item_code,
     })), [items])
   const roster = useRoster({
@@ -378,7 +378,7 @@ export default function OrderDetailPage() {
             ['결제 카드', cardLine ?? '-'],
             ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
-            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인 빈칸)'],
+            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인: 상시 품목 다올커머스 · 명절 품목 빈칸)'],
             // 프로젝트 (1600 2단계) — 내부 행사 · 홍보 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다(고객 의뢰 프로젝트는 남음, 2026-12-10)
             ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],
           ].map(([k, v]) => (

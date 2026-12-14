@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RosterRowInput } from '@/lib/delivery-roster'
+import { rosterFallbackSender } from '@/lib/roster-sender'
 import { SHIP_KINDS } from '@/lib/ship-address'
 import { badgeCls, btnCls, type Tone } from '@/components/ui/kit'
 import { alertDialog, confirmDialog } from '@/components/ui/confirm-dialog'
@@ -11,7 +12,7 @@ import { loadPostcode } from './ship-card'
 //  - 명단은 품목 줄(line_key)에 붙는다. 품목 줄의 '배송명단' 버튼 → 그 품목의 명단 창(양식 받기 · 파일 올리기 · 직접 추가 · 명단 시트 받기)
 //  - 양식 = 발주서 배송명단 시트와 같은 양식. 지점 · 샘플 품목도 명단이 있으면 기본 배송지 대신 명단 주소로 나간다
 //  - 저장된 문서: 명단 창의 저장 · 올리기가 바로 반영(문서 저장과 별개). 저장 전 문서: 화면에 잡아 두었다가 문서 저장 때 함께 저장(flush)
-//  - 발송인: 명단 줄에 적힌 값 → 보내는분 명의 → 빈칸(2026-12-10)
+//  - 발송인: 명단 줄에 적힌 값 → 보내는분 명의 → 품목 주문시기가 상시면 다올커머스 · 명절이면 빈칸(2026-12-11)
 //  - 707 상담 단위 명단(줄 번호 없음)은 상품명이 품목 한 줄(개별 우선)에만 맞으면 그 줄 명단으로 보이고, 아니면 '미연결'로 남아 직접 고른다
 //  - 상담 · 주문 · 주문 상세 공용: useRoster(훅) + RosterLineChip(품목 줄 버튼) + RosterCard(요약 카드 · 명단 창)
 
@@ -23,6 +24,7 @@ export interface RosterLine {
   quantity: number
   product_id: string | null
   item_code: string | null
+  order_season?: string | null  // 주문시기 (708) — 명의가 없을 때 발송인(상시 = 다올커머스, 명절 = 빈칸)
 }
 interface RRow extends RosterRowInput { _key: string; _legacy?: boolean }
 interface RosterHead { id: string; consultation_id: string | null; order_id: string | null; file_name: string | null; storage_path: string | null; created_at: string; uploader_name: string | null }
@@ -361,7 +363,7 @@ export default function RosterCard({ roster, subject }: { roster: RosterState; s
       </table>
       <div className="mt-1.5 text-xs text-slate-600">
         명단이 있는 품목은 발주서 배송명단 시트에 명단 줄마다 한 행씩 들어갑니다. 명단이 없으면 지점 · 샘플은 기본 배송지, 개별은 빈 행(수기)입니다.
-        발송인은 명단에 적힌 값 → 보내는분 명의 순서이고, 둘 다 없으면 빈칸으로 나갑니다.
+        발송인은 명단에 적힌 값 → 보내는분 명의 순서이고, 둘 다 없으면 주문시기가 상시인 품목은 다올커머스, 명절(27설 · 27추석 등) 품목은 빈칸으로 나갑니다.
       </div>
 
       {openLine && <LinePanel roster={roster} line={openLine} subject={subject} onClose={() => roster.setOpenKey(null)} />}
@@ -452,8 +454,8 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
       setNotice({ kind: 'ok', text: `${r.note} — 확인 후 [저장]을 누르세요.` })
     } finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
-  const tplHref = `/api/orders-portal/rosters/template?item=${encodeURIComponent(label)}&qty=${line.quantity}&kind=${encodeURIComponent(line.order_kind ?? '지점')}${roster.docSender ? `&sender=${encodeURIComponent(roster.docSender)}` : ''}`
-  const senderDefault = roster.docSender || ''   // 없으면 빈칸 (2026-12-10)
+  const tplHref = `/api/orders-portal/rosters/template?item=${encodeURIComponent(label)}&qty=${line.quantity}&kind=${encodeURIComponent(line.order_kind ?? '지점')}${roster.docSender ? `&sender=${encodeURIComponent(roster.docSender)}` : ''}${line.order_season ? `&season=${encodeURIComponent(line.order_season)}` : ''}`
+  const senderDefault = roster.docSender || rosterFallbackSender(line.order_season)   // 명의가 없으면 주문시기로 — 상시 = 다올커머스, 명절 = 빈칸 (2026-12-11)
   const cell = `w-full border rounded-md px-1.5 py-1 text-xs ${disabled ? 'border-slate-300 bg-slate-100' : 'border-slate-400 bg-white'}`
 
   return (
@@ -524,7 +526,7 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
             <thead className="sticky top-0 z-10">
               <tr>
                 <th className="px-1.5 py-1.5 text-center w-10">NO.</th>
-                <th className="px-1.5 py-1.5 text-left w-36" title="비우면 보내는분 명의(없으면 빈칸)">발송인</th>
+                <th className="px-1.5 py-1.5 text-left w-36" title="비우면 보내는분 명의 — 그것도 없으면 주문시기 상시 = 다올커머스, 명절 = 빈칸">발송인</th>
                 <th className="px-1.5 py-1.5 text-left w-40">수령인</th>
                 <th className="px-1.5 py-1.5 text-left">주소</th>
                 <th className="px-1.5 py-1.5 text-left w-40">상세주소</th>

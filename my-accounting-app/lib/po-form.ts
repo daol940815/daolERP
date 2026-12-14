@@ -50,6 +50,7 @@ export interface PoExcelData {
     item_code: string | null; item_name: string | null; order_kind: string | null
     quantity: number; purchase_price: number; purchase_shipping: number
     purchase_total: number; memo: string | null
+    order_season?: string | null    // 주문시기 (708) — 보내는분 명의가 없을 때 발송인(상시 = 다올커머스, 명절 = 빈칸 — 2026-12-11)
     // 품목 구분 (2026-11-05): fee = 비용 품목(품목 마스터 '비용 품목' 체크 — 배송비 · 퀵비 · 설치비 등),
     // addon = 부가상품(쇼핑백 · 포장지 — 본 상품과 함께 감). 둘 다 자사 양식 배송명단에서 제외
     role?: 'fee' | 'addon' | null
@@ -64,7 +65,7 @@ export interface PoExcelData {
   sale_basis?: boolean
   // 개별 배송 명단 행 (707) — 이 주문에 연결된 수령인 행. 개별 품목 행을 수령인별로 펼친다
   roster_rows?: RosterRowInput[] | null
-  // 보내는분 명의 (712) — 배송명단 발송인. 비면 빈칸(2026-12-10). 명단 줄에 발송인이 적혀 있으면 그 줄은 그 값
+  // 보내는분 명의 (712) — 배송명단 발송인. 비면 품목 주문시기로(상시 = 다올커머스, 명절 = 빈칸 — 2026-12-11). 명단 줄에 발송인이 적혀 있으면 그 줄은 그 값
   sender_name?: string | null
 }
 
@@ -283,7 +284,7 @@ export function rosterItemLabel(po: PoExcelData, it: PoExcelData['items'][number
 }
 
 // 배송명단 행 — 품목마다: 명단이 있으면 명단 줄마다 1행 → 없으면 지점 · 샘플 = 주문 배송지 1행, 개별 = 빈 1행(수령인별 수기).
-// 발송인: 명단 줄의 발송인 → 보내는분 명의 → 빈칸 (2026-12-10 사용자 결정 — 12-08엔 다올커머스). 발송인 연락처는 발송인이 있을 때만 회사 대표번호.
+// 발송인: 명단 줄의 발송인 → 보내는분 명의 → 품목 주문시기 상시면 다올커머스 · 명절이면 빈칸 (2026-12-11 사용자 결정). 발송인 연락처는 발송인이 있을 때만 회사 대표번호.
 // 배송메모: 명단 행 메모 → 없으면 첫 행에 발주 배송메모.
 export function poRosterRows(po: PoExcelData): (string | number)[][] {
   const out: (string | number)[][] = []
@@ -294,7 +295,7 @@ export function poRosterRows(po: PoExcelData): (string | number)[][] {
     const fromRoster = rosterRowsForItem(po, it)
     if (fromRoster.length) {
       for (const r of fromRoster) {
-        const sender = rosterSender(r, po.sender_name)
+        const sender = rosterSender(r, po.sender_name, it.order_season)
         out.push([out.length + 1, sender, rosterSenderTel(sender, COMPANY_TEL), r.recipient_name ?? '', rosterAddr(r), r.phone ?? '',
           label, r.quantity ?? 0, r.memo ?? firstNote()])
       }
@@ -303,8 +304,8 @@ export function poRosterRows(po: PoExcelData): (string | number)[][] {
     const sh = shipForItem(po, it.order_kind)
     out.push([
       out.length + 1,
-      rosterSender(null, po.sender_name),
-      rosterSenderTel(rosterSender(null, po.sender_name), COMPANY_TEL),
+      rosterSender(null, po.sender_name, it.order_season),
+      rosterSenderTel(rosterSender(null, po.sender_name, it.order_season), COMPANY_TEL),
       sh ? sh.name : po.customer_manager ?? '',
       sh ? sh.addr : '',                    // 배송지 없으면 주소 수기 · 우편번호는 넣지 않는다
       sh ? sh.phone : po.customer_phone ?? '',

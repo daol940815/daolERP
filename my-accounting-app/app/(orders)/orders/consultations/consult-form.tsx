@@ -195,7 +195,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const rosterLines = useMemo<RosterLine[]>(() => items
     .filter(it => it.item_name.trim() && !it.is_shipping && !it.parent_uid)
     .map(it => ({
-      line_key: it.line_key, item_name: it.item_name.trim(), option: it.option_note.trim() || null,
+      line_key: it.line_key, item_name: it.item_name.trim(), option: it.option_note.trim() || null, order_season: it.order_season || null,
       order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id, item_code: it.item_code || null,
     })), [items])
   const roster = useRoster({ consultationId: isEdit ? consultId : null, lines: rosterLines, docSender: senderName.trim() || null, disabled: locked })

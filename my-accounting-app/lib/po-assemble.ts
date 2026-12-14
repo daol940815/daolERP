@@ -115,14 +115,18 @@ export async function assembleForm(
   const roleByOrderItem = new Map<string, 'fee' | 'addon'>()
   const shipByOrderItem = new Map<string, { carton_unit: number; carton_fee: number; loose_fee: number; known: boolean; purchase: number }>()
   const lineByOrderItem = new Map<string, string>()   // 품목 줄 번호 (712) — 배송명단이 이 번호로 붙는다
+  const seasonByOrderItem = new Map<string, string | null>()   // 주문시기 (708) — 명의가 없을 때 발송인 (2026-12-11)
   const orderItemIds = items.map(it => it.order_item_id).filter(Boolean) as string[]
   if (orderItemIds.length) {
     const OI_COLS = 'id, product_id, parent_line_no, purchase_shipping'
-    const oiFirst = await admin.from('erp_order_items').select(`${OI_COLS}, line_key`).in('id', orderItemIds)
+    const oiFirst = await admin.from('erp_order_items').select(`${OI_COLS}, line_key, order_season`).in('id', orderItemIds)
     const ois = (oiFirst.error
       ? (await admin.from('erp_order_items').select(OI_COLS).in('id', orderItemIds)).data   // 712 미적용 폴백
-      : oiFirst.data) as { id: string; product_id: string | null; parent_line_no: number | null; purchase_shipping: number | null; line_key?: string | null }[] | null
-    for (const o of ois ?? []) if (o.line_key) lineByOrderItem.set(o.id, o.line_key)
+      : oiFirst.data) as { id: string; product_id: string | null; parent_line_no: number | null; purchase_shipping: number | null; line_key?: string | null; order_season?: string | null }[] | null
+    for (const o of ois ?? []) {
+      if (o.line_key) lineByOrderItem.set(o.id, o.line_key)
+      seasonByOrderItem.set(o.id, o.order_season ?? null)
+    }
     const pids = Array.from(new Set((ois ?? []).map(o => o.product_id).filter(Boolean))) as string[]
     const prodFlags = new Map<string, { fee: boolean; addon: boolean; carton_unit: number; carton_fee: number; loose_fee: number }>()
     if (pids.length) {
@@ -150,7 +154,7 @@ export async function assembleForm(
 
   // 배송명단 (707 · 712) — 이 주문에 연결된 수령인 행. 미적용 DB면 빈 배열
   const rosterRows = await rosterRowsForOrder(admin, po.order_id).catch(() => [])
-  // 보내는분 명의 (712) — 발주서 발송인. 비면 빈칸(2026-12-10)
+  // 보내는분 명의 (712) — 발주서 발송인. 비면 품목 주문시기로(상시 = 다올커머스, 명절 = 빈칸 — 2026-12-11)
   const senderName = await docSenderName(admin, { orderId: po.order_id }).catch(() => null)
 
   return {
@@ -180,6 +184,7 @@ export async function assembleForm(
       quantity: it.quantity ?? 0, purchase_price: it.purchase_price ?? 0,
       purchase_shipping: it.purchase_shipping ?? 0, purchase_total: it.purchase_total ?? 0,
       memo: it.memo,
+      order_season: it.order_item_id ? seasonByOrderItem.get(it.order_item_id as string) ?? null : null,
       role: it.order_item_id ? roleByOrderItem.get(it.order_item_id as string) ?? null : null,
       ...(() => {
         const sh = it.order_item_id ? shipByOrderItem.get(it.order_item_id as string) : undefined
