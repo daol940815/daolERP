@@ -319,11 +319,16 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           // 상담에서 고른 카드 · 계산서 이메일을 이어받는다(122) — 그룹이 결제 정보를 따로 적었으면 그 값(713)
           setCardId((grp ? grp.card_id : consult.card_id) ?? null); setInvoiceEmail((grp ? grp.invoice_email : consult.invoice_email) ?? '')
           // 배송지 (706): 상담에 입력한 배송지가 주문처 최근 배송지보다 우선 (사용자 확정 2026-11-06)
+          // 상담 배송지가 비어 있으면 빈칸 그대로 — 최근 배송지로 다시 채우지 않는다(2026-12-14 사용자 결정: 상담에서 '비우기'한 주소가 전환 때 되살아나던 문제).
+          //   새 상담은 작성 때 이미 최근 배송지가 채워지므로 비어 있으면 일부러 비운 것으로 본다. 필요하면 배송지 칸의 '최근 배송지'에서 고른다.
+          //   예외: 상담 때 주문처가 마스터에 연결되지 않아 자동 채움이 없었던 상담(vendor_id 없음)은 지금처럼 전환 때 최근 배송지를 채운다.
           if (hasShip(consult)) {
             setShip({
               ship_name: consult.ship_name ?? null, ship_phone: consult.ship_phone ?? null, ship_zip: consult.ship_zip ?? null,
               ship_addr1: consult.ship_addr1 ?? null, ship_addr2: consult.ship_addr2 ?? null,
             })
+            setShipFromConsult(true)
+          } else if (consult.vendor_id) {
             setShipFromConsult(true)
           }
           const label = [consult.bank_name, consult.branch_name, consult.manager_name].filter(Boolean).join(' ')
