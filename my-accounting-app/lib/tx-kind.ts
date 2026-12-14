@@ -7,6 +7,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 // true는 영구 캐시, false는 60초만 — 409를 실행한 직후 인스턴스 재시작 없이도 살아나게
 let cached: { value: boolean; at: number } | null = null
 
+// 처리점(428) 칸 — 같은 방식으로 확인한다
+let cachedBranch: { value: boolean; at: number } | null = null
+export async function hasHandlingBranchColumn(admin: SupabaseClient): Promise<boolean> {
+  if (cachedBranch && (cachedBranch.value || Date.now() - cachedBranch.at < 60_000)) return cachedBranch.value
+  const { error } = await admin.from('transactions').select('handling_branch').limit(1)
+  cachedBranch = { value: !error, at: Date.now() }
+  return cachedBranch.value
+}
+
 export async function hasTxKindColumn(admin: SupabaseClient): Promise<boolean> {
   if (cached && (cached.value || Date.now() - cached.at < 60_000)) return cached.value
   const { error } = await admin.from('transactions').select('tx_kind').limit(1)

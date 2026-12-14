@@ -131,9 +131,11 @@ const PATTERNS: Record<string, string[]> = {
   // 은행이 붙인 거래 구분 코드. '구분'은 일부 명세서에서 입금/출금 방향을 뜻하기도 하므로
   // 값은 그대로 저장하고, 분류기가 방향 단어는 무시한다 (lib/classifier.server.ts).
   tx_kind:        ['거래구분', '거래종류', '구분'],
+  // 처리점 (428, 2026-12-14) — 대체 입금이면 보낸 은행 지점 이름. 매출처를 찾는 단서(은행 점포 목록), 원본 그대로 저장
+  handling_branch: ['처리점', '취급점', '처리지점', '거래점'],
 }
 
-interface ColMap { date?: number; time?: number; description?: number; counterparty_name?: number; amount_in?: number; amount_out?: number; amount?: number; balance?: number; bank_name?: number; account_number?: number; tx_kind?: number }
+interface ColMap { date?: number; time?: number; description?: number; counterparty_name?: number; amount_in?: number; amount_out?: number; amount?: number; balance?: number; bank_name?: number; account_number?: number; tx_kind?: number; handling_branch?: number }
 
 // 계좌번호 표기 차이(하이픈·공백)를 흡수한 매칭 키
 export function accountDigits(v: string | null | undefined): string {
@@ -287,11 +289,16 @@ function mapRows(
       ? String(row[colMap.tx_kind] ?? '').trim() || null
       : null
 
+    const handling_branch = colMap.handling_branch !== undefined
+      ? String(row[colMap.handling_branch] ?? '').trim() || null
+      : null
+
     result.push({
       tx_date, tx_time, description, counterparty_name,
       amount_in, amount_out, balance, source,
       ...(bank_name || account_number ? { bank_name, account_number } : {}),
       ...(tx_kind ? { tx_kind } : {}),
+      ...(handling_branch ? { handling_branch } : {}),
     })
   }
 
