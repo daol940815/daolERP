@@ -2,6 +2,7 @@
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
 import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
+import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
 import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -657,9 +658,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   // 원본 상세 등에서 특정 계산서로 바로 진입 (?invoiceId=) — 그 건만 표시
   const [focusId, setFocusId]         = useState<string | null>(() => searchParams.get('invoiceId'))
   const [exporting, setExporting]     = useState(false)
-  const [matching, setMatching]       = useState(false)
   const [matchingInvoice, setMatchingInvoice] = useState<TaxInvoice | null>(null)
   const [selected, setSelected]       = useState<Set<string>>(new Set())
+  // 계산서 · 통장 매칭 미리보기 창 (2026-12-14 — 옛 [자동 매칭]을 대신한다. ids = 고른 계산서, null = 조회 기간 전체)
+  const [matchPreview, setMatchPreview] = useState<{ ids: string[] | null } | null>(null)
   const [showCancelPairs, setShowCancelPairs] = useState(false)
   const [cancelPairIds, setCancelPairIds] = useState<Set<string>>(new Set())
   // 취소쌍 상대 계산서 (2026-12-04) — 상대가 다른 달 · 다른 과세 탭이면 목록에 안 보여 배지에 날짜 · 금액을 적고, 누르면 그 계산서로 이동
@@ -777,28 +779,6 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
 
   const meta    = DIRECTION_META[direction]
   const taxLbl  = TAX_TYPE_META[taxType]
-
-  // ids를 주면 그 선택 건들만 자동매칭, 없으면 현재 조회 기간의 미확인 건 대상
-  // (실행 범위 = 화면의 기간 필터 — 2025년을 매칭하려면 기간을 넓히고 실행)
-  const handleAutoMatch = async (ids?: string[]) => {
-    setMatching(true)
-    const res  = await fetch('/api/tax-invoices/auto-match', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        direction, taxType,
-        ...(dateFrom ? { from: dateFrom } : {}),
-        ...(dateTo ? { to: dateTo } : {}),
-        ...(ids?.length ? { invoiceIds: ids } : {}),
-      }),
-    })
-    const json = await res.json()
-    setMatching(false)
-    if (!res.ok) { showMsg(`매칭 실패: ${json.error ?? '알 수 없는 오류'}`); return }
-    showMsg(`${ids?.length ? `선택 ${ids.length}건 중 ` : `${json.checked}건 중 `}${json.matched}건 자동 매칭됨`)
-    setSelected(new Set())
-    load()
-  }
 
   const handleToggleStatus = async (inv: TaxInvoice) => {
     const next = inv.payment_status === 'matched' ? 'unmatched' : 'matched'
@@ -976,11 +956,12 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             ↓ {exporting ? '다운로드 중...' : '엑셀 다운로드'}
           </button>
           <button
-            onClick={() => handleAutoMatch()}
-            disabled={matching || invoices.length === 0}
+            onClick={() => setMatchPreview({ ids: null })}
+            disabled={invoices.length === 0}
             className={btnCls('secondary', 'md')}
+            title="조회 기간의 미확인 계산서와 통장 내역의 짝을 미리 보고, 체크한 것만 연결합니다"
           >
-            {matching ? '매칭 중...' : '자동 매칭'}
+            매칭 미리보기
           </button>
           {cancelPairIds.size > 0 && (
             <button
@@ -1121,11 +1102,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
         </div>
         {selected.size > 0 && (
           <button
-            onClick={() => handleAutoMatch(Array.from(selected))}
-            disabled={matching}
+            onClick={() => setMatchPreview({ ids: Array.from(selected) })}
             className="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-white hover:bg-slate-700 disabled:opacity-50"
           >
-            선택 {selected.size}건 자동 매칭
+            선택 {selected.size}건 매칭 미리보기
           </button>
         )}
         {selected.size >= 2 && (
@@ -1400,6 +1380,16 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             load()
             loadCancelPairs()
           }}
+        />
+      )}
+
+      {matchPreview && (
+        <BankMatchPreview
+          direction={direction} taxType={taxType}
+          from={dateFrom || null} to={dateTo || null}
+          invoiceIds={matchPreview.ids}
+          onClose={() => setMatchPreview(null)}
+          onApplied={() => { setSelected(new Set()); load() }}
         />
       )}
 
