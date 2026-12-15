@@ -10,6 +10,8 @@ import { fillMailTemplate, poMailVars, type PoExcelData } from '@/lib/po-form'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import ReplyPromptDialog from '../../reply-prompt-dialog'
+import type { ReplyPrompt } from '@/lib/order-reply-prompt'
 // 발주서 발송 페이지 (시안 v3, 2026-08-20 사용자 확정) — 발송 업무 전용 화면.
 // 흐름: 1 발주서 확인(다운로드 우선) → 2 첨부(수정본 업로드 시 자동 생성본 대체)
 //      → 3 메일 작성(프리셋·치환 변수) → 4 발송(실제 발송 내용은 로그로 보존).
@@ -73,6 +75,7 @@ export default function PoSendPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [replyPrompt, setReplyPrompt] = useState<ReplyPrompt | null>(null)   // 발송 직후 완료 회신 창 (2026-12-15)
   // 출력 양식 (2026-11-09): vendor = 업체 업로드 양식(사용 중) · code = 코드 자체 양식 · standard = 자사 기본
   const [output, setOutput] = useState<{
     kind: 'vendor' | 'code' | 'standard'; vendor_form: { id: string; version: number; file_name: string } | null
@@ -175,6 +178,7 @@ export default function PoSendPage() {
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(json.error ?? '처리 실패'); await load(); return false }
+    if (json.reply_prompt) setReplyPrompt(json.reply_prompt as ReplyPrompt)   // 발주가 모두 끝났으면 완료 회신 창 (2026-12-15)
     return true
   }
 
@@ -508,6 +512,14 @@ export default function PoSendPage() {
       {revising && (
         <PoReviseModal poId={po.id} onClose={() => setRevising(false)}
           onDone={msg => { setRevising(false); setNotice(msg); load() }} />
+      )}
+
+      {/* 발주가 모두 끝나면 완료 회신 창 (2026-12-15 사용자 결정 — 자동 완료 아님) */}
+      {replyPrompt && (
+        <ReplyPromptDialog prompt={replyPrompt} onClose={sent => {
+          setReplyPrompt(null)
+          if (sent) setNotice(n => `${n ? `${n} ` : ''}완료 회신을 보냈습니다.`)
+        }} />
       )}
 
       {/* 프리셋 관리 모달 */}

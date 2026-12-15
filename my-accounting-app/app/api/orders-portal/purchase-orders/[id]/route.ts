@@ -7,6 +7,7 @@ import { buildPoExcel, sendPoMail, smtpReady } from '@/lib/purchase-orders'
 import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
 import { loadUnsentRevisions } from '@/lib/po-revise'
+import { replyPromptAfterSend } from '@/lib/order-reply-prompt'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
@@ -208,7 +209,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     await writeSendLog(admin, {
       po_id: po.id, method: 'manual', ok: true, sent_by: me.employeeId ?? null,
     })
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   if (body.action === 'send_email') {
@@ -262,7 +264,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const { data: v } = await admin.from('vendors').select('email').eq('id', po.vendor_id).maybeSingle()
       if (v && !v.email) await admin.from('vendors').update({ email: to }).eq('id', po.vendor_id)
     }
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   return NextResponse.json({ error: '알 수 없는 요청입니다.' }, { status: 400 })
