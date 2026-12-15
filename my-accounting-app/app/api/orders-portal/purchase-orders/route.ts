@@ -70,6 +70,10 @@ export async function GET(req: NextRequest) {
 
   // 수정 반영 뒤 아직 안 보낸 발주서는 미발송으로 본다 (2026-12-10 — lib/po-revise.ts loadUnsentRevisions)
   const unsentRev = await loadUnsentRevisions(admin, base.data.filter(p => p.sent_at).map(p => p.id as string))
+  // 선입금 후출고 발주서 (610) — 칸이 없는 환경이면 오류를 삼키고 표시 없음. 발주서 수가 많아도 true 인 것만 읽는다
+  const advRes = await fetchAllRows<{ id: string }>((f, t) =>
+    admin.from('erp_purchase_orders').select('id').eq('advance_payment', true).range(f, t))
+  const advancePo = new Set('error' in advRes ? [] : advRes.data.map(r => r.id))
   const rows = base.data
     .map(p => {
       const order = one(p.order)
@@ -93,6 +97,7 @@ export async function GET(req: NextRequest) {
         staff_name: order?.staff_name ?? null,
         sender_name: one(p.sender)?.name ?? null,
         payment_term: one(p.alias)?.payment_term ?? null,
+        advance_payment: advancePo.has(p.id as string),
         uses_custom_po: one(p.vendor)?.uses_custom_po ?? false,
         po_use_sale_price: one(p.vendor)?.po_use_sale_price ?? false,
       }

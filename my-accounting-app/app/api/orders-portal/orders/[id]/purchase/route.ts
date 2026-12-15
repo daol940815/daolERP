@@ -153,6 +153,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     poOnline.set(p.id, its.length > 0 && its.every(it => isReq(it.id)))
   }
 
+  // 선입금 후출고 발주서 (610) — 칸이 없는 환경이면 오류를 삼키고 표시 없음
+  const advRes = await admin.from('erp_purchase_orders').select('id').eq('order_id', params.id).eq('advance_payment', true)
+  const advancePo = new Set(advRes.error ? [] : (advRes.data ?? []).map(r => r.id as string))
+
   return NextResponse.json({
     order,
     groups: Array.from(groupMap.values()),
@@ -171,6 +175,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         is_request: poOnline.get(p.id) ?? false,   // 구매 요청 — 자사 메일로 발송
         revision_unsent: unsentRev.has(p.id),       // 수정 반영 뒤 아직 안 보냄 → 발주 상태 '발송 전' (2026-12-10)
         revise_wait: reviseWaits.get(p.id)?.waits ?? [],
+        advance_payment: advancePo.has(p.id),       // 선입금 후출고 발주 (610)
       }
     }),
     delivery_note: deliveryNote,
@@ -186,6 +191,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const body = await req.json().catch(() => null) as {
     item_ids?: string[]; email_to?: string | null; delivery_note?: string | null; confirm_separate?: boolean
+    advance_payment?: boolean   // 선입금 후출고 발주 (610, 2026-12-15)
   } | null
   const itemIds = Array.from(new Set(body?.item_ids ?? []))
   if (!itemIds.length) return NextResponse.json({ error: '발주할 품목을 선택해주세요.' }, { status: 400 })
@@ -241,9 +247,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // 발번 → 생성 (동시 생성으로 번호가 겹치면 1회 재시도)
   let poId: string | null = null
   let poNo = ''
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // 선입금 후출고 (610) — 칸이 없는 환경(610 미적용)이면 빼고 다시 저장해 발주는 막지 않는다
+  let withAdvance = body?.advance_payment === true
+  for (let attempt = 0; attempt < 3; attempt++) {
     poNo = await nextPoNo(admin)
     const { data: created, error } = await admin.from('erp_purchase_orders').insert({
+      ...(withAdvance ? { advance_payment: true } : {}),
       po_no: poNo,
       order_id: params.id,
       purchase_alias_id: first.purchase_alias_id,
@@ -255,7 +264,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       created_by: me.employeeId ?? null,
     }).select('id').single()
     if (!error) { poId = created.id as string; break }
-    if (attempt === 1 || !/duplicate|unique/i.test(error.message)) {
+    if (withAdvance && /advance_payment/.test(error.message)) { withAdvance = false; continue }
+    if (attempt === 2 || !/duplicate|unique/i.test(error.message)) {
       return NextResponse.json({ error: `발주서 생성 실패: ${error.message}` }, { status: 500 })
     }
   }
@@ -269,5 +279,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: `발주 품목 저장 실패: ${itemErr.message}` }, { status: 500 })
   }
 
-  return NextResponse.json({ ok: true, po_id: poId, po_no: poNo })
+  return NextResponse.json({ ok: true, po_id: poId, po_no: poNo,
+    advance_saved: withAdvance, advance_missing: body?.advance_payment === true && !withAdvance })
 }

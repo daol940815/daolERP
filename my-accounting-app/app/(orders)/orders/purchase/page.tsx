@@ -29,6 +29,7 @@ interface Row {
   staff_name: string | null
   sender_name: string | null
   payment_term: string | null
+  advance_payment?: boolean   // 선입금 후출고 발주 (610)
   uses_custom_po?: boolean
   po_use_sale_price?: boolean
 }
@@ -189,8 +190,10 @@ export default function PurchaseHistoryPage() {
                   </td>
                   <td className="py-2 px-3 text-xs text-slate-600">{r.email_to ?? '-'}</td>
                   <td className="py-2 px-3 text-xs text-slate-600">
-                    {r.payment_term === 'advance'
-                      ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-800" title="일정산(선입금 후출고) — 입금해야 출고">일정산 · 입금 후 출고</span>
+                    {r.advance_payment
+                      ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-800" title="선입금 후출고로 체크한 발주서 — 입금해야 출고">선입금 후출고</span>
+                      : r.payment_term === 'advance'
+                      ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded font-medium bg-amber-100 text-amber-800" title="일정산(선입금 후출고) 매입처 — 입금해야 출고">일정산 · 입금 후 출고</span>
                       : r.payment_term === 'monthly' ? '월정산' : '-'}
                   </td>
                   <td className="py-2 px-3 text-right whitespace-nowrap">
