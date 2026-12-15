@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOrderStockUse } from './stock-use'
 import { useRouter } from 'next/navigation'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import Link from 'next/link'
 import PoDetail from '../po-detail'
 import PoReviseModal from '../po-revise-modal'
@@ -20,6 +21,7 @@ interface GroupItem extends MethodFields {
   sale_price: number | null; line_total: number | null
   memo: string | null
   po_id: string | null; po_no: string | null
+  revise_po_id?: string | null; revise_po_no?: string | null   // 수정 반영 대기 — 이 발주서와 짝이 될 줄(발주서 생성 묶음에서 뺀다, 2026-12-10)
   is_fee?: boolean   // 비용 품목(퀵비 · 배송비 등) — 발주 판정 제외, 발주서에 넣는 것은 선택 (2026-11-27)
   po_price?: number; po_total?: number   // 발주서에 찍힐 단가 · 금액(판매가 발주 매입처는 판매가) — 2026-12-07
   is_addon?: boolean                      // 부자재 — 발주서 품목 표엔 들어가고 배송명단에서만 빠짐
@@ -107,12 +109,16 @@ interface Po {
   revisions?: { revised_at: string; reviser_name: string | null; summary: string; total_before: number; total_after: number }[]
   uses_custom_po?: boolean; po_use_sale_price?: boolean
   is_request?: boolean   // 구매 요청 — 매입처 대신 자사 메일로 발송 (2026-12-03)
+  revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
+  revise_wait?: { id: string; item_name: string | null; quantity: number; purchase_total: number; pair_line_no: number | null; diff: string | null }[]
 }
 
 const won = (n: number | null) => (n ?? 0).toLocaleString('ko-KR')
 
 export default function PurchaseSection({ orderId }: { orderId: string }) {
   const router = useRouter()
+  // '별도 발주서로 만들기'로 수정 반영 대기에서 뺀 줄 (화면에만 — 저장 안 함, 2026-12-10)
+  const [separate, setSeparate] = useState<Set<string>>(new Set())
   const [groups, setGroups] = useState<Group[]>([])
   const [others, setOthers] = useState<OtherItem[]>([])   // 직접 구매 · 주문 / 발주 없음 줄 (1000)
   const [memos, setMemos] = useState<Record<string, string>>({})   // 완료 체크 메모
@@ -176,8 +182,8 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
   }
   const methodDone = (msg: string) => { setError(null); setNotice(msg); load(); router.refresh() }
 
-  const createPo = async (g: Group) => {
-    const itemIds = g.items.filter(it => !it.po_id && checked[it.id]).map(it => it.id)
+  const createPo = async (g: Group, confirmSeparate?: boolean) => {
+    const itemIds = g.items.filter(it => !it.po_id && checked[it.id] && (!it.revise_po_id || separate.has(it.id))).map(it => it.id)
     if (!itemIds.length) { setError('발주할 품목을 선택해주세요.'); return }
     setBusy(true); setError(null); setNotice(null)
     const res = await fetch(`/api/orders-portal/orders/${orderId}/purchase`, {
@@ -186,10 +192,16 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
         item_ids: itemIds,
         email_to: emails[g.key] || null,
         delivery_note: deliveryNote || null,
+        // '별도 발주서로 만들기'로 뺀 줄이면 이미 확인한 것 (2026-12-10)
+        confirm_separate: confirmSeparate || itemIds.some(id => separate.has(id)),
       }),
     })
     const json = await res.json()
     setBusy(false)
+    if (res.status === 409 && json.need_confirm) {   // 수정 반영 대기 줄 — 서버 확인
+      if (await confirmDialog(json.error)) return createPo(g, true)
+      return
+    }
     if (!res.ok) { setError(json.error ?? '발주서 생성 실패'); return }
     // 생성 즉시 발송 페이지로 — 다운로드 확인 → 첨부 → 메일 작성 → 발송 (시안 v3)
     router.push(`/orders/purchase/${json.po_id}?from=order`)
@@ -204,6 +216,8 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
   const sendBadge = (p: Po) => {
     if (p.status === 'canceled')
       return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-500">취소됨</span>
+    if (p.status === 'active' && p.revision_unsent)   // 수정 반영 뒤 아직 안 보냄 — 보내기 전까지 발주완료 아님 (2026-12-10)
+      return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800" title="수정 내용을 반영했지만 아직 업체에 보내지 않았습니다">수정본 미발송</span>
     if (p.is_request && p.status === 'active')   // 구매 요청 — 자사 메일로 발송 (2026-12-03 실무자 회의)
       return p.sent_at
         ? <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">자사 메일 발송됨</span>
@@ -215,8 +229,9 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
     return <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800">미발송</span>
   }
 
+  // 수정 반영 대기 줄은 '발주서 생성'에서 뺀다 — 그 발주서 카드 아래에서 처리('별도 발주서로 만들기'로 뺀 줄만 여기로, 2026-12-10)
   const pendingGroups = groups
-    .map(g => ({ ...g, pending: g.items.filter(it => !it.po_id) }))
+    .map(g => ({ ...g, pending: g.items.filter(it => !it.po_id && (!it.revise_po_id || separate.has(it.id))) }))
     .filter(g => g.pending.length > 0)
 
   if (loading) {
@@ -291,16 +306,51 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   {/* 발송·첨부·수동 기록은 발송 페이지에서 (시안 v3 — 화면 분리) */}
                   <Link href={`/orders/purchase/${p.id}?from=order`}
                     className={btnCls('primary', 'sm')}>
-                    {p.status === 'active' && !p.sent_at ? '발송 페이지' : '발송 상세'}
+                    {p.status === 'active' && (!p.sent_at || p.revision_unsent) ? '발송 페이지' : '발송 상세'}
                   </Link>
                 </span>
               </div>
               {p.status === 'active' && p.broken_count > 0 && (
-                <div className="mt-2 flex items-center gap-2 flex-wrap px-3 py-2 bg-red-50 rounded-lg">
-                  <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
-                  <span className="text-xs text-slate-700">고친 내용을 업체에 다시 보냈으면 &lsquo;수정 내용 반영&rsquo;, 아직이면 발송 상세에서 수정본을 보내거나 발주 취소 후 재발주하세요.</span>
-                  <button onClick={() => setRevisePo(p.id)}
-                    className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">수정 내용 반영</button>
+                <div className="mt-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg">
+                  {/* 수정 반영 대기 (2026-12-10 사용자 승인 — 시안 docs/mockups/발주서_수정반영_발송흐름_시안.html):
+                      이 발주서와 짝이 될 줄은 '발주서 생성'에서 빼고 여기 모은다 → 반영하면 발송 화면으로 */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
+                    {(p.revise_wait ?? []).length > 0 && <span className="text-xs text-red-700">· 수정 반영 대기 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}줄</span>}
+                    <button onClick={() => setRevisePo(p.id)}
+                      className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">수정 내용 반영</button>
+                  </div>
+                  {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0 && (
+                    <div className="mt-2 overflow-x-auto bg-white rounded-md border border-red-100">
+                      <table className="w-full text-xs">
+                        <thead><tr>
+                          <th className="py-1.5 px-2 text-left">주문 품목</th>
+                          <th className="py-1.5 px-2 text-left">바뀐 것</th>
+                          <th className="py-1.5 px-2 text-right">수량</th>
+                          <th className="py-1.5 px-2 text-right">금액</th>
+                          <th className="py-1.5 px-2" />
+                        </tr></thead>
+                        <tbody>
+                          {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).map(w => (
+                            <tr key={w.id} className="border-t border-slate-200">
+                              <td className="py-1.5 px-2 font-medium">{w.item_name ?? '-'}</td>
+                              <td className="py-1.5 px-2 text-slate-700">{w.pair_line_no ? `${w.diff ?? '바뀜'} (발주서 ${w.pair_line_no}줄과 짝)` : '새로 추가'}</td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">{w.quantity}</td>
+                              <td className="py-1.5 px-2 text-right tabular-nums">{won(w.purchase_total)}원</td>
+                              <td className="py-1.5 px-2 text-right">
+                                {!w.pair_line_no && (
+                                  <button type="button" className={btnCls('secondary', 'sm')}
+                                    title="이 품목은 기존 발주서에 넣지 않고 아래 '미발주 품목'에서 새 발주서로 만듭니다"
+                                    onClick={() => setSeparate(prev => new Set(prev).add(w.id))}>별도 발주서로 만들기</button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="mt-1.5 text-xs text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 이 발주서가 고친 내용으로 바뀌고 발송 화면으로 넘어갑니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</div>
                 </div>
               )}
               {(p.revisions ?? []).map((r, i) => (
@@ -572,8 +622,15 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
 
       {revisePo && (
         <PoReviseModal poId={revisePo} sendHref={`/orders/purchase/${revisePo}?from=order`}
+          separateIds={Array.from(separate)}
           onClose={() => setRevisePo(null)}
-          onDone={msg => { setRevisePo(null); setNotice(msg); load(); router.refresh() }} />
+          onDone={(msg, needsSend) => {
+            const id = revisePo
+            setRevisePo(null); setNotice(msg)
+            // 아직 안 보낸 수정본 → 발송 화면으로 (2026-12-10 사용자 결정)
+            if (needsSend) { router.push(`/orders/purchase/${id}?from=order`); return }
+            load(); router.refresh()
+          }} />
       )}
     </div>
   )

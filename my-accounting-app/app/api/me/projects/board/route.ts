@@ -5,7 +5,8 @@ import {
   PROJECT_COLS, addDays, elapsedRatio, isParticipant, kstToday, progressVerdict,
   type ProjectRow,
 } from '@/lib/projects'
-import { HINT_1600, inChunks, isMissing1600, viewerOf } from '@/lib/projects-server'
+import { HINT_1600, inChunks, isMissing1600, loadProjectExtras, loadTodoPhases, viewerOf } from '@/lib/projects-server'
+import { phaseStats } from '@/lib/project-templates'
 import { loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
 
 export const dynamic = 'force-dynamic'
@@ -39,6 +40,8 @@ export async function GET() {
       return r.error ? [] : ((r.data ?? []) as { id: string; project_id: string }[])
     }),
   ])
+  // 지금 단계(1603) — 미적용이면 없음
+  const [extras, todoPhase] = await Promise.all([loadProjectExtras(admin, ids), loadTodoPhases(admin, ids)])
   const projOfEvent = new Map(evIdRows.map(r => [r.id, r.project_id]))
   const sv = scheduleViewerOf(me)
   const evs = await inChunks(Array.from(projOfEvent.keys()), async part =>
@@ -72,6 +75,8 @@ export async function GET() {
     const nextEv = (eventMap.get(p.id) ?? []).find(e => e.end_date >= today) ?? null
     const nextTodo = open.filter(x => x.due_date && x.due_date >= today).sort((a, b) => a.due_date!.localeCompare(b.due_date!))[0] ?? null
     const mem = memberMap.get(p.id) ?? []
+    const ph = phaseStats(extras?.get(p.id)?.phases ?? [], ts.map(x => ({ phase_key: todoPhase.get(x.id) ?? null, done_at: x.done_at })), today)
+    const curIdx = ph.findIndex(x => x.current)
     return {
       id: p.id, name: p.name, kind: p.kind, round: p.round, series_id: p.series_id, start_date: p.start_date, end_date: p.end_date,
       closed_at: p.closed_at, customer_label: p.customer_label,
@@ -79,6 +84,7 @@ export async function GET() {
       member_count: new Set([...mem, p.owner_id].filter(Boolean)).size,
       mine: isParticipant(v, p, mem),
       todo: t,
+      stage: ph.length && !p.closed_at ? (curIdx >= 0 ? { name: ph[curIdx].name, index: curIdx + 1, count: ph.length } : { name: '단계 모두 끝남', index: ph.length, count: ph.length }) : null,
       elapsed: elapsedRatio(p, today),
       verdict: progressVerdict(p, t, today),
       phase: p.closed_at ? 'done' : today < p.start_date ? 'prep' : today > (p.end_date ?? p.start_date) ? 'wait' : 'run',

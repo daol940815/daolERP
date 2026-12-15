@@ -16,6 +16,7 @@ import {
 } from '@/lib/orders-portal'
 import { recordWorkLog, orderContent } from '@/lib/work-log'
 import { attachRosterToOrder } from '@/lib/delivery-roster-server'
+import { recordConsultOrder, sendOrderPayRequest } from '@/lib/consult-groups-server'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { stockPrecheck, syncOrderStock } from '@/lib/stock'
 
@@ -185,9 +186,13 @@ export async function POST(req: NextRequest) {
   const prepayWarn = await syncPrepayDeposits(admin, orderId)
 
   // 상담일지 상태 갱신 — 주문 전환 완료 (재등록은 이미 전환 상태)
+  //  보내는분 그룹(713): 그룹이 하나면 지금처럼 바로 '주문전환', 둘 이상이면 모든 그룹이 주문으로 가야 '주문전환'(그 전에는 부분 전환)
   let rosterAttached = 0
+  let groupInfo: Awaited<ReturnType<typeof recordConsultOrder>> | null = null
   if (consultationId && !reissueOf) {
-    await admin.from('erp_consultations').update({ status: '주문전환' }).eq('id', consultationId)
+    const rawGroup = ((rawBody ?? {}) as Record<string, unknown>).consult_group
+    groupInfo = await recordConsultOrder(admin, consultationId, orderId, typeof rawGroup === 'string' ? rawGroup : null)
+      .catch(async () => { await admin.from('erp_consultations').update({ status: '주문전환' }).eq('id', consultationId); return null })
     // 개별 배송 명단(707) — 상담 명단 행 중 이 주문에 들어간 품목의 행을 주문에 연결 (분할 전환 대응)
     rosterAttached = (await attachRosterToOrder(admin, consultationId, orderId,
       itemRows.map(r => ({ line_key: r.line_key, product_id: r.product_id, item_name: r.item_name, parent_line_no: r.parent_line_no })))
@@ -225,5 +230,26 @@ export async function POST(req: NextRequest) {
     if ('error' in pr) projectWarn = `프로젝트 연결 실패: ${pr.error} — 주문 상세의 프로젝트 칸에서 다시 지정해 주세요.`
   }
 
-  return NextResponse.json({ id: orderId, order_no: orderNo, total_amount: total, warning: [prepayWarn, stockWarn, projectWarn].filter(Boolean).join(' / ') || null, roster_attached: rosterAttached, phone_filled: phoneFilled })
+  // 결제 진행 요청 (713) — 주문서의 결제 진행 요청 상자. 주문은 이미 저장됐으므로 실패는 경고로만 알린다(재등록은 수금을 이어받으므로 제외)
+  let payWarn: string | null = null
+  let payRequestId: string | null = null
+  const rawPay = ((rawBody ?? {}) as Record<string, unknown>).pay_request
+  if (rawPay && !reissueOf) {
+    const pr = await sendOrderPayRequest(admin, {
+      orderId, raw: rawPay, cardId: (input.card_id as string | null) ?? null,
+      me: { employeeId: me.employeeId, employeeName: me.employeeName },
+      consultationId: consultationId ?? null, groupSender: groupInfo?.sender ?? null,
+    }).catch(e => ({ sent: null, warning: `결제 진행 요청은 보내지 못했습니다: ${e instanceof Error ? e.message : '오류'} — 주문 상세에서 다시 보내 주세요.` }))
+    payWarn = pr.warning
+    payRequestId = pr.sent?.id ?? null
+  }
+
+  return NextResponse.json({
+    id: orderId, order_no: orderNo, total_amount: total,
+    warning: [prepayWarn, stockWarn, projectWarn, payWarn].filter(Boolean).join(' / ') || null,
+    roster_attached: rosterAttached, phone_filled: phoneFilled,
+    pay_request_id: payRequestId,
+    consult_groups_left: groupInfo?.multi ? groupInfo.remaining : 0,   // 남은 보내는분 그룹 수 — 화면이 보내는분별 주문서 화면으로 돌아간다
+    consult_multi: groupInfo?.multi === true,
+  })
 }

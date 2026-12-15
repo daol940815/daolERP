@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient, createAdminClient } from '@/lib/supabase-server'
 import { classifyByKeywords } from '@/lib/classifier.server'
-import { hasTxKindColumn } from '@/lib/tx-kind'
+import { hasHandlingBranchColumn, hasTxKindColumn } from '@/lib/tx-kind'
+import { fillHandlingBranch } from '@/lib/upload-branch'
 import type { ParsedRow, UploadResult } from '@/types/upload'
 
 interface UploadBody {
@@ -171,6 +172,8 @@ export async function POST(req: NextRequest) {
   // ── transactions 배치 삽입 (1000건씩 나눠서) ───────────────
   // 은행 구분(tx_kind)은 409 컬럼이 있을 때만 싣는다 — 없으면 조용히 버린다
   const keepKind = body.rows.some(r => r.tx_kind) && await hasTxKindColumn(admin)
+  // 처리점(428)도 칸이 있을 때만 싣는다
+  const keepBranch = body.rows.some(r => r.handling_branch) && await hasHandlingBranchColumn(admin)
   const insertData = body.rows.map(row => {
     // 통합계좌 파일이면 행의 계좌로, 아니면 화면에서 지정한 계좌로
     const hit = isMulti ? acctByDigits.get(digitsOf(row.account_number)) : undefined
@@ -188,6 +191,7 @@ export async function POST(req: NextRequest) {
       upload_log_id: uploadLogId,
       status: 'pending',
       ...(keepKind ? { tx_kind: row.tx_kind ?? null } : {}),
+      ...(keepBranch ? { handling_branch: row.handling_branch ?? null } : {}),
     }
   })
 
@@ -216,6 +220,11 @@ export async function POST(req: NextRequest) {
       duplicateRows += batch.length - n   // 중복으로 건너뛴 건
     }
   }
+
+  // ── 처리점 채우기 (428, 2026-12-14) — 이미 올라와 있어 중복으로 건너뛴 행에 처리점이 비어 있으면 파일 값으로 채운다.
+  //   처리점 칸이 생기기 전에 올린 내역을 같은 파일로 다시 올려 채우는 경로. 원본 칸(금액 · 적요 …)은 건드리지 않고 빈 처리점만 채운다.
+  let branchFilled = 0
+  if (keepBranch && duplicateRows > 0) branchFilled = await fillHandlingBranch(admin, sendData).catch(() => 0)
 
   // ── upload_logs 결과 업데이트 ────────────────────────────
   const finalStatus = errorRows === 0 ? 'success' : insertedRows > 0 ? 'partial' : 'failed'
@@ -258,6 +267,7 @@ export async function POST(req: NextRequest) {
     insertedRows,
     skippedRows: duplicateRows,
     errorRows: errorRows + unmatchedRows,
+    ...(branchFilled ? { branchFilled } : {}),
   }
 
   // 통합계좌 업로드: 계좌별로 몇 건을 보냈는지 돌려준다

@@ -26,6 +26,7 @@ import { STATUS_LABEL, describeFilter, highlightTerms, matchAll, parseQuery, ser
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
 ModuleRegistry.registerModules([AllCommunityModule])
 
 // 적요 셀 — 검색어와 일치한 부분을 노란 표시 (통합 검색 2026-11-10)
@@ -258,6 +259,8 @@ function TransactionsContent() {
   // 선택 작업 줄 (2026-11-16 버튼 정리): 버튼마다 실제 처리될 건수를 보여 준다
   const [selInfo, setSelInfo] = useState({ pending: 0, reviewed: 0, confirmed: 0, confirmable: 0 })
   const [moreOpen, setMoreOpen] = useState(false)
+  // 계산서 매칭 미리보기 — 체크한 입금(또는 출금) 기준, 계산서 내역과 같은 창 (2026-12-14)
+  const [invMatch, setInvMatch] = useState<{ direction: 'sales' | 'purchase'; ids: string[] } | null>(null)
   const [excelOpen, setExcelOpen] = useState(false)
   // 계좌 간 이체 묶기 창 — 탭 두 개(묶을 후보 | 묶인 이체). 후보는 체크한 쌍만 묶는다
   const [transferTab, setTransferTab] = useState<'cand' | 'done' | null>(null)
@@ -1336,6 +1339,18 @@ function TransactionsContent() {
             className="px-3 py-1.5 border border-green-300 rounded-lg text-sm font-medium text-green-700 bg-white hover:bg-green-50 disabled:opacity-40">
             확정 해제{selInfo.confirmed ? ` ${selInfo.confirmed}건` : ''}
           </button>
+          <button onClick={() => {
+              const rows = (gridRef.current?.api.getSelectedRows() ?? []) as Transaction[]
+              const ins = rows.filter(r => (r.amount_in ?? 0) > 0), outs = rows.filter(r => (r.amount_out ?? 0) > 0)
+              if (!ins.length && !outs.length) return
+              // 입금 · 출금이 섞이면 많은 쪽 기준(매출 계산서 ↔ 입금 · 매입 계산서 ↔ 출금)
+              const sales = ins.length >= outs.length
+              setInvMatch({ direction: sales ? 'sales' : 'purchase', ids: (sales ? ins : outs).map(r => r.id) })
+            }}
+            title="체크한 입금(매출 계산서) · 출금(매입 계산서)과 짝이 맞는 계산서를 미리 보고, 체크한 것만 연결합니다"
+            className={btnCls('secondary', 'md')}>
+            계산서 매칭
+          </button>
           <div className="relative">
             <button onClick={() => setMoreOpen(v => !v)} className={btnCls('secondary', 'md')}>더보기 ▾</button>
             {moreOpen && (
@@ -1778,6 +1793,12 @@ function TransactionsContent() {
       )}
 
       {/* 토스트 */}
+      {invMatch && (
+        <BankMatchPreview direction={invMatch.direction} txIds={invMatch.ids}
+          onClose={() => setInvMatch(null)}
+          onApplied={() => fetchTransactions()} />
+      )}
+
       {toast && (
         <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-lg shadow-lg text-sm text-white z-50 transition-all ${
           toast.type === 'ok' ? 'bg-green-600' : 'bg-red-600'

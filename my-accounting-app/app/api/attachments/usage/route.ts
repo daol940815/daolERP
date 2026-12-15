@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { STORAGE_FREE_BYTES } from '@/lib/attachments'
+import { STORAGE_PLAN_BYTES } from '@/lib/attachments'
 import { MIGRATION_HINT_1200, isMissing1200 } from '@/lib/attachments-server'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +15,7 @@ export async function GET() {
   const admin = createAdminClient()
   const { data, error } = await admin.rpc('storage_usage_by_bucket')
   if (error) {
-    if (isMissing1200(error.message)) return NextResponse.json({ hint: MIGRATION_HINT_1200, buckets: [], total_bytes: 0, limit_bytes: STORAGE_FREE_BYTES, by_owner: [] })
+    if (isMissing1200(error.message)) return NextResponse.json({ hint: MIGRATION_HINT_1200, buckets: [], total_bytes: 0, limit_bytes: STORAGE_PLAN_BYTES, by_owner: [] })
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
   const buckets = ((data ?? []) as { bucket_id: string; files: number; bytes: number }[]).map(b => ({ bucket_id: b.bucket_id, files: Number(b.files), bytes: Number(b.bytes) }))
@@ -28,7 +28,7 @@ export async function GET() {
     if (rows.length < 1000) break
   }
   return NextResponse.json({
-    buckets, total_bytes: buckets.reduce((s, b) => s + b.bytes, 0), limit_bytes: STORAGE_FREE_BYTES,
+    buckets, total_bytes: buckets.reduce((s, b) => s + b.bytes, 0), limit_bytes: STORAGE_PLAN_BYTES,
     by_owner: Array.from(byOwner.entries()).map(([owner_type, v]) => ({ owner_type, ...v })).sort((a, b) => b.bytes - a.bytes),
   })
 }

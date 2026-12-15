@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 계산서 내역 목록 안에서 매칭 추천</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; margin-right: 3px; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-teal { background: #ccfbf1; color: #0f766e; } .b-slate { background: #f1f5f9; color: #475569; } .b-amber { background: #fef3c7; color: #b45309; } .b-violet { background: #ede9fe; color: #6d28d9; } .b-red { background: #fee2e2; color: #b91c1c; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  .chip { display: inline-block; border: 1px solid #94a3b8; border-radius: 999px; padding: 3px 10px; font-size: 12px; background: #fff; color: #334155; margin-right: 4px; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; background: #fff; } th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; vertical-align: top; } th { background: #e2e8f0; border-bottom: 1px solid #94a3b8; font-weight: 700; white-space: nowrap; }
+  .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .muted { color: #64748b; }
+  .ok { display: inline-block; border-radius: 999px; background: #dcfce7; color: #15803d; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+  .no { display: inline-block; border-radius: 999px; background: #f1f5f9; color: #475569; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+  .sug { border: 1px solid #86efac; background: #f0fdf4; border-radius: 8px; padding: 5px 7px; }
+  .sug.amb { border-color: #fcd34d; background: #fffbeb; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid #0f172a; background: #f8fafc; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+  .new { outline: 2px dashed #6366f1; outline-offset: 2px; border-radius: 6px; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+</style></head><body><div class="wrap">
+
+<h1>계산서 내역 목록 안에서 매칭 추천 — 시안 (수정안)</h1>
+<p class="sub">2026-12-14 · 회계 › 계산서 내역 · 숫자와 이름은 모두 가상 데이터 · <b>점선 테두리 = 새로 생기는 부분</b></p>
+
+<div class="note">
+  사용자 지적: 앞 시안은 미리보기 창이 따로 떠서 거기서 매칭하는 구조다. 전에도 매칭 창을 몇 번 만들었지만 결국 쓰지 않고 기존 내역 화면에서 매칭했다.<br>
+  수정: <b>새 창 · 새 화면을 만들지 않는다.</b> 지금 쓰시는 계산서 내역 목록의 "매칭된 거래" 칸에 추천 입금을 바로 보여 주고, 그 줄에서 [연결] 한 번 · 또는 체크박스로 여러 줄을 골라 [추천대로 연결]. 추천을 고르는 기준은 앞 시안과 같다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 목록 — 추천이 칸 안에</button>
+  <button onclick="go(1)">2. 여러 줄 한 번에</button>
+  <button onclick="go(2)">3. 바뀌는 점</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div style="margin-bottom:8px">
+    <span class="chip on">전체 128</span><span class="chip">미확인 87</span><span class="chip">부분 확인 3</span><span class="chip">확인됨 38</span>
+    <span class="chip new" style="border-color:#16a34a;color:#15803d">추천 있음 41</span><span class="chip new" style="border-color:#d97706;color:#b45309">확인 필요 9</span><span class="chip new">주문 연결됨 22</span>
+  </div>
+  <table>
+    <thead><tr><th style="width:30px"><input type="checkbox"></th><th>작성일자</th><th>거래처</th><th>품목</th><th class="r">합계금액</th><th>계정과목</th><th>입금 확인</th><th style="width:34%">매칭된 거래</th><th>주문</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><input type="checkbox"></td><td>2026-11-04</td><td>(주)가나물산<div class="muted">123-45-67890</div></td><td>사무용품 외</td><td class="r"><b>1,320,000</b></td><td>상품매출</td><td><span class="no">미확인</span></td>
+        <td><div class="sug new"><span class="b b-green">추천</span> 11-12 하나 57804 · <b>가나물산</b> · 1,320,000<div style="margin-top:3px"><span class="b b-teal">거래처 같음</span><span class="b b-teal">상호 일치</span><span class="b b-slate">발행 후 8일</span> <button class="btn btn-dark btn-sm">연결</button> <span class="muted" style="text-decoration:underline">다른 거래 찾기</span></div></div></td>
+        <td class="muted">주문 미연결</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox"></td><td>2026-11-06</td><td>국민은행 연희동지점<div class="muted">110-85-10442</div></td><td>상품권 외</td><td class="r"><b>981,600</b></td><td>상품매출</td><td><span class="no">미확인</span></td>
+        <td><div class="sug new"><span class="b b-green">추천</span> 11-23 국민 104861 · <b>KB연희동</b> · 981,600<div style="margin-top:3px"><span class="b b-teal">학습한 입금자</span><span class="b b-slate">발행 후 17일</span> <button class="btn btn-dark btn-sm">연결</button> <span class="muted" style="text-decoration:underline">다른 거래 찾기</span></div></div></td>
+        <td class="muted">주문 미연결</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" disabled></td><td>2026-11-01</td><td>마바은행 사아지점</td><td>타월 세트</td><td class="r"><b>100,000</b></td><td>상품매출</td><td><span class="no">미확인</span></td>
+        <td><div class="sug amb new"><span class="b b-amber">확인 필요</span> 같은 금액 입금 3건 — 11-05 · 11-06 · 11-28<div style="margin-top:3px"><button class="btn btn-line btn-sm">후보 3건 보기</button> <span class="muted">(지금의 [매칭하기] 창이 그대로 열림)</span></div></div></td>
+        <td class="muted">주문 미연결</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox" disabled></td><td>2026-11-14</td><td>파하은행 거너지점</td><td>수건</td><td class="r"><b>640,000</b></td><td>상품매출</td><td><span class="no">미확인</span></td>
+        <td><div class="new" style="padding:4px"><span class="b b-violet">주문에 연결됨</span> 입금은 결제 확인 › 매칭 대기에서 처리하면 자동으로 붙습니다 <span class="muted" style="text-decoration:underline">여기서 매칭하기</span></div></td>
+        <td>D261114-007 640,000</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox"></td><td>2026-11-19</td><td>다라상사</td><td>문구</td><td class="r"><b>88,000</b></td><td>상품매출</td><td><span class="no">미확인</span></td>
+        <td><span class="muted" style="text-decoration:underline">매칭하기</span> <span class="muted">(추천 없음 — 지금과 같음)</span></td>
+        <td class="muted">주문 미연결</td>
+      </tr>
+      <tr>
+        <td><input type="checkbox"></td><td>2026-11-02</td><td>자차유통</td><td>박스</td><td class="r"><b>550,000</b></td><td>상품매출</td><td><span class="ok">✓ 확인됨</span></td>
+        <td>우리 358607 · 2026-11-10 · 550,000 <span class="muted" style="text-decoration:underline">변경</span> <span class="muted" style="text-decoration:underline">해제</span></td>
+        <td class="muted">주문 미연결</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="card explain" style="margin-top:10px">
+    <ul>
+      <li>미확인 계산서의 "매칭된 거래" 칸에 <b>추천 입금 1건</b>이 근거와 함께 보인다. 맞으면 그 자리에서 [연결]. 틀리면 [다른 거래 찾기] = 지금의 [매칭하기] 창.</li>
+      <li>후보가 여럿이라 하나로 정할 수 없으면 "확인 필요 — 같은 금액 입금 N건"으로 표시하고, 버튼을 누르면 지금의 [매칭하기] 창이 열린다(새 창이 아님).</li>
+      <li>주문에 연결된 매출 계산서는 "결제 확인에서 처리" 안내를 칸에 적는다. [여기서 매칭하기]도 그대로 남긴다(막지 않음).</li>
+      <li>추천이 없는 줄은 지금과 똑같다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="bar new">
+    <span>선택 <b>12장</b> 중 추천 있는 <b>11장</b> · 합계 <b>9,842,600원</b></span>
+    <button class="btn btn-line btn-sm">추천 있는 줄 전체 선택</button>
+    <span class="muted">추천이 없거나 확인 필요인 줄은 건너뜁니다</span>
+    <button class="btn btn-dark" style="margin-left:auto">선택 11장 추천대로 연결</button>
+  </div>
+  <div class="card explain">
+    <ul>
+      <li>지금 목록 위의 [선택 N건 자동 매칭] 버튼 자리를 <b>[선택 N장 추천대로 연결]</b>로 바꾼다 — 화면에 보이는 추천을 그대로 연결하므로, 누르기 전에 무엇이 연결될지 목록에서 이미 보인다.</li>
+      <li>칩 <b>"추천 있음"</b>을 누르면 추천이 있는 계산서만 남는다 → 훑어보고 → 머리줄 체크 → [추천대로 연결]. 이게 지금의 [자동 매칭]을 대신한다.</li>
+      <li>누르면 확인 창 한 번("11장 · 9,842,600원을 연결합니다. 전액이 계산서 대금인 통장 내역은 계정이 외상매출금으로 확정됩니다") → 결과는 지금처럼 목록 위 알림 한 줄(연결 N장 · 실패 N장과 사유).</li>
+      <li>목록 맨 위 [자동 매칭] 버튼(기간 전체를 바로 연결)은 없앤다 — 보지 않고 연결되는 경로를 남기지 않는다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <h2>바뀌는 점 정리</h2>
+    <table>
+      <thead><tr><th style="width:22%">자리</th><th style="width:36%">지금</th><th>바뀐 뒤</th></tr></thead>
+      <tbody>
+        <tr><td>미확인 줄 "매칭된 거래" 칸</td><td>[매칭하기] 버튼만</td><td>추천 입금 1건 + 근거 + [연결] · 확인 필요면 후보 수 · 없으면 지금과 같음</td></tr>
+        <tr><td>칩</td><td>전체 · 미확인 · 부분 확인 · 확인됨</td><td>+ 추천 있음 · 확인 필요 · 주문 연결됨(매출)</td></tr>
+        <tr><td>[자동 매칭] (기간 전체)</td><td>누르면 바로 연결, "N건 연결"만 알림</td><td>없앰 — "추천 있음" 칩 + 전체 선택 + [추천대로 연결]로 대신</td></tr>
+        <tr><td>[선택 N건 자동 매칭]</td><td>고른 줄을 보이지 않는 규칙으로 연결</td><td>[선택 N장 추천대로 연결] — 화면에 보이는 추천 그대로</td></tr>
+        <tr><td>[매칭하기] 창 · 합계 매칭</td><td>그대로</td><td>그대로("다른 거래 찾기" · "후보 N건 보기"가 이 창을 연다)</td></tr>
+        <tr><td>통장 계정</td><td>자동 매칭 = 추천만 · 손으로 연결 = 확정</td><td>추천을 보고 사람이 연결하므로 손으로 연결과 같다 — 전액이 계산서 대금이면 외상매출금 · 미지급금 확정(1319)</td></tr>
+      </tbody>
+    </table>
+    <p class="sub" style="margin-top:8px">추천 기준 = 지금 자동 매칭 규칙 그대로(금액 정확 · 신원 하나 이상 · 날짜 규칙). 새 화면 · 새 창 없음. 마이그레이션 없음. 매출 · 매입 탭 모두.</p>
+  </div>
+  <div class="card explain">
+    <h3>같은 방식으로 넓힐 수 있는 곳 (이번에는 하지 않음)</h3>
+    <ul>
+      <li>통장 내역 목록의 "계산서" 칸 — 계산서가 안 붙은 입금 줄에 추천 계산서를 같은 방식으로 보여 줄 수 있다. 어느 화면에서 주로 매칭하시는지에 따라 정한다.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));}
+</script>
+</body></html>

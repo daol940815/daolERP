@@ -22,15 +22,16 @@ export async function rosterCandidates(admin: SupabaseClient, key: RosterKey): P
     product_id: (r.product_id as string) ?? null, item_code: (r.item_code as string) ?? null,
     item_name: String(r.item_name), option: (option as string) || null,
     order_kind: (r.order_kind as string) ?? null, quantity: Number(r.quantity ?? 0),
+    order_season: (r.order_season as string | null) ?? null,
   })
   if (key.consultationId) {
     const data = await selectItems(admin, 'erp_consultation_items',
-      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_shipping, option_note', 'consultation_id', key.consultationId)
+      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_shipping, option_note, order_season', 'consultation_id', key.consultationId)
     return data.filter(r => !r.parent_line_no && !r.is_shipping && r.item_name).map(r => map(r, r.option_note))
   }
   if (key.orderId) {
     const data = await selectItems(admin, 'erp_order_items',
-      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_canceled, memo', 'order_id', key.orderId)
+      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_canceled, memo, order_season', 'order_id', key.orderId)
     return data.filter(r => !r.parent_line_no && !r.is_canceled && r.item_name).map(r => map(r, r.memo))
   }
   return []

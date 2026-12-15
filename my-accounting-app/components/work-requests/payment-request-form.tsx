@@ -23,7 +23,7 @@ export interface PayReqDraft {
   vat: PayReqVat | ''
   cardId: string | null
 }
-export const emptyPayReq = (): PayReqDraft => ({ orders: [], method: 'card_manual', vat: '', cardId: null })
+export const emptyPayReq = (): PayReqDraft => ({ orders: [], method: PAY_REQ_METHODS[0], vat: '', cardId: null })
 const num = (s: string) => Number(String(s).replace(/[^\d]/g, '')) || 0
 const won = (n: number) => n.toLocaleString('ko-KR')
 export const payReqTotal = (d: PayReqDraft) => d.orders.reduce((s, o) => s + num(o.amount), 0)

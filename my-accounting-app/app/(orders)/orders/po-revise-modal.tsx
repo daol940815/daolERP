@@ -7,6 +7,7 @@ import type { RevisePlan } from '@/lib/po-revise'
 
 // 발주서 '수정 내용 반영' 창 (519, 2026-11-27 — 시안 project-files mockups/발주서_수정반영_시안.html)
 // 주문 상세 발주 칸 · 발송 페이지 공용. 규칙은 lib/po-revise.ts — 시스템은 짝을 추천만, 직원이 확인하고 반영한다.
+// 2026-12-10(시안 docs/mockups/발주서_수정반영_발송흐름_시안.html): 발송 기록 없이도 반영 → 반영 뒤 발송 화면에서 고친 발주서를 보낸다('수정본 발송 전').
 
 const won = (n: number | null | undefined) => Math.round(n ?? 0).toLocaleString('ko-KR')
 const kst = (iso: string) => new Date(iso).toLocaleString('ko-KR', {
@@ -14,11 +15,12 @@ const kst = (iso: string) => new Date(iso).toLocaleString('ko-KR', {
 })
 const NONE = '__none__'
 
-export default function PoReviseModal({ poId, onClose, onDone, sendHref }: {
+export default function PoReviseModal({ poId, onClose, onDone, sendHref, separateIds = [] }: {
   poId: string
   onClose: () => void
-  onDone: (message: string) => void
-  sendHref?: string          // 발송 기록이 없을 때 안내할 발송 페이지 주소 (발송 페이지 안에서 열면 생략)
+  onDone: (message: string, needsSend: boolean) => void   // needsSend = 수정본을 아직 안 보냄 → 발송 화면으로
+  sendHref?: string          // 반영 뒤 넘어갈 발송 페이지 주소 (발송 페이지 안에서 열면 생략)
+  separateIds?: string[]     // 주문 상세에서 '별도 발주서로 만들기'로 뺀 줄 — 함께 넣기 기본값에서 뺀다
 }) {
   const [plan, setPlan] = useState<RevisePlan | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -35,7 +37,11 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref }: {
         if (!res.ok) { setError(json.error ?? '조회 실패'); return }
         const p = json as RevisePlan
         setPlan(p)
-        setPick(Object.fromEntries(p.lines.filter(l => l.stale).map(l => [l.po_item_id, l.suggested ?? ''])))
+        const picks = Object.fromEntries(p.lines.filter(l => l.stale).map(l => [l.po_item_id, l.suggested ?? '']))
+        setPick(picks)
+        // 같은 매입처의 새 품목은 기본으로 함께 넣는다(2026-12-10 시안 — 이전 기본 꺼짐). '별도 발주서로 만들기'로 뺀 줄은 제외
+        const paired = new Set(Object.values(picks).filter(Boolean))
+        setAdds(Object.fromEntries(p.candidates.filter(c => !paired.has(c.id) && !separateIds.includes(c.id)).map(c => [c.id, true])))
       })
       .catch(() => { if (alive) setError('조회 실패') })
     return () => { alive = false }
@@ -67,19 +73,19 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref }: {
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(json.error ?? '반영 실패'); return }
-    onDone(`${plan.po.po_no} 수정 내용을 반영했습니다 — 발주서 합계 ${won(json.total_before)}원 → ${won(json.total_after)}원`)
+    onDone(`${plan.po.po_no} 수정 내용을 반영했습니다 — 발주서 합계 ${won(json.total_before)}원 → ${won(json.total_after)}원${json.needs_send ? ' · 업체에 수정본을 보내세요' : ''}`, !!json.needs_send)
   }
 
   const title = plan ? `수정 내용 반영 — ${plan.po.po_no} · ${plan.po.vendor_name}` : '수정 내용 반영'
-  const canSubmit = !!plan && !!plan.basis && !busy && unanswered === 0 && (stale.length > 0 || addable.some(c => adds[c.id]))
+  const canSubmit = !!plan && !busy && unanswered === 0 && (stale.length > 0 || addable.some(c => adds[c.id]))
 
   return (
     <Modal size="xl" title={title} onClose={onClose}
-      desc="고친 내용을 업체에 다시 보낸 뒤에 씁니다. 발주서 줄을 바뀐 주문 품목에 다시 연결하고, 발주서에 적힌 수량 · 금액을 새 값으로 바꿉니다."
+      desc="발주서 줄을 바뀐 주문 품목에 다시 연결하고, 발주서에 적힌 수량 · 금액을 새 값으로 바꿉니다. 반영한 뒤 발송 화면에서 업체에 보냅니다."
       footer={<>
         <span className="mr-auto self-center text-xs text-slate-600">주문 품목 · 매출 · 매입 집계는 바뀌지 않습니다. 발주서 연결과 발주서에 적힌 수량 · 금액만 바뀝니다.</span>
         <button onClick={onClose} className={btnCls('secondary', 'md')}>닫기</button>
-        <button onClick={submit} disabled={!canSubmit} className={btnCls('primary', 'md')}>{busy ? '반영 중...' : '반영'}</button>
+        <button onClick={submit} disabled={!canSubmit} className={btnCls('primary', 'md')}>{busy ? '반영 중...' : plan && !plan.basis && sendHref ? '반영하고 발송 화면으로' : '반영'}</button>
       </>}>
       {error && <div className="mb-3 px-3.5 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {!plan && !error && <div className="text-sm text-slate-500">불러오는 중...</div>}
@@ -92,10 +98,9 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref }: {
               {plan.basis.attachment_names.length ? ` · 첨부 ${plan.basis.attachment_names.join(', ')}` : ''}
             </div>
           ) : (
-            <div className="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-              주문 수정{plan.edited_at ? `(${kst(plan.edited_at)})` : ''} 뒤에 이 발주서를 보낸 기록이 없습니다. 업체가 아직 옛 내용을 알고 있을 수 있습니다.
-              발송 페이지에서 수정본을 보내거나 &lsquo;수동 발송 기록&rsquo;(카카오톡 · 전화 · 쇼핑몰 구매 등)을 남긴 뒤 반영하세요.
-              {sendHref && <a href={sendHref} className="ml-1.5 underline font-semibold">발송 페이지로</a>}
+            <div className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900">
+              주문 수정{plan.edited_at ? `(${kst(plan.edited_at)})` : ''} 뒤에 이 발주서를 보낸 기록이 없습니다 —{' '}
+              <b>반영하면 &lsquo;수정본 발송 전&rsquo;이 되고 {sendHref ? '발송 화면으로 넘어갑니다' : '이 화면에서 업체에 보내면 됩니다'}.</b> 보내기 전까지 이 주문은 발주완료가 아닙니다.
             </div>
           )}
 

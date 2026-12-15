@@ -692,6 +692,10 @@ export interface QueueRow extends PayRecordView {
   weak_more?: number                 // 금액만 같은 입금 중 목록에 싣지 않은 건수(5건 넘는 분)
   excluded_other?: { n: number; names: string[] }   // 다른 거래처 입금으로 보여 후보에서 뺀 것(거래처 연결 · 이름 · 키워드) — 건수와 그 거래처 이름
   invoice_linked: number | null      // 계산서 발행 기록: 주문에 연결된 홈택스 계산서 금액 합 (없으면 0)
+  // 카드 일괄 확정 (2026-12-10 사용자 승인 — 시안 docs/mockups/매칭대기_카드_일괄확정_시안.html): 한 번 누르면 바로 확정되는 카드 기록만.
+  //   bulk = 묶음 단위(같은 카드 매출에 붙는 기록들 — 같은 승인번호 묶음이면 2건 이상). bulk_skip = 대상이 아닌 이유(카드 기록만).
+  bulk?: { source_id: string; record_ids: string[]; card_amount: number; tx_date: string } | null
+  bulk_skip?: string | null
   partial_paid?: number              // 통장 기록: 기록의 주문에 이미 직접 붙어 있는 통장 수금(기록 연결 없음) — 일부 입금 (2026-12-08)
   matched: { source_type: string; label: string; paid_date: string; amount: number }[]
   mine: boolean
@@ -1338,7 +1342,12 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     if (r.method === 'card') {
       const hit = r.approval_number ? cardNet(r.approval_number) : null
       if (groupCand.has(r.id)) {
-        r.candidates.push(groupCand.get(r.id)!)
+        const g = groupCand.get(r.id)!
+        r.candidates.push(g)
+        // 일괄 확정: 묶음 합계 = 카드에 남은 금액이고 조건이 모두 맞을 때만(= [N건 함께 확정]이 바로 되는 묶음)
+        if (g.strength === 'strong' && !g.kind_diff) r.bulk = { source_id: g.source_id, record_ids: g.group!.record_ids, card_amount: g.amount, tx_date: String(g.tx_date).slice(0, 10) }
+        else r.bulk_skip = g.strength === 'over' ? `같은 승인번호 기록 합계가 카드보다 ${won(g.excess ?? 0)}원 적습니다 — 남는 금액이 무엇인지 골라야 합니다([확정…])`
+          : g.group?.problem ?? '같은 승인번호 묶음의 조건이 맞지 않습니다'
       } else if (hit) {
         const key = `card:${hit.appr.id}`
         const own = ownOf(r, key)
@@ -1365,7 +1374,17 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           ...(strength === 'over' ? { excess: remaining - r.amount } : {}),
           fix: strength === 'mismatch' && remaining < r.amount ? blockNote(r, hit.appr.id) : null,
         })
+        // 일괄 확정: 승인번호 일치 · 금액 = 카드 금액 · 결제일 같음 · 연결 카드 · 구분이 어긋나지 않음
+        const sameDay = String(hit.appr.tx_date).slice(0, 10) === r.pay_date
+        if (strength === 'strong' && !dn.length && sameDay && fit !== 'diff' && fit !== 'other') r.bulk = { source_id: hit.appr.id, record_ids: [r.id], card_amount: hit.net, tx_date: String(hit.appr.tx_date).slice(0, 10) }
+        else r.bulk_skip = dn.length ? `기록한 구분이 카드 매출과 다릅니다(${dn.join(' · ')})`
+          : strength === 'over' ? `카드 금액이 기록보다 ${won(remaining - r.amount)}원 많습니다 — 남는 금액이 무엇인지 골라야 합니다([확정…])`
+          : strength === 'weak' ? '카드 금액이 기록보다 큽니다(나머지는 다른 주문에 배분됨) — 건별로 확인하세요'
+          : strength === 'mismatch' ? (hit.net === r.amount ? '카드에 남은 금액이 모자랍니다 — 이미 다른 주문에 쓰였습니다' : `카드 금액(${won(hit.net)}원)이 기록과 다릅니다`)
+          : !sameDay ? `기록의 결제일이 카드 결제일(${String(hit.appr.tx_date).slice(5, 10)})과 다릅니다`
+          : (fitText ?? '기록에 연결한 카드가 결제 카드와 다릅니다')
       } else {
+        r.bulk_skip = r.approval_number ? '승인번호가 같은 카드 매출이 없습니다(파일이 아직 안 올라왔거나 승인번호가 다르게 적힘)' : '승인번호 미기재'
         for (const c of csByAmount.get(r.amount) ?? []) {
           if (Math.abs(dayDiff(c.tx_date, r.pay_date)) > 3) continue
           const net = cardNet(c.approval_number)?.net ?? Math.abs(Number(c.amount ?? 0))
@@ -1606,6 +1625,52 @@ export async function confirmRecord(admin: SupabaseClient, recordId: string, raw
   const r = await confirmRecordInner(admin, recordId, rawSources, editor, opts.excess ?? null)
   if ('error' in r || !opts.learnKeyword) return r
   return { ...r, keyword: await learnFromConfirm(admin, recordId, rawSources, opts.learnKeyword) }
+}
+
+// 카드 일괄 확정 (2026-12-10 사용자 승인) — 매칭 대기에서 체크한 묶음들을 차례로 확정한다. 새 판정은 없다:
+//   묶음 1건 = confirmRecord(승인번호 · 결제일 · 금액을 여기서 한 번 더 확인), 2건 이상 = confirmRecordGroup(같은 승인번호 묶음 — 남는 금액 없이).
+//   묶음끼리는 독립(하나가 실패해도 나머지는 진행), 묶음 안은 전부 되거나 전부 안 된다. 카드 금액이 기록보다 크면 확정 함수가 막는다(남는 금액 선택 필요).
+export interface BulkUnit { record_ids: string[]; source_id: string }
+export async function confirmCardBulk(admin: SupabaseClient, rawUnits: unknown, editor: Editor): Promise<{ error: string } | { ok: true; results: { record_ids: string[]; ok: boolean; error?: string }[]; confirmed: string[] }> {
+  const units = (Array.isArray(rawUnits) ? rawUnits : []).map(u => ({
+    record_ids: Array.from(new Set((Array.isArray((u as BulkUnit)?.record_ids) ? (u as BulkUnit).record_ids : []).filter(x => typeof x === 'string' && !!x))),
+    source_id: String((u as BulkUnit)?.source_id ?? ''),
+  })).filter(u => u.record_ids.length && u.source_id)
+  if (!units.length) return { error: '확정할 카드 결제를 고르세요.' }
+  if (units.length > 40) return { error: '한 번에 40묶음까지 확정할 수 있습니다.' }
+  const seen = new Set<string>()
+  for (const u of units) for (const id of u.record_ids) { if (seen.has(id)) return { error: '같은 기록이 두 번 들어 있습니다. 화면을 새로 고쳐 주세요.' }; seen.add(id) }
+  const results: { record_ids: string[]; ok: boolean; error?: string }[] = []
+  const confirmed: string[] = []
+  for (const u of units) {
+    try {
+      if (u.record_ids.length > 1) {
+        const r = await confirmRecordGroup(admin, u.record_ids, u.source_id, editor, null)
+        if ('error' in r) results.push({ record_ids: u.record_ids, ok: false, error: r.error })
+        else { results.push({ record_ids: u.record_ids, ok: true }); confirmed.push(...r.confirmed) }
+        continue
+      }
+      const id = u.record_ids[0]
+      const [{ data: rec }, { data: cs }] = await Promise.all([
+        admin.from('order_payment_records').select('id, method, pay_date, amount, approval_number, confirmed_at').eq('id', id).maybeSingle(),
+        admin.from('card_sales').select('id, tx_date, approval_number, transaction_type').eq('id', u.source_id).maybeSingle(),
+      ])
+      const fail = !rec ? '결제 기록을 찾을 수 없습니다.' : rec.method !== 'card' ? '카드결제 기록이 아닙니다.' : rec.confirmed_at ? '이미 확인된 기록입니다.'
+        : !cs || cs.transaction_type !== 'approval' ? '카드 매출 승인 내역을 찾을 수 없습니다.'
+        : normApproval(rec.approval_number as string | null) !== normApproval(cs.approval_number as string | null) || !normApproval(rec.approval_number as string | null) ? '기록의 승인번호가 카드 매출과 다릅니다. 건별로 확인하세요.'
+        : String(cs.tx_date).slice(0, 10) !== String(rec.pay_date).slice(0, 10) ? '기록의 결제일이 카드 결제일과 다릅니다. 건별로 확인하세요.' : null
+      if (fail) { results.push({ record_ids: u.record_ids, ok: false, error: fail }); continue }
+      // 금액은 기록의 대조 금액(취소 줄을 뺀 금액) — 확정 함수가 카드 잔액 · 주문 미수 · 구분을 다시 검사한다
+      const cancels = (await loadCancelLines(admin, [id])).get(id) ?? []
+      const amount = Number(rec!.amount) - cancels.reduce((x, c) => x + c.amount, 0)
+      const r = await confirmRecordInner(admin, id, [{ source_type: 'card', source_id: u.source_id, amount }], editor, null, '카드 일괄 확정')
+      if ('error' in r) results.push({ record_ids: u.record_ids, ok: false, error: r.error })
+      else { results.push({ record_ids: u.record_ids, ok: true }); confirmed.push(id) }
+    } catch (e) {
+      results.push({ record_ids: u.record_ids, ok: false, error: e instanceof Error ? e.message : '확정 실패' })
+    }
+  }
+  return { ok: true, results, confirmed }
 }
 
 // 같은 승인번호 결제 기록 함께 확정 (2026-12-08 사용자 결정 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)

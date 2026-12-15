@@ -85,6 +85,7 @@ export interface ItemDraft {
   status: string                  // 품목 상태 (품절·단가변경 등 — 상담일지에서 사용)
   option_note: string             // 색상·옵션 등 기타사항 (품목별 — 상담일지에서 사용)
   is_shipping?: boolean           // 배송비 행 (상담일지 전용, 702)
+  sender_name?: string            // 품목 줄의 보내는분 (상담일지 전용, 713) — 비면 상담의 보내는분 명의
   // 구분별 가격·카톤 배송비 자동 적용용 (품목 마스터에서 복사 — 서버 전송 안 함)
   branch_sale_price: number       // 지점판매가
   individual_sale_price: number   // 개별판매가 (배송비 포함, 0=미지정)

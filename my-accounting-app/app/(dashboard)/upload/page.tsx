@@ -70,6 +70,12 @@ function selectedRows(item: QueueItem): ParsedRow[] {
     return !last || r.tx_date > last || miss.has(i)
   })
 }
+// "이후만"으로 보내지 않는 기존 행 중 처리점이 있는 행 — 넣지 않고 처리점만 채운다(/api/upload/fill-branch, 2026-12-15)
+function branchFillRows(item: QueueItem): ParsedRow[] {
+  if (!isMultiAccount(item) || !item.skipExisting) return []
+  const sent = new Set(selectedRows(item))
+  return (item.parseResult?.rows ?? []).filter(r => r.handling_branch && !sent.has(r) && !item.excluded.includes(digitsOf(r.account_number)))
+}
 // 계좌의 빠진 행 건수(기존 기간)
 function accountMissing(item: QueueItem, digits: string): number {
   return (item.previews ?? []).find(p => p.digits === digits)?.missing?.length ?? 0
@@ -102,7 +108,8 @@ function StatusBadge({ item }: { item: QueueItem }) {
       <span className="px-2 py-0.5 text-xs bg-green-100 text-green-700 rounded-full whitespace-nowrap">
         {item.resultText ?? (
           <>완료 신규 {item.uploadResult?.insertedRows.toLocaleString()}건
-          {(item.uploadResult?.skippedRows ?? 0) > 0 && ` · 중복 ${item.uploadResult?.skippedRows.toLocaleString()}건 건너뜀`}</>
+          {(item.uploadResult?.skippedRows ?? 0) > 0 && ` · 중복 ${item.uploadResult?.skippedRows.toLocaleString()}건 건너뜀`}
+          {(item.uploadResult?.branchFilled ?? 0) > 0 && ` · 처리점 ${item.uploadResult?.branchFilled?.toLocaleString()}건 채움`}</>
         )}
       </span>
     )
@@ -228,8 +235,21 @@ export default function UploadPage() {
   const uploadBank = async (item: QueueItem) => {
     if (!item.parseResult) return
     const rows = selectedRows(item)
+    const fillRows = branchFillRows(item)
+    const fillBranch = async (): Promise<number> => {
+      if (!fillRows.length) return 0
+      const r = await fetch('/api/upload/fill-branch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: fillRows }) })
+      const j = await r.json().catch(() => ({}))
+      return r.ok ? Number(j.filled ?? 0) : 0
+    }
     if (!rows.length) {
-      patchItem(item.id, { status: 'error', error: '올릴 거래가 없습니다 — 계좌 선택이나 기간 조건을 확인하세요.' })
+      if (!fillRows.length) {
+        patchItem(item.id, { status: 'error', error: '올릴 거래가 없습니다 — 계좌 선택이나 기간 조건을 확인하세요.' })
+        return
+      }
+      // 새로 올릴 거래는 없고 기존 행의 처리점만 채운다
+      const filled = await fillBranch()
+      patchItem(item.id, { status: 'success', uploadResult: { uploadLogId: '', totalRows: 0, insertedRows: 0, skippedRows: 0, errorRows: 0, branchFilled: filled }, resultText: `새로 올릴 거래 없음 · 처리점 ${filled.toLocaleString()}건 채움` })
       return
     }
     const res = await fetch('/api/upload', {
@@ -258,6 +278,8 @@ export default function UploadPage() {
       return
     }
     const result: UploadResult & { recheckedExisting?: boolean } = await res.json()
+    const filledExtra = await fillBranch()
+    if (filledExtra) result.branchFilled = (result.branchFilled ?? 0) + filledExtra
     patchItem(item.id, {
       status: 'success',
       uploadResult: result,

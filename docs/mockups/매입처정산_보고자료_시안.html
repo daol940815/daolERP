@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 보고자료 출력 · 매입처 정산</title>
+<meta name="claude:search" content="ERP 보고자료 출력 화면의 설계 시안. 매입처 정산을 월 정산과 선입금 후출고(일 정산) 두 가지로 나누어, 조건 선택 화면과 A4 출력 양식 견본을 탭으로 보여 준다. 사무용 회색 톤의 표와 결재란이 있는 인쇄 양식 모양이다.">
+<style>
+/* VOICE 사무 보고서 — 차분하고 정확하게
+   IDEA  A4 정산 내역서 · 지급 요청서
+   PICTURE 출력 양식 견본 자체
+   COLOUR/TYPE 프로젝트 시안 공통(slate 한 계열 + 의미 색), Pretendard/맑은 고딕
+   LAYOUT 탭 5개: 설계 요약 / 조건 화면 / 월 정산 출력 / 일 정산 출력 / 결정 필요 */
+  * { margin: 0; padding: 0; box-sizing: border-box; min-width: 0; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; line-height: 1.6; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; font-family: inherit; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 15px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .card p, .card li { color: #334155; } .card ul, .card ol { padding-left: 18px; } .card li { margin: 3px 0; }
+  .b { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #e2e8f0; color: #334155; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; font-family: inherit; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 700; padding: 6px 7px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; white-space: nowrap; }
+  td { padding: 6px 7px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } th.num { text-align: right; }
+  .tot td { font-weight: 700; background: #f8fafc; border-top: 1px solid #94a3b8; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+  .scroll { overflow-x: auto; }
+  .flow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
+  .flow span.s { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 9px; font-size: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  .fld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #334155; }
+  .fld input, .fld select { border: 1px solid #94a3b8; border-radius: 8px; padding: 6px 8px; font-size: 13px; font-family: inherit; background: #fff; }
+  .chip { border: 1px solid #94a3b8; border-radius: 999px; padding: 4px 10px; font-size: 12px; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .rcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .rcard { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .rcard.on { border: 2px solid #0f172a; } .rcard.off { opacity: .55; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 10px; background: #fff; }
+  .kpi .l { font-size: 12px; color: #475569; } .kpi .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* A4 종이 */
+  .paper { background: #fff; width: 100%; max-width: 820px; margin: 0 auto 18px; padding: 34px 38px; box-shadow: 0 1px 3px rgba(15,23,42,.18); font-size: 12px; }
+  .paper.land { max-width: 1100px; }
+  .paper h1 { font-size: 20px; text-align: center; letter-spacing: 6px; margin-bottom: 4px; }
+  .paper .meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 10px; font-size: 12px; color: #334155; }
+  .paper table th { background: #f1f5f9; border: 1px solid #94a3b8; font-size: 11.5px; }
+  .paper table td { border: 1px solid #cbd5e1; font-size: 11.5px; padding: 4px 6px; }
+  .sign { border-collapse: collapse; width: auto; margin-left: auto; }
+  .sign th, .sign td { border: 1px solid #475569 !important; text-align: center; width: 62px; }
+  .sign td { height: 46px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .box { border: 1px solid #475569; padding: 8px 10px; margin-top: 10px; }
+  .box table td, .box table th { border: 0; border-bottom: 1px solid #e2e8f0; }
+  .ann { font-size: 11.5px; color: #64748b; margin-top: 6px; }
+  .mark { background: #fef9c3; }
+  .hide { color: #94a3b8; font-style: italic; }
+  @media (max-width: 760px) { body { padding: 12px; } .grid2 { grid-template-columns: minmax(0,1fr); } .paper { padding: 18px 14px; } }
+  @media print { body { background: #fff; padding: 0; } .tabs, .note, .noprint { display: none !important; } .paper { box-shadow: none; max-width: none; page-break-after: always; } }
+</style></head><body><div class="wrap">
+
+<h1>보고자료 출력 — 매입처 정산 (설계 시안)</h1>
+<div class="sub">2026-12-08 · 화면 신설 루틴 1단계(시안 → 사용자 확인 → 구현). 표 안의 업체 · 금액은 모두 가상 데이터입니다.</div>
+<div style="height:12px"></div>
+
+<div class="tabs" id="tabs">
+  <button class="on" data-t="s1">설계 요약</button>
+  <button data-t="s2">조건 선택 화면</button>
+  <button data-t="s3">출력 ① 월 정산</button>
+  <button data-t="s4">출력 ② 선입금 일 정산</button>
+  <button data-t="s5">결정해 주실 것</button>
+</div>
+
+<!-- ───────── 1. 설계 요약 ───────── -->
+<section class="screen on" id="s1">
+  <div class="card">
+    <h2>한 줄 요약</h2>
+    <p>새 메뉴 <b>보고자료 출력</b>을 만들고 첫 보고서로 <b>매입처 정산</b>을 넣습니다. 매입처마다 결제 방식(월 정산 · 선입금)을 지정해 두면,
+    <b>월 정산</b>은 정산월 단위 "매입처 정산표 + 매입처별 정산 내역서"로, <b>선입금 후출고</b>는 날짜 단위 "오늘 입금할 발주 목록(지급 요청서)"으로 출력합니다.
+    새 원본은 만들지 않고 주문 품목 · 발주서 · 매입 계산서 · 통장 출금에서 바로 계산합니다.</p>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>화면 흐름</h2>
+      <div class="flow"><span class="s">보고서 고르기</span>→<span class="s">조건(정산월/날짜 · 매입처 · 출력 구성)</span>→<span class="s">화면 미리보기(A4 모양, 숫자 클릭 = 원본)</span>→<span class="s">인쇄 · PDF / 엑셀</span></div>
+      <ul>
+        <li>메뉴: 회계 · 재무 영역에 <b>보고자료 출력</b> <code>/reports/print</code> (수금 · 정산 작업에서도 같은 화면으로 열림)</li>
+        <li>보고서 종류는 카드로 고름 — 1차는 매입처 정산(월 정산 | 선입금 일 정산 탭). 미수 현황 · 자금 일보 등은 같은 틀에 나중에 추가</li>
+        <li>PDF는 브라우저 인쇄의 "PDF로 저장"(A4, 머리글 · 쪽 번호). 출력 파일은 저장하지 않음 — 원본으로 언제든 다시 만든다</li>
+        <li>미리보기의 매입처 · 주문번호 · 계산서 · 출금은 원본 화면으로 드릴다운, 인쇄본에는 링크 없음</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>숫자의 출처 (전부 기존 원본)</h2>
+      <table>
+        <tr><th>항목</th><th>원본 · 규칙</th></tr>
+        <tr><td>매입(발주)</td><td>주문 품목 매입합계 <code>purchase_total</code>(부가세 포함) — 취소 제외, 선매입 발주 포함, 매입처 = 품목의 매입처 별칭 → 매입처</td></tr>
+        <tr><td>발주서</td><td><code>erp_purchase_orders</code>(취소 제외) — 번호 · 발송일 · 금액</td></tr>
+        <tr><td>계산서</td><td>매입 계산서 총액(부가세 포함) — 매입처 관리와 같은 기준</td></tr>
+        <tr><td>지급</td><td>그 매입처로 나간 통장 출금(607 규칙, 2026-11-13 A안 결정)</td></tr>
+        <tr><td>미지급 이월</td><td>매입처 관리 잔액 계산 그대로(기초원장 + FIFO, 마이너스 계산서 606)</td></tr>
+      </table>
+      <p class="ann">상태(계산서 대기 · 금액 차이 · 지급 대기 · 완료)는 저장하지 않고 출력할 때 계산합니다.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>결제 방식(정산유형)은 매입처에 한 번만 지정 — 608로 해결됨</h2>
+    <ul>
+      <li><b>2026-12-09 갱신</b>: 매입처 관리 트랙이 <code>608_vendor_settlement_type.sql</code>로 <code>vendors.settlement_type</code>(monthly 월정산 | advance 일정산 = 선입금 후출고, 기본 monthly)을 만들어 적용했습니다. 매입처 관리 상세 위쪽에서 지정하고, 바꾸면 매입 별칭 <code>payment_term</code>도 같이 맞춰집니다.</li>
+      <li><b>현재 일정산 매입처는 '온라인' 1곳뿐</b>(2,480곳 중). 실제 선입금 거래처는 매입처 관리에서 지정해야 일 정산 보고서에 잡힙니다.</li><li><b>남은 것</b>: <b>월 정산 지급일</b>(선택, 예: 익월 10일 · 익월 말일) 칸을 둘지 — 둔다면 이 트랙의 새 대역 <b>1700번대</b> 마이그레이션으로 <code>vendors</code>에 추가.</li>
+      <li>지정 위치(구현됨): 매입처 관리 상세 위쪽 정산유형 선택칸, 목록 '일정산' 배지 · 정산유형 필터, 발주 화면 '월정산' · '일정산 — 입금 후 출고' 표시.</li>
+      <li>별도 구매처(즉시 결제) · 경비성 매입처는 정산 보고서 대상에서 뺍니다.</li>
+    </ul>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>① 월 정산 <span class="b b-blue">정산월 단위</span></h2>
+      <ul>
+        <li>대상: 결제 방식 = 월 정산 매입처, 그 달에 매입 · 계산서 · 지급 · 미지급 이월 중 하나라도 있는 곳</li>
+        <li>귀속: 품목의 정산월(<code>settlement_month</code>, 기본 = 주문월)</li>
+        <li>1장 <b>매입처 정산표</b>(요약): 이월 미지급 · 당월 매입 · 당월 계산서 · 차이 · 당월 지급 · 지급할 금액 · 지급 예정일 · 상태</li>
+        <li>2장부터 <b>매입처별 정산 내역서</b>: 품목 명세 · 계산서 대조 · 지급 내역 · 정산 결과</li>
+        <li><b>매입처 송부용</b> 옵션: 매출처(고객) 이름 · 내부 메모를 가리고 결재란을 뺌 — 매입처에 대조용으로 보낼 때</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>② 선입금 후출고 <span class="b b-violet">일 정산</span></h2>
+      <ul>
+        <li>대상: 결제 방식 = 선입금 매입처의 발주서(취소 제외)</li>
+        <li>단위: 발주서 1장. 날짜 = 발주서 발송일(아직 안 보냈으면 작성일 + '발송 전' 표시)</li>
+        <li>출력: <b>선입금 지급 요청서</b> — 오늘 입금할 발주 목록 / 이전 미입금 이월 / 오늘 선입금 출금 대조</li>
+        <li>입금 확인은 계산: 매입처별로 기준일 이후 출금 합계가 발주서를 오래된 순서로 채움(FIFO) → 입금됨 · 일부 · 미입금</li>
+        <li>선입금 매입처의 월말 합산 계산서는 월 정산 출력에 '선입금' 표시로 함께 실어 대조(선택)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>구현 범위 (승인 후)</h2>
+    <ol>
+      <li>(정산유형은 608로 적용 완료) 월 정산 지급일 칸을 두기로 하면 1700번대 마이그레이션 + 매입처 관리 상세에서 지정</li>
+      <li><code>lib/report-purchase-settle.ts</code>(월 · 일 계산, 매입처 관리 lib 재사용) + API <code>/api/reports/print/purchase-settle</code></li>
+      <li>화면 <code>/reports/print</code>(보고서 카드 · 조건 · 미리보기) + 인쇄용 CSS(A4) + 엑셀 내보내기</li>
+      <li>메뉴 레지스트리 · API 권한 등록, 도움말 항목, 새 트랙 문서 <code>docs/report-print-track.md</code></li>
+    </ol>
+    <p class="ann">옛 화면 ERP 매입처 결제현황(<code>/reports/erp-payables</code>, 메뉴 없음)의 '결제완료' 수동 표시는 쓰지 않습니다(지급은 출금으로 계산). 새 보고서가 자리 잡으면 정리를 제안드리겠습니다.</p>
+  </div>
+</section>
+
+<!-- ───────── 2. 조건 선택 화면 ───────── -->
+<section class="screen" id="s2">
+  <div class="card">
+    <div class="head"><div><h2 style="margin:0">보고자료 출력</h2><div class="sub">보고서를 고르고 조건을 정한 뒤 미리보기에서 인쇄하거나 엑셀로 받습니다.</div></div></div>
+    <h3>보고서</h3>
+    <div class="rcards">
+      <div class="rcard on"><b>매입처 정산</b><div class="sub">월 정산 · 선입금 일 정산</div></div>
+      <div class="rcard off"><b>미수 현황</b><div class="sub">준비 중</div></div>
+      <div class="rcard off"><b>자금 일보</b><div class="sub">준비 중</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="tabs" style="margin-bottom:10px"><button class="on">월 정산</button><button>선입금 일 정산</button></div>
+    <div class="row">
+      <label class="fld">정산월<input type="month" value="2026-11"></label>
+      <label class="fld">매입처<select><option>월 정산 매입처 전체 (38곳)</option><option>한빛식품(주)</option></select></label>
+      <label class="fld">출력 구성<select><option>정산표 + 매입처별 내역서</option><option>정산표만</option><option>내역서만</option></select></label>
+      <label class="fld">용도<select><option>내부 보고 (결재란 포함)</option><option>매입처 송부용 (고객 정보 가림)</option></select></label>
+      <button class="btn btn-dark">미리보기</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="chip on">전체 38</span><span class="chip">계산서 대기 7</span><span class="chip">금액 차이 3</span><span class="chip">지급 대기 12</span><span class="chip">완료 16</span>
+      <label style="font-size:12px;color:#334155"><input type="checkbox"> 선입금 매입처의 월 계산서도 함께</label>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">당월 매입(발주)</div><div class="v">184,520,300</div></div>
+      <div class="kpi"><div class="l">당월 계산서</div><div class="v">176,904,800</div></div>
+      <div class="kpi"><div class="l">당월 지급</div><div class="v">98,215,000</div></div>
+      <div class="kpi"><div class="l">지급할 금액</div><div class="v">93,730,600</div></div>
+    </div>
+    <div class="row noprint"><button class="btn btn-line">인쇄 · PDF</button><button class="btn btn-line">엑셀</button></div>
+    <p class="ann">요약 카드 · 칩은 클릭하면 해당 매입처만 미리보기에 남깁니다(목록 화면 관례). 아래가 미리보기 영역 — 출력 ① · ② 탭의 종이 모양이 그대로 들어갑니다.</p>
+  </div>
+</section>
+
+<!-- ───────── 3. 월 정산 출력 ───────── -->
+<section class="screen" id="s3">
+  <div class="note">A4 가로 1장(정산표) + 매입처마다 A4 세로 1장 이상(내역서). 노란 칸은 숫자를 누르면 원본으로 가는 곳(미리보기에서만).</div>
+
+  <div class="paper land">
+    <div class="head">
+      <div style="flex:1"><h1>매입처 정산표</h1><div style="text-align:center;color:#334155">정산월 2026년 11월 · 결제 방식 월 정산</div></div>
+      <table class="sign"><tr><th>담당</th><th>검토</th><th>승인</th></tr><tr><td></td><td></td><td></td></tr></table>
+    </div>
+    <div class="meta"><span>출력 2026-12-08 15:40 · 오철준</span><span>단위: 원, 부가세 포함</span></div>
+    <div class="scroll"><table>
+      <tr><th>매입처</th><th class="num">이월 미지급</th><th class="num">당월 매입(발주)</th><th class="num">당월 계산서</th><th class="num">차이</th><th class="num">당월 지급</th><th class="num">지급할 금액</th><th>지급 예정일</th><th>상태</th></tr>
+      <tr><td>한빛식품(주)</td><td class="num">0</td><td class="num mark">42,350,000</td><td class="num mark">42,350,000</td><td class="num">0</td><td class="num">0</td><td class="num"><b>42,350,000</b></td><td>12-10</td><td><span class="b b-amber">지급 대기</span></td></tr>
+      <tr><td>청정농산</td><td class="num">3,200,000</td><td class="num mark">18,640,000</td><td class="num mark">18,900,000</td><td class="num">-260,000</td><td class="num">3,200,000</td><td class="num"><b>18,900,000</b></td><td>12-10</td><td><span class="b b-amber">지급 대기</span></td></tr>
+      <tr><td>바른수산</td><td class="num">0</td><td class="num mark">27,480,500</td><td class="num">0</td><td class="num">27,480,500</td><td class="num">0</td><td class="num"><b>27,480,500</b></td><td>12-31</td><td><span class="b b-slate">계산서 대기</span></td></tr>
+      <tr><td>소담도자기</td><td class="num">0</td><td class="num mark">9,870,000</td><td class="num mark">8,920,000</td><td class="num">950,000</td><td class="num">3,919,900</td><td class="num"><b>5,000,100</b></td><td>12-15</td><td><span class="b b-red">금액 차이</span></td></tr>
+      <tr><td>그린팩</td><td class="num">0</td><td class="num mark">6,120,000</td><td class="num mark">6,120,000</td><td class="num">0</td><td class="num">6,120,000</td><td class="num">0</td><td>-</td><td><span class="b b-green">완료</span></td></tr>
+      <tr><td colspan="9" class="hide">… 33곳 생략 (시안)</td></tr>
+      <tr class="tot"><td>합계 38곳</td><td class="num">12,480,000</td><td class="num">184,520,300</td><td class="num">176,904,800</td><td class="num">7,615,500</td><td class="num">98,215,000</td><td class="num">93,730,600</td><td></td><td></td></tr>
+    </table></div>
+    <p class="ann">지급할 금액 = 이월 미지급 + 당월 계산서(계산서가 없으면 당월 매입) − 당월 지급. 차이 = 당월 매입 − 당월 계산서, 5% 넘으면 '금액 차이'(매입 사이클 허용 범위). 소담도자기는 계산서 일부를 이미 지급해 지급할 금액이 계산서보다 작음.</p>
+  </div>
+
+  <div class="paper">
+    <div class="head">
+      <div style="flex:1"><h1>매입 정산 내역서</h1><div style="text-align:center;color:#334155">2026년 11월분</div></div>
+      <table class="sign"><tr><th>담당</th><th>검토</th><th>승인</th></tr><tr><td></td><td></td><td></td></tr></table>
+    </div>
+    <div class="meta">
+      <span><b>매입처</b> 청정농산 (사업자 000-00-00000) · 담당 김○○ 과장님 010-0000-0000</span>
+      <span><b>결제 방식</b> 월 정산 · 익월 10일 지급</span>
+    </div>
+    <h3>1. 품목 명세 (정산월 11월, 주문일 순)</h3>
+    <table>
+      <tr><th>주문일</th><th>주문번호</th><th>매출처</th><th>품명</th><th class="num">수량</th><th class="num">매입단가</th><th class="num">배송비</th><th class="num">매입합계</th><th>발주서</th></tr>
+      <tr><td>11-03</td><td class="mark">D261103-004</td><td>가나은행 역삼지점</td><td>제주 감귤 3kg</td><td class="num">120</td><td class="num">32,000</td><td class="num">0</td><td class="num">3,840,000</td><td>PO261103-02 · 11-03 발송</td></tr>
+      <tr><td>11-11</td><td class="mark">D261111-012</td><td>다라증권 본점</td><td>사과 · 배 혼합 5kg</td><td class="num">200</td><td class="num">48,000</td><td class="num">0</td><td class="num">9,600,000</td><td>PO261111-05 · 11-11 발송</td></tr>
+      <tr><td>11-24</td><td class="mark">D261124-003</td><td>마바보험 GA지점</td><td>한라봉 2kg</td><td class="num">100</td><td class="num">52,000</td><td class="num">0</td><td class="num">5,200,000</td><td>PO261124-01 · 11-24 발송</td></tr>
+      <tr class="tot"><td colspan="7">소계 3건 · 420개</td><td class="num">18,640,000</td><td></td></tr>
+    </table>
+    <h3>2. 계산서 대조</h3>
+    <table>
+      <tr><th>발행일</th><th>승인번호</th><th class="num">공급가</th><th class="num">세액</th><th class="num">합계</th><th>지급 연결</th></tr>
+      <tr><td>11-30</td><td class="mark">2026113000000000</td><td class="num">18,900,000</td><td class="num">0</td><td class="num">18,900,000</td><td>미지급</td></tr>
+    </table>
+    <h3>3. 지급 내역 (11월 출금)</h3>
+    <table>
+      <tr><th>출금일</th><th>계좌</th><th>적요</th><th class="num">금액</th><th>대상</th></tr>
+      <tr><td>11-10</td><td>기업 ***-1234</td><td>청정농산</td><td class="num">3,200,000</td><td>10월분 이월 미지급</td></tr>
+    </table>
+    <div class="box"><table>
+      <tr><td>이월 미지급 (10월까지)</td><td class="num">3,200,000</td><td>11월 계산서</td><td class="num">18,900,000</td></tr>
+      <tr><td>11월 지급</td><td class="num">-3,200,000</td><td>매입 − 계산서 차이</td><td class="num">-260,000 (1.4%, 허용 범위)</td></tr>
+      <tr><td><b>지급할 금액</b></td><td class="num"><b>18,900,000</b></td><td>지급 예정일</td><td class="num"><b>2026-12-10</b></td></tr>
+    </table></div>
+    <p class="ann">송부용으로 출력하면 '매출처' 칸이 빠지고 결재란 · 내부 메모가 사라집니다. 매입처가 보낸 계산서와 우리 발주 내역을 맞춰 보는 용도.</p>
+  </div>
+</section>
+
+<!-- ───────── 4. 선입금 일 정산 출력 ───────── -->
+<section class="screen" id="s4">
+  <div class="note">A4 세로 1장. 아침에 출력해 사장님 결재 → 입금 → 다음 날 출력하면 입금 확인 칸이 출금 기준으로 채워집니다.</div>
+  <div class="paper">
+    <div class="head">
+      <div style="flex:1"><h1>선입금 지급 요청서</h1><div style="text-align:center;color:#334155">2026년 12월 8일 (월) · 결제 방식 선입금</div></div>
+      <table class="sign"><tr><th>담당</th><th>검토</th><th>승인</th></tr><tr><td></td><td></td><td></td></tr></table>
+    </div>
+    <div class="meta"><span>출력 2026-12-08 09:05 · 오철준</span><span>단위: 원, 부가세 포함</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">오늘 발주 4건</div><div class="v">11,385,000</div></div>
+      <div class="kpi"><div class="l">이전 미입금 1건</div><div class="v">2,400,000</div></div>
+      <div class="kpi"><div class="l">입금 확인</div><div class="v">3,150,000</div></div>
+      <div class="kpi"><div class="l">오늘 입금할 금액</div><div class="v">10,635,000</div></div>
+    </div>
+    <h3>1. 오늘 발주분</h3>
+    <table>
+      <tr><th>매입처</th><th>발주서</th><th>주문번호</th><th>매출처</th><th>품목</th><th class="num">발주 금액</th><th>입금 확인</th></tr>
+      <tr><td>하늘제과</td><td class="mark">PO261208-01</td><td>D261208-002</td><td>가나은행 서초지점</td><td>쿠키 세트 외 1</td><td class="num">3,150,000</td><td><span class="b b-green">입금됨</span> 12-08 3,150,000</td></tr>
+      <tr><td>하늘제과</td><td class="mark">PO261208-04</td><td>D261208-009</td><td>사아카드 본사</td><td>쿠키 세트</td><td class="num">1,890,000</td><td><span class="b b-red">미입금</span></td></tr>
+      <tr><td>새벽한우</td><td class="mark">PO261208-02</td><td>D261208-005</td><td>다라증권 강남WM</td><td>한우 정육 1+ 세트</td><td class="num">5,700,000</td><td><span class="b b-red">미입금</span></td></tr>
+      <tr><td>숲속꿀농원</td><td class="mark">PO261208-03</td><td>D261208-007</td><td>마바보험 GA지점</td><td>아카시아꿀 2병 <span class="b b-slate">발송 전</span></td><td class="num">645,000</td><td><span class="b b-red">미입금</span></td></tr>
+      <tr class="tot"><td colspan="5">오늘 발주 합계</td><td class="num">11,385,000</td><td>미입금 8,235,000</td></tr>
+    </table>
+    <h3>2. 이전 발주 중 미입금 (이월)</h3>
+    <table>
+      <tr><th>발주일</th><th>매입처</th><th>발주서</th><th>주문번호</th><th class="num">발주 금액</th><th class="num">입금 확인</th><th class="num">남은 금액</th></tr>
+      <tr><td>12-05</td><td>새벽한우</td><td class="mark">PO261205-03</td><td>D261205-011</td><td class="num">4,800,000</td><td class="num">2,400,000</td><td class="num">2,400,000</td></tr>
+    </table>
+    <h3>3. 매입처별 입금할 금액</h3>
+    <table>
+      <tr><th>매입처</th><th class="num">오늘 발주 미입금</th><th class="num">이월 미입금</th><th class="num">입금할 금액</th><th>비고</th></tr>
+      <tr><td>새벽한우</td><td class="num">5,700,000</td><td class="num">2,400,000</td><td class="num"><b>8,100,000</b></td><td></td></tr>
+      <tr><td>하늘제과</td><td class="num">1,890,000</td><td class="num">0</td><td class="num"><b>1,890,000</b></td><td></td></tr>
+      <tr><td>숲속꿀농원</td><td class="num">645,000</td><td class="num">0</td><td class="num"><b>645,000</b></td><td>발주서 발송 전</td></tr>
+      <tr class="tot"><td>합계</td><td class="num">8,235,000</td><td class="num">2,400,000</td><td class="num">10,635,000</td><td></td></tr>
+    </table>
+    <p class="ann">입금 확인 = 매입처별로 기준일(2026-10-01) 이후 그 매입처로 나간 출금 합계를 발주서에 오래된 순서로 채운 결과(FIFO, 저장하지 않음). 출금이 발주보다 많으면 '선입금 남음'으로 표시해 다음 발주에서 씁니다. 계좌 정보는 지금 매입처 마스터에 없어 칸을 두지 않았습니다(필요하면 결정 6).</p>
+  </div>
+</section>
+
+<!-- ───────── 5. 결정해 주실 것 ───────── -->
+<section class="screen" id="s5">
+  <div class="card">
+    <h2>결정해 주실 것 (괄호 = 제 권장)</h2>
+    <table>
+      <tr><th>#</th><th>질문</th><th>권장 · 근거</th></tr>
+      <tr><td>1</td><td>출력물 용도 — 내부 보고(결재)용만? 매입처에 보내는 대조용도?</td><td><b>둘 다</b>. 같은 내역서에 '송부용' 옵션(고객 이름 · 내부 메모 · 결재란 숨김)</td></tr>
+      <tr><td>2</td><td>월 정산의 귀속 월 기준</td><td><b>주문월(품목의 정산월 칸)</b> — 이미 저장돼 있고 이월도 가능. 대안은 발주서 발송월(월말 주문 · 익월 출고가 많으면 이쪽이 매입처 계산서와 더 잘 맞음)</td></tr>
+      <tr><td>3</td><td>결제 방식을 어디에 저장할지</td><td><b>정산유형은 608로 해결됨.</b> 남은 것: 월 정산 지급일 칸을 둘지 — <b>둔다</b>(기본값 하나 + 매입처별 예외, 1700번대)</td></tr>
+      <tr><td>4</td><td>메뉴 위치 · 볼 수 있는 사람</td><td><b>회계 · 재무 영역 '보고자료 출력'</b>, 수금 · 정산 작업에서도 열림. 회계 조회 또는 수금 · 정산 조회 권한. 매입가가 보이므로 아르바이트 제외</td></tr>
+      <tr><td>5</td><td>선입금 '입금 확인' 판정</td><td><b>출금 자동 대조(FIFO, 기준일 2026-10-01)</b>. 출금 ↔ 발주서를 한 건씩 직접 잇는 방식은 자동 대조가 자주 틀릴 때 2단계로</td></tr>
+      <tr><td>6</td><td>지급 요청서에 매입처 입금 계좌를 넣을지</td><td><b>1차는 넣지 않음</b>(계좌 칸 없음). 필요하면 1700번대에서 은행 · 계좌 · 예금주 칸 추가</td></tr>
+      <tr><td>7</td><td>결재란 칸 이름 · 수</td><td><b>담당 · 검토 · 승인</b> 3칸(오철준 · 강시현 부사장 · 사장님 가정)</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>알려 주셔야 하는 것</h2>
+    <ul>
+      <li>실제 선입금(일정산) 매입처 목록 — 지금은 '온라인' 1곳만 지정돼 있음(매입처 관리 상세에서 직접 지정 가능)</li>
+      <li>월 정산 매입처의 보통 지급일(익월 10일 · 말일 등, 매입처마다 다르면 기본값 하나)</li>
+      <li>지금 실제로 쓰는 정산 · 지급 요청 양식이 있으면 사진 한 장 — 칸 순서를 그대로 맞추겠습니다</li>
+    </ul>
+  </div>
+</section>
+
+</div>
+<script>
+{
+  const tabs = document.querySelectorAll('#tabs button')
+  tabs.forEach(b => b.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.toggle('on', x === b))
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.t))
+  }))
+}
+</script>
+</body></html>

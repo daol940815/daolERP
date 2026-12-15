@@ -4,11 +4,19 @@
 //  Vercel 서버는 파일을 만지지 않는다(본문 4.5MB 한도 무관, 서버 부담 없음).
 
 export const ATTACH_BUCKET = 'attachments'
-export const ATTACH_MAX_BYTES = 10 * 1024 * 1024        // 사진이 아닌 파일 1개 상한 (버킷 file_size_limit 과 같다)
+// 파일 1개 상한 — 2026-12-10 10MB → 500MB (일러스트 · 포토샵 시안 파일, Supabase Pro). 버킷 file_size_limit(1201)과 같다.
+//  Supabase 대시보드 Storage › Settings 의 전체 업로드 한도(Global file size limit)도 이 값 이상이어야 한다 — 버킷 한도는 전체 한도를 넘지 못한다.
+export const ATTACH_MAX_BYTES = 500 * 1024 * 1024
+// 쓰는 곳별로 더 낮은 상한 — 메일로 그대로 보내는 첨부는 메일 한도(합계 10MB)에 묶인다.
+export const ATTACH_MAX_BYTES_BY_OWNER: Record<string, number> = {
+  trade_statement: 10 * 1024 * 1024,
+}
+export const attachMaxBytes = (ownerType: string) => ATTACH_MAX_BYTES_BY_OWNER[ownerType] ?? ATTACH_MAX_BYTES
 export const ATTACH_MAX_PER_OWNER = 10                  // 한 건(업무 요청 1건 등)에 붙일 수 있는 파일 수
 export const ATTACH_IMAGE_LONG_SIDE = 1600              // 사진 자동 축소 — 긴 변 px
 export const ATTACH_IMAGE_QUALITY = 0.85
-export const STORAGE_FREE_BYTES = 1024 * 1024 * 1024    // Supabase 무료 플랜 파일 저장 한도 1GB (마스터 화면 표시용)
+export const ATTACH_TUS_CHUNK = 6 * 1024 * 1024         // 큰 파일 이어 올리기(TUS) 조각 크기 — Supabase 는 6MB 고정
+export const STORAGE_PLAN_BYTES = 100 * 1024 * 1024 * 1024   // Supabase Pro 플랜 기본 포함 파일 저장 100GB (넘으면 추가 요금 — 마스터 화면 표시용)
 
 // 쓰는 곳 — 새 화면이 첨부를 쓰려면 여기와 lib/attachments-server.ts 의 ATTACHMENT_OWNERS 에 함께 등록한다.
 export const ATTACH_OWNER_LABEL: Record<string, string> = {
@@ -22,7 +30,10 @@ export type AttachOwnerType = keyof typeof ATTACH_OWNER_LABEL
 export const ATTACH_EXTS = [
   'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp',
   'pdf', 'xls', 'xlsx', 'csv', 'doc', 'docx', 'ppt', 'pptx', 'hwp', 'hwpx', 'txt', 'zip',
+  // 디자인 시안 (2026-12-10) — 일러스트 · 포토샵 · 인디자인 · EPS · SVG · TIFF, 묶음 7z. 미리보기 없이 파일로만 받는다.
+  'ai', 'psd', 'psb', 'eps', 'svg', 'tif', 'tiff', 'indd', '7z',
 ]
+export const ATTACH_KINDS_TEXT = '사진 · PDF · 엑셀 · 워드 · 한글 · 파워포인트 · 일러스트(ai) · 포토샵(psd) · EPS · SVG · TIFF · 인디자인 · zip · 7z · txt'
 export const ATTACH_ACCEPT = ATTACH_EXTS.map(e => `.${e}`).join(',')
 export const extOf = (name: string) => (name.match(/\.([A-Za-z0-9]+)$/)?.[1] ?? '').toLowerCase()
 export const isAllowedFile = (name: string) => ATTACH_EXTS.includes(extOf(name))
@@ -50,7 +61,7 @@ export interface AttachmentItem {
 
 // ── 브라우저 전용: 사진 자동 축소 ──
 //  긴 변이 1600px 을 넘거나 1MB 를 넘는 사진(jpg · png · webp · bmp)을 JPEG 로 다시 그린다. gif(움직임) · heic(브라우저가 못 여는 경우)는 그대로.
-//  읽기에 실패하면 원본을 그대로 쓴다(그때는 10MB 상한이 적용된다).
+//  읽기에 실패하면 원본을 그대로 쓴다(그때는 파일 1개 상한이 적용된다).
 export async function shrinkImage(file: File): Promise<{ file: File; width: number | null; height: number | null }> {
   const ext = extOf(file.name)
   if (!['jpg', 'jpeg', 'png', 'webp', 'bmp'].includes(ext)) return { file, width: null, height: null }

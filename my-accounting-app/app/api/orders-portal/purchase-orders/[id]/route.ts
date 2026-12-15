@@ -6,6 +6,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildPoExcel, sendPoMail, smtpReady } from '@/lib/purchase-orders'
 import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
+import { loadUnsentRevisions } from '@/lib/po-revise'
+import { replyPromptAfterSend } from '@/lib/order-reply-prompt'
 import { loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
@@ -96,6 +98,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
       // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
       is_request: await isRequestPo(admin, linkedIds),
+      // 수정 반영 뒤 아직 안 보냄 — 발송 화면 '수정본 발송 전' 표시 · 발주 상태 '발송 전' (2026-12-10)
+      revision_unsent: (await loadUnsentRevisions(admin, [data.po.id])).has(data.po.id),
     },
     send_logs: (logs ?? []).map(l => ({
       ...l,
@@ -205,7 +209,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     await writeSendLog(admin, {
       po_id: po.id, method: 'manual', ok: true, sent_by: me.employeeId ?? null,
     })
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   if (body.action === 'send_email') {
@@ -259,7 +264,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const { data: v } = await admin.from('vendors').select('email').eq('id', po.vendor_id).maybeSingle()
       if (v && !v.email) await admin.from('vendors').update({ email: to }).eq('id', po.vendor_id)
     }
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   return NextResponse.json({ error: '알 수 없는 요청입니다.' }, { status: 400 })

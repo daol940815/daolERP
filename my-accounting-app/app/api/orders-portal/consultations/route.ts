@@ -18,6 +18,8 @@ import { loadPayStateMap } from '@/lib/pay-state-server'
 import { combinePayStages, type PayStage } from '@/lib/pay-state'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { decodeConsultCond, matchConsultConds, parseConsultFreeText, type ConsultSearchCond } from '@/lib/consult-search-fields'
+import { CONSULT_713_HINT, is713Missing } from '@/lib/consult-groups'
+import { buildPayGroupsForSave, consultLines } from '@/lib/consult-groups-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -263,6 +265,13 @@ export async function POST(req: NextRequest) {
   }
 
   parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
+  // 보내는분 그룹별 결제 정보 · 결제 진행 요청 대기 (713) — 저장 전에 검사
+  const itemRows = consultItemRows(parsed.items)
+  const pg = await buildPayGroupsForSave(admin, {
+    raw: body.pay_groups, lines: consultLines(itemRows as unknown as Record<string, unknown>[]), docSender: parsed.fields.sender_name,
+    commonCardId: parsed.fields.card_id, prev: [], me: { employeeId: me.employeeId, employeeName: me.employeeName },
+  })
+  if ('error' in pg) return NextResponse.json({ error: pg.error }, { status: 400 })
   let paymentEnc: string | null = null
   if (parsed.paymentPlain) {
     if (!encryptionReady()) {
@@ -277,8 +286,10 @@ export async function POST(req: NextRequest) {
     ...compatConsultFields(parsed.fields),
     payment_info_enc: paymentEnc,
     employee_id: me.employeeId,
+    ...(pg.entries.length ? { pay_groups: pg.entries } : {}),
   }).select('id').single()
   if (error) {
+    if (is713Missing(error.message)) return NextResponse.json({ error: CONSULT_713_HINT }, { status: 500 })
     if (/ship_name|ship_phone|ship_zip|ship_addr/i.test(error.message)) {
       return NextResponse.json({ error: CONSULT_706_HINT }, { status: 500 })
     }
@@ -289,7 +300,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: missing ? MIGRATION_HINT : error.message }, { status: 500 })
   }
 
-  const itemErr = await insertConsultItems(admin, created.id as string, consultItemRows(parsed.items))
+  const itemErr = await insertConsultItems(admin, created.id as string, itemRows)
   if (itemErr) {
     await admin.from('erp_consultations').delete().eq('id', created.id)
     return NextResponse.json({ error: `품목 저장 실패: ${itemErr}` }, { status: 500 })

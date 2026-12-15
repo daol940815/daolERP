@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
-import { ATTACH_BUCKET, ATTACH_MAX_BYTES, ATTACH_MAX_PER_OWNER, extOf, isAllowedFile, isImageName, fmtBytes, type AttachmentItem } from '@/lib/attachments'
+import { ATTACH_BUCKET, ATTACH_KINDS_TEXT, ATTACH_MAX_PER_OWNER, attachMaxBytes, extOf, isAllowedFile, isImageName, fmtBytes, type AttachmentItem } from '@/lib/attachments'
 import { ATTACHMENT_OWNERS, MIGRATION_HINT_1200, isMissing1200 } from '@/lib/attachments-server'
 
 export const dynamic = 'force-dynamic'
@@ -106,7 +106,8 @@ export async function POST(req: NextRequest) {
 
   const fileName = String(body.file_name ?? '').replace(/[/\\]/g, '_').trim().slice(0, 200)
   if (!fileName) return err('파일 이름이 없습니다.')
-  if (!isAllowedFile(fileName)) return err('올릴 수 없는 형식입니다. 사진 · PDF · 엑셀 · 워드 · 한글 · 파워포인트 · zip · txt 만 받습니다.')
+  if (!isAllowedFile(fileName)) return err(`올릴 수 없는 형식입니다. ${ATTACH_KINDS_TEXT} 만 받습니다.`)
+  const maxBytes = attachMaxBytes(t.ownerType)   // 쓰는 곳별 상한 (거래명세서 = 메일 한도 10MB, 나머지 500MB)
 
   // 한 건당 개수 상한
   let cq = admin.from('attachments').select('id', { count: 'exact', head: true }).eq('owner_type', t.ownerType).is('deleted_at', null)
@@ -118,7 +119,7 @@ export async function POST(req: NextRequest) {
   if (body.action === 'sign') {
     const size = Number(body.size ?? 0)
     if (!(size > 0)) return err('빈 파일입니다.')
-    if (size > ATTACH_MAX_BYTES) return err(`파일이 ${fmtBytes(ATTACH_MAX_BYTES)}를 넘습니다(${fmtBytes(size)}). 큰 파일은 회사 서버에 두고 관련 링크 칸에 경로를 적어주세요.`)
+    if (size > maxBytes) return err(`파일이 ${fmtBytes(maxBytes)}를 넘습니다(${fmtBytes(size)}). 큰 파일은 회사 서버에 두고 관련 링크 칸에 경로를 적어주세요.`)
     // 경로는 ASCII 만 (Storage 키는 한글 불가) — 원본 이름은 기록(file_name)에 둔다. 올린 사람 id 를 넣어 남의 경로로 confirm 하지 못하게 한다.
     const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date()).slice(0, 7)
     const ext = extOf(fileName)
@@ -134,9 +135,9 @@ export async function POST(req: NextRequest) {
     const { data: info, error: iErr } = await admin.storage.from(ATTACH_BUCKET).info(path)
     if (iErr || !info) return err('Storage 에서 파일을 찾지 못했습니다. 다시 올려주세요.')
     const size = Number(info.size ?? 0)
-    if (size > ATTACH_MAX_BYTES) {
+    if (size > maxBytes) {
       await admin.storage.from(ATTACH_BUCKET).remove([path])
-      return err(`파일이 ${fmtBytes(ATTACH_MAX_BYTES)}를 넘습니다.`)
+      return err(`파일이 ${fmtBytes(maxBytes)}를 넘습니다.`)
     }
     const int = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null)
     const { data: created, error } = await admin.from('attachments').insert({
