@@ -12,7 +12,7 @@ export const maxDuration = 300
 //   POST { units: [{ record_ids: string[], source_id: 카드 매출 승인 id }] }
 //   묶음(같은 카드 매출에 붙는 기록들)마다 독립으로 확정하고 묶음별 결과를 돌려준다. 묶음 안은 전부 되거나 전부 안 된다.
 //   분개 영향 없음 — 카드 매출 분개는 업로드 때 이미 있다. 수금 매칭만 생긴다.
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest) {
   const me = await getCurrentUser()

@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 //   GET    ?vendor_id=                                             → { can_edit, balance, before }
 //   POST   { vendor_id, order_date, order_no?, amount, memo, force? } → 차감 줄 기록(잔액 초과 · 2026-11-01 이후 주문일 거부, 같은 주문번호는 409 로 한 번 묻는다)
 //   DELETE { id, reason }                                          → 삭제(사유 필수, 이력)
-const DENY = '기존 ERP 미수 차감은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '기존 ERP 미수 차감은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function GET(req: NextRequest) {
   const me = await getCurrentUser()
