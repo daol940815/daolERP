@@ -5,6 +5,7 @@ import { btnCls, chipCls } from '@/components/ui/kit'
 import { requestNotifRefresh } from '@/lib/use-notif-refresh'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { fmt } from './balance-types'
+import { SortTh, useSort } from '@/components/ui/sort-th'
 
 // 연차 내역 › 연차 관리 › 이번 달 갱신 (209 — 2027-01-01 입사일 기준 전환, 2026-12-16 대표 승인. "연말 · 연초 정리"를 대신한다)
 // 그달에 생기는 기념일 부여 · 전환 비례(2027년 1월) · 1년 미만 월 발생 · 보상 이월을 추천 → 체크한 행만 확정.
@@ -49,7 +50,19 @@ export default function RenewalTab({ onDone }: { onDone?: (m: string) => void })
   }, [month])
   useEffect(() => { load() }, [load])
 
-  const rows = useMemo(() => (data?.rows ?? []).filter(r => kind === 'all' || r.kind === kind), [data, kind])
+  const filtered = useMemo(() => (data?.rows ?? []).filter(r => kind === 'all' || r.kind === kind), [data, kind])
+  // 머리줄 눌러 정렬 · 전체 체크 (2026-12-16 사용자 요청)
+  const { sorted: rows, sort, toggle } = useSort(filtered, {
+    date: r => r.date, name: r => r.name, kind: r => KIND_LABEL[r.kind], days: r => (r.exists ? r.days : Number(days[r.key])) ?? null,
+    period: r => r.period_start, rule: r => r.rule,
+  }, { key: 'date', dir: 'asc' })
+  const checkable = rows.filter(r => !r.exists)
+  const allOn = checkable.length > 0 && checkable.every(r => checked.has(r.key))
+  const toggleAll = () => setChecked(s => {
+    const n = new Set(s)
+    if (allOn) checkable.forEach(r => n.delete(r.key)); else checkable.forEach(r => n.add(r.key))
+    return n
+  })
   const count = (k: Kind) => (data?.rows ?? []).filter(r => r.kind === k).length
   const toConfirm = (data?.rows ?? []).filter(r => checked.has(r.key) && !r.exists)
 
@@ -108,9 +121,16 @@ export default function RenewalTab({ onDone }: { onDone?: (m: string) => void })
         <table className="w-full text-sm min-w-[980px]">
           <thead>
             <tr>
-              <th className="py-2 px-2 w-8"></th>
-              <th className="py-2 px-2 text-left">날짜</th><th className="py-2 px-2 text-left">직원</th><th className="py-2 px-2 text-left">구분</th>
-              <th className="py-2 px-2 text-right">일수</th><th className="py-2 px-2 text-left">들어갈 기간</th><th className="py-2 px-2 text-left">근거</th>
+              <th className="py-2 px-2 w-8">
+                <input type="checkbox" checked={allOn} disabled={!checkable.length || !data?.can_edit} onChange={toggleAll}
+                  title={allOn ? '보이는 줄 체크 모두 빼기' : '보이는 줄 모두 체크(이미 부여된 줄 제외)'} />
+              </th>
+              <SortTh k="date" sort={sort} onSort={toggle}>날짜</SortTh>
+              <SortTh k="name" sort={sort} onSort={toggle}>직원</SortTh>
+              <SortTh k="kind" sort={sort} onSort={toggle}>구분</SortTh>
+              <SortTh k="days" sort={sort} onSort={toggle} align="right">일수</SortTh>
+              <SortTh k="period" sort={sort} onSort={toggle}>들어갈 기간</SortTh>
+              <SortTh k="rule" sort={sort} onSort={toggle}>근거</SortTh>
             </tr>
           </thead>
           <tbody>
