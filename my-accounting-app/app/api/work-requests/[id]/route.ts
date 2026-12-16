@@ -10,6 +10,8 @@ import { sendPush } from '@/lib/push-server'
 import { cardNumberBlock } from '@/lib/card-number-guard'
 import { purgeTempCard, cardBrief, cardLine } from '@/lib/customer-cards'
 import { briefsForRefs, loadOrderBriefMap, loadPayLinks } from '@/lib/work-request-payment'
+import { loadReleasePanel } from '@/lib/work-request-release'
+import { can } from '@/lib/permissions'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +62,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       card_view: me.cardView, links: links.links, linked_total: links.total,
     }
   }
-  return NextResponse.json({ row, events, me: { id: meId }, actions: { ...actions, setTags: tags.length > 0 && (actions.setTags || me.isMaster) }, tags, payment })
+  // 907 확인 해제 요청 — 결제 기록의 지금 상태 · 받는 사람이 바로 해제할 수 있는지
+  const release = row.kind === 'record_release' ? { ...(await loadReleasePanel(admin, row)), can_release: can(me, 'collections', 'edit') } : null
+  return NextResponse.json({ row, events, me: { id: meId }, actions: { ...actions, setTags: tags.length > 0 && (actions.setTags || me.isMaster) }, tags, payment, release })
 }
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {

@@ -848,6 +848,7 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
         if (error) continue
         out.released++
         await writeLog(admin, rec.id, 'release', editor, `${origin}에서 매칭 변경 — 기록을 덮는 원본이 없어 자동 확인 해제`)
+        { const { syncReleaseRequests } = await import('./work-request-release'); await syncReleaseRequests(admin, editor, [rec.id]) }   // 확인 해제 요청(907) 자동 처리 보고
       }
     }
   } catch { /* 동기화 실패는 매칭 저장에 영향 주지 않는다 */ }

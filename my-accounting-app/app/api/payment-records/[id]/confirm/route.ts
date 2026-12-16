@@ -7,6 +7,7 @@ import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { resolveReason } from '@/lib/payment-reasons'
 import { releaseViaInvoice } from '@/lib/payment-invoice-prior'
 import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
+import { syncReleaseRequests } from '@/lib/work-request-release'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,9 +53,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   // 계산서 합계 입금으로 확정한 기록(1316)은 계산서에 붙인 입금부터 푼다 — 다 풀려 대기로 돌아갔으면 여기서 끝
   const via = await releaseViaInvoice(admin, params.id, reason, g.editor)
   if (via.error) return NextResponse.json({ error: via.error }, { status: 400 })
-  if (via.handled) { await syncInvoicesOfRecord(admin, params.id); return NextResponse.json({ ok: true }) }
+  if (via.handled) { await syncInvoicesOfRecord(admin, params.id); await syncReleaseRequests(admin, g.editor, [params.id]); return NextResponse.json({ ok: true }) }
   const r = await releaseRecord(admin, params.id, reason, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   await syncInvoicesOfRecord(admin, params.id)
+  await syncReleaseRequests(admin, g.editor, [params.id])   // 확인 해제 요청(907)이 열려 있으면 자동 처리 보고
   return NextResponse.json(r)
 }

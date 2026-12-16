@@ -482,3 +482,5 @@
 
 - 2026-12-08 (프로젝트 내역 트랙): 알림 센터 `/api/notifications` 에 블록 '프로젝트 할 일 마감 임박 · 지남'(group todo, 키 `proj:todo:<id>`) 추가 — 오늘 · 내일 마감인데 안 끝난 할 일. 세부 docs/project-track.md.
 - 2026-12-08 (프로젝트 내역 트랙): PC 알림 종류 `proj_todo_due` 추가(`lib/push.ts`) · 아침 크론 `/api/push/cron` 에 `remindProjectTodos`(프로젝트 할 일 오늘 · 내일 마감, 하루 1회).
+
+- **2026-12-16 907 확인 해제 요청 유형(`record_release`)** — 결제처리 트랙에서 추가. 상세는 docs/payment-track.md 같은 날짜. 요청은 결제 기록 · 주문을 refs 로 가리키고(ref_type payment_record 추가), 기록이 확인 해제되면 자동 처리 보고(`syncReleaseRequests`). 마이그레이션 907 미적용.

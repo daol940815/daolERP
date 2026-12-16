@@ -47,7 +47,7 @@ const matchTag = (r: WrRow, id: string) => id === WR_TAG_NONE ? !(r.tag_ids?.len
 const FILTERS: Filter[] = ['all', 'unread', 'active', 'due_today', 'overdue', 'reported', 'rejected', 'open']
 // 요청 유형(906) — 일반 · 결제 진행. 목록 칩으로 거른다 (?type=)
 type TypeF = '' | WrKind
-const typeOf = (v?: string): TypeF => v === 'general' || v === 'payment' ? v : ''
+const typeOf = (v?: string): TypeF => v === 'general' || v === 'payment' || v === 'record_release' ? v : ''
 const filterOf = (v?: string): Filter => (FILTERS as string[]).includes(v ?? '') ? v as Filter : 'all'
 
 export default function RequestsList({ scope, month: monthProp, employee, initialFilter, initialKind, initialTag, initialType }: { scope: WrScope; month?: string; employee?: string; initialFilter?: string; initialKind?: string; initialTag?: string; initialType?: string }) {
@@ -141,7 +141,7 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
   const visible = useMemo(() => base
     .filter(r => !kindsReady || !typeF || r.kind === typeF)
     .filter(r => !hasTags || !tagF.length || tagF.some(id => matchTag(r, id))), [base, tagF, hasTags, typeF, kindsReady])
-  const typeCount = useMemo(() => ({ general: base.filter(r => r.kind !== 'payment').length, payment: base.filter(r => r.kind === 'payment').length }), [base])
+  const typeCount = useMemo(() => ({ general: base.filter(r => r.kind === 'general').length, payment: base.filter(r => r.kind === 'payment').length, record_release: base.filter(r => r.kind === 'record_release').length }), [base])
   // 칩 숫자 = 다른 조건을 적용한 목록 안의 건수 (태그 조건 제외)
   const tagCount = useMemo(() => {
     const m = new Map<string, number>()
@@ -237,7 +237,7 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
         <div className="flex items-center gap-1.5 flex-wrap mb-2">
           <span className="text-xs text-slate-600 mr-1">요청 유형</span>
           <button onClick={() => setTypeF('')} className={chipCls(typeF === '')}>전체 <span className="font-normal tabular-nums opacity-70">{base.length}</span></button>
-          {(['general', 'payment'] as WrKind[]).map(k => (
+          {(['general', 'payment', 'record_release'] as WrKind[]).filter(k => k !== 'record_release' || typeCount.record_release > 0).map(k => (
             <button key={k} onClick={() => setTypeF(t => t === k ? '' : k)} className={chipCls(typeF === k)}>{WR_KIND_LABEL[k]} <span className="font-normal tabular-nums opacity-70">{typeCount[k]}</span></button>
           ))}
           <Link href={WR_ORDER_REQUESTS_HREF} className="text-xs px-2.5 py-1 rounded-full border border-dashed border-slate-400 text-blue-700 hover:bg-slate-50" title="상담일지에서 보낸 · 받은 주문 진행 요청은 따로 모아 봅니다">주문 진행 요청 →</Link>
@@ -287,7 +287,7 @@ export default function RequestsList({ scope, month: monthProp, employee, initia
                 return (
                   <tr key={r.id} className="border-b border-slate-200 hover:bg-slate-50 cursor-pointer" onClick={() => router.push(`/me/requests/${r.id}`)}>
                     <td className="py-2 px-3 whitespace-nowrap">
-                      {r.kind === 'payment' && <span className={`text-xs px-1.5 py-px rounded border-2 bg-white font-bold mr-1 ${WR_KIND_CLS.payment}`}>{WR_KIND_LABEL.payment}</span>}
+                      {r.kind !== 'general' && <span className={`text-xs px-1.5 py-px rounded border-2 bg-white font-bold mr-1 ${WR_KIND_CLS[r.kind]}`}>{WR_KIND_LABEL[r.kind]}</span>}
                       {r.is_urgent && <span className="text-xs px-1.5 py-0.5 rounded bg-red-600 text-white font-semibold">긴급</span>}
                       {multi && <span className={`text-xs px-1.5 py-0.5 rounded font-semibold ml-1 ${r.assign_mode === 'first' ? 'bg-sky-100 text-sky-700' : 'bg-violet-100 text-violet-700'}`} title={r.assign_mode === 'first' ? '선착 — 먼저 수락한 1명이 진행' : '공동 — 전원이 각자 진행'}>{WR_MODE_LABEL[r.assign_mode]}</span>}
                       {r.is_private && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold ml-1" title="요청자 · 담당자 · 승인권자만 볼 수 있음">비공개</span>}
