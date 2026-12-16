@@ -1251,7 +1251,7 @@
   분개 영향 없음(계산서 연결은 분개를 만들지 않음 · 원 계산서에 붙은 입금이 있으면 기존대로 풀리고 `reconcileInvoiceLinked`). 청구 · 미수 영향 없음(합 0). 부분 취소는 기존 방식 그대로. 도움말 결제 확인 changes 한 줄. 빌드 통과 · 실데이터 미검증.
 - **2026-12-16 사용자 결정 · 구현 — 결제 취소 오인 방지**: ① 대신 받을 사람 = 오철준 과장(`HELP_QUESTION_RECIPIENT_LOGIN`) ② 체크 문구 수단별 ③ 확인 해제 요청은 업무 요청 목록에 남김.
   주문 상세 결제 기록(`app/(orders)/orders/[id]/pay-records.tsx`): 버튼 순서 수정 · 삭제 · [잘못 입력](확인된 기록) · **[결제 취소]**(오른쪽 끝). 결제 취소 → 갈림길 (가) 실제로 되돌림 → 취소 양식(수단별 "실제로 마쳤습니다" 체크 필수) / (나) 잘못 적음 → 확인 전이면 수정 · 삭제 버튼 안내, 확인됐으면 확인 해제 요청 창(받는 사람 미리 표시 · 이미 열린 요청이면 링크).
-  확인 해제 요청 = 업무 요청 유형 `record_release`(마이그레이션 **907** — kind · ref_type 제약 확장, **미적용**). `lib/work-request-release.ts`: 받는 사람 = 기록의 `confirmed_by`(활성 · 퇴사 전 · 수금 · 정산 수정 권한) → 아니면 오철준 과장. refs = 결제 기록 + 주문. 같은 기록에 열린 요청이 있으면 새로 안 만듦. API = `/api/orders-portal/orders/[id]/pay-records` `?release_to=`(GET 미리보기) · `?release_request=`(POST, 주문 · 발주 권한).
+  확인 해제 요청 = 업무 요청 유형 `record_release`(마이그레이션 **907** — kind · ref_type 제약 확장, **적용 2026-12-16** — 검증: 두 제약에 record_release · payment_record 포함 · 요청 0). `lib/work-request-release.ts`: 받는 사람 = 기록의 `confirmed_by`(활성 · 퇴사 전 · 수금 · 정산 수정 권한) → 아니면 오철준 과장. refs = 결제 기록 + 주문. 같은 기록에 열린 요청이 있으면 새로 안 만듦. API = `/api/orders-portal/orders/[id]/pay-records` `?release_to=`(GET 미리보기) · `?release_request=`(POST, 주문 · 발주 권한).
   받는 사람: 업무 요청 상세 패널 `components/work-requests/release-request-panel.tsx` — [이 기록 확인 해제] = 결제 확인 매칭 해제와 같은 API(사유 record_fix). 확인 해제되면(이 버튼 · 결제 확인 화면 · 자동 해제 어느 길이든) `syncReleaseRequests` 가 요청을 자동 처리 보고(+ 요청자 알림).
   분개 영향: 결제 기록 확인 해제는 분개를 만들지 않음(수금 매칭만 풀림). 계산서 입금에서 넘어온 수금으로 확정된 기록은 기존 규칙대로 여기서 못 풀고 계산서 쪽에서 풀라는 안내가 뜸. 도움말 주문내역 · 업무 요청 changes. 빌드 통과 · 실데이터 미검증.
 
