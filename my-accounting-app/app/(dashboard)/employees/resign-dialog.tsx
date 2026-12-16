@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
 import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
+import { GRANT_KIND_LABEL, type GrantKind } from '@/lib/leave-balance'
 import { planFromSheet, type PlanRow } from '@/lib/resign-upload'
 import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
@@ -20,6 +21,7 @@ interface Ctx {
   vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean }[]
   requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
   futureLeaves: { id: string; leave_type: LeaveType; start_date: string; end_date: string; status: string }[]
+  futureGrants?: { id: string; kind: string; days: number; grant_date: string }[]
   consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
   checklist: CheckItem[]
   targets: { id: string; name: string; team: string | null; position: string | null }[]
@@ -250,6 +252,11 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
               퇴사일 뒤로 잡힌 휴가 {ctx.futureLeaves.length}건 — 퇴사 확정 때 자동으로 취소됩니다(사유 &ldquo;퇴사&rdquo;).
             </p>
           )}
+          {!done && (ctx.futureGrants?.length ?? 0) > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              퇴사일 뒤에 생기는 연차 부여 {ctx.futureGrants!.length}건({ctx.futureGrants!.map(g => `${g.grant_date} ${GRANT_KIND_LABEL[g.kind as GrantKind] ?? g.kind} ${n1(g.days)}일`).join(' · ')}) — 받지 못하는 연차라 정산에서 뺐고, 퇴사 확정 때 자동으로 취소됩니다.
+            </p>
+          )}
         </div>
       )}
 
@@ -353,6 +360,8 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
               hint={ctx.requests.length ? <>{ctx.requests.slice(0, 3).map(r => `${r.role === 'assignee' ? '담당' : '보냄'} · ${r.title}`).join(' / ')}{ctx.requests.length > 3 ? ' …' : ''} — 업무 요청 화면에서 넘기거나 닫기</> : null} />
             <Item ok label={`퇴사일 뒤 휴가 ${ctx.futureLeaves.length}건`}
               hint={ctx.futureLeaves.length ? <>{ctx.futureLeaves.map(l => `${l.start_date} ${LEAVE_TYPE_LABEL[l.leave_type] ?? l.leave_type}`).join(' · ')} — 확정 때 자동 취소</> : null} />
+            {(ctx.futureGrants?.length ?? 0) > 0 && <Item ok label={`퇴사일 뒤 연차 부여 ${ctx.futureGrants!.length}건`}
+              hint={<>{ctx.futureGrants!.map(g => `${g.grant_date} ${GRANT_KIND_LABEL[g.kind as GrantKind] ?? g.kind} ${n1(g.days)}일`).join(' · ')} — 확정 때 자동 취소</>} />}
             <Item ok={!ctx.consultations.length} label={`진행 중 상담 ${ctx.consultations.length}건`}
               hint={ctx.consultations.length ? <><a href="/orders/consultations" className="underline">상담일지</a>에서 담당 변경 또는 종결</> : null} />
             <Item ok={!e.leave_approve_level} label={e.leave_approve_level ? `휴가 결재 ${e.leave_approve_level}차 권한자` : '휴가 결재 단계 — 없음'}
