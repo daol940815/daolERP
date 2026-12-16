@@ -504,9 +504,12 @@ export async function deleteRecord(admin: SupabaseClient, recordId: string, edit
   // 지우면 주문 연결도 사라지므로 먼저 읽어 이력에 남긴다 (1311)
   const { data: links } = await admin.from('order_payment_record_orders').select('order_id').eq('record_id', recordId)
   const orderIds = Array.from(new Set((links ?? []).map(r => r.order_id as string)))
+  const cancelOf = (await loadCancelRowIds(admin, [recordId])).get(recordId) ?? null
   const { error } = await admin.from('order_payment_records').delete().eq('id', recordId).is('confirmed_at', null)
   if (error) return { error: errMsg(error.message) }
   await writeLog(admin, recordId, 'delete', editor, summaryOf(cur.rec, 0), reason, orderIds)
+  // 취소 줄을 지우면 원 기록을 다시 맞춘다(2026-12-16) — 원 기록이 원본에 덮여 있는지 다시 보고 확정 · 해제
+  if (cancelOf) await syncRecordsForOrders(admin, orderIds, editor, '취소 줄 삭제')
   return { ok: true }
 }
 
@@ -797,9 +800,11 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
       for (const l of data ?? []) recs.find(r => r.id === l.record_id)?.orders.push({ order_id: l.order_id as string, amount: Number(l.amount ?? 0) })
     }
     // 취소한 만큼은 덮을 필요가 없다 — 주문별 금액에서 뺀다(전액 취소된 기록은 orders 가 비어 건너뛴다)
+    // 2026-12-16: **2차에서 확정된 취소 줄만** 뺀다. 확정 전 취소 줄(취소 대기)은 원본을 아직 아무것도 바꾸지 않았으므로 원 기록은 그대로 덮여 있어야 한다 —
+    //   전에는 대기 중인 취소 줄도 빼서, 취소를 남긴 뒤 원본 연결이 풀리면 원 기록이 '매칭 완료'로 남았다(덮는 원본 없이).
     const syncCancels = await loadCancelLines(admin, recs.map(r => r.id))
     for (const r of recs) {
-      const ls = syncCancels.get(r.id); if (!ls?.length || r.method === 'transfer') continue   // 계좌이체는 빼지 않는다(환불은 별도 마이너스 매칭)
+      const ls = syncCancels.get(r.id)?.filter(c => c.confirmed_at); if (!ls?.length || r.method === 'transfer') continue   // 계좌이체는 빼지 않는다(환불은 별도 마이너스 매칭)
       r.orders = r.orders.map(o => ({ ...o, amount: o.amount - ls.reduce((x, c) => x + (c.orders.find(y => y.order_id === o.order_id)?.amount ?? 0), 0) })).filter(o => o.amount > 0)
     }
     const rows = await matchRowsByOrder(admin, recs.flatMap(r => r.orders.map(o => o.order_id)))
@@ -843,6 +848,7 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
         if (error) continue
         out.released++
         await writeLog(admin, rec.id, 'release', editor, `${origin}에서 매칭 변경 — 기록을 덮는 원본이 없어 자동 확인 해제`)
+        { const { syncReleaseRequests } = await import('./work-request-release'); await syncReleaseRequests(admin, editor, [rec.id]) }   // 확인 해제 요청(907) 자동 처리 보고
       }
     }
   } catch { /* 동기화 실패는 매칭 저장에 영향 주지 않는다 */ }

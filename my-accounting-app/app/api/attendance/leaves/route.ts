@@ -13,7 +13,7 @@ import { levelPeople, loadApprovalCtx, loadSteps, turnPeople } from '@/lib/leave
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { computeBalance } from '@/lib/leave-balance'
 import { isLeaveViewer } from '@/lib/leave-visibility'
-import { loadBalanceData } from '@/lib/leave-balance.server'
+import { loadPeriodBalances } from '@/lib/leave-balance.server'
 import { sendPush, approverIds } from '@/lib/push-server'
 
 export const dynamic = 'force-dynamic'
@@ -138,17 +138,14 @@ export async function GET(req: NextRequest) {
   const holidays = await loadHolidays(admin, hFrom, hTo)
 
   // 진행 중 신청의 신청자 잔여(207) — 결재 권한자 · 인사·총무 · 본인에게 행 펼침에서 보여준다
-  const balYear = Number(kstToday().slice(0, 4))
+  // 2027-01-01부터 입사일 기준(209) — 오늘이 속한 산정 기간 기준
   const pendingApplicants = Array.from(new Set(base.filter(l => l.status === 'requested').map(l => l.employee_id as string)))
   const balMap = new Map<string, ReturnType<typeof computeBalance> & { managed: boolean }>()
   if (pendingApplicants.length) {
-    const bd = await loadBalanceData(admin, balYear, pendingApplicants)
-    if (bd.ready) {
-      for (const id of pendingApplicants) {
-        const g = bd.grants.filter(x => x.employee_id === id)
-        balMap.set(id, { ...computeBalance({ year: balYear, grants: g, leaves: bd.leaves.filter(x => x.employee_id === id), holidays: bd.holidays }), managed: g.some(x => x.status === 'active') })
-      }
-    }
+    const { data: hs } = await admin.from('employees').select('id, hire_date').in('id', pendingApplicants)
+    const hires = new Map(pendingApplicants.map(id => [id, ((hs ?? []).find(h => h.id === id)?.hire_date as string | null) ?? null]))
+    const pb = await loadPeriodBalances(admin, hires, kstToday())
+    if (pb.ready) pb.map.forEach((v, id) => balMap.set(id, { ...v.balance, managed: v.managed }))
   }
 
   const leaves = base.map(l => {

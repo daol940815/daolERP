@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 //   POST { source_id: 통장 입금 id }
 //   입금에 남은 금액만큼(기록의 남은 금액까지) 기록의 주문에 직접 수금으로 붙인다. 기록은 매칭 대기에 남고,
 //   붙인 합계가 기록 금액과 같아지면 기록이 자동 확정된다(confirmed = true). 주문에 계산서가 연결돼 있으면 계산서 입금으로도 넘어간다(1302).
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()

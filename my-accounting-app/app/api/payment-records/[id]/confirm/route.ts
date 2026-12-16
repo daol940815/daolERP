@@ -7,6 +7,7 @@ import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { resolveReason } from '@/lib/payment-reasons'
 import { releaseViaInvoice } from '@/lib/payment-invoice-prior'
 import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
+import { syncReleaseRequests } from '@/lib/work-request-release'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic'
 //          excess?: { kind: 'prior', reason, memo } | { kind: 'other' } — 카드 금액이 기록보다 클 때 남는 금액(2026-12-04, 1313). 없으면 남는 카드 금액이 있을 때 거부
 //          learn_keyword: 통장 확정 뒤 입금자 표기를 기록 매출처의 통장 키워드로 기록(2026-11-25, 화면 체크 칸 기본 체크)
 //   DELETE { reason: { code, text } }                                        → 매칭 삭제, 기록은 매칭 대기로 복귀. 사유는 항목에서 고른다(필수, 1307)
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 async function guard() {
   const me = await getCurrentUser()
@@ -52,9 +53,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   // 계산서 합계 입금으로 확정한 기록(1316)은 계산서에 붙인 입금부터 푼다 — 다 풀려 대기로 돌아갔으면 여기서 끝
   const via = await releaseViaInvoice(admin, params.id, reason, g.editor)
   if (via.error) return NextResponse.json({ error: via.error }, { status: 400 })
-  if (via.handled) { await syncInvoicesOfRecord(admin, params.id); return NextResponse.json({ ok: true }) }
+  if (via.handled) { await syncInvoicesOfRecord(admin, params.id); await syncReleaseRequests(admin, g.editor, [params.id]); return NextResponse.json({ ok: true }) }
   const r = await releaseRecord(admin, params.id, reason, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   await syncInvoicesOfRecord(admin, params.id)
+  await syncReleaseRequests(admin, g.editor, [params.id])   // 확인 해제 요청(907)이 열려 있으면 자동 처리 보고
   return NextResponse.json(r)
 }

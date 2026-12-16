@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 // 계산서 연결 창 — 주문에 연결하고 남는 계산서 금액을 "신규 ERP 이전 주문분"으로 표시 (1316 구조, 2026-12-08) — 수금 · 정산 작업 수정 권한자
 //   POST { items: [{ invoice_id, amount }], reason: { code, text }, memo }   연결을 저장한 뒤에 부른다. amount = 화면이 본 남는 금액(서버가 다시 계산해 다르면 거부)
-const DENY = '이전 주문분 표시는 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '이전 주문분 표시는 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest) {
   const me = await getCurrentUser()

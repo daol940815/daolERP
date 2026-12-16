@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 // 같은 승인번호 결제 기록 함께 확정 (2026-12-08 사용자 결정) — 수금 · 정산 작업 수정 권한자
 //   POST { record_ids: string[], source_id: 카드 매출 승인 id, excess?: { kind: 'prior', reason, memo } | { kind: 'other' } }
 //   전부 되거나 전부 안 된다. 남는 카드 금액이 있으면 excess 가 필요하다(묶음 전체에 대해 한 번).
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest) {
   const me = await getCurrentUser()

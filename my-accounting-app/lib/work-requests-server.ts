@@ -45,7 +45,7 @@ const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ?
 export const normalize = ({ tag_links, kind, payload, card_id, refs, ...r }: RawRow): WrRow => ({
   ...r,
   tag_ids: (tag_links ?? []).map(l => l.tag_id),
-  kind: kind === 'payment' ? 'payment' : 'general',
+  kind: kind === 'payment' ? 'payment' : kind === 'record_release' ? 'record_release' : 'general',
   payload: kind === 'payment' && payload ? payload : null,
   card_id: card_id ?? null,
   refs: (refs ?? []).map(x => ({ ref_type: x.ref_type, ref_id: x.ref_id, amount: x.amount === null || x.amount === undefined ? null : Number(x.amount) })),

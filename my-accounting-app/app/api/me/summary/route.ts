@@ -4,8 +4,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { kstToday, kstMonthNow, leaveDays, DEDUCT_LEAVE_TYPES, type AttendanceLeave } from '@/lib/attendance'
 import { loadMyOrderStats } from '@/lib/my-dashboard'
-import { computeBalance } from '@/lib/leave-balance'
-import { loadBalanceData } from '@/lib/leave-balance.server'
+import { loadPeriodBalances } from '@/lib/leave-balance.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,8 +32,11 @@ export async function GET() {
     }),
     // 주문 카드 — 내 작성 주문 · 내 담당 지점 주문 (2026-11-19, lib/my-dashboard.ts)
     loadMyOrderStats(admin, me, month),
-    // 올해 연차 잔여 (207) — 연차 관리와 같은 계산(lib/leave-balance.ts). 미적용이면 ready=false
-    me.employeeId ? loadBalanceData(admin, Number(today.slice(0, 4)), [me.employeeId]) : Promise.resolve(null),
+    // 연차 잔여 (207 · 209) — 연차 관리와 같은 계산, 오늘이 속한 산정 기간 기준(2027-01-01부터 입사일 기준). 미적용이면 ready=false
+    me.employeeId
+      ? admin.from('employees').select('hire_date').eq('id', me.employeeId).maybeSingle()
+          .then(({ data }) => loadPeriodBalances(admin, new Map([[me.employeeId!, (data?.hire_date as string | null) ?? null]]), today))
+      : Promise.resolve(null),
     // 최근 내 영업일지 5건
     me.employeeId
       ? admin
@@ -91,7 +93,7 @@ export async function GET() {
 
   // 승인 대기 휴가 일수 계산용 — 공휴일은 연차 잔여 조회에서 읽은 올해 것(207 미적용이면 주말만 제외)
   const year = Number(today.slice(0, 4))
-  const holidays = balData?.ready ? balData.holidays : {}
+  const holidays = (balData?.ready && me.employeeId ? balData.map.get(me.employeeId)?.holidays : null) ?? {}
   const pendingRows = (pendingRes.error ? [] : pendingRes.data ?? []) as unknown as AttendanceLeave[]
 
   return NextResponse.json({
@@ -124,9 +126,11 @@ export async function GET() {
       deduct: DEDUCT_LEAVE_TYPES.includes(l.leave_type) ? leaveDays(l, `${year}-01-01`, `${year}-12-31`, holidays) : 0,
     })),
     // 올해 연차 — 그해 유효 부여가 있는 직원만(연차 대상). 없으면 null = 카드 숨김 (2026-11-19)
-    leaveBalance: balData?.ready && balData.grants.some(g => g.status === 'active')
-      ? { year: Number(today.slice(0, 4)), ...computeBalance({ year: Number(today.slice(0, 4)), grants: balData.grants, leaves: balData.leaves, holidays: balData.holidays }) }
-      : null,
+    leaveBalance: (() => {
+      const pb = balData?.ready && me.employeeId ? balData.map.get(me.employeeId) : null
+      if (!pb?.managed) return null
+      return { year: Number(pb.period.start.slice(0, 4)), period_start: pb.period.start, period_end: pb.period.end, period_kind: pb.period.kind, ...pb.balance }
+    })(),
   })
 }
 

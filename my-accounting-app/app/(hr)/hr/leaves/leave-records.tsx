@@ -10,12 +10,13 @@ import { requestNotifRefresh } from '@/lib/use-notif-refresh'
 import ListTab from './list-tab'
 import StatusTab from './balance-status'
 import GrantsTab from './balance-grants'
-import YearEndTab from './balance-yearend'
+import RenewalTab from './balance-renewal'
 
 // 연차 내역 화면 틀 — 제목 · 공용 버튼(휴가 대리 등록 · 휴가 신청) · 탭. 두 버튼은 어느 탭에서나 같은 창을 연다.
 // 등록 · 신청이 끝나면 reloadKey 를 올려 보이는 탭이 다시 읽는다.
-export type BalanceSub = 'status' | 'grants' | 'yearend'
-const SUBS: [BalanceSub, string][] = [['status', '현황'], ['grants', '부여 내역'], ['yearend', '연말 · 연초 정리']]
+// 2026-12-16: 연말 · 연초 정리 → 이번 달 갱신(209, 입사일 기준 2027-01-01~). 옛 ?sub=yearend 는 renewal 로 연다(page.tsx)
+export type BalanceSub = 'status' | 'grants' | 'renewal'
+const SUBS: [BalanceSub, string][] = [['status', '현황'], ['grants', '부여 내역'], ['renewal', '이번 달 갱신']]
 
 export default function LeaveRecords({ tab, sub, canBalance, canEdit, initialKpi }: {
   tab: 'list' | 'balance'; sub: BalanceSub; canBalance: boolean; canEdit: boolean; initialKpi: 'mine' | null
@@ -69,7 +70,7 @@ export default function LeaveRecords({ tab, sub, canBalance, canEdit, initialKpi
               <Link key={k} href={k === 'status' ? '/hr/leaves?tab=balance' : `/hr/leaves?tab=balance&sub=${k}`} className={chipCls(sub === k)}>{label}</Link>
             ))}
           </div>
-          {sub === 'grants' ? <GrantsTab /> : sub === 'yearend' ? <YearEndTab /> : <StatusTab reloadKey={reloadKey} />}
+          {sub === 'grants' ? <GrantsTab /> : sub === 'renewal' ? <RenewalTab onDone={() => setReloadKey(k => k + 1)} /> : <StatusTab reloadKey={reloadKey} />}
         </div>
       )}
     </div>
