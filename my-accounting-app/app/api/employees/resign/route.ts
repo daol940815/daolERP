@@ -153,12 +153,16 @@ export async function POST(req: NextRequest) {
     for (const l of ctx.futureLeaves) {
       await admin.from('attendance_leaves').update({ status: 'canceled', decided_by: me.employeeId, decided_at: now, decide_note: '퇴사 (퇴사일 이후 휴가)' }).eq('id', l.id)
     }
+    // 퇴사일 뒤에 생기는 연차 부여(예: 12/31 퇴사자의 다음 해 전환 비례 · 이월) — 지우지 않고 취소 상태로
+    for (const g of ctx.futureGrants) {
+      await admin.from('attendance_leave_grants').update({ status: 'canceled', canceled_by: me.employeeId, canceled_at: now, cancel_note: '퇴사 (퇴사일 이후 부여)' }).eq('id', g.id)
+    }
     const { error } = await admin.from('employee_resignations').update({
       status: 'done', step: 4, confirmed_by: me.employeeId, confirmed_at: now, updated_at: now,
       settlement: ctx.settlement,
       cleanup: {
         vendors: ctx.vendors.length, requests: ctx.requests.length, consultations: ctx.consultations.length,
-        futureLeavesCanceled: ctx.futureLeaves.length, approveLevel: ctx.employee.leave_approve_level ?? null,
+        futureLeavesCanceled: ctx.futureLeaves.length, futureGrantsCanceled: ctx.futureGrants.length, approveLevel: ctx.employee.leave_approve_level ?? null,
         override_note: override || null, left,
       },
     }).eq('id', rec.id)

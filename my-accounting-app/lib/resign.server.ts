@@ -14,6 +14,8 @@ export interface ResignEmp {
   leave_approve_level: number | null; auth_user_id: string | null
 }
 
+const BASE_GRANT_KINDS = ['base', 'adjust', 'transition', 'monthly']
+
 export interface ResignContext {
   ready: boolean
   employee: ResignEmp
@@ -22,6 +24,8 @@ export interface ResignContext {
   vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean; started_at: string | null }[]
   requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
   futureLeaves: { id: string; leave_type: string; start_date: string; end_date: string; status: string }[]
+  /** 퇴사일 뒤에 생기는 연차 부여(예: 12/31 퇴사자의 2027-01-01 전환 비례 · 이월) — 정산에서 빼고, 퇴사 확정 때 취소 */
+  futureGrants: { id: string; kind: string; days: number; grant_date: string }[]
   consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
 }
 
@@ -55,7 +59,7 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
       : Promise.resolve({ data: [], error: null }),
     admin.from('erp_consultations').select('id, bank_name, branch_name, consult_date').eq('employee_id', employeeId)
       .eq('status', '진행중').is('deleted_at', null).order('consult_date', { ascending: false }).limit(200),
-    admin.from('attendance_leave_grants').select('days, kind, status').eq('employee_id', employeeId).eq('status', 'active').in('kind', ['base', 'adjust', 'transition', 'monthly']),
+    admin.from('attendance_leave_grants').select('id, days, kind, status, grant_date').eq('employee_id', employeeId).eq('status', 'active'),
     // 퇴사일이 속한 산정 기간(2027-01-01부터 입사일 기준, 209) 잔여
     loadPeriodBalances(admin, new Map([[employeeId, emp.hire_date]]), resignDate ?? kstToday()),
   ])
@@ -76,19 +80,25 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
     if (!requests.some(x => x.id === r.id)) requests.push({ ...r, role: 'requester' })
   }
 
+  type G = { id: string; days: number; kind: string; grant_date: string }
+  const activeGrants = (grants.data ?? []) as G[]
+  const futureGrants = resignDate ? activeGrants.filter(g => g.grant_date > resignDate).map(g => ({ id: g.id, kind: g.kind, days: Number(g.days), grant_date: g.grant_date })) : []
+
   // 연차 정산 — 퇴사일 이후 시작 휴가는 빼고 계산 (확정 시 승인 취소됨)
   let settlement: ResignSettlement | null = null
   const pb = bd.ready ? bd.map.get(employeeId) : null
   if (pb && resignDate) {
     const leaves = pb.leaves.filter(l => l.start_date <= resignDate)
     const b = computeBalance({ start: pb.period.start, end: pb.period.end, grants: pb.grants, leaves, holidays: pb.holidays })
-    const erpGrantTotal = ((grants.data ?? []) as { days: number }[]).reduce((s, g) => s + Number(g.days), 0)
+    // 실제 부여 합계 = 퇴사일까지 생긴 기본 · 조정 · 전환 비례 · 월 발생만 (퇴사일 뒤 부여는 받지 못하는 연차 — 2026-12-16 수정)
+    const erpGrantTotal = activeGrants.filter(g => BASE_GRANT_KINDS.includes(g.kind) && g.grant_date <= resignDate).reduce((s, g) => s + Number(g.days), 0)
     settlement = settle({ year, balance: b, hireDate: emp.hire_date, resignDate, erpGrantTotal, pastGrantTotal: record?.past_grant_total ?? null })
   }
 
   return {
     ready: true, employee: emp, record, settlement, vendors, requests,
     futureLeaves: (fl.data ?? []) as ResignContext['futureLeaves'],
+    futureGrants,
     consultations: (cs.data ?? []) as ResignContext['consultations'],
   }
 }
