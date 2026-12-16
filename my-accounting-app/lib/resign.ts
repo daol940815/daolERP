@@ -42,7 +42,9 @@ export interface ResignSettlement {
   erpGrantTotal: number       // ERP 부여 원장(기본 · 조정) 합계
   fiscalTotal: number | null  // 회계연도 기준 실제 부여 합계 = 과거 손 입력 + ERP. 과거 입력이 없으면 null
   diff: number | null         // 법정 − 실제 (양수면 덜 받은 일수)
-  payDays: number             // 수당 대상 일수 = 남은 기본 + 남은 보상 + max(0, diff)
+  payDays: number             // 수당 대상 일수 = 남은 기본 + 남은 보상 + max(0, diff) − overOffset
+  overOffset?: number         // 초과 사용 중 차액으로 메운 일수 (법정으로는 받을 연차를 쓴 것, 2026-12-16)
+  overLeft?: number           // 차액으로도 못 메운 초과 사용 — 공제 근거 확인 대상
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10
@@ -86,12 +88,15 @@ export function settle(args: {
   const legal = args.hireDate ? legalCumulative(args.hireDate, args.resignDate) : { total: 0, detail: '입사일 없음' }
   const fiscalTotal = args.pastGrantTotal == null ? null : r1(args.pastGrantTotal + args.erpGrantTotal)
   const diff = fiscalTotal == null || !args.hireDate ? null : r1(legal.total - fiscalTotal)
+  // 회계연도로 덜 준 연차(차액)가 있으면 올해 초과 사용은 그 차액에서 먼저 메운다 — 법정으로는 받을 연차를 미리 쓴 것
+  const overOffset = r1(Math.min(b.over, Math.max(0, diff ?? 0)))
   return {
     year: args.year, base: b.base, comp: b.comp, used: b.used,
     remainBase: b.remainBase, remainComp: b.remainComp, over: b.over,
     legalTotal: legal.total, legalDetail: legal.detail,
     erpGrantTotal: r1(args.erpGrantTotal), fiscalTotal, diff,
-    payDays: r1(b.remainBase + b.remainComp + Math.max(0, diff ?? 0)),
+    payDays: r1(b.remainBase + b.remainComp + Math.max(0, diff ?? 0) - overOffset),
+    overOffset, overLeft: r1(b.over - overOffset),
   }
 }
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
 import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
+import { GRANT_KIND_LABEL, type GrantKind } from '@/lib/leave-balance'
 import { planFromSheet, type PlanRow } from '@/lib/resign-upload'
 import { RESIGN_REASON_LABEL, dueSoon, type CheckItem, type ResignReason, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
@@ -20,6 +21,7 @@ interface Ctx {
   vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean }[]
   requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
   futureLeaves: { id: string; leave_type: LeaveType; start_date: string; end_date: string; status: string }[]
+  futureGrants?: { id: string; kind: string; days: number; grant_date: string }[]
   consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
   checklist: CheckItem[]
   targets: { id: string; name: string; team: string | null; position: string | null }[]
@@ -138,7 +140,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
     if (!s) return
     const lines = [
       ['항목', '일수'], ['기본 부여', s.base], ['보상 부여', s.comp], ['사용(승인)', s.used],
-      ['남은 기본', s.remainBase], ['남은 보상', s.remainComp], ['초과 사용', s.over],
+      ['남은 기본', s.remainBase], ['남은 보상', s.remainComp], ['초과 사용', s.over], ['초과 사용 중 차액으로 메움', s.overOffset ?? 0], ['남은 초과 사용(공제 확인)', s.overLeft ?? s.over],
       ['입사일 기준 누적(법정)', s.legalTotal], ['회계연도 기준 실제 부여', s.fiscalTotal ?? '확인 필요'], ['차액', s.diff ?? '확인 필요'], ['수당 대상 일수', s.payDays],
     ]
     const blob = new Blob(['﻿' + [`${e.name} 퇴사 연차 정산 (퇴사일 ${f.resign_date})`, ...lines.map(l => l.join(','))].join('\n')], { type: 'text/csv;charset=utf-8' })
@@ -214,7 +216,9 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
                   <tbody>
                     <tr className="border-b border-slate-200"><td className="py-1.5 px-2">기본 연차</td><td className="py-1.5 px-2 text-right tabular-nums">{n1(s.base)}</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{n1(s.remainBase)}</td><td className="py-1.5 px-2 text-xs text-slate-600">미사용 연차 수당</td></tr>
                     <tr className="border-b border-slate-200"><td className="py-1.5 px-2">보상 연차 (주말근무 등)</td><td className="py-1.5 px-2 text-right tabular-nums">{n1(s.comp)}</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{n1(s.remainComp)}</td><td className="py-1.5 px-2 text-xs text-slate-600">미사용 수당 (보상휴가 — 사용 촉진으로 없앨 수 없음)</td></tr>
-                    <tr><td className="py-1.5 px-2">초과 사용</td><td className="py-1.5 px-2 text-right">-</td><td className={`py-1.5 px-2 text-right tabular-nums font-bold ${s.over > 0 ? 'text-red-600' : ''}`}>{n1(s.over)}</td><td className="py-1.5 px-2 text-xs text-slate-600">있으면 공제 근거(취업규칙 · 본인 동의) 확인</td></tr>
+                    <tr><td className="py-1.5 px-2">초과 사용</td><td className="py-1.5 px-2 text-right">-</td><td className={`py-1.5 px-2 text-right tabular-nums font-bold ${s.over > 0 ? 'text-red-600' : ''}`}>{n1(s.over)}</td><td className="py-1.5 px-2 text-xs text-slate-600">{(s.overOffset ?? 0) > 0
+                      ? <>입사일 기준 차액에서 {n1(s.overOffset)}일 메움{(s.overLeft ?? 0) > 0 ? <> · 남은 {n1(s.overLeft)}일은 공제 근거(취업규칙 · 본인 동의) 확인</> : ' — 공제 없음'}</>
+                      : '있으면 공제 근거(취업규칙 · 본인 동의) 확인'}</td></tr>
                   </tbody>
                 </table>
                 <p className="text-xs text-slate-500 mt-1">사용 {n1(s.used)}일 — 승인된 연차 · 반차 · 병가, 퇴사일 뒤에 시작하는 휴가는 빼고 계산.</p>
@@ -226,7 +230,7 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
                     <tr className="border-b border-slate-200"><td className="py-1.5 px-2 w-48">입사일 기준 (법정)</td><td className="py-1.5 px-2 text-right tabular-nums font-bold w-20">{n1(s.legalTotal)}</td><td className="py-1.5 px-2 text-xs text-slate-600">{s.legalDetail} (개근 가정)</td></tr>
                     <tr className="border-b border-slate-200"><td className="py-1.5 px-2">회계연도 기준 (실제 부여)</td><td className="py-1.5 px-2 text-right tabular-nums font-bold">{s.fiscalTotal == null ? '-' : n1(s.fiscalTotal)}</td>
                       <td className="py-1.5 px-2 text-xs text-slate-600">
-                        ERP 부여 {n1(s.erpGrantTotal)} + 2025년 이전 부여 합계{' '}
+                        ERP 부여 {n1(s.erpGrantTotal)} + 2025년까지 기본 연차 부여 합계{' '}
                         <input value={f.past_grant_total} disabled={ro} inputMode="decimal" placeholder="손 입력"
                           onChange={ev => setF(x => ({ ...x, past_grant_total: ev.target.value }))} className={fieldBox({ noWidth: true, extra: 'w-24 inline-block' })} />
                         {!ro && <button onClick={() => save(2)} disabled={busy} className={btnCls('secondary', 'sm', 'ml-1')}>반영</button>}
@@ -235,11 +239,12 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
                       <td className="py-1.5 px-2 text-xs text-slate-600">양수면 회계연도 기준으로 덜 받은 일수 → 수당에 더해 정산</td></tr>
                   </tbody>
                 </table>
-                <p className="text-xs text-slate-500 mt-1">2025년 이전 부여 기록은 ERP에 없습니다(2026년 이관부터). 옛 연차 엑셀에서 합계를 넣으세요. 없으면 비워 두면 &ldquo;확인 필요&rdquo;로 남습니다.</p>
+                <p className="text-xs text-slate-500 mt-1">손 입력 칸 = 입사일부터 2025-12-31까지 회사가 실제로 준 기본 연차(발생 일수)의 합계입니다 — 1년 미만 월 발생 · 연초 비례분 · 매년 1/1 부여를 모두 더하고, 사용 일수 · 보상 연차(주말근무 등)는 넣지 않습니다.
+                  2025년까지 기록은 ERP에 없어(2026년 이관부터) 옛 연차 엑셀에서 옮깁니다. 비워 두면 &ldquo;확인 필요&rdquo;로 남습니다.</p>
               </div>
               <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm flex items-center gap-2 flex-wrap">
-                <span>수당 대상: 남은 기본 <b>{n1(s.remainBase)}</b> + 보상 <b>{n1(s.remainComp)}</b>{s.diff != null && s.diff > 0 ? <> + 차액 <b>{n1(s.diff)}</b></> : null} = <b className="text-base">{n1(s.payDays)}일</b>
-                  {s.over > 0 && <span className="text-red-600"> · 초과 {n1(s.over)}일</span>}</span>
+                <span>수당 대상: 남은 기본 <b>{n1(s.remainBase)}</b> + 보상 <b>{n1(s.remainComp)}</b>{s.diff != null && s.diff > 0 ? <> + 차액 <b>{n1(s.diff)}</b></> : null}{(s.overOffset ?? 0) > 0 ? <> − 초과 사용 <b>{n1(s.overOffset)}</b></> : null} = <b className="text-base">{n1(s.payDays)}일</b>
+                  {(s.overLeft ?? s.over) > 0 && <span className="text-red-600"> · 초과 {n1(s.overLeft ?? s.over)}일</span>}</span>
                 <button onClick={downloadCsv} className={btnCls('secondary', 'sm', 'ml-auto')}>정산표 내려받기 (CSV)</button>
               </div>
               <p className="text-xs text-slate-500">금액은 계산하지 않습니다 — 일수를 급여 담당에게 넘깁니다. 확정하면 이 숫자가 퇴사 기록에 그대로 남습니다.</p>
@@ -248,6 +253,11 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
           {!done && ctx.futureLeaves.length > 0 && (
             <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               퇴사일 뒤로 잡힌 휴가 {ctx.futureLeaves.length}건 — 퇴사 확정 때 자동으로 취소됩니다(사유 &ldquo;퇴사&rdquo;).
+            </p>
+          )}
+          {!done && (ctx.futureGrants?.length ?? 0) > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              퇴사일 뒤에 생기는 연차 부여 {ctx.futureGrants!.length}건({ctx.futureGrants!.map(g => `${g.grant_date} ${GRANT_KIND_LABEL[g.kind as GrantKind] ?? g.kind} ${n1(g.days)}일`).join(' · ')}) — 받지 못하는 연차라 정산에서 뺐고, 퇴사 확정 때 자동으로 취소됩니다.
             </p>
           )}
         </div>
@@ -353,6 +363,8 @@ export default function ResignDialog({ employeeId, onClose, onChanged }: { emplo
               hint={ctx.requests.length ? <>{ctx.requests.slice(0, 3).map(r => `${r.role === 'assignee' ? '담당' : '보냄'} · ${r.title}`).join(' / ')}{ctx.requests.length > 3 ? ' …' : ''} — 업무 요청 화면에서 넘기거나 닫기</> : null} />
             <Item ok label={`퇴사일 뒤 휴가 ${ctx.futureLeaves.length}건`}
               hint={ctx.futureLeaves.length ? <>{ctx.futureLeaves.map(l => `${l.start_date} ${LEAVE_TYPE_LABEL[l.leave_type] ?? l.leave_type}`).join(' · ')} — 확정 때 자동 취소</> : null} />
+            {(ctx.futureGrants?.length ?? 0) > 0 && <Item ok label={`퇴사일 뒤 연차 부여 ${ctx.futureGrants!.length}건`}
+              hint={<>{ctx.futureGrants!.map(g => `${g.grant_date} ${GRANT_KIND_LABEL[g.kind as GrantKind] ?? g.kind} ${n1(g.days)}일`).join(' · ')} — 확정 때 자동 취소</>} />}
             <Item ok={!ctx.consultations.length} label={`진행 중 상담 ${ctx.consultations.length}건`}
               hint={ctx.consultations.length ? <><a href="/orders/consultations" className="underline">상담일지</a>에서 담당 변경 또는 종결</> : null} />
             <Item ok={!e.leave_approve_level} label={e.leave_approve_level ? `휴가 결재 ${e.leave_approve_level}차 권한자` : '휴가 결재 단계 — 없음'}
