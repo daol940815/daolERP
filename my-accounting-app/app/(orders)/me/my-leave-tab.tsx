@@ -16,12 +16,12 @@ export default function MyLeaveTab() {
   const [msg, setMsg] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [requesting, setRequesting] = useState(false)
-  const [grants, setGrants] = useState<{ year: number; rows: Grant[] } | null>(null)
+  const [grants, setGrants] = useState<{ year: number; rows: Grant[]; period?: { kind: string; label: string } } | null>(null)
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 4000) }
 
   useEffect(() => {
     fetch('/api/attendance/my-balance').then(r => r.json().then(j => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => setGrants(ok && j.ready ? { year: j.year, rows: Array.isArray(j.grants) ? j.grants : [] } : null))
+      .then(({ ok, j }) => setGrants(ok && j.ready ? { year: j.year, rows: Array.isArray(j.grants) ? j.grants : [], period: j.period } : null))
       .catch(() => setGrants(null))
   }, [reloadKey])
 
@@ -41,7 +41,7 @@ export default function MyLeaveTab() {
 
       {grants && grants.rows.length > 0 && (
         <div className="mt-6">
-          <h2 className="text-sm font-semibold text-slate-900 mb-2">{grants.year}년 내 부여 내역</h2>
+          <h2 className="text-sm font-semibold text-slate-900 mb-2">{grants.period && grants.period.kind !== 'year' ? `내 부여 내역 (${grants.period.label})` : `${grants.year}년 내 부여 내역`}</h2>
           <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
             <table className="w-full text-sm">
               <thead>

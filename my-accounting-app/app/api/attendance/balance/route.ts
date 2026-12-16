@@ -7,7 +7,8 @@ import {
   isHalfStep, recommendBase, GRANT_KIND_LABEL,
   type GrantKind, type LeaveBalance,
 } from '@/lib/leave-balance'
-import { balancesByEmployee, loadBalanceData } from '@/lib/leave-balance.server'
+import { balancesByEmployee, loadBalanceData, loadPeriodBalances } from '@/lib/leave-balance.server'
+import { HIRE_BASIS_FROM, PERIOD_KIND_LABEL, baseRate, nextPeriod, periodOf } from '@/lib/leave-period'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,7 +16,8 @@ export const dynamic = 'force-dynamic'
 // GET ?year=YYYY[&recommend=1]
 //   rows: 그해 부여가 있거나 차감 휴가를 쓴 재직 직원별 잔여 (사용 순서: 기본 → 보상 → 초과)
 //   grants: 그해 부여 원장(취소 포함) · employees: 양식용 재직 직원 목록
-//   recommend=1: 연초 정리 — 재직 직원별 그해 기본 연차 추천 + 지난해 보상 잔여(이월 추천) + 지난해 기본 잔여(소멸)
+//   recommend=1: 연초 정리 — 재직 직원별 그해 기본 연차 추천 + 지난해 보상 잔여(이월 추천) + 지난해 기본 잔여(소멸) (2026년까지 — 2027부터는 /renewal)
+// GET ?date=YYYY-MM-DD — 입사일 기준(209, 2027-01-01~) 현황: 직원마다 그날이 속한 산정 기간의 부여 · 사용 · 잔여 · 다음 갱신
 // POST action:
 //   grant_add { employee_id, kind, days, grant_date, reason } — 보상 · 조정은 사유 필수, 조정만 음수 허용
 //   grant_cancel { id, note } — 지우지 않고 취소 상태로 (사유 필수)
@@ -23,7 +25,7 @@ export const dynamic = 'force-dynamic'
 
 const MIGRATION_HINT = '207 마이그레이션(연차 관리)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const KINDS: GrantKind[] = ['base', 'comp', 'carry', 'adjust']
+const KINDS: GrantKind[] = ['base', 'comp', 'carry', 'adjust', 'transition', 'monthly']
 
 type Emp = { id: string; name: string; team: string | null; position: string | null; hire_date: string | null; auth_user_id: string | null }
 
@@ -34,6 +36,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: '연차 관리는 인사 · 총무 조회 권한이 필요합니다. 권한은 마스터 계정에 요청하세요.' }, { status: 403 })
   }
   const admin = createAdminClient()
+  const dateParam = req.nextUrl.searchParams.get('date')
+  if (dateParam && DATE_RE.test(dateParam)) return periodView(admin, dateParam, isHrAdmin(me))
   const thisYear = Number(kstToday().slice(0, 4))
   const year = Number(req.nextUrl.searchParams.get('year')) || thisYear
   const wantRecommend = req.nextUrl.searchParams.get('recommend') === '1'
@@ -151,10 +155,15 @@ export async function POST(req: NextRequest) {
     if ((kind === 'comp' || kind === 'adjust') && !reason) {
       return NextResponse.json({ error: `${GRANT_KIND_LABEL[kind]} 연차는 사유를 입력해야 합니다.` }, { status: 400 })
     }
-    const { error } = await admin.from('attendance_leave_grants').insert({
-      employee_id: employeeId, year: Number(grantDate.slice(0, 4)), kind, days, grant_date: grantDate,
-      reason: reason || null, source: 'manual', created_by: me.employeeId,
-    })
+    // 산정 기간(209) — 부여일이 속한 기간. 2026년까지는 회계연도, 2027-01-01부터 입사일 기준
+    const { data: emp } = await admin.from('employees').select('hire_date').eq('id', employeeId).maybeSingle()
+    const p = periodOf((emp?.hire_date as string | null) ?? null, grantDate)
+    const row = { employee_id: employeeId, year: Number(p.start.slice(0, 4)), kind, days, grant_date: grantDate, reason: reason || null, source: 'manual', created_by: me.employeeId }
+    let { error } = await admin.from('attendance_leave_grants').insert({ ...row, period_start: p.start, period_end: p.end })
+    if (error && /period_/.test(error.message)) {
+      if (grantDate >= HIRE_BASIS_FROM) return NextResponse.json({ error: '2027년부터의 부여는 209 마이그레이션(연차 입사일 기준) 실행 후 넣을 수 있습니다.' }, { status: 409 })
+      ;({ error } = await admin.from('attendance_leave_grants').insert({ ...row, year: Number(grantDate.slice(0, 4)) }))
+    }
     if (error) return NextResponse.json({ error: /attendance_leave_grants/.test(error.message) ? MIGRATION_HINT : error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }
@@ -207,4 +216,39 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ error: '알 수 없는 action' }, { status: 400 })
+}
+
+// 입사일 기준 현황 (209) — 재직 직원(아르바이트 제외) + 그해 퇴사자, 그날이 속한 기간 기준
+async function periodView(admin: ReturnType<typeof createAdminClient>, date: string, canEdit: boolean) {
+  const today = kstToday()
+  const { data: empData, error } = await admin.from('employees').select('*').order('name')
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  type E = Emp & { is_active: boolean; employment_type?: string | null; resign_date?: string | null }
+  const all = (empData ?? []) as E[]
+  const emps = all.filter(e => e.employment_type !== 'parttime'
+    && (e.is_active || (e.resign_date && e.resign_date >= `${date.slice(0, 4)}-01-01`)))
+  const hires = new Map(emps.map(e => [e.id, e.hire_date]))
+  const pb = await loadPeriodBalances(admin, hires, date)
+  if (!pb.ready) return NextResponse.json({ error: MIGRATION_HINT, ready: false }, { status: 200 })
+  const rows = emps.map(e => {
+    const v = pb.map.get(e.id)!
+    const np = nextPeriod(e.hire_date, v.period)
+    return {
+      employee_id: e.id, name: e.name, team: e.team, position: e.position, hire_date: e.hire_date, has_login: !!e.auth_user_id,
+      resign_date: e.resign_date ?? null, managed: v.managed,
+      period_start: v.period.start, period_end: v.period.end, period_kind: v.period.kind, period_kind_label: PERIOD_KIND_LABEL[v.period.kind], years: v.period.years,
+      days_left: Math.round((Date.parse(v.period.end) - Date.parse(date)) / 86400_000),
+      next_start: np.start, next_days: e.hire_date && np.kind === 'anniv' ? baseRate(np.years) : null, next_kind: np.kind,
+      ...v.balance,
+    }
+  }).filter(r => r.managed || r.used > 0)
+    .sort((a, b) => a.period_end.localeCompare(b.period_end) || (a.hire_date ?? '9999').localeCompare(b.hire_date ?? '9999') || a.name.localeCompare(b.name, 'ko'))
+  const ids = new Set(rows.map(r => r.employee_id))
+  const grants = Array.from(pb.map.entries()).filter(([id]) => ids.has(id)).flatMap(([, v]) => v.grants)
+    .sort((a, b) => a.grant_date.localeCompare(b.grant_date))
+  const leaves = Array.from(pb.map.entries()).filter(([id]) => ids.has(id)).flatMap(([id, v]) => v.leaves.map(l => ({
+    id: l.id, employee_id: id, leave_type: l.leave_type, start_date: l.start_date, end_date: l.end_date,
+    source: l.source ?? 'request', days: leaveDays(l, v.period.start, v.period.end, v.holidays),
+  }))).sort((a, b) => a.start_date.localeCompare(b.start_date))
+  return NextResponse.json({ ready: true, mode: 'period', date, today, rows, grants, leaves, can_edit: canEdit })
 }

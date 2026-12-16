@@ -11,6 +11,7 @@ import { useAskDialog } from '@/components/ui/ask-dialog'
 const KIND_TONE: Record<GrantKind, string> = {
   base: 'bg-sky-100 text-sky-800', comp: 'bg-violet-100 text-violet-800',
   carry: 'bg-pink-100 text-pink-800', adjust: 'bg-slate-100 text-slate-800',
+  transition: 'bg-indigo-100 text-indigo-800', monthly: 'bg-teal-100 text-teal-800',   // 209 입사일 기준
 }
 const KINDS: GrantKind[] = ['comp', 'adjust', 'base', 'carry']
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
@@ -102,7 +103,7 @@ export default function GrantsTab() {
             <button onClick={add} disabled={busy} className={btnCls('primary', 'md')}>부여</button>
           </div>
           <p className="text-xs text-slate-500 mt-2">
-            보상 = 주말근무 · 행사 등으로 주는 연차 · 조정 = 오류 정정(음수 가능, 사유 필수) · 기본 · 이월은 보통 연말 · 연초 정리 탭에서 확정합니다.
+            보상 = 주말근무 · 행사 등으로 주는 연차 · 조정 = 오류 정정(음수 가능, 사유 필수) · 기본 · 전환 비례 · 월 발생 · 이월은 보통 이번 달 갱신 탭에서 확정합니다(2027-01-01부터 입사일 기준 — 부여일이 속한 기간에 자동으로 들어감).
             연도는 날짜의 연도로 들어갑니다.
           </p>
         </div>
@@ -115,7 +116,7 @@ export default function GrantsTab() {
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="이름 · 사유 검색" className="border border-slate-400 rounded-lg px-2.5 py-1 text-sm w-44" />
         <div className="flex gap-1">
           <Chip on={kind === 'all'} onClick={() => setKind('all')}>전체</Chip>
-          {(['base', 'comp', 'carry', 'adjust'] as GrantKind[]).map(k => <Chip key={k} on={kind === k} onClick={() => setKind(k)}>{GRANT_KIND_LABEL[k]}</Chip>)}
+          {(['base', 'transition', 'monthly', 'comp', 'carry', 'adjust'] as GrantKind[]).map(k => <Chip key={k} on={kind === k} onClick={() => setKind(k)}>{GRANT_KIND_LABEL[k]}</Chip>)}
         </div>
         <label className="ml-auto text-xs text-slate-600 flex items-center gap-1.5">
           <input type="checkbox" checked={showCanceled} onChange={e => setShowCanceled(e.target.checked)} /> 취소된 부여도 보기
