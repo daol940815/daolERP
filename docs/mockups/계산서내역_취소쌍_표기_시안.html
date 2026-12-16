@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 계산서 내역 취소쌍 표기</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .p-green { background: #dcfce7; color: #15803d; } .p-amber { background: #fef3c7; color: #92400e; } .p-slate { background: #f1f5f9; color: #475569; }
+  .p-pair { background: #ede9fe; color: #5b21b6; } .p-manual { background: #fff; color: #15803d; border: 1px dashed #16a34a; }
+  .tag { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; background: #fef3c7; color: #b45309; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; } .chip { border: 1px solid #94a3b8; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; background: #fff; color: #334155; } .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; vertical-align: top; } th { background: #e2e8f0; border-bottom: 1px solid #94a3b8; font-weight: 700; white-space: nowrap; }
+  .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .neg { color: #b91c1c; } .muted { color: #64748b; } .amber { color: #b45309; }
+  .link { color: #334155; text-decoration: underline; font-size: 12px; white-space: nowrap; }
+  .new { outline: 2px dashed #2563eb; outline-offset: 2px; border-radius: 6px; }
+  .tip { display: inline-block; margin-top: 4px; border: 1px solid #cbd5e1; background: #fff; box-shadow: 0 4px 12px #0f172a1a; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #334155; line-height: 1.6; max-width: 320px; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+</style></head><body><div class="wrap">
+
+<h1>계산서 내역 — 취소쌍 표기</h1>
+<p class="sub">2026-12-16 · 회계 › 계산서 내역 › 매출 · 과세 · 숫자와 이름은 가상 · 파란 점선 = 바뀌는 곳</p>
+
+<div class="note">
+  사용자 요청: 취소쌍으로 처리된 건이 '확인됨' 하나로만 보이고 + 계산서는 '주문 미연결'로 나와, 실제로 취소쌍 상계를 한 것인지 확인됨을 잘못 누른 것인지 알 수 없다.<br>
+  방향: '확인됨'을 근거별로 나눠 보여 준다 — <b>확인됨</b>(입금 연결) / <b>상계 · 취소쌍</b>(상계 처리 기록 있음, 상대 계산서 표시) / <b>확인됨(수동)</b>(입금도 상계 기록도 없이 사람이 배지를 누름). DB 변경 없음 — 이미 남아 있는 메모 · 주문 연결 · 수동 확인 칸으로 판단.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 지금</button>
+  <button onclick="go(1)">2. 바뀐 뒤</button>
+  <button onclick="go(2)">3. 판단 기준</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <h2>지금</h2>
+    <table>
+      <thead><tr><th>발행일</th><th>거래처</th><th class="r">합계</th><th>확인 상태</th><th>매칭된 거래</th><th>주문</th></tr></thead>
+      <tbody>
+        <tr><td>12-15</td><td>(주)하하상사</td><td class="r">1,200,000</td><td><span class="pill p-green">확인됨</span></td><td><span class="link">매칭하기</span></td><td><span class="amber">주문 미연결</span></td></tr>
+        <tr><td>12-16</td><td>(주)하하상사</td><td class="r neg">−1,200,000</td><td><span class="pill p-green">확인됨</span></td><td><span class="link">매칭하기</span></td><td><span class="muted">—</span></td></tr>
+        <tr><td>12-02</td><td>가나다상회</td><td class="r">330,000</td><td><span class="pill p-green">확인됨</span></td><td><span class="link">매칭하기</span></td><td><span class="amber">주문 미연결</span></td></tr>
+        <tr><td>12-03</td><td>마바사아</td><td class="r">550,000</td><td><span class="pill p-green">확인됨</span></td><td>국민 12-10 550,000</td><td>D261203-004 550,000</td></tr>
+      </tbody>
+    </table>
+    <p class="sub">위 세 장의 '확인됨'은 실제로는 모두 다르다 — 1 · 2행은 취소쌍 상계, 3행은 입금 없이 배지를 누른 수동 확인, 4행은 입금으로 확인. 화면으로는 구분할 수 없다.</p>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="card">
+    <div class="chips"><span class="chip">전체</span><span class="chip">미확인</span><span class="chip">부분 확인</span><span class="chip">확인됨</span><span class="chip new">취소쌍 2</span><span class="chip new">수동 확인 1</span><span class="chip">주문 미연결 <b>0</b> <span class="muted" style="font-weight:400">(취소쌍 제외)</span></span></div>
+    <table>
+      <thead><tr><th>발행일</th><th>거래처</th><th class="r">합계</th><th>확인 상태</th><th>매칭된 거래</th><th>주문</th></tr></thead>
+      <tbody>
+        <tr><td>12-15</td><td>(주)하하상사</td><td class="r">1,200,000</td>
+          <td><span class="new"><span class="pill p-pair">상계 · 취소쌍</span> <span class="link">상대 12-16 <span class="neg">−1,200,000</span></span></span>
+            <div class="tip">취소쌍 상계로 확인 — 계산서 내역 [취소쌍 상계]에서 처리<br>원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.</div></td>
+          <td><span class="muted">거래 연결 없음(합 0)</span></td>
+          <td><span class="muted new">취소쌍 — 주문 연결 불필요</span></td></tr>
+        <tr><td>12-16</td><td>(주)하하상사</td><td class="r neg">−1,200,000</td>
+          <td><span class="new"><span class="pill p-pair">상계 · 취소쌍</span> <span class="link">원 계산서 12-15 1,200,000</span></span></td>
+          <td><span class="muted">거래 연결 없음(합 0)</span></td><td><span class="muted">—</span></td></tr>
+        <tr><td>12-15</td><td>(주)사과은행 강남지점</td><td class="r">1,200,000</td>
+          <td><span class="new"><span class="pill p-pair">상계 · 취소쌍</span> <span class="link">상대 12-16 <span class="neg">−1,200,000</span></span></span>
+            <div class="tip">결제 확인에서 취소 확정 — 주문 D261215-031의 결제 기록 취소와 연결</div></td>
+          <td><span class="muted">거래 연결 없음(합 0)</span></td>
+          <td>D261215-031 1,200,000<br><span class="muted">취소 −1,200,000 · 합 0</span></td></tr>
+        <tr><td>12-02</td><td>가나다상회</td><td class="r">330,000</td>
+          <td><span class="new"><span class="pill p-manual">확인됨(수동)</span></span>
+            <div class="tip">입금 연결 없이 사람이 수동으로 확인한 계산서입니다. 잘못 누른 것이면 배지를 눌러 미확인으로 되돌리세요.</div></td>
+          <td><span class="link">매칭하기</span></td><td><span class="amber">주문 미연결</span></td></tr>
+        <tr><td>12-03</td><td>마바사아</td><td class="r">550,000</td><td><span class="pill p-green">확인됨</span></td><td>국민 12-10 550,000</td><td>D261203-004 550,000</td></tr>
+        <tr><td>12-10</td><td>아자차상사</td><td class="r">440,000</td>
+          <td><span class="pill p-slate">미확인</span> <span class="tag">취소쌍</span> <span class="link">상대 12-12 <span class="neg">−440,000</span></span></td>
+          <td><span class="link">매칭하기</span></td><td><span class="amber">주문 미연결</span></td></tr>
+      </tbody>
+    </table>
+    <ul class="explain" style="margin-top:10px">
+      <li><b>상계 · 취소쌍</b>(보라): 상계 처리 기록이 있는 쌍. 상대 계산서 날짜 · 금액이 붙고, 누르면 그 계산서로 이동한다(다른 달 · 다른 과세 탭이어도). 마우스를 올리면 어디서 상계했는지.</li>
+      <li><b>확인됨(수동)</b>(점선 테두리): 입금도 상계 기록도 없이 배지를 눌러 확인한 계산서. 잘못 누른 것을 찾기 쉽다 — 배지를 누르면 지금처럼 미확인으로 되돌린다.</li>
+      <li><b>확인됨</b>(초록): 입금이 붙어 확인된 것 — 그대로.</li>
+      <li>확인 전 취소쌍 후보(마지막 줄)는 지금처럼 '미확인 + 취소쌍'.</li>
+      <li>주문 칸: 상계된 취소쌍의 + 계산서가 주문에 없으면 "취소쌍 — 주문 연결 불필요"(회색). '주문 미연결' 칩 숫자에서도 뺀다.</li>
+      <li>칩 '취소쌍' · '수동 확인'을 더해 모아 볼 수 있게 한다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card explain">
+    <h3>판단 기준 (DB 변경 없음 — 남아 있는 근거로)</h3>
+    <table>
+      <thead><tr><th style="width:20%">표기</th><th>조건</th><th style="width:30%">근거</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill p-pair">상계 · 취소쌍</span></td><td>확인됨 + 메모가 '취소발행 상계…'로 시작 <b>또는</b> 주문 연결에 '이 계산서를 취소함'이 기록된 쌍</td><td>[취소쌍 상계] 버튼 · 직접 골라 상계 · 결제 확인의 취소 확정 — 세 경로 모두 메모를 남긴다</td></tr>
+        <tr><td><span class="pill p-manual">확인됨(수동)</span></td><td>확인됨 + 수동 확인 표시 + 붙은 입금 없음 + 상계 기록 없음</td><td>상태 배지를 눌렀을 때 저장되는 '수동 확인' 칸</td></tr>
+        <tr><td><span class="pill p-green">확인됨</span></td><td>그 밖의 확인됨(입금이 붙음)</td><td>계산서 입금 연결</td></tr>
+      </tbody>
+    </table>
+    <h3>상대 계산서 찾기</h3>
+    <ul>
+      <li>결제 확인에서 취소 확정한 쌍: 주문 연결에 원 계산서 · 취소 계산서가 짝으로 저장돼 있어 그대로 쓴다.</li>
+      <li>[취소쌍 상계] · 직접 선택으로 상계한 쌍: 짝을 저장하지 않았으므로 상계 메모가 있는 계산서끼리 같은 거래처 · 반대 금액 · 90일 이내로 다시 짝짓는다(취소쌍 탐지와 같은 규칙). 짝을 못 찾으면 '상계 · 취소쌍'만 표시하고 상대는 비운다.</li>
+    </ul>
+    <h3>한계</h3>
+    <ul>
+      <li>예전에 메모 없이 배지만 눌러 확인한 쌍은 '확인됨(수동)'으로 보인다 — 진짜 취소쌍이면 두 장을 골라 [선택 2건 상계 확인]을 다시 누르면 메모가 붙어 '상계 · 취소쌍'으로 바뀐다.</li>
+      <li>분개 영향 없음(표시만 바뀜). 마이그레이션 없음.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));window.scrollTo(0,0)}
+</script>
+</body></html>

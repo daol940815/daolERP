@@ -3,6 +3,7 @@
 import PeriodPresets from '@/components/ui/PeriodPresets'
 import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
 import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
+import { PAIR_VIA_LABEL, type PairMark } from '@/lib/invoice-pair-marks'
 import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -635,6 +636,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [canLinkOrder, setCanLinkOrder] = useState(false)
   const [orderLinkFor, setOrderLinkFor] = useState<TaxInvoice | null>(null)
   const [noOrderOnly, setNoOrderOnly] = useState(false)
+  // 취소쌍 · 수동 확인 표기 (2026-12-16 — 시안 docs/mockups/계산서내역_취소쌍_표기_시안.html). 근거는 서버가 메모 · 주문 연결 · 수동 확인 칸으로 판단
+  const [pairMarks, setPairMarks] = useState<Record<string, PairMark>>({})
+  const [manualIds, setManualIds] = useState<Set<string>>(new Set())
+  const [markFilter, setMarkFilter] = useState<'' | 'pair' | 'manual'>('')
   const [accounts, setAccounts]       = useState<{ id: string; name: string }[]>([])
   const [loading, setLoading]         = useState(true)
   const [statusFilter, setStatusFilter] = useState<'all' | 'matched' | 'partial' | 'unmatched'>('all')
@@ -680,6 +685,12 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [deleting, setDeleting]       = useState(false)
   const [toast, setToast]             = useState<string | null>(null)
 
+  // 짝 계산서로 이동 — 상대가 다른 과세 탭 · 다른 달이어도 (2026-12-04 · 12-16)
+  const jumpTo = (pt: { id: string; tax: string | null }) => {
+    const t = pt.tax === 'exempt' || pt.tax === 'taxable' ? pt.tax as Tax : taxType
+    if (t !== taxType) { setTaxType(t); router.replace(`/tax-invoices?dir=${direction}&tax=${t}`, { scroll: false }) }
+    setStatusFilter('all'); setDateFrom(''); setDateTo(''); setMarkFilter(''); setFocusId(pt.id)
+  }
   const showMsg = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 4000) }
 
   const load = useCallback(async () => {
@@ -697,6 +708,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     if (Array.isArray(json.data)) setInvoices(json.data)
     setOrderLinks(json.order_links ?? {})
     setPriorAmt(json.prior ?? {})
+    setPairMarks(json.pairs ?? {})
+    setManualIds(new Set((json.manual ?? []) as string[]))
     setCanLinkOrder(!!json.can_link_order)
     setLoading(false)
   }, [valid, direction, taxType, statusFilter, dateFrom, dateTo, vendorIdFilter])
@@ -907,13 +920,18 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
           || (qDigits.length >= 4 && Math.abs(i.total_amount || 0) === Number(qDigits))
     }
   }
+  // 주문 미연결 — 상계된 취소쌍은 주문에 연결할 필요가 없으므로 뺀다 (2026-12-16)
+  const noOrder = (i: TaxInvoice) => i.total_amount > 0 && !(orderLinks[i.id]?.length) && !pairMarks[i.id]
   const matchesAccount = (i: TaxInvoice): boolean =>
     !accountFilter ? true : accountFilter === 'none' ? !i.confirmed_account_id : i.confirmed_account_id === accountFilter
   const filtered = focusId
     ? invoices.filter(i => i.id === focusId)
     : invoices.filter(i => matchesAccount(i) && (!unlinkedOnly || !i.vendor_id) && (!q || matchesSearch(i))
-        && (!noOrderOnly || direction !== 'sales' || (i.total_amount > 0 && !(orderLinks[i.id]?.length))))
-  const noOrderCount = direction === 'sales' ? invoices.filter(i => i.total_amount > 0 && !(orderLinks[i.id]?.length)).length : 0
+        && (!noOrderOnly || direction !== 'sales' || noOrder(i))
+        && (!markFilter || (markFilter === 'pair' ? !!pairMarks[i.id] : manualIds.has(i.id))))
+  const noOrderCount = direction === 'sales' ? invoices.filter(noOrder).length : 0
+  const pairCount = invoices.filter(i => pairMarks[i.id]).length
+  const manualCount = invoices.filter(i => manualIds.has(i.id)).length
   const unlinkedCount = invoices.filter(i => !i.vendor_id).length
 
   // 체크박스가 보이는(선택 가능한) 행 = 아직 매칭 안 된 건
@@ -1099,6 +1117,20 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
               주문 미연결 {noOrderCount}
             </button>
           )}
+          {pairCount > 0 && (
+            <button onClick={() => setMarkFilter(v => v === 'pair' ? '' : 'pair')}
+              title="취소쌍으로 상계 처리한 계산서(원 계산서 + 취소 계산서)"
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${markFilter === 'pair' ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'}`}>
+              취소쌍 {pairCount}
+            </button>
+          )}
+          {manualCount > 0 && (
+            <button onClick={() => setMarkFilter(v => v === 'manual' ? '' : 'manual')}
+              title="입금 연결도 상계 기록도 없이 사람이 배지를 눌러 확인한 계산서 — 잘못 누른 것인지 확인하세요"
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${markFilter === 'manual' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'}`}>
+              수동 확인 {manualCount}
+            </button>
+          )}
         </div>
         {selected.size > 0 && (
           <button
@@ -1240,21 +1272,40 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     )}
                   </td>
                   <td className="py-2.5 px-3">
+                    {inv.payment_status === 'matched' && pairMarks[inv.id] ? (() => {
+                      const pm = pairMarks[inv.id]
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          <span className="px-2 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-800 cursor-help"
+                            title={`취소쌍 상계 — ${PAIR_VIA_LABEL[pm.via]}. 원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.`}>상계 · 취소쌍</span>
+                          {pm.partner && (
+                            <button onClick={() => jumpTo(pm.partner!)} className="text-xs text-slate-700 underline whitespace-nowrap" title="짝이 되는 계산서로 이동합니다">
+                              {pm.partner.amount < 0 ? '상대' : '원 계산서'} {pm.partner.date.slice(5, 10)} <span className={pm.partner.amount < 0 ? 'text-red-700' : ''}>{won(pm.partner.amount)}</span>
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })() : (
                     <button
                       onClick={() => handleToggleStatus(inv)}
                       className={`px-2 py-1 rounded-full text-xs font-medium transition-colors ${
-                        inv.payment_status === 'matched'
+                        inv.payment_status === 'matched' && manualIds.has(inv.id)
+                          ? 'bg-white border border-dashed border-green-600 text-green-700 hover:bg-green-50'
+                          : inv.payment_status === 'matched'
                           ? 'bg-green-100 text-green-700 hover:bg-green-200'
                           : inv.payment_status === 'partial'
                             ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
-                      title={inv.payment_status === 'partial'
+                      title={inv.payment_status === 'matched' && manualIds.has(inv.id)
+                        ? '입금 연결 없이 사람이 수동으로 확인한 계산서입니다(상계 기록도 없음). 잘못 누른 것이면 눌러서 미확인으로 되돌리세요.'
+                        : inv.payment_status === 'partial'
                         ? '입금이 일부만 붙어 있습니다. 클릭하면 수동으로 확인됨 처리합니다(입금을 더 붙여도 유지).'
                         : '클릭하여 수동으로 확인/미확인 전환 — 수동으로 확인한 계산서는 입금을 붙이거나 풀어도 확인됨이 유지됩니다'}
                     >
-                      {inv.payment_status === 'matched' ? '✓ 확인됨' : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
+                      {inv.payment_status === 'matched' ? (manualIds.has(inv.id) ? '확인됨(수동)' : '✓ 확인됨') : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
                     </button>
+                    )}
                     {inv.payment_status !== 'matched' && cancelPairIds.has(inv.id) && (() => {
                       const pt = pairOf.get(inv.id)
                       return (
@@ -1268,11 +1319,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                           </button>
                           {pt && (
                             <button
-                              onClick={() => {
-                                const t = pt.tax === 'exempt' || pt.tax === 'taxable' ? pt.tax as Tax : taxType
-                                if (t !== taxType) { setTaxType(t); router.replace(`/tax-invoices?dir=${direction}&tax=${t}`, { scroll: false }) }
-                                setStatusFilter('all'); setDateFrom(''); setDateTo(''); setFocusId(pt.id)
-                              }}
+                              onClick={() => jumpTo(pt)}
                               className="text-xs text-slate-700 underline whitespace-nowrap"
                               title="짝이 되는 계산서로 이동합니다(다른 달 · 다른 과세 탭이면 목록에 안 보일 수 있음)"
                             >
@@ -1305,7 +1352,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     return (
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                         {inv.total_amount <= 0 ? <span className="text-slate-400">—</span> : (<>
-                          {ls.length === 0 ? <span className="text-amber-700">주문 미연결</span> : ls.map(l => (
+                          {ls.length === 0 ? (pairMarks[inv.id] ? <span className="text-slate-600" title="상계된 취소쌍 — 주고받을 돈이 없어 주문에 연결하지 않아도 됩니다">취소쌍 — 주문 연결 불필요</span> : <span className="text-amber-700">주문 미연결</span>) : ls.map(l => (
                             <div key={l.order_id}>
                               <Link href={`/orders/${l.order_id}`} className="text-slate-900 hover:underline tabular-nums">{l.order_no ?? '-'}</Link>
                               <span className="text-slate-600 tabular-nums"> {l.amount.toLocaleString('ko-KR')}</span>
