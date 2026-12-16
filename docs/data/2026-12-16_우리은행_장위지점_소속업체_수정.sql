@@ -71,3 +71,35 @@ BEGIN
 
   RAISE NOTICE '완료 — 매출처 1곳의 소속 업체를 우리은행으로 변경 · 별칭 이름 변경 %건 · 상담 업체 연결 %건', n_alias, n_consult;
 END $$;
+
+-- ───────── 3) 현재 상태 확인 (2026-12-16 추가 — 별칭 해제 · 새 등록 뒤) ─────────
+-- 현재 상태 확인 (조회만 — 아무것도 바꾸지 않습니다)
+SELECT 1 AS 순서, '매출처' AS 구분, v.name AS 이름,
+       '소속 업체: ' || COALESCE(g.name, '(없음)') || ' · 유형: ' || COALESCE(v.type, '-') || ' · 상태: ' || v.status
+       || ' · ' || CASE WHEN v.is_active THEN '활성' ELSE '비활성' END
+       || ' · 등록: ' || to_char(v.created_at AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI')
+       || ' · 옛 이름: ' || COALESCE(NULLIF(array_to_string(v.match_aliases, ' / '), ''), '-') AS 내용
+FROM vendors v LEFT JOIN vendor_groups g ON g.id = v.group_id
+WHERE v.name LIKE '%장위%' OR array_to_string(v.match_aliases, ' ') LIKE '%장위%'
+UNION ALL
+SELECT 2, 'ERP 별칭', a.erp_name,
+       '연결: ' || COALESCE((SELECT v.name || ' [' || COALESCE((SELECT name FROM vendor_groups g WHERE g.id = v.group_id), '업체 없음') || ']' FROM vendors v WHERE v.id = a.vendor_id), '미연결')
+       || ' · 주문 ' || (SELECT count(*) FROM erp_orders o WHERE o.customer_alias_id = a.id) || '건'
+FROM erp_vendor_aliases a WHERE a.alias_type = 'customer' AND a.erp_name LIKE '%장위%'
+UNION ALL
+SELECT 3, '주문', o.order_no,
+       COALESCE(o.bank_name, '-') || ' / ' || COALESCE(o.branch_name, '-') || CASE WHEN o.canceled_at IS NOT NULL THEN ' (취소)' ELSE '' END
+       || ' · 주문처 연결: ' || COALESCE((SELECT v.name || ' [' || COALESCE((SELECT name FROM vendor_groups g WHERE g.id = v.group_id), '업체 없음') || ']' FROM vendors v WHERE v.id = o.vendor_id), '없음')
+       || ' · 별칭: ' || COALESCE((SELECT a.erp_name FROM erp_vendor_aliases a WHERE a.id = o.customer_alias_id), '없음')
+FROM erp_orders o WHERE o.branch_name LIKE '%장위%'
+UNION ALL
+SELECT 4, '담당자 소속', c.name || ' ' || COALESCE(c.code, ''),
+       COALESCE((SELECT string_agg(v.name || ' [' || COALESCE((SELECT name FROM vendor_groups g WHERE g.id = v.group_id), '업체 없음') || ']' || CASE WHEN ca.ended_at IS NULL THEN '' ELSE ' (종료)' END, ', ')
+                 FROM contact_assignments ca JOIN vendors v ON v.id = ca.vendor_id WHERE ca.contact_id = c.id), '소속 없음')
+FROM contacts c WHERE c.code = 'C-212573'
+UNION ALL
+SELECT 5, '상담', c.consult_date::text,
+       '업체: ' || COALESCE((SELECT name FROM vendor_groups g WHERE g.id = c.vendor_group_id), '-') || ' · 지점 표기: ' || COALESCE(c.branch_name, '-')
+       || ' · 매출처 연결: ' || COALESCE((SELECT v.name FROM vendors v WHERE v.id = c.vendor_id), '없음')
+FROM erp_consultations c WHERE c.branch_name LIKE '%장위%'
+ORDER BY 1, 3;
