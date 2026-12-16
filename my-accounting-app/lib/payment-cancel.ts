@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetch-all-rows'
 import { kstToday, type Editor } from './orders-portal'
 import { hasCancelCols, loadCancelLines, loadCancelRowIds } from './payment-cancel-meta'
-import { syncRecordsForOrders, writeLog, type PayMethod, type Reason } from './payment-records'
+import { invoiceApprovalDigits, invoiceApprovalFmt, syncRecordsForOrders, writeLog, type PayMethod, type Reason } from './payment-records'
 import { resolveReason } from './payment-reasons'
 import { insertMatches, logLink, logUnmatch } from './match-log'
 
@@ -82,6 +82,7 @@ export interface CancelCandidate {
   kind: 'card' | 'invoice' | 'bank'
   label: string; date: string; amount: number; note: string
   neg_invoice_id?: string; pos_invoice_id?: string
+  link_pos?: boolean      // 원 계산서가 주문에 아직 연결 전 — 확정할 때 원 계산서(+)와 취소 계산서(−)를 함께 연결 (2026-12-16)
   tx_id?: string
 }
 export interface CancelQueueRow {
@@ -165,6 +166,10 @@ export async function loadCancelQueue(admin: SupabaseClient): Promise<CancelQueu
     for (const l of ls ?? []) usedNeg.add(l.tax_invoice_id as string)
   }
 
+  // 원 계산서가 주문에 연결돼 있지 않은 취소(2026-12-16): 전액 취소 + 재발행이면 원 계산서는 취소쌍이라 계산서 연결 후보에서 빠져
+  // 먼저 연결할 길이 없다 — 원 기록의 승인번호로 원 계산서를 찾아(어느 주문에도 미연결 · 금액 = 취소 금액) 확정 때 함께 연결한다.
+  const unlinkedPos = await loadUnlinkedOriginals(admin, invCs.map(c => origs.get(c.cancel_of)?.approval_number ?? null))
+
   // 계좌이체: 환불 출금 후보 — 출금액이 취소 금액과 같고, 원 결제일 ~ 취소일 +14일, 아직 환불로 쓰이지 않은 것
   type Tx = { id: string; tx_date: string; amount_out: number | null; counterparty_name: string | null; description: string | null }
   const trCs = cs.filter(c => c.method === 'transfer')
@@ -209,7 +214,23 @@ export async function loadCancelQueue(admin: SupabaseClient): Promise<CancelQueu
           })
         }
       }
-      if (!candidates.length) note = ps.length ? '홈택스에 금액이 맞는 취소 계산서가 아직 없습니다' : '이 주문에 연결된 원 계산서가 없습니다 — 원 계산서부터 주문에 연결해야 취소 계산서를 붙일 수 있습니다'
+      if (!ps.length) {
+        const p = unlinkedPos.get(invoiceApprovalDigits(orig?.approval_number))
+        if (p && p.total_amount === c.amount) {
+          for (const n of negs) {
+            if (usedNeg.has(n.id) || n.total_amount !== -c.amount || n.issue_date < p.issue_date) continue
+            if ((n.vendor_id ?? `n:${n.counterparty_name}`) !== (p.vendor_id ?? `n:${p.counterparty_name}`)) continue
+            candidates.push({
+              kind: 'invoice', label: `취소 계산서 ${n.counterparty_name ?? ''}`.trim(), date: n.issue_date.slice(0, 10), amount: n.total_amount,
+              note: `원 계산서 ${p.issue_date.slice(0, 10)} ${won(p.total_amount)}원(승인번호 일치 · 주문에 아직 연결 전 — 두 장을 함께 연결, 합 0원)`,
+              neg_invoice_id: n.id, pos_invoice_id: p.id, link_pos: true,
+            })
+          }
+        }
+      }
+      if (!candidates.length) note = ps.length ? '홈택스에 금액이 맞는 취소 계산서가 아직 없습니다'
+        : unlinkedPos.get(invoiceApprovalDigits(orig?.approval_number)) ? '홈택스에 금액이 맞는 취소 계산서가 아직 없습니다 (원 계산서는 승인번호로 찾음)'
+        : '이 주문에 연결된 원 계산서가 없고, 원 기록의 승인번호로도 원 계산서를 찾지 못했습니다 — 승인번호를 확인하거나 원 계산서를 주문에 연결하세요'
     } else {
       if (!orig?.confirmed_at) note = '원 이체 기록이 아직 입금과 매칭되지 않았습니다 — 아래 매칭 대기에서 입금부터 확정하세요'
       else {
@@ -282,14 +303,33 @@ export async function confirmCancel(admin: SupabaseClient, cancelId: string, raw
     if (used?.length) return { error: '이미 다른 주문에 연결된 취소 계산서입니다. 화면을 새로 고쳐 주세요.' }
     const { data: pl } = await admin.from('erp_order_invoices').select('order_id, amount').eq('tax_invoice_id', posId).gt('amount', 0)
     const posByOrder = new Map((pl ?? []).map(l => [l.order_id as string, Number(l.amount ?? 0)]))
-    for (const a of allocs) if ((posByOrder.get(a.order_id) ?? 0) < a.amount) return { error: '원 계산서가 이 주문에 그만큼 연결돼 있지 않습니다. 원 계산서부터 주문에 연결하세요.' }
+    // 원 계산서가 어느 주문에도 연결 전이면(전액 취소 + 재발행 — 취소쌍이라 연결 후보에 안 나옴) 원 기록 승인번호로 확인하고 함께 연결한다 (2026-12-16)
+    let linkPos = false
+    if (!(pl ?? []).length) {
+      const { data: pa } = await admin.from('tax_invoices').select('approval_number').eq('id', posId).maybeSingle()
+      const sameApproval = !!orig.approval_number && invoiceApprovalDigits(pa?.approval_number as string | null) === invoiceApprovalDigits(orig.approval_number)
+      const { data: anyLink } = await admin.from('erp_order_invoices').select('id').eq('tax_invoice_id', posId).limit(1)
+      if (sameApproval && !anyLink?.length && Number(pos.total_amount) === amount) linkPos = true
+    }
+    if (!linkPos) for (const a of allocs) if ((posByOrder.get(a.order_id) ?? 0) < a.amount) return { error: '원 계산서가 이 주문에 그만큼 연결돼 있지 않습니다. 원 계산서부터 주문에 연결하세요.' }
+    if (linkPos) {
+      const { error: pe } = await admin.from('erp_order_invoices').insert(allocs.map(a => ({
+        order_id: a.order_id, tax_invoice_id: posId, amount: a.amount, issue_date: String(pos.issue_date).slice(0, 10),
+        matched_by: 'manual', memo: '원 계산서(취소 확정 때 함께 연결)',
+      })))
+      if (pe) return { error: pe.message }
+      await logLink(admin, 'match', allocs.map(a => ({ order_id: a.order_id, source_type: 'invoice_link', source_id: posId, amount: a.amount })), '계산서 취소 확정 — 원 계산서 함께 연결', null, editor)
+    }
 
     // ① 취소 계산서를 주문에 마이너스로 연결 (원 계산서 연결은 그대로 — 둘 다 주문 내역에 남는다)
     const { error: ie } = await admin.from('erp_order_invoices').insert(allocs.map(a => ({
       order_id: a.order_id, tax_invoice_id: negId, amount: -a.amount, issue_date: String(neg.issue_date).slice(0, 10),
       matched_by: 'manual', memo: '취소 계산서', cancel_record_id: cancelId, cancels_invoice_id: posId,
     })))
-    if (ie) return { error: /cancel_record_id|cancels_invoice_id|amount_check|schema cache/i.test(ie.message) ? MIGRATION_1305_MSG : ie.message }
+    if (ie) {
+      if (linkPos) await admin.from('erp_order_invoices').delete().eq('tax_invoice_id', posId).eq('memo', '원 계산서(취소 확정 때 함께 연결)')
+      return { error: /cancel_record_id|cancels_invoice_id|amount_check|schema cache/i.test(ie.message) ? MIGRATION_1305_MSG : ie.message }
+    }
     // ② 원 계산서에 붙어 있던 입금을 전부 푼다 → 계산서를 거쳐 넘어와 있던 주문 수금도 함께 풀린다(원 계산서는 이제 동기화 대상이 아니다)
     const { data: cr } = await admin.from('order_payment_records').select('reason_code, reason_text').eq('id', cancelId).maybeSingle()
     const why = cr?.reason_text ? { code: (cr.reason_code as string | null) ?? 'etc', text: `계산서 취소 — ${cr.reason_text}` } : { code: 'etc', text: '계산서 취소' }
@@ -313,7 +353,7 @@ export async function confirmCancel(admin: SupabaseClient, cancelId: string, raw
       if (up.error) await admin.from('tax_invoices').update({ payment_status: 'matched', payment_memo: memo }).in('id', [posId, negId])
     }
     const freed = sync.removed > 0 || directSum > 0 || payCount > 0
-    message = `취소 계산서를 주문에 연결했습니다.${freed ? ` 원 계산서에 붙어 있던 입금 ${payCount}건을 풀었고, 주문 미수가 다시 생겼습니다. 풀린 입금은 미연결 입금으로 돌아갑니다.` : ' 원 계산서에 붙은 입금은 없었습니다.'}`
+    message = `${linkPos ? '원 계산서와 취소 계산서를 함께 주문에 연결했습니다(합 0원).' : '취소 계산서를 주문에 연결했습니다.'}${freed ? ` 원 계산서에 붙어 있던 입금 ${payCount}건을 풀었고, 주문 미수가 다시 생겼습니다. 풀린 입금은 미연결 입금으로 돌아갑니다.` : ' 원 계산서에 붙은 입금은 없었습니다.'}`
   } else {
     // 계좌이체 환불 (1306): 입금 매칭은 그대로 두고, 환불 출금을 같은 주문에 마이너스 금액으로 붙인다
     const txId = String(b.tx_id ?? '')
@@ -354,3 +394,24 @@ export async function isCancelRow(admin: SupabaseClient, recordId: string): Prom
   return (await loadCancelRowIds(admin, [recordId])).get(recordId) ?? null
 }
 export type { Reason }
+
+// 승인번호로 원 계산서(매출 · 양수) 찾기 — 어느 주문에도 연결되지 않은 것만. 키 = 승인번호 숫자 (2026-12-16)
+async function loadUnlinkedOriginals(admin: SupabaseClient, approvals: (string | null)[]): Promise<Map<string, { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null }>> {
+  const out = new Map<string, { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null }>()
+  const digits = Array.from(new Set(approvals.map(a => invoiceApprovalDigits(a)).filter(d => d.length >= 8)))
+  if (!digits.length) return out
+  const keys = Array.from(new Set(digits.flatMap(d => d.length === 24 ? [d, invoiceApprovalFmt(d)] : [d])))
+  const found: { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null; approval_number: string | null }[] = []
+  for (const ch of chunk(keys, 100)) {
+    const { data } = await admin.from('tax_invoices').select('id, issue_date, total_amount, vendor_id, counterparty_name, approval_number').eq('direction', 'sales').gt('total_amount', 0).in('approval_number', ch)
+    found.push(...((data ?? []) as typeof found).map(v => ({ ...v, total_amount: Number(v.total_amount ?? 0) })))
+  }
+  const linked = new Set<string>()
+  for (const ch of chunk(found.map(f => f.id), 100)) {
+    const { data } = await admin.from('erp_order_invoices').select('tax_invoice_id').in('tax_invoice_id', ch)
+    for (const l of data ?? []) linked.add(l.tax_invoice_id as string)
+  }
+  for (const f of found) if (!linked.has(f.id)) out.set(invoiceApprovalDigits(f.approval_number), f)
+  return out
+}
+
