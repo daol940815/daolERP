@@ -5,6 +5,7 @@ import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
 import { GRANT_KIND_LABEL, type LeaveBalance, type LeaveGrant } from '@/lib/leave-balance'
 import { chipCls } from '@/components/ui/kit'
 import { fmt } from './balance-types'
+import { SortTh, useSort } from '@/components/ui/sort-th'
 
 // 연차 내역 › 연차 관리 › 현황 — 입사일 기준(209, 2027-01-01~). 직원마다 기준일이 속한 "산정 기간"(전환 기간 · 기념일 기간 · 1년 미만)의
 // 부여 · 사용 · 잔여. 기간이 끝나면 기본 잔여는 소멸 · 수당 대상, 보상 잔여는 다음 기간으로 이월(이번 달 갱신 탭에서 확정).
@@ -43,12 +44,18 @@ export default function PeriodStatus({ year, yearSelect, reloadKey }: { year: nu
   const rows = useMemo(() => data?.rows ?? [], [data])
   const teams = useMemo(() => Array.from(new Set(rows.map(r => r.team).filter((t): t is string => !!t))).sort(), [rows])
   const soon = (r: Row) => r.days_left <= 60 && r.remainBase > 0
-  const shown = rows
+  const filteredRows = rows
     .filter(r => team === 'all' || r.team === team)
     .filter(r => kpi !== 'soon' || soon(r))
     .filter(r => kpi !== 'over' || r.over > 0)
     .filter(r => kpi !== 'nolog' || !r.has_login)
     .filter(r => !q.trim() || r.name.includes(q.trim()))
+  // 머리줄 눌러 정렬 (2026-12-16 사용자 요청) — 기본은 기간 끝이 가까운 순
+  const { sorted: shown, sort, toggle } = useSort(filteredRows, {
+    name: r => r.name, hire: r => r.hire_date, years: r => r.years, period: r => r.period_start,
+    base: r => r.base, comp: r => r.comp, used: r => r.used, remainBase: r => r.remainBase, remainComp: r => r.remainComp,
+    left: r => (r.over > 0 ? -r.over : r.days_left), next: r => r.next_start,
+  }, { key: 'left', dir: 'asc' })
   const ym = date.slice(0, 7)
   const renewThisMonth = rows.filter(r => r.next_start.slice(0, 7) === ym).length
 
@@ -99,11 +106,17 @@ export default function PeriodStatus({ year, yearSelect, reloadKey }: { year: nu
           <table className="w-full text-xs min-w-[1080px]">
             <thead>
               <tr>
-                <th className="py-1.5 px-2 text-left">이름</th><th className="py-1.5 px-2">입사일</th><th className="py-1.5 px-2">근속</th>
-                <th className="py-1.5 px-2 text-left">현재 기간</th>
-                <th className="py-1.5 px-1.5">기본</th><th className="py-1.5 px-1.5">보상 · 이월</th><th className="py-1.5 px-1.5">사용</th>
-                <th className="py-1.5 px-1.5">남은 기본</th><th className="py-1.5 px-1.5">남은 보상</th>
-                <th className="py-1.5 px-2">기간 끝까지</th><th className="py-1.5 px-2 text-left">다음 갱신</th>
+                <SortTh k="name" sort={sort} onSort={toggle}>이름</SortTh>
+                <SortTh k="hire" sort={sort} onSort={toggle} align="center">입사일</SortTh>
+                <SortTh k="years" sort={sort} onSort={toggle} align="center">근속</SortTh>
+                <SortTh k="period" sort={sort} onSort={toggle}>현재 기간</SortTh>
+                <SortTh k="base" sort={sort} onSort={toggle} align="center">기본</SortTh>
+                <SortTh k="comp" sort={sort} onSort={toggle} align="center">보상 · 이월</SortTh>
+                <SortTh k="used" sort={sort} onSort={toggle} align="center">사용</SortTh>
+                <SortTh k="remainBase" sort={sort} onSort={toggle} align="center">남은 기본</SortTh>
+                <SortTh k="remainComp" sort={sort} onSort={toggle} align="center">남은 보상</SortTh>
+                <SortTh k="left" sort={sort} onSort={toggle} align="center">기간 끝까지</SortTh>
+                <SortTh k="next" sort={sort} onSort={toggle}>다음 갱신</SortTh>
               </tr>
             </thead>
             <tbody>
