@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>발주 선입금 후출고 시안</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; background:#eef1f5; color:#1e293b; font-size:13px; }
+  .frame { max-width:1100px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:20px; color:#0f172a; }
+  h2 { font-size:15px; color:#0f172a; margin:30px 0 4px; }
+  .desc { font-size:12px; color:#475569; margin:4px 0 14px; line-height:1.7; }
+  .panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px 18px; margin-bottom:12px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .lab { font-size:12px; font-weight:bold; color:#475569; margin-bottom:8px; }
+  .grp { border:1px solid #cbd5e1; border-radius:10px; overflow:hidden; margin-top:10px; }
+  .gh { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 14px; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+  .gh b { font-size:13.5px; }
+  .mail { margin-left:auto; border:1px solid #94a3b8; border-radius:6px; padding:4px 10px; font-size:12px; color:#334155; background:#fff; width:250px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; color:#334155; font-size:12px; padding:7px 10px; border-bottom:1px solid #e2e8f0; background:#f1f5f9; font-weight:bold; }
+  td { padding:7px 10px; border-bottom:1px solid #f1f5f9; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .gf { display:flex; align-items:center; gap:12px; padding:8px 14px; font-size:12px; border-top:1px solid #e2e8f0; }
+  .gf .sum { color:#475569; }
+  .chk { margin-left:auto; display:flex; align-items:center; gap:6px; padding:3px 8px; border-radius:7px; }
+  .chk.new { outline:2px solid #3b82f6; outline-offset:2px; background:#eff6ff; }
+  .chk .box { width:15px; height:15px; border:1.5px solid #64748b; border-radius:3px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; background:#fff; }
+  .chk .box.on { background:#2563eb; border-color:#2563eb; color:#fff; }
+  .chk.on span.t { font-weight:bold; color:#92400e; }
+  .btn { display:inline-block; border-radius:7px; padding:5px 12px; font-size:12px; border:1px solid #94a3b8; background:#fff; color:#334155; white-space:nowrap; }
+  .btn.pri { background:#0f172a; color:#fff; border-color:#0f172a; }
+  .badge { display:inline-block; padding:2px 7px; border-radius:5px; font-size:11.5px; font-weight:bold; white-space:nowrap; }
+  .b-amber { background:#fef3c7; color:#92400e; }
+  .b-green { background:#dcfce7; color:#166534; }
+  .b-slate { background:#f1f5f9; color:#475569; }
+  .new-tag { background:#dbeafe; color:#1d4ed8; font-size:10.5px; font-weight:bold; padding:1px 6px; border-radius:4px; margin-left:6px; }
+  .mut { color:#64748b; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:14px; }
+  .modal { border:1px solid #cbd5e1; border-radius:12px; background:#fff; box-shadow:0 14px 36px rgba(15,23,42,.2); overflow:hidden; max-width:440px; }
+  .modal .mh { padding:12px 16px; font-weight:bold; border-bottom:1px solid #e2e8f0; font-size:14px; }
+  .modal .mb { padding:16px; line-height:1.8; font-size:13px; white-space:pre-line; }
+  .modal .mf { padding:10px 16px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:6px; background:#f8fafc; }
+  .card { border:1px solid #cbd5e1; border-radius:9px; padding:10px 14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px; margin-top:8px; }
+  .note { background:#fefce8; border:1px dashed #eab308; border-radius:8px; padding:10px 13px; font-size:12px; color:#713f12; margin-top:12px; line-height:1.8; }
+  .note b { color:#422006; }
+  .flow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:12.5px; margin:8px 0 2px; }
+  .flow .s { background:#fff; border:1px solid #cbd5e1; border-radius:8px; padding:6px 10px; }
+  .flow .ar { color:#64748b; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <h1>발주할 때 '선입금 후출고' 체크 — 시안</h1>
+  <p class="desc">2026-12-15 사용자 요청 · 2026-12-16 시안. 일정산 매입처 분류가 끝나기 전에도, 발주하는 사람이 "이 발주는 입금해야 출고된다"를 체크해 두고,
+    체크한 매입처가 월정산이면 일정산으로 저장할지 그 자리에서 묻는다. (가상 데이터)</p>
+
+  <div class="flow">
+    <span class="s">① 체크하고 발주서 생성</span><span class="ar">→</span>
+    <span class="s">② 월정산 매입처면 확인 창</span><span class="ar">→</span>
+    <span class="s">③ 발주서에 '선입금 후출고' 표시</span><span class="ar">→</span>
+    <span class="s">④ 발주서 목록에도 표시</span>
+  </div>
+
+  <!-- 1 -->
+  <h2>① 주문 상세 › 발주 칸 — 매입처별 묶음</h2>
+  <p class="desc">'발주서 생성' 버튼 왼쪽에 체크 상자가 생긴다. 이미 일정산으로 저장된 매입처는 처음부터 체크돼 있고(위), 월정산 매입처는 비어 있다(아래).</p>
+  <div class="panel">
+    <div class="lab">미발주 품목 — 매입처별로 선택해 발주서를 만드세요</div>
+
+    <div class="grp">
+      <div class="gh"><b>(주)밀양본차이나</b><span class="badge b-amber">일정산 — 입금 후 출고</span><span class="mail">order@milyang.example</span></div>
+      <table><thead><tr><th style="width:30px"></th><th>품목</th><th class="n">수량</th><th class="n">매입합계</th></tr></thead>
+        <tbody><tr><td>☑</td><td>본차이나 머그 2P 세트</td><td class="n">120</td><td class="n">1,980,000</td></tr></tbody></table>
+      <div class="gf"><span class="sum">선택 1건 · 매입 합계 <b>1,980,000원</b></span>
+        <span class="chk on new"><span class="box on">✓</span><span class="t">선입금 후출고</span><span class="new-tag">새로</span></span>
+        <span class="btn pri">발주서 생성</span></div>
+    </div>
+
+    <div class="grp">
+      <div class="gh"><b>(주)성진코아</b><span class="mut" style="font-size:12px">월정산</span><span class="mail">sales@sungjin.example</span></div>
+      <table><thead><tr><th style="width:30px"></th><th>품목</th><th class="n">수량</th><th class="n">매입합계</th></tr></thead>
+        <tbody><tr><td>☑</td><td>스테인리스 텀블러 500ml</td><td class="n">80</td><td class="n">1,240,000</td></tr>
+        <tr><td>☑</td><td>텀블러 각인 비용</td><td class="n">80</td><td class="n">160,000</td></tr></tbody></table>
+      <div class="gf"><span class="sum">선택 2건 · 매입 합계 <b>1,400,000원</b></span>
+        <span class="chk on new"><span class="box on">✓</span><span class="t">선입금 후출고</span><span class="new-tag">사용자가 체크</span></span>
+        <span class="btn pri">발주서 생성</span></div>
+    </div>
+  </div>
+
+  <!-- 2 -->
+  <h2>② 체크한 매입처가 월정산이면 — 확인 창</h2>
+  <p class="desc">'발주서 생성'을 누르는 순간 한 번만 묻는다. 어느 쪽을 골라도 발주서는 만들어지고 '선입금 후출고'로 표시된다.</p>
+  <div class="cols">
+    <div class="modal">
+      <div class="mh">매입처 정산유형</div>
+      <div class="mb">(주)성진코아은(는) 지금 월정산 매입처입니다.
+이 매입처를 일정산(선입금 후출고)으로 저장할까요?
+
+저장하지 않아도 이 발주서는 선입금 후출고로 표시됩니다.</div>
+      <div class="mf"><span class="btn">이 발주서만</span><span class="btn pri">일정산으로 저장</span></div>
+    </div>
+    <div class="panel" style="margin:0">
+      <div class="lab">버튼별 결과</div>
+      <table>
+        <thead><tr><th>누른 버튼</th><th>매입처 정산유형</th><th>이 발주서</th></tr></thead>
+        <tbody>
+          <tr><td><b>일정산으로 저장</b></td><td>월정산 → <b>일정산</b><br><span class="mut">ERP 표기 결제방식도 함께 · 다음 발주부터 기본 체크</span></td><td><span class="badge b-amber">선입금 후출고</span></td></tr>
+          <tr><td><b>이 발주서만</b></td><td>월정산 그대로</td><td><span class="badge b-amber">선입금 후출고</span></td></tr>
+          <tr><td>권한 없음 · 저장 실패</td><td>월정산 그대로 + 안내 창<br><span class="mut">"거래처 관리 수정 권한이 필요합니다 — 발주서는 선입금 후출고로 만듭니다"</span></td><td><span class="badge b-amber">선입금 후출고</span></td></tr>
+        </tbody>
+      </table>
+      <div class="note"><b>창이 안 뜨는 경우</b> — 체크하지 않았을 때 · 이미 일정산 매입처일 때 · 매입처가 연결되지 않은 품목(매입처 미연결)일 때.</div>
+    </div>
+  </div>
+
+  <!-- 3 -->
+  <h2>③ 만든 발주서 카드 (주문 상세 › 발주 칸 위쪽)</h2>
+  <div class="panel">
+    <div class="card"><b style="font-variant-numeric:tabular-nums">PO261216-03</b><span>(주)성진코아</span>
+      <span class="mut" style="font-size:12px">품목 2건 · 1,400,000원</span>
+      <span class="badge b-amber">선입금 후출고</span><span class="new-tag">새로</span>
+      <span class="badge b-green" style="margin-left:auto">메일 발송됨</span></div>
+    <div class="card"><b style="font-variant-numeric:tabular-nums">PO261216-02</b><span>(주)가나상사</span>
+      <span class="mut" style="font-size:12px">품목 3건 · 820,000원</span>
+      <span class="badge b-amber" style="margin-left:auto">미발송</span></div>
+  </div>
+
+  <!-- 4 -->
+  <h2>④ 발주서 목록 (/orders/purchase) — 결제방식 칸</h2>
+  <p class="desc">발주서에 체크가 있으면 그것을 먼저 보여 주고, 없으면 매입처 정산유형(일정산 · 월정산)을 보여 준다.</p>
+  <div class="panel">
+    <table>
+      <thead><tr><th>발주번호</th><th>매입처</th><th class="n">금액</th><th>발송</th><th>결제방식</th></tr></thead>
+      <tbody>
+        <tr><td>PO261216-03</td><td>(주)성진코아</td><td class="n">1,400,000</td><td><span class="badge b-green">메일 발송됨</span></td><td><span class="badge b-amber">선입금 후출고</span> <span class="new-tag">발주서 체크</span></td></tr>
+        <tr><td>PO261216-01</td><td>(주)밀양본차이나</td><td class="n">1,980,000</td><td><span class="badge b-green">메일 발송됨</span></td><td><span class="badge b-amber">선입금 후출고</span></td></tr>
+        <tr><td>PO261215-07</td><td>(주)국제티엠</td><td class="n">3,250,000</td><td><span class="badge b-amber">미발송</span></td><td><span class="badge b-amber">일정산 · 입금 후 출고</span> <span class="mut" style="font-size:11.5px">(체크 없이 만든 예전 발주서)</span></td></tr>
+        <tr><td>PO261215-04</td><td>(주)가나상사</td><td class="n">820,000</td><td><span class="badge b-amber">미발송</span></td><td>월정산</td></tr>
+      </tbody>
+    </table>
+    <div class="note">
+      <b>저장 방식</b> — 체크는 매입처가 아니라 <b>발주서 한 장마다</b> 저장(<code>erp_purchase_orders.advance_payment</code>, 610). 나중에 매입처 정산유형이 바뀌어도 그 발주 당시 판단은 남는다.<br>
+      <b>아직 안 하는 것</b> — 업체에 보내는 발주서 파일(엑셀 · 메일 본문)에는 표시하지 않음. 필요하면 추가.
+    </div>
+  </div>
+</div>
+</body>
+</html>
