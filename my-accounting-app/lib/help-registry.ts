@@ -8,9 +8,9 @@
 
 import type { GroupKey } from '@/lib/permissions'
 
-// 질문 수신자 — 업무 요청 담당자 (2026-11-03 사용자 결정: 오철준 대리). 담당이 바뀌면 이 한 줄.
+// 질문 수신자 — 업무 요청 담당자 (2026-11-03 사용자 결정: 오철준 과장). 담당이 바뀌면 이 한 줄.
 export const HELP_QUESTION_RECIPIENT_LOGIN = 'daol231219'
-export const HELP_QUESTION_RECIPIENT_NAME = '오철준 대리'
+export const HELP_QUESTION_RECIPIENT_NAME = '오철준 과장'
 export const HELP_QUESTION_PREFIX = '[질문]'
 export const HELP_PERMISSION_PREFIX = '[권한]'
 export const HELP_RECENT_DAYS = 14          // 메뉴 점 표시 · "최근 바뀐 것" 기준
@@ -1251,7 +1251,7 @@ export const HELP: HelpEntry[] = [
 ]
 
 // 아직 도움말이 없는 메뉴 화면 — 빌드 검사가 실패시키지 않는 허용 목록. 항목을 쓰면 여기서 지운다(검사가 알려준다).
-// 1차(2026-11-03)는 영업지원팀 화면 10개부터. 회계 · 재무 화면은 2차(오철준 대리 검수).
+// 1차(2026-11-03)는 영업지원팀 화면 10개부터. 회계 · 재무 화면은 2차(오철준 과장 검수).
 export const HELP_PENDING: string[] = [
   '/me/logs', '/orders/delivery', '/orders/approvals', '/me/team-worklog',
   '/upload', '/cards', '/tax-invoices', '/cash-receipts', '/reports/receivables-aging', '/reports/payables-aging',
@@ -1290,5 +1290,5 @@ export function recentChangeMap(now = new Date()): Record<string, string> {
 // 권한 그룹 → 이 조작을 누구에게 요청하는지 (안내 문구용)
 export const PERMISSION_CONTACT: Record<string, string> = {
   customers: '영업지원팀 홍창의 부장 또는 ERP 담당', orders: '영업지원팀 홍창의 부장 또는 ERP 담당', collections: '경영지원팀',
-  accounting: '경영지원팀 오철준 대리', closing: '경영지원팀 오철준 대리', tools: '경영지원팀 오철준 대리', hr: '경영지원팀 강시현 부사장', mgmt: '강시현 부사장',
+  accounting: '경영지원팀 오철준 과장', closing: '경영지원팀 오철준 과장', tools: '경영지원팀 오철준 과장', hr: '경영지원팀 강시현 부사장', mgmt: '강시현 부사장',
 }

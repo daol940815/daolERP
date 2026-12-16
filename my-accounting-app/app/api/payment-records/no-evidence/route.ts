@@ -12,7 +12,7 @@ export const maxDuration = 60
 //   POST   { order_id, vat_kind: taxable|exempt|mixed, taxable_amount?, reason: { code, text } }
 //          → 주문에 붙은 통장 입금 중 분류 전인 것을 상품매출(4001)로 확정 + 처리 기록. 다른 계정으로 분류된 입금이 있으면 거부
 //   DELETE { order_id, reason } → 해제(사유 필수). 이 처리로 확정한 입금은 처리 전 상태로
-const DENY = '증빙 없이 처리는 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '증빙 없이 처리는 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 async function guard() {
   const me = await getCurrentUser()

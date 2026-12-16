@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 // 계산서 합계와 같은 입금으로 확정 (1316, 2026-12-08) — 그 입금을 계산서에 붙인다(주문에는 연결 금액만 수금으로 넘어간다)
 //   POST { transaction_id, invoice_id }
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()

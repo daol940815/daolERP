@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic'
 //          excess?: { kind: 'prior', reason, memo } | { kind: 'other' } — 카드 금액이 기록보다 클 때 남는 금액(2026-12-04, 1313). 없으면 남는 카드 금액이 있을 때 거부
 //          learn_keyword: 통장 확정 뒤 입금자 표기를 기록 매출처의 통장 키워드로 기록(2026-11-25, 화면 체크 칸 기본 체크)
 //   DELETE { reason: { code, text } }                                        → 매칭 삭제, 기록은 매칭 대기로 복귀. 사유는 항목에서 고른다(필수, 1307)
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 async function guard() {
   const me = await getCurrentUser()
