@@ -1254,4 +1254,5 @@
   확인 해제 요청 = 업무 요청 유형 `record_release`(마이그레이션 **907** — kind · ref_type 제약 확장, **적용 2026-12-16** — 검증: 두 제약에 record_release · payment_record 포함 · 요청 0). `lib/work-request-release.ts`: 받는 사람 = 기록의 `confirmed_by`(활성 · 퇴사 전 · 수금 · 정산 수정 권한) → 아니면 오철준 과장. refs = 결제 기록 + 주문. 같은 기록에 열린 요청이 있으면 새로 안 만듦. API = `/api/orders-portal/orders/[id]/pay-records` `?release_to=`(GET 미리보기) · `?release_request=`(POST, 주문 · 발주 권한).
   받는 사람: 업무 요청 상세 패널 `components/work-requests/release-request-panel.tsx` — [이 기록 확인 해제] = 결제 확인 매칭 해제와 같은 API(사유 record_fix). 확인 해제되면(이 버튼 · 결제 확인 화면 · 자동 해제 어느 길이든) `syncReleaseRequests` 가 요청을 자동 처리 보고(+ 요청자 알림).
   분개 영향: 결제 기록 확인 해제는 분개를 만들지 않음(수금 매칭만 풀림). 계산서 입금에서 넘어온 수금으로 확정된 기록은 기존 규칙대로 여기서 못 풀고 계산서 쪽에서 풀라는 안내가 뜸. 도움말 주문내역 · 업무 요청 changes. 빌드 통과 · 실데이터 미검증.
+- 2026-12-16 사용자: 배포 뒤 "계산서 처리 완료" — 선결제 2,100,000 주문의 1,200,000 취소(원 계산서 + 취소 계산서 함께 연결) 및 재발행 계산서 처리. 실데이터에서 새 경로가 동작한 것으로 봄(사용자 화면 확인, DB 미확인).
 
