@@ -17,6 +17,7 @@ import { requestNotifRefresh, useNotifRefresh } from '@/lib/use-notif-refresh'
 import { btnCls, chipCls } from '@/components/ui/kit'
 import { useAskDialog } from '@/components/ui/ask-dialog'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { SortTh, useSort } from '@/components/ui/sort-th'
 // 연차 내역 › 휴가 목록 탭 (2026-11-04 — 승인 대기 · 처리 내역을 한 목록으로 통합, 3단계 결재 · 전결)
 // 2026-11-30 연차 내역으로 통합: 제목 · 휴가 신청 · 대리 등록 버튼은 leave-records.tsx(화면 틀), 이 탭 위에 내 연차 줄.
 // 전 직원이 본다. 처리 버튼은 서버가 행마다 내려주는 actions 대로만 보인다(실제 차단은 API).
@@ -57,6 +58,17 @@ type Kpi = 'turn' | 'mine' | 'requested' | 'approved' | 'rejected' | 'canceled' 
 type TypeChip = 'all' | 'annual' | 'half' | 'sick' | 'official' | 'unpaid' | 'other'
 const TYPE_CHIPS: [TypeChip, string][] = [['all', '전체 종류'], ['annual', '연차'], ['half', '반차'], ['sick', '병가'], ['official', '공가'], ['unpaid', '무급휴가'], ['other', '기타']]
 const typeOf = (t: LeaveType): TypeChip => (t === 'half_am' || t === 'half_pm' ? 'half' : t)
+
+const STATUS_RANK: Record<string, number> = { requested: 0, approved: 1, rejected: 2, canceled: 3 }
+const SORT_GETTERS = {
+  name: (r: Row) => r.employee?.name ?? null,
+  type: (r: Row) => LEAVE_TYPE_LABEL[r.leave_type],
+  start: (r: Row) => r.start_date,
+  days: (r: Row) => r.days,
+  status: (r: Row) => STATUS_RANK[r.status] ?? 9,
+  reason: (r: Row) => (r.reason_hidden ? null : r.reason),
+  created: (r: Row) => r.created_at,
+}
 
 const kst = (iso: string | null | undefined, withTime = false) => {
   if (!iso) return ''
@@ -134,6 +146,9 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
         || Number(b.status === 'requested') - Number(a.status === 'requested')
         || b.created_at.localeCompare(a.created_at))
   }, [rows, kpi, typeChip, team, q, me])
+
+  // 머리줄 정렬 (2026-12-16) — 처음은 기본 순서(위), 같은 칸 세 번째 클릭 · [기본 순서로] 로 돌아온다
+  const { sorted, sort, toggle, reset } = useSort(shown, SORT_GETTERS, { key: null, dir: 'asc' })
 
   const post = async (body: Record<string, unknown>, ok: string) => {
     setBusy(true)
@@ -285,18 +300,22 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
           <table className="w-full text-sm min-w-[980px]">
             <thead>
               <tr className="text-xs text-slate-600 bg-slate-50 border-b border-slate-300">
-                <th className="py-2 px-3 text-left font-medium">신청자</th>
-                <th className="py-2 px-3 text-left font-medium">종류</th>
-                <th className="py-2 px-3 text-left font-medium">기간 · 일수</th>
+                <SortTh k="name" sort={sort} onSort={toggle} px="px-3">신청자</SortTh>
+                <SortTh k="type" sort={sort} onSort={toggle} px="px-3">종류</SortTh>
+                <th className="py-2 px-3 text-left font-medium whitespace-nowrap">
+                  <SortBtn k="start" sort={sort} onSort={toggle}>기간</SortBtn>
+                  <span className="mx-1">·</span>
+                  <SortBtn k="days" sort={sort} onSort={toggle}>일수</SortBtn>
+                </th>
                 <th className="py-2 px-3 text-left font-medium">결재 진행</th>
-                <th className="py-2 px-3 text-left font-medium">상태</th>
-                <th className="py-2 px-3 text-left font-medium">사유</th>
-                <th className="py-2 px-3 text-left font-medium">신청일</th>
+                <SortTh k="status" sort={sort} onSort={toggle} px="px-3">상태</SortTh>
+                <SortTh k="reason" sort={sort} onSort={toggle} px="px-3">사유</SortTh>
+                <SortTh k="created" sort={sort} onSort={toggle} px="px-3">신청일</SortTh>
                 <th className="py-2 px-3 text-right font-medium">처리</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map(r => {
+              {sorted.map(r => {
                 const mine = r.employee_id === me
                 const a = r.actions
                 const isOpen = open === r.id
@@ -372,11 +391,25 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
         )}
       </div>
       <p className="text-xs text-slate-500 mt-2">
-        행을 누르면 단계별 결재 이력이 펼쳐집니다. 상위 결재 = 상위 단계 권한자가 하위 단계를 함께 처리 · 자동 통과 = 신청자 본인 단계 이하 ·
+        머리줄을 누르면 그 항목으로 정렬됩니다(다시 누르면 반대 순서, 세 번째는 기본 순서 — {selfOnly ? '진행 중 → 최신 신청순' : '내 차례 → 진행 중 → 최신 신청순'}).
+        {sort.key && <button type="button" onClick={reset} className="ml-1.5 underline text-slate-700 hover:text-slate-900">기본 순서로</button>}
+        {' '}행을 누르면 단계별 결재 이력이 펼쳐집니다. 상위 결재 = 상위 단계 권한자가 하위 단계를 함께 처리 · 자동 통과 = 신청자 본인 단계 이하 ·
         신청자 전결 = 신청할 때 넘긴 단계 · 전결 = 3차 권한자 부재 시 2차 권한자가 처리.
       </p>
       {askDlg.node}
     </div>
+  )
+}
+
+// 한 머리 칸에 두 기준(기간 · 일수)을 두는 작은 정렬 버튼 — SortTh 와 같은 표시
+function SortBtn<K extends string>({ k, sort, onSort, children }: { k: K; sort: { key: K | null; dir: 'asc' | 'desc' }; onSort: (k: K) => void; children: React.ReactNode }) {
+  const on = sort.key === k
+  return (
+    <button type="button" onClick={() => onSort(k)} title="눌러서 정렬" aria-pressed={on}
+      className="inline-flex items-center gap-1 font-bold hover:underline">
+      {children}
+      <span className={on ? '' : 'opacity-40'}>{on ? (sort.dir === 'asc' ? '▲' : '▼') : '⇅'}</span>
+    </button>
   )
 }
 
