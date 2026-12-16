@@ -11,6 +11,7 @@ import { firstTagLabels } from '@/lib/work-requests-server'
 import { loadReplyMap, loadConsultReqMap, REPLY_START, REPLY_LABEL_LONG, type ReplyResult, type ConsultReqRow } from '@/lib/order-reply'
 import { addDays, dueSoon } from '@/lib/resign'
 import { sweepResigned } from '@/lib/resign.server'
+import { HIRE_BASIS_FROM, renewalEvents } from '@/lib/leave-period'
 
 export const dynamic = 'force-dynamic'
 
@@ -235,6 +236,33 @@ export async function GET() {
 
   // 퇴사 처리(210) — 인사 · 총무 수정 권한자: 퇴사일 지남 · 미확정 / 노무 체크 기한 3일 안 · 지남. 210 미적용이면 조용히 건너뜀.
   // 확정 + 퇴사일 지난 직원은 여기서 비활성으로 넘긴다(크론 없이 — 알림 조회가 1분마다 돈다)
+  // 연차 갱신(209, 입사일 기준 2027-01-01~) — 인사 · 총무 수정 권한자: 7일 안에 생기는(지난) 기념일 부여 · 전환 비례 · 월 발생 중 아직 확정 안 한 것.
+  // 보상 이월은 일수 계산이 무거워 여기서 세지 않는다(이번 달 갱신 탭에서 함께 보임). 209 미적용 · 2026-12-25 전이면 조용히 건너뜀.
+  if (isHrAdmin(me) && addDays(today, 7) >= HIRE_BASIS_FROM) {
+    const lo = `${today.slice(0, 7)}-01` < HIRE_BASIS_FROM ? HIRE_BASIS_FROM : `${today.slice(0, 7)}-01`
+    const hi = addDays(today, 7)
+    const { data: es } = await admin.from('employees').select('*').eq('is_active', true)
+    type E = { id: string; name: string; hire_date: string | null; employment_type?: string | null; resign_date?: string | null }
+    const evs = ((es ?? []) as E[]).filter(e => e.hire_date && e.employment_type !== 'parttime')
+      .flatMap(e => renewalEvents(e.hire_date, lo, hi).filter(v => v.kind !== 'carry' && !(e.resign_date && v.date > e.resign_date)).map(v => ({ e, v })))
+    if (evs.length) {
+      const { data: gs, error: gErr } = await admin.from('attendance_leave_grants').select('employee_id, kind, period_start, grant_date')
+        .in('employee_id', Array.from(new Set(evs.map(x => x.e.id)))).eq('status', 'active').in('kind', ['base', 'transition', 'monthly'])
+      if (!gErr) {   // 209 미적용이면 period_start 칸이 없어 오류 → 건너뜀
+        type G = { employee_id: string; kind: string; period_start: string | null; grant_date: string }
+        const has = new Set(((gs ?? []) as G[]).map(g => `${g.employee_id}:${g.kind}:${g.period_start}:${g.kind === 'monthly' ? g.grant_date : ''}`))
+        const todo = evs.filter(({ e, v }) => !has.has(`${e.id}:${v.kind}:${v.period.start}:${v.kind === 'monthly' ? v.date : ''}`))
+        if (todo.length) {
+          const LBL: Record<string, string> = { transition: '전환 비례', base: '기념일 부여', monthly: '월 발생' }
+          items.push({ key: 'leave:renewal', group: 'todo', tone: 'red', title: `연차 갱신 확정할 것 ${todo.length}건`, detail: todo.slice(0, 3).map(x => `${x.e.name} ${LBL[x.v.kind]} ${x.v.date.slice(5)}`).join(' · ') + (todo.length > 3 ? ` 외 ${todo.length - 3}` : ''), href: `/hr/leaves?tab=balance&sub=renewal`, count: todo.length, at: null })
+          const prev = badges['/hr/leaves']?.n ?? 0
+          badges['/hr/leaves'] = { n: prev + todo.length, tone: 'amber' }
+          breakdown.other += todo.length
+        }
+      }
+    }
+  }
+
   if (isHrAdmin(me)) {
     await sweepResigned(admin).catch(() => 0)
     const { data: rs, error: rsErr } = await admin.from('employee_resignations')

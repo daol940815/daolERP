@@ -6,6 +6,8 @@
 // - 남은 기본은 연말 소멸, 보상 잔여만 다음 해 이월(연초 정리에서 추천 → 인사·총무 확정).
 // - 기본 연차 추천: 1월 1일 기준 근속 n년 → 15 + (n-1)/2 내림(최대 25). 1년 미만은 그해 돌아오는 입사 월마다 1일.
 //   (2026 엑셀 값과 맞춘 규칙. 김재형 대표 2026년 19일은 엑셀 값 그대로 — 2027-01-01부터 이 규칙)
+// - 2027-01-01부터 입사일 기준(209, 2026-12-16 대표 승인): 잔여는 "연도"가 아니라 "산정 기간"으로 센다(lib/leave-period.ts).
+//   computeBalance 에 start · end 를 주면 그 기간, year 만 주면 그해 1/1 ~ 12/31. 기본 칸 = 기본 · 조정 · 전환 비례 · 월 발생.
 //
 // 서버 라우트와 화면이 함께 쓰는 순수 함수만 둔다.
 
@@ -14,14 +16,16 @@ import {
   type AttendanceLeave, type HolidayMap,
 } from '@/lib/attendance'
 
-export type GrantKind = 'base' | 'comp' | 'carry' | 'adjust'
+export type GrantKind = 'base' | 'comp' | 'carry' | 'adjust' | 'transition' | 'monthly'
 export type GrantSource = 'manual' | 'excel' | 'recommend'
 
 export const GRANT_KIND_LABEL: Record<GrantKind, string> = {
-  base: '기본', comp: '보상', carry: '이월', adjust: '조정',
+  base: '기본', comp: '보상', carry: '이월', adjust: '조정', transition: '전환 비례', monthly: '월 발생',
 }
+/** 기본 칸(기간 끝에 소멸 · 수당 대상)에 드는 구분 */
+export const BASE_KINDS: GrantKind[] = ['base', 'adjust', 'transition', 'monthly']
 export const GRANT_SOURCE_LABEL: Record<GrantSource, string> = {
-  manual: '직접 등록', excel: '엑셀 이관', recommend: '연초 추천 확정',
+  manual: '직접 등록', excel: '엑셀 이관', recommend: '추천 확정',
 }
 
 export interface LeaveGrant {
@@ -35,6 +39,8 @@ export interface LeaveGrant {
   source: GrantSource
   status: 'active' | 'canceled'
   created_at: string
+  period_start?: string | null    // 209 산정 기간 (미적용 · 옛 행은 그해 1/1 ~ 12/31)
+  period_end?: string | null
   cancel_note?: string | null
   employee_name?: string | null
   created_by_name?: string | null
@@ -45,7 +51,8 @@ export interface LeaveBalance {
   base: number          // 기본 + 조정
   comp: number          // 보상 + 이월
   granted: number       // 부여 합계
-  usedByMonth: number[] // 1~12월 (0-based index)
+  usedByMonth: number[] // 1~12월 (0-based index) — 기간 시작 해의 달력 월 (회계연도 화면용)
+  monthly: { ym: string; used: number }[]   // 기간에 걸친 달별 사용 (입사일 기준 기간은 두 해에 걸침)
   used: number
   remainBase: number    // 남은 기본 (연말 소멸)
   remainComp: number    // 남은 보상 (다음 해 이월)
@@ -58,35 +65,48 @@ const r1 = (n: number) => Math.round(n * 10) / 10   // 0.5 단위 합산의 부�
 export const isDeductible = (l: Pick<AttendanceLeave, 'leave_type' | 'status'>) =>
   l.status === 'approved' && DEDUCT_LEAVE_TYPES.includes(l.leave_type)
 
-/** 한 직원 · 한 해의 잔여. grants 는 그 직원 · 그해 부여(취소 포함 가능 — 여기서 거른다), leaves 는 그 직원 휴가 */
+/** 한 직원 · 한 기간의 잔여. grants 는 그 직원 · 그 기간 부여(취소 포함 가능 — 여기서 거른다), leaves 는 그 직원 휴가(기간 밖은 잘라 센다).
+ *  start · end 를 주면 그 기간, 없으면 year 의 1/1 ~ 12/31 */
 export function computeBalance(args: {
-  year: number
+  year?: number
+  start?: string
+  end?: string
   grants: Pick<LeaveGrant, 'kind' | 'days' | 'status'>[]
   leaves: AttendanceLeave[]
   holidays?: HolidayMap
 }): LeaveBalance {
-  const { year, grants, leaves, holidays } = args
+  const { grants, leaves, holidays } = args
+  const start = args.start ?? `${args.year}-01-01`
+  const end = args.end ?? `${args.year}-12-31`
   const active = grants.filter(g => g.status === 'active')
-  const base = r1(active.filter(g => g.kind === 'base' || g.kind === 'adjust').reduce((a, g) => a + Number(g.days), 0))
+  const base = r1(active.filter(g => BASE_KINDS.includes(g.kind)).reduce((a, g) => a + Number(g.days), 0))
   const comp = r1(active.filter(g => g.kind === 'comp' || g.kind === 'carry').reduce((a, g) => a + Number(g.days), 0))
-  const usedByMonth = Array.from({ length: 12 }, () => 0)
-  for (const l of leaves) {
-    if (!isDeductible(l)) continue
-    for (let m = 0; m < 12; m++) {
-      const mm = String(m + 1).padStart(2, '0')
-      const mStart = `${year}-${mm}-01`
-      const mEnd = `${year}-${mm}-${String(new Date(Date.UTC(year, m + 1, 0)).getUTCDate()).padStart(2, '0')}`
-      if (l.end_date < mStart || l.start_date > mEnd) continue
-      usedByMonth[m] += leaveDays(l, mStart, mEnd, holidays)
+  // 기간에 걸친 달마다 사용 일수 (근무일 기준, 기간 밖 날짜 제외)
+  const monthly: { ym: string; used: number }[] = []
+  let [y, m] = start.slice(0, 7).split('-').map(Number)
+  const endYm = end.slice(0, 7)
+  for (let guard = 0; guard < 36; guard++) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`
+    if (ym > endYm) break
+    const mStart = `${ym}-01` < start ? start : `${ym}-01`
+    const last = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+    const mEnd = last > end ? end : last
+    let used = 0
+    for (const l of leaves) {
+      if (!isDeductible(l) || l.end_date < mStart || l.start_date > mEnd) continue
+      used += leaveDays(l, mStart, mEnd, holidays)
     }
+    monthly.push({ ym, used: r1(used) })
+    if (m === 12) { y++; m = 1 } else m++
   }
-  for (let m = 0; m < 12; m++) usedByMonth[m] = r1(usedByMonth[m])
-  const used = r1(usedByMonth.reduce((a, n) => a + n, 0))
+  const sy = start.slice(0, 4)
+  const usedByMonth = Array.from({ length: 12 }, (_, i) => monthly.find(x => x.ym === `${sy}-${String(i + 1).padStart(2, '0')}`)?.used ?? 0)
+  const used = r1(monthly.reduce((a, x) => a + x.used, 0))
   const remainBase = r1(Math.max(0, base - used))
   const fromComp = Math.max(0, used - base)
   const compLeft = r1(comp - fromComp)
   return {
-    base, comp, granted: r1(base + comp), usedByMonth, used,
+    base, comp, granted: r1(base + comp), usedByMonth, monthly, used,
     remainBase, remainComp: Math.max(0, compLeft), remainTotal: r1(remainBase + Math.max(0, compLeft)),
     over: compLeft < 0 ? r1(-compLeft) : 0,
   }
