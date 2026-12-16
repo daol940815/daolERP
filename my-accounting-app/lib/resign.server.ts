@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { kstToday } from '@/lib/attendance'
 import { computeBalance } from '@/lib/leave-balance'
-import { loadBalanceData } from '@/lib/leave-balance.server'
+import { loadPeriodBalances } from '@/lib/leave-balance.server'
 import { settle, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 
 // 퇴사 처리 서버 조회 (210). 규칙은 lib/resign.ts. 210 미적용이면 ready=false.
@@ -55,8 +55,9 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
       : Promise.resolve({ data: [], error: null }),
     admin.from('erp_consultations').select('id, bank_name, branch_name, consult_date').eq('employee_id', employeeId)
       .eq('status', '진행중').is('deleted_at', null).order('consult_date', { ascending: false }).limit(200),
-    admin.from('attendance_leave_grants').select('days, kind, status').eq('employee_id', employeeId).eq('status', 'active').in('kind', ['base', 'adjust']),
-    loadBalanceData(admin, year, [employeeId]),
+    admin.from('attendance_leave_grants').select('days, kind, status').eq('employee_id', employeeId).eq('status', 'active').in('kind', ['base', 'adjust', 'transition', 'monthly']),
+    // 퇴사일이 속한 산정 기간(2027-01-01부터 입사일 기준, 209) 잔여
+    loadPeriodBalances(admin, new Map([[employeeId, emp.hire_date]]), resignDate ?? kstToday()),
   ])
 
   type VS = { id: string; vendor_id: string; is_primary: boolean; started_at: string | null; vendor: { name: string } | { name: string }[] | null }
@@ -77,9 +78,10 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
 
   // 연차 정산 — 퇴사일 이후 시작 휴가는 빼고 계산 (확정 시 승인 취소됨)
   let settlement: ResignSettlement | null = null
-  if (bd.ready && resignDate) {
-    const leaves = bd.leaves.filter(l => l.employee_id === employeeId && l.start_date <= resignDate)
-    const b = computeBalance({ year, grants: bd.grants.filter(g => g.employee_id === employeeId), leaves, holidays: bd.holidays })
+  const pb = bd.ready ? bd.map.get(employeeId) : null
+  if (pb && resignDate) {
+    const leaves = pb.leaves.filter(l => l.start_date <= resignDate)
+    const b = computeBalance({ start: pb.period.start, end: pb.period.end, grants: pb.grants, leaves, holidays: pb.holidays })
     const erpGrantTotal = ((grants.data ?? []) as { days: number }[]).reduce((s, g) => s + Number(g.days), 0)
     settlement = settle({ year, balance: b, hireDate: emp.hire_date, resignDate, erpGrantTotal, pastGrantTotal: record?.past_grant_total ?? null })
   }

@@ -78,7 +78,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
   const [data, setData] = useState<Res | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [myBal, setMyBal] = useState<{ year: number; b: MyBal } | null>(null)   // 내 연차 (그해 부여 있을 때만)
+  // 내 연차 (그 기간 부여 있을 때만) — 2027-01-01부터 입사일 기준 산정 기간(209)
+  const [myBal, setMyBal] = useState<{ year: number; b: MyBal; period?: { label: string; kind: string; daysLeft: number }; next?: { start: string; days: number } | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [kpi, setKpi] = useState<Kpi | null>(initialKpi)
   const [typeChip, setTypeChip] = useState<TypeChip>('all')
@@ -97,7 +98,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
   useEffect(() => { setLoading(true); load() }, [load, reloadKey])
   useEffect(() => {
     fetch('/api/attendance/my-balance').then(r => r.json().then(j => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => setMyBal(ok && j.ready && j.managed ? { year: j.year, b: j.balance } : null)).catch(() => {})
+      .then(({ ok, j }) => setMyBal(ok && j.ready && j.managed ? { year: j.year, b: j.balance, period: j.period, next: j.next } : null)).catch(() => {})
   }, [reloadKey])
   useNotifRefresh(load)
 
@@ -217,7 +218,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
       {myBal && (
         <div className="mt-3 flex items-center gap-5 flex-wrap bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5">
           <div>
-            <div className="text-xs font-bold text-slate-700">{myBal.year}년 내 연차</div>
+            <div className="text-xs font-bold text-slate-700">{myBal.period && myBal.period.kind !== 'year' ? `내 연차 ${myBal.period.label}` : `${myBal.year}년 내 연차`}</div>
             <div className="text-xs text-slate-600">부여 {myBal.b.granted}일 (기본 {myBal.b.base} · 보상 {myBal.b.comp})</div>
           </div>
           {([
@@ -230,7 +231,11 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
               <div className={`text-lg font-extrabold tabular-nums ${tone}`}>{v}</div>
             </div>
           ))}
-          <div className="ml-auto text-xs text-slate-500">남은 기본 연차는 연말 소멸, 보상 연차만 다음 해로 이월 · 진행 중 신청은 위 기간 안의 건</div>
+          <div className="ml-auto text-xs text-slate-500 text-right">
+            {myBal.period && myBal.period.kind !== 'year'
+              ? <>기간 끝까지 D-{myBal.period.daysLeft}{myBal.next ? ` · 다음 연차 ${myBal.next.start.slice(5).replace('-', '/')}에 ${myBal.next.days}일` : ''}<br />남은 기본은 기간 끝에 종료, 보상만 다음 기간으로 이월 · 진행 중 신청은 위 기간 안의 건</>
+              : '남은 기본 연차는 연말 소멸, 보상 연차만 다음 해로 이월 · 진행 중 신청은 위 기간 안의 건'}
+          </div>
         </div>
       )}
       {error && <div className="my-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
