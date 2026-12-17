@@ -4,7 +4,7 @@
 //  마스터 계정을 공통 층에서 일괄 통과시키지 않는다(비공개 업무 요청처럼 당사자만 보는 규칙이 있다) — 각 함수가 판단한다.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from '@/lib/user-role'
-import { can, isManagerLike } from '@/lib/permissions'
+import { can, isHrAdmin, isManagerLike } from '@/lib/permissions'
 import { ATTACH_BUCKET } from '@/lib/attachments'
 import { OPEN_STATUSES, allowedActions, type WrRow } from '@/lib/work-requests'
 import { selectRows, normalize, canSeePrivate, type RawRow } from '@/lib/work-requests-server'
@@ -74,10 +74,20 @@ const tradeStatementRule: OwnerRule = {
   canDelete: async (me, att) => !!me.isMaster || can(me, 'orders', 'edit') || (!!me.employeeId && att.uploaded_by === me.employeeId),
 }
 
+// ── 아르바이트 (211, 2026-12-17) — 지원자 이력서(parttime_applicant) · 근무 조건 서류(parttime_term: 근로계약서 · 보안서약서).
+//    보기 = 인사 · 총무 조회, 붙이기 · 지우기 = 인사 · 총무 수정. 지원자 첨부는 보관 기간(3년)이 지나면 지원자 정보와 함께 지운다.
+const parttimeRule = (table: 'parttime_applicants' | 'parttime_terms'): OwnerRule => ({
+  canView: async (me, id, admin) => can(me, 'hr', 'view') && (await admin.from(table).select('id').eq('id', id).maybeSingle()).data !== null,
+  canAdd: async (me, id, admin) => isHrAdmin(me) && (await admin.from(table).select('id').eq('id', id).maybeSingle()).data !== null,
+  canDelete: async (me) => isHrAdmin(me),
+})
+
 export const ATTACHMENT_OWNERS: Record<string, OwnerRule> = {
   work_request: workRequestRule,
   project: projectRule,
   trade_statement: tradeStatementRule,
+  parttime_applicant: parttimeRule('parttime_applicants'),
+  parttime_term: parttimeRule('parttime_terms'),
 }
 
 // 저장 API 가 원본(업무 요청 등)을 만든 직후 호출 — 작성 중 올린 임시 파일을 그 건에 연결한다. 본인이 올린 것만.
