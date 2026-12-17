@@ -258,7 +258,7 @@ export function LabelMoveDialog({ label, fixedTo, excludeVendorId, onClose, onDo
       <Field label="옮길 매출처" required>
         {to ? (
           <div className="flex items-center gap-2">
-            <div className={fieldBox({ kind: 'auto' })}>{to.name}{pv?.to.group_name ? ` · ${pv.to.group_name}` : ''}</div>
+            <div className={fieldBox({ kind: 'auto', extra: 'flex items-center' })}>{to.name}{pv?.to.group_name ? ` · ${pv.to.group_name}` : ''}</div>
             {!fixedTo && <Button size="sm" onClick={() => { setTo(null); setPv(null); setErr(null) }} disabled={busy}>다시 고르기</Button>}
           </div>
         ) : (
