@@ -29,7 +29,7 @@ SELECT 5, '상담', c.consult_date::text, '업체: ' || COALESCE((SELECT name FR
 FROM erp_consultations c JOIN v ON v.id = c.vendor_id
 ORDER BY 1, 3;
 
--- 2) 수정 — 하나은행 소속으로 잘못 들어간 "우리은행 장위지점"의 소속 업체를 우리은행으로
+-- [폐기 — 실행하지 말 것. 2026-12-17 상태 조회 뒤 아래 4)로 대체] 2) 수정 — 하나은행 소속으로 잘못 들어간 "우리은행 장위지점"의 소속 업체를 우리은행으로
 --    대상이 정확히 1곳이 아니면 멈추고 아무것도 바꾸지 않습니다. 주문 · 계산서 · 통장 원본은 건드리지 않습니다.
 DO $$
 DECLARE
@@ -103,3 +103,52 @@ SELECT 5, '상담', c.consult_date::text,
        || ' · 매출처 연결: ' || COALESCE((SELECT v.name FROM vendors v WHERE v.id = c.vendor_id), '없음')
 FROM erp_consultations c WHERE c.branch_name LIKE '%장위%'
 ORDER BY 1, 3;
+
+-- ───────── 4) 수정 (2026-12-17 판, 상태 조회 결과 반영) — "우리은행 장위지점"(1곳, 하나은행 소속)의 소속 업체를 우리은행으로
+--   · 같은 이름 매출처가 1곳이 아니거나 하나은행 소속이 아니면 멈추고 아무것도 바꾸지 않습니다.
+--   · 주문 · 상담 · 계산서 · 통장 원본은 건드리지 않습니다(연결 정보만).
+DO $$
+DECLARE
+  g_from uuid; g_to uuid; v_id uuid; n int; n_all int; n_a1 int; n_a2 int;
+BEGIN
+  SELECT id INTO g_from FROM vendor_groups WHERE name = '하나은행';
+  SELECT id INTO g_to   FROM vendor_groups WHERE name = '우리은행';
+  IF g_from IS NULL OR g_to IS NULL THEN
+    RAISE EXCEPTION '업체 "하나은행" 또는 "우리은행"을 찾지 못했습니다 — 아무것도 바꾸지 않았습니다.';
+  END IF;
+
+  SELECT count(*) INTO n_all FROM vendors WHERE name = '우리은행 장위지점' AND status <> 'merged';
+  SELECT count(*) INTO n     FROM vendors WHERE name = '우리은행 장위지점' AND status <> 'merged' AND group_id = g_from;
+  IF n_all <> 1 OR n <> 1 THEN
+    RAISE EXCEPTION '"우리은행 장위지점"이 전체 %곳 · 하나은행 소속 %곳입니다(둘 다 1이어야 합니다) — 아무것도 바꾸지 않았습니다.', n_all, n;
+  END IF;
+  SELECT id INTO v_id FROM vendors WHERE name = '우리은행 장위지점' AND status <> 'merged' AND group_id = g_from;
+
+  -- (1) 소속 업체 → 우리은행. 옛 이름 "하나은행 장위지점" · "장위지점"은 뺀다
+  --     (남겨 두면 진짜 하나은행 장위지점 등록 · 다른 은행 장위지점의 계산서 매칭이 이 매출처로 잘못 이어질 수 있다).
+  --     상위 조직 · 위치 · 청구처가 하나은행 쪽을 가리키면 비운다.
+  UPDATE vendors SET
+    group_id = g_to,
+    match_aliases = array_remove(array_remove(match_aliases, '하나은행 장위지점'), '장위지점'),
+    parent_vendor_id   = CASE WHEN parent_vendor_id   IN (SELECT id FROM vendors WHERE group_id = g_from) THEN NULL ELSE parent_vendor_id   END,
+    location_vendor_id = CASE WHEN location_vendor_id IN (SELECT id FROM vendors WHERE group_id = g_from) THEN NULL ELSE location_vendor_id END,
+    billing_vendor_id  = CASE WHEN billing_vendor_id  IN (SELECT id FROM vendors WHERE group_id = g_from) THEN NULL ELSE billing_vendor_id  END
+  WHERE id = v_id;
+
+  -- (2) 풀어 둔 ERP 별칭 "하나은행 장위지점" → 이름을 "우리은행 장위지점"으로 바꿔 이 매출처에 다시 연결
+  --     (이 별칭의 주문이 전부 이 매출처 것일 때만 · 같은 이름 별칭이 없을 때만)
+  UPDATE erp_vendor_aliases a SET erp_name = '우리은행 장위지점', vendor_id = v_id, updated_at = now()
+   WHERE a.alias_type = 'customer' AND a.erp_name = '하나은행 장위지점' AND a.vendor_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM erp_vendor_aliases x WHERE x.alias_type = 'customer' AND x.erp_name = '우리은행 장위지점')
+     AND NOT EXISTS (SELECT 1 FROM erp_orders o WHERE o.customer_alias_id = a.id AND o.vendor_id IS DISTINCT FROM v_id);
+  GET DIAGNOSTICS n_a1 = ROW_COUNT;
+
+  -- (3) 풀어 둔 ERP 별칭 "하나은행 우리은행 장위지점" → 이 매출처에 다시 연결(주문 -013 이 매출처 집계에 다시 잡히게)
+  UPDATE erp_vendor_aliases a SET vendor_id = v_id, updated_at = now()
+   WHERE a.alias_type = 'customer' AND a.erp_name = '하나은행 우리은행 장위지점' AND a.vendor_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM erp_orders o WHERE o.customer_alias_id = a.id AND o.vendor_id IS DISTINCT FROM v_id);
+  GET DIAGNOSTICS n_a2 = ROW_COUNT;
+
+  RAISE NOTICE '완료 — 소속 업체를 우리은행으로 변경 · 별칭 이름 변경 + 연결 %건 · 별칭 다시 연결 %건', n_a1, n_a2;
+END $$;
+
