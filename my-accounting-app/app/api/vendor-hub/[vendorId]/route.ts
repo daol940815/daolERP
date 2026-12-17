@@ -7,6 +7,7 @@ import { can } from '@/lib/permissions'
 import { buildBillingDetail } from '@/lib/billing'
 import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
+import { logNameChange } from '@/lib/vendor-names'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -57,6 +58,7 @@ export async function PATCH(
     note?: string | null; name?: string; biz_number?: string | null; is_active?: boolean
   }
   const patch: Record<string, unknown> = {}
+  let renamedFrom: string | null = null
   if ('note' in body) patch.note = body.note?.trim() || null
   if ('biz_number' in body) patch.biz_number = body.biz_number?.trim() || null
   if ('is_active' in body && typeof body.is_active === 'boolean') patch.is_active = body.is_active
@@ -82,6 +84,7 @@ export async function PATCH(
         }
       }
       patch.name = name
+      renamedFrom = cur.name as string
       patch.match_aliases = Array.from(new Set([...((cur.match_aliases as string[] | null) ?? []), cur.name as string]))
         .filter(a => a && a !== name)
     }
@@ -91,6 +94,11 @@ export async function PATCH(
   }
   const { error } = await admin.from('vendors').update(patch).eq('id', params.vendorId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  // 이름 변경 이력(123 — 미적용이면 남지 않는다)
+  if (typeof patch.name === 'string' && renamedFrom) {
+    const me = await getCurrentUser()
+    await logNameChange(admin, params.vendorId, renamedFrom, patch.name, { id: me?.employeeId ?? null, name: me?.employeeName ?? null })
+  }
   return NextResponse.json({ ok: true })
 }
 

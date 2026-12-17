@@ -239,7 +239,7 @@ export async function loadOrgDetail(admin: SupabaseClient, vendorId: string, fro
   }), { ...empty })
 
   const { data: ch } = await admin.from('vendor_org_changes').select('*')   // reason(123)은 있으면 함께 — 미적용 환경에서 깨지지 않게 전체 칸
-    .eq('vendor_id', vendorId).order('changed_at', { ascending: false }).limit(20)
+    .eq('vendor_id', vendorId).in('field', ['parent', 'location', 'group', 'name']).order('changed_at', { ascending: false }).limit(20)   // 주문 표기 · 다른 이름 이력(alias_*)은 '이름 · 연결' 칸에서 본다
 
   const parent = self.parent_vendor_id ? byId.get(self.parent_vendor_id) ?? null : null
   return {

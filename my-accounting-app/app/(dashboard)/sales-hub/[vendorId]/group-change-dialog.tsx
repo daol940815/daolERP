@@ -20,8 +20,10 @@ interface Preview {
   clears: string[]
   orders: { total: number; live: string[] }
   blockers: string[]
+  child_count: number
+  children: { id: string; name: string; new_name: string; blockers: string[] }[]
 }
-export interface GroupChangeDone { name: string; group: GroupLite; logged: boolean; live_orders: string[] }
+export interface GroupChangeDone { name: string; group: GroupLite; logged: boolean; live_orders: string[]; children_moved?: string[]; children_failed?: string[] }
 
 const shown = (d: { bank: string; branch: string | null } | null) => (d ? [d.bank, d.branch ?? '(지점 없음)'].join(' / ') : '-')
 
@@ -41,9 +43,11 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
   const [reason, setReason] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [withKids, setWithKids] = useState(false)   // 하위 조직도 함께 옮기기
 
-  const load = useCallback(async (toId: string, nm: string | null) => {
+  const load = useCallback(async (toId: string, nm: string | null, kids = false) => {
     const q = new URLSearchParams({ vendor_id: vendorId })
+    if (kids) q.set('children', '1')
     if (toId) q.set('to', toId)
     if (nm) q.set('name', nm)
     const res = await fetch(`/api/vendor-hub/group-change?${q}`)
@@ -57,8 +61,9 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
   }, [vendorId])
   useEffect(() => { load(initialTo ?? '', initialName ?? null) }, [load, initialTo, initialName])
 
-  const pickTo = (id: string) => { setTo(id); setErr(null); load(id, nameTouched ? name : null) }
-  const applyName = () => { if (pv && name.trim() && name.trim() !== pv.new_name) { setNameTouched(true); load(to, name.trim()) } }
+  const pickTo = (id: string) => { setTo(id); setErr(null); load(id, nameTouched ? name : null, withKids) }
+  const applyName = () => { if (pv && name.trim() && name.trim() !== pv.new_name) { setNameTouched(true); load(to, name.trim(), withKids) } }
+  const toggleKids = (on: boolean) => { setWithKids(on); setErr(null); load(to, nameTouched ? name : null, on) }
 
   const submit = async () => {
     if (!pv) return
@@ -67,7 +72,7 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
     setBusy(true); setErr(null)
     const res = await fetch('/api/vendor-hub/group-change', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vendor_id: vendorId, to_group_id: to, reason: reason.trim(), remove_names: Array.from(remove), new_name: nameTouched ? name.trim() : undefined }),
+      body: JSON.stringify({ vendor_id: vendorId, to_group_id: to, reason: reason.trim(), remove_names: Array.from(remove), new_name: nameTouched ? name.trim() : undefined, with_children: withKids }),
     })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
@@ -100,6 +105,25 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyName() } }} className={fieldBox()} />
           </Field>
 
+          {pv.child_count > 0 && (
+            <div className="mt-2.5 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 leading-relaxed">
+              <label className="flex items-center gap-2 font-semibold">
+                <input type="checkbox" checked={withKids} onChange={e => toggleKids(e.target.checked)} disabled={busy} />
+                하위 조직 {pv.child_count}곳도 함께 옮기기
+              </label>
+              {withKids && pv.children.length > 0 && (
+                <ul className="mt-1.5 space-y-0.5">
+                  {pv.children.map(c => (
+                    <li key={c.id} className={c.blockers.length ? 'text-red-700' : ''}>
+                      {c.name}{c.new_name !== c.name ? <> → <b>{c.new_name}</b></> : <span className="text-slate-600"> (이름 그대로)</span>}
+                      {c.blockers.length > 0 && <> — {c.blockers[0]}</>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           {pv.blockers.map((b, i) => (
             <div key={i} className="mt-2.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 leading-relaxed">{b}</div>
           ))}
@@ -115,7 +139,7 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
                     <tr className={tbl.tr}><td className={tbl.td}>매출처 이름</td><td className={tbl.td}>{pv.vendor.name}</td><td className={tbl.td}><b>{pv.new_name}</b></td></tr>
                   )}
                   {renamed && (
-                    <tr className={tbl.tr}><td className={tbl.td}>주문 표기(ERP 별칭)</td><td className={tbl.td}>{renamed.erp_name} (주문 {renamed.orders})</td><td className={tbl.td}>{renamed.new_name}</td></tr>
+                    <tr className={tbl.tr}><td className={tbl.td}>주문 표기</td><td className={tbl.td}>{renamed.erp_name} (주문 {renamed.orders})</td><td className={tbl.td}>{renamed.new_name}</td></tr>
                   )}
                   {pv.consults > 0 && (
                     <tr className={tbl.tr}><td className={tbl.td}>상담일지의 업체 연결</td><td className={tbl.td}>{pv.from?.name} {pv.consults}건</td><td className={tbl.td}>{pv.to.name}</td></tr>

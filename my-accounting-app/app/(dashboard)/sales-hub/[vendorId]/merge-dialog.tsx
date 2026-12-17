@@ -57,7 +57,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
   }
   const run = async () => {
     if (!pv) return
-    if (!(await confirmDialog(`'${pv.from.name}'을(를) '${pv.into.name}'(으)로 합칩니다.\n흡수된 쪽은 "병합됨"이 되고 이름은 별칭으로 남습니다. 진행할까요?`))) return
+    if (!(await confirmDialog(`'${pv.from.name}'을(를) '${pv.into.name}'(으)로 합칩니다.\n흡수된 쪽은 "병합됨"이 되고 이름은 옛 이름으로 남습니다. 진행할까요?`))) return
     setBusy(true); setMsg(null)
     const res = await fetch('/api/vendor-hub/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -91,7 +91,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
         {step === 'pick' && (
           <>
             <h3 className="text-base font-bold text-slate-900">다른 매출처와 합치기</h3>
-            <p className="text-xs text-slate-600 mt-0.5">같은 지점이 두 매출처로 나뉜 경우에 씁니다. 합친 뒤 한쪽은 &ldquo;병합됨&rdquo;이 되고 이름은 별칭으로 남습니다.</p>
+            <p className="text-xs text-slate-600 mt-0.5">같은 지점이 두 매출처로 나뉜 경우에 씁니다. 합친 뒤 한쪽은 &ldquo;병합됨&rdquo;이 되고 이름은 옛 이름으로 남습니다.</p>
             <label className="block text-xs text-slate-600 mt-4 mb-1">합칠 매출처 검색</label>
             <input autoFocus value={q} onChange={e => { setQ(e.target.value); setTarget(null) }} placeholder="이름 일부 (예: 올림픽선수촌)"
               className={fieldBox()} />
@@ -147,7 +147,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
                     <td className="py-1.5 text-right tabular-nums text-slate-600">{c.into}</td>
                   </tr>
                 ))}
-                <tr><td className="py-1.5" colSpan={3}><span className="text-xs text-slate-600">이름 &lsquo;{pv.from.name}&rsquo;은(는) 별칭으로 남아 이 이름으로 들어와도 남는 쪽으로 잡힙니다.</span></td></tr>
+                <tr><td className="py-1.5" colSpan={3}><span className="text-xs text-slate-600">이름 &lsquo;{pv.from.name}&rsquo;은(는) 옛 이름으로 남아 이 이름으로 들어와도 남는 쪽으로 잡힙니다.</span></td></tr>
               </tbody>
             </table>
             {pv.same_name.length > 0 && (

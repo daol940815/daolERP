@@ -15,6 +15,7 @@ import MergeHistoryDialog from './merge-history'
 import { OrgDialog, OrgHeader, OrgTab, useOrg, type OrgMode } from './org-panel'
 import GroupChangeDialog from './group-change-dialog'
 import { BankBranchCard } from './bank-branch-card'
+import NamesPanel from './names-panel'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
@@ -97,6 +98,7 @@ export default function SalesHubDetailPage() {
   const router = useRouter()
   const [canEdit, setCanEdit] = useState(false)
   const [infoForm, setInfoForm] = useState<{ open: boolean; name: string; biz: string; busy: boolean }>({ open: false, name: '', biz: '', busy: false })
+  const [namesKey, setNamesKey] = useState(0)   // 이름 · 연결 칸 다시 불러오기(이름 수정 · 소속 업체 변경 뒤)
 
   // 병합 이력 건수 — 수정 권한자에게만 버튼을 보인다 (이 매출처로 합쳐진 기록이 있을 때)
   const loadMergeCount = useCallback(() => {
@@ -409,7 +411,7 @@ export default function SalesHubDetailPage() {
                 })
                 const json = await res.json().catch(() => ({}))
                 setInfoForm(f => ({ ...f, busy: false }))
-                if (res.ok) { setInfoForm(f => ({ ...f, open: false })); flash('저장되었습니다. 이름 변경 시 옛 이름은 별칭으로 보존됩니다.'); load() }
+                if (res.ok) { setInfoForm(f => ({ ...f, open: false })); flash('저장되었습니다. 이름을 바꾸면 옛 이름은 아래 이름 · 연결에 남습니다.'); setNamesKey(k => k + 1); load() }
                 else if (res.status === 409 && json.group_mismatch) {
                   // 새 이름이 다른 업체명으로 시작 — 이름만 바꾸지 않고 소속 업체를 함께 바꾸는 창을 연다(2026-12-17)
                   const gm = json.group_mismatch as { own: { name: string }; foreign: { id: string; name: string } }
@@ -426,11 +428,11 @@ export default function SalesHubDetailPage() {
             </div>
           )}
           <div className="flex gap-1.5 flex-wrap mt-2">
-            <Link href={`/erp-aliases?type=customer&q=${encodeURIComponent(data.vendor.name)}`}
-              title="매출처 연결 키워드에서 별칭 관리"
+            <a href="#names"
+              title="아래 '이름 · 연결'에서 옛 이름 · 주문 표기를 봅니다"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.alias_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
-              ERP 별칭 {data.links.alias_count || '미'}연동
-            </Link>
+              주문 표기 {data.links.alias_count ? `${data.links.alias_count}개` : '없음'}
+            </a>
             <a href="#pay-info"
               title="아래 '결제 · 계산서 정보'의 카드 목록으로 이동"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.card_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
@@ -448,6 +450,10 @@ export default function SalesHubDetailPage() {
           {data.vendor.note && <>최근 메모: &quot;{data.vendor.note.slice(0, 40)}{data.vendor.note.length > 40 ? '…' : ''}&quot;</>}
         </div>
       </div>
+
+      {/* 이름 · 연결 — 옛 이름 · 다른 이름 · 주문 표기 (개편 2단계, 2026-12-17) */}
+      <NamesPanel key={namesKey} vendorId={vendorId} flash={flash} onChanged={load}
+        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: data.vendor.name, biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
 
       {/* 결제 · 계산서 정보 — 고객 카드 목록 · 계산서 이메일 (122) */}
       <CardPanel mode="vendor" vendorId={vendorId} vendorName={data.vendor.name} />
@@ -1182,8 +1188,8 @@ export default function SalesHubDetailPage() {
           onClose={() => setGroupDlg(null)}
           onDone={r => {
             setGroupDlg(null)
-            flash(`소속 업체를 ${r.group.name}(으)로 바꿨습니다${r.live_orders.length ? ` — 진행 중인 주문 ${r.live_orders.join(', ')}은(는) 수정 저장 또는 취소 · 재등록해야 새 표기로 찍힙니다` : ''}${r.logged ? '' : ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)'}`)
-            load(); reloadOrg()
+            flash(`소속 업체를 ${r.group.name}(으)로 바꿨습니다${r.live_orders.length ? ` — 진행 중인 주문 ${r.live_orders.join(', ')}은(는) 수정 저장 또는 취소 · 재등록해야 새 표기로 찍힙니다` : ''}${r.children_moved?.length ? ` · 하위 조직 ${r.children_moved.length}곳도 함께 옮겼습니다` : ''}${r.children_failed?.length ? ` · 옮기지 못한 하위 조직: ${r.children_failed.join(' / ')}` : ''}${r.logged ? '' : ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)'}`)
+            setNamesKey(k => k + 1); load(); reloadOrg()
           }} />
       )}
       {mergeHist.open && <MergeHistoryDialog vendorId={vendorId} vendorName={data.vendor.name}
