@@ -516,13 +516,15 @@ export default function SalesHubPage() {
             <button onClick={() => setView('tree')} className={`px-2.5 py-1 text-xs ${view === 'tree' ? 'bg-slate-900 text-white font-bold' : 'bg-white text-slate-700'}`}>조직도</button>
           </span>
         )}
-        {mismatchCount > 0 && (
-          <button onClick={() => setMismatchOnly(v => !v)}
-            title={`이름은 다른 업체로 시작하는데 소속 업체가 다른 매출처 — ${MISMATCH_SAVE_BLOCK ? '주문 · 상담을 저장할 수 없습니다' : '주문에 소속 업체 이름이 찍힙니다'}. 매출처 상세 › 소속 업체 변경에서 고칩니다`}
-            className={`px-2.5 py-1 rounded-full text-xs font-bold border ${mismatchOnly ? 'bg-red-600 text-white border-red-600' : 'bg-red-50 text-red-700 border-red-300'}`}>
-            업체 불일치 {mismatchCount}
-          </button>
-        )}
+        {/* 0곳이어도 늘 보인다(2026-12-18 사용자 결정) — 안 보이면 "없는 것"인지 "기능이 없는 것"인지 알 수 없었다 */}
+        <button onClick={() => setMismatchOnly(v => !v)} disabled={mismatchCount === 0 && !mismatchOnly}
+          title={mismatchCount === 0
+            ? `이름과 소속 업체가 어긋난 매출처가 없습니다${showInactive ? '' : '(비활성 매출처는 "비활성 포함"을 켜야 셉니다)'}`
+            : `이름은 다른 업체로 시작하는데 소속 업체가 다른 매출처 — ${MISMATCH_SAVE_BLOCK ? '주문 · 상담을 저장할 수 없습니다' : '주문에 소속 업체 이름이 찍힙니다'}. 매출처 상세 › 소속 업체 변경에서 고칩니다`}
+          className={`px-2.5 py-1 rounded-full text-xs font-bold border ${mismatchOnly ? 'bg-red-600 text-white border-red-600'
+            : mismatchCount === 0 ? 'bg-white text-slate-600 border-slate-300 cursor-default' : 'bg-red-50 text-red-700 border-red-300'}`}>
+          업체 불일치 {mismatchCount}
+        </button>
         <UnlinkedLabelsChip onChanged={() => load(from, to)} />
         {individualCount > 0 && (
           <select value={indFilter} onChange={e => setIndFilter(e.target.value as '' | 'only' | 'exclude')}
