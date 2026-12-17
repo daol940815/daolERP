@@ -153,7 +153,7 @@ export interface OrgDetail {
   rows: OrgRow[]          // 이 조직 + 모든 하위 (트리 순서)
   child_count: number     // 하위 전체 수
   totals: { self: OrgTotals; subtree: OrgTotals }
-  changes: { field: string; old_name: string | null; new_name: string | null; changed_by_name: string | null; changed_at: string }[]
+  changes: { field: string; old_name: string | null; new_name: string | null; changed_by_name: string | null; changed_at: string; reason?: string | null }[]
   // 이 지점에 있는 조직(2026-11-20) — 위치가 이 매출처인 조직 + 그 하위 중 위치를 따로 정하지 않은 조직.
   // 소속이 다르므로 이 매출처의 숫자(totals)에는 더하지 않는다 — 참고로만 보여 준다.
   located: LocatedRow[]
@@ -238,7 +238,7 @@ export async function loadOrgDetail(admin: SupabaseClient, vendorId: string, fro
     net: a.net + r.net, outstanding: a.outstanding + r.outstanding, order_count: a.order_count + r.order_count, contacts: a.contacts + r.contacts,
   }), { ...empty })
 
-  const { data: ch } = await admin.from('vendor_org_changes').select('field, old_name, new_name, changed_by_name, changed_at')
+  const { data: ch } = await admin.from('vendor_org_changes').select('*')   // reason(123)은 있으면 함께 — 미적용 환경에서 깨지지 않게 전체 칸
     .eq('vendor_id', vendorId).order('changed_at', { ascending: false }).limit(20)
 
   const parent = self.parent_vendor_id ? byId.get(self.parent_vendor_id) ?? null : null

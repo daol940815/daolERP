@@ -8,7 +8,8 @@ import { STAFF_REQUIRED_MSG } from '@/lib/customer-staff'
 import { loadBillingFamily } from '@/lib/billing'
 import { listIndividualCustomers, createIndividualCustomer } from '@/lib/individual-customer'
 import { standardizeGroupName, stripGroupPrefix } from '@/lib/vendor-group-names'
-import { checkVendorName, findVendorByFullName } from '@/lib/vendor-name-check'
+import { checkVendorName, findGroupByName, findVendorByFullName, reuseMismatch } from '@/lib/vendor-name-check'
+import { foreignGroupOf } from '@/lib/vendor-group-mismatch'
 
 export const dynamic = 'force-dynamic'
 
@@ -136,8 +137,18 @@ export async function GET(req: NextRequest) {
       admin.from('vendors').select('id, parent_vendor_id').not('parent_vendor_id', 'is', null).neq('status', 'merged').range(f, t))
     if (!('error' in r)) for (const v of r.data) if (v.parent_vendor_id) parentOf.set(v.id, v.parent_vendor_id)
   }
+  // 이름과 소속 업체가 어긋난 매출처 표시(2026-12-17) — 지점 목록의 '업체 불일치' · 고르면 안내. 저장은 서버가 막는다
+  const groupById = new Map(groupsAll.map(g => [g.id, g]))
+  const mismatchOf = (v: { name: string; group_id?: string | null; individual_contact_id?: string | null }) => {
+    if (!v.group_id || v.individual_contact_id) return null
+    const own = groupById.get(v.group_id)
+    return own ? foreignGroupOf(v.name, own, groupsAll)?.name ?? null : null
+  }
   return NextResponse.json({
-    vendors: parentOf.size ? vendorsResult.data.map(v => parentOf.has(v.id) ? { ...v, parent_vendor_id: parentOf.get(v.id) } : v) : vendorsResult.data,
+    vendors: vendorsResult.data.map(v => {
+      const mm = mismatchOf(v)
+      return { ...v, ...(parentOf.has(v.id) ? { parent_vendor_id: parentOf.get(v.id) } : {}), ...(mm ? { group_mismatch: mm } : {}) }
+    }),
     inactive_vendors: 'error' in inactiveResult ? [] : inactiveResult.data,
     groups: groupsAll.filter(g => g.is_individual || groupsWithBranch.has(g.id)),   // 505 미적용 시 빈 배열
     employees: employeesResult.data ?? [],
@@ -218,17 +229,24 @@ export async function POST(req: NextRequest) {
         .select('id, name').eq('is_active', true)
       const hit = (groups ?? []).find(g => norm(g.name as string) === norm(groupName))
       if (hit) { groupId = hit.id as string; groupLabel = hit.name as string }
-      else {
-        const { data: created, error } = await admin.from('vendor_groups')
-          .insert({ name: groupName }).select('id').single()
-        if (error) return NextResponse.json({ error: `업체 등록 실패: ${error.message}` }, { status: 500 })
-        groupId = created.id as string
-      }
     }
 
     // 2) 지점(vendors) — 정규화 동일명이 있으면 재사용 (매출처 목록 오염 방지). 지점명 앞 은행명은 뗀다(2026-11-19).
     branchName = stripGroupPrefix(groupLabel, branchName, typedGroup).branch
     const vendorName = branchName ? `${groupLabel} ${branchName}` : groupLabel
+    // 같은 이름의 기존 매출처가 다른 업체 소속이면 다시 쓰지 않는다(2026-12-17 — 말없이 다시 써서 주문이 다른 업체로 찍혔다).
+    // 새 업체를 만들기 전에 확인한다(막힐 등록 때문에 빈 업체가 생기지 않게).
+    {
+      const pre = await findVendorByFullName(admin, vendorName)
+      const mm = pre ? await reuseMismatch(admin, pre, { id: groupId, name: groupLabel }) : null
+      if (mm) return NextResponse.json({ error: mm.message, mismatch: mm }, { status: 409 })
+    }
+    if (!groupId) {
+      const { data: created, error } = await admin.from('vendor_groups')
+        .insert({ name: groupName }).select('id').single()
+      if (error) return NextResponse.json({ error: `업체 등록 실패: ${error.message}` }, { status: 500 })
+      groupId = created.id as string
+    }
     const existing = await findSalesVendor(admin, vendorName)
     let vendorId = existing?.id as string | undefined
     const vendorReused = !!existing
@@ -336,6 +354,15 @@ export async function POST(req: NextRequest) {
     if (!groupName) return NextResponse.json({ error: '업체명을 입력해주세요.' }, { status: 400 })
     const fullName = [groupName, branchName].filter(Boolean).join(' ')
 
+    // 같은 이름의 기존 매출처가 다른 업체 소속이면 다시 쓰지 않는다(2026-12-17)
+    {
+      const pre = await findVendorByFullName(admin, fullName)
+      if (pre) {
+        const g0 = await findGroupByName(admin, groupName)
+        const mm = await reuseMismatch(admin, pre, { id: g0?.id ?? null, name: g0?.name ?? groupName })
+        if (mm) return NextResponse.json({ error: mm.message, mismatch: mm }, { status: 409 })
+      }
+    }
     const existing = await findSalesVendor(admin, fullName)
     if (existing) {
       return NextResponse.json({ vendor_id: existing.id, group_id: existing.group_id ?? null, existed: true, reactivated: existing.reactivated })

@@ -49,6 +49,26 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '수정할 필드가 없습니다.' }, { status: 400 })
   }
 
+  // 매출처 별칭의 연결 해제 가드(2026-12-17): 주문 · 선결제 원장이 붙은 별칭은 풀 수 없다 — 풀면 그 주문이 어느 매출처 집계에도
+  // 안 잡힌다(2026-12-16 실제 발생). 다른 매출처로 옮기는 것(vendor_id 를 다른 값으로)은 그대로 된다. 매입처 별칭은 지금 동작 그대로.
+  if ('vendor_id' in body && !body.vendor_id) {
+    const { data: cur } = await admin.from('erp_vendor_aliases').select('alias_type, erp_name, vendor_id').eq('id', id).maybeSingle()
+    if (cur?.alias_type === 'customer' && cur.vendor_id) {
+      const [o, p] = await Promise.all([
+        admin.from('erp_orders').select('id', { count: 'exact', head: true }).eq('customer_alias_id', id),
+        admin.from('erp_prepayments').select('id', { count: 'exact', head: true }).eq('alias_id', id),
+      ])
+      const orders = o.error ? 0 : o.count ?? 0
+      const ledger = p.error ? 0 : p.count ?? 0
+      if (orders || ledger) {
+        return NextResponse.json({
+          error: `'${cur.erp_name}'에는 ${[orders ? `주문 ${orders}건` : '', ledger ? `선결제 원장 ${ledger}줄` : ''].filter(Boolean).join(' · ')}이 붙어 있어 연결을 풀 수 없습니다 — `
+            + '풀면 그 주문이 어느 매출처 집계에도 잡히지 않습니다. 잘못 붙은 것이면 맞는 매출처를 골라 바로 연결하세요(옮기기).',
+        }, { status: 409 })
+      }
+    }
+  }
+
   const { data, error } = await admin
     .from('erp_vendor_aliases')
     .update(patch)

@@ -82,6 +82,8 @@ export async function GET(req: NextRequest) {
     const f = flagMap.get(r.vendor_id)
     return {
       '매출처명': r.vendor_name,
+      '소속 업체': r.group_name ?? '',
+      '업체 불일치': r.group_mismatch ? `이름은 ${r.group_mismatch}` : '',
       '상위 조직': r.parent_vendor_id ? nameById.get(r.parent_vendor_id) ?? '' : '',
       '활성': r.is_active === false ? '비활성' : '활성',
       '사업자번호': r.biz_number ?? '',

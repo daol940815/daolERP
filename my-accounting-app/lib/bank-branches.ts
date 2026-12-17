@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { findVendorByFullName, reuseMismatch } from '@/lib/vendor-name-check'
 
 // 은행연합회 표기 → 이 시스템 업체명. 없으면 은행연합회 표기 그대로.
 export const BANK_GROUP_MAP: Record<string, string> = {
@@ -192,6 +193,19 @@ export async function registerBranch(admin: SupabaseClient, branchId: string, ac
       if (v.is_active === false) await admin.from('vendors').update({ is_active: true }).eq('id', v.id)
       await link(v.id as string)
       return { vendor_id: v.id as string, group_id: groupId, name: v.name as string, existed: true }
+    }
+  }
+  // 같은 이름의 매출처가 다른 업체 소속으로 이미 있으면 만들지 않는다(2026-12-17 — 이 경로만 업체 안에서만 중복을 봤다).
+  // 업체가 없는 같은 이름 매출처는 이 업체에 연결해 그대로 쓴다(직접 입력 등록과 같은 규칙).
+  {
+    const dup = await findVendorByFullName(admin, name)
+    if (dup) {
+      const mm = await reuseMismatch(admin, dup, { id: groupId, name: br.group_name })
+      if (mm) return { error: mm.message }
+      if (!dup.group_id && groupId) await admin.from('vendors').update({ group_id: groupId }).eq('id', dup.id)
+      if (!dup.is_active) await admin.from('vendors').update({ is_active: true }).eq('id', dup.id).neq('status', 'merged')
+      await link(dup.id)
+      return { vendor_id: dup.id, group_id: dup.group_id ?? groupId, name: dup.name, existed: true }
     }
   }
   const note = `은행연합회 점포(${br.base_month}): ${[br.address, br.phone].filter(Boolean).join(' · ')}`

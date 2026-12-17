@@ -14,7 +14,7 @@ import { StaffPickList, RequestHistory, RequestDialog, useWorkload, type History
 import { isMoimVendor, orgSubLabel } from '../form-shared'
 import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from '../product-register-dialog'
 import IndividualRegister from '../individual-register'
-import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
+import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck, VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import ShipCard, { EMPTY_SHIP } from '../ship-card'
@@ -1401,6 +1401,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
             }}
           />
         )}
+        <VendorMismatchNote vendor={selVendor} ownGroup={groups.find(g => g.id === selVendor?.group_id)?.name ?? selGroup?.name} />
         {!locked && !isParttime && !indPick && needsRegister && !regOpen && (
           <div className="mt-3 px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2 flex-wrap">
             <span>
@@ -1487,7 +1488,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               <span className="ml-auto flex gap-2">
                 <button type="button" disabled={regBusy} onClick={() => setRegOpen(false)}
                   className={btnCls('secondary', 'sm')}>닫기</button>
-                <button type="button" disabled={regBusy} onClick={registerVendor}
+                <button type="button" disabled={regBusy || (!vendorId && !!regCheck.mismatch)} onClick={registerVendor}
+                  title={!vendorId && regCheck.mismatch ? '소속 업체가 다른 매출처라 쓸 수 없습니다 — 위 안내를 확인하세요' : undefined}
                   className={`px-3.5 py-1.5 text-white rounded-lg text-xs font-medium disabled:opacity-50 ${!vendorId && regCheck.existing ? 'bg-blue-600' : 'bg-slate-900'}`}>
                   {regBusy ? '등록 중...' : !vendorId && regCheck.existing
                     ? (regContactName.trim() ? '기존 매출처에 담당자 등록' : '기존 매출처 사용') : '마스터에 등록'}
