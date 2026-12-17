@@ -2,7 +2,7 @@
 
 // 매출처 관리 › "미연결 표기 N" (2026-12-17 — 개편 2단계)
 // 어느 매출처에도 붙어 있지 않은데 주문 · 선결제 원장이 달린 주문 표기. 그 주문의 매출 · 미수는 어느 매출처 집계에도 잡히지 않는다.
-// 0이면 칩을 숨긴다. 연결은 거래처 관리 수정 권한(창은 매출처 상세의 "주문 표기 옮기기"와 같은 것).
+// 0건이면 회색 칩(눌리지 않음). 연결은 거래처 관리 수정 권한(창은 매출처 상세의 "주문 표기 옮기기"와 같은 것).
 import { useCallback, useEffect, useState } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button, btnCls, tbl } from '@/components/ui/kit'
@@ -16,20 +16,24 @@ export default function UnlinkedLabelsChip({ onChanged }: { onChanged: () => voi
   const [open, setOpen] = useState(false)
   const [move, setMove] = useState<Unlinked | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   const load = useCallback(async () => {
     const res = await fetch('/api/vendor-hub/names?unlinked=1')
     if (!res.ok) return
     const json = await res.json().catch(() => ({}))
-    setRows(json.labels ?? []); setCanEdit(!!json.can_edit)
+    setRows(json.labels ?? []); setCanEdit(!!json.can_edit); setLoaded(true)
   }, [])
   useEffect(() => { load() }, [load])
 
-  if (!rows.length && !open) return null
+  // 0건이어도 늘 보인다(2026-12-18 사용자 결정 — 업체 불일치 칩과 같게). 불러오기 전 · 실패했을 때만 숨긴다
+  if (!loaded && !open) return null
+  const none = rows.length === 0
   return (
     <>
-      <button onClick={() => setOpen(true)} title="어느 매출처에도 붙어 있지 않은 주문 표기 — 그 주문의 매출 · 미수가 집계에 잡히지 않습니다"
-        className="px-2.5 py-1 rounded-full text-xs font-bold border bg-amber-50 text-amber-800 border-amber-300">
+      <button onClick={() => setOpen(true)} disabled={none && !open}
+        title={none ? '어느 매출처에도 붙어 있지 않은 주문 표기가 없습니다' : '어느 매출처에도 붙어 있지 않은 주문 표기 — 그 주문의 매출 · 미수가 집계에 잡히지 않습니다'}
+        className={`px-2.5 py-1 rounded-full text-xs font-bold border ${none ? 'bg-white text-slate-600 border-slate-300 cursor-default' : 'bg-amber-50 text-amber-800 border-amber-300'}`}>
         미연결 표기 {rows.length}
       </button>
       {open && (
