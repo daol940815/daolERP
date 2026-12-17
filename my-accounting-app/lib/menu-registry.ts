@@ -138,6 +138,8 @@ export const MENU: MenuGroup[] = [
     { label: '계정 관리', href: '/employees' },   // 2026-12-01 '직원 · 계정 · 권한'에서 이름 변경
     { label: '근태 현황', href: '/hr/admin' },
     { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
+    // 아르바이트 관리(211, 2026-12-17) — 모집 · 면접 / 근무자 / 근무 기록 / 정산 · 지급 / 설정. 담당 직원의 근무 확인은 /me/parttime(내 업무)
+    { label: '아르바이트 관리', href: '/hr/parttime', noParttime: true },
     { label: '스케줄', href: '/hr/schedule' },
   ]},
 
@@ -252,6 +254,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   { prefix: '/api/attendance', group: 'my' },
   // 공휴일은 전사 설정 — 조회·편집 모두 인사·총무 권한 (더 긴 접두가 우선 적용됨)
   { prefix: '/api/attendance/holidays', group: 'hr' },
+  { prefix: '/api/hr/parttime', group: 'hr' },   // 아르바이트 관리 (211) — 정산 · 지급은 라우트 안에서 급여 열람까지 본다
   { prefix: '/api/attendance/balance', group: 'hr' },   // 연차 내역 › 연차 관리 탭 (207) — 내 잔여는 /api/attendance/my-balance (my)
   // 스케줄 — 인사·총무 + 경영 현황(any-of). mgmt는 viewOnly라 GET만 통과하고 관리 탭 POST는 hr 수정 권한 필요.
   // 자금 항목(대출·세무)은 라우트에서 회계 조회 권한으로 한 번 더 거른다
