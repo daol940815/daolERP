@@ -1733,3 +1733,8 @@
 
 주문서의 '매출처 등록 · 변경' 창에 '담당자 이동' · '지점 이름 변경' 탭이 생겼다(`vendor-change-tabs.tsx`, API `/api/orders-portal/vendor-change`).
 `order-form.tsx` 는 창에 `vendors`(화면의 매출처 목록)와 화면에서 고른 담당자(`contactId`)를 넘기고, 결과의 `keep_contact`(이름만 바꾼 경우 담당자 유지)를 본다. 저장 흐름은 바뀌지 않았다.
+
+## 다른 트랙 알림 — 업체 불일치 매출처 저장 차단 (2026-12-18, 매출처 고객관리 트랙 · main 배포)
+
+소속 업체와 이름이 어긋난 매출처(이름이 다른 등록 업체명으로 시작 — `lib/vendor-group-mismatch.ts`)로는 상담 · 주문 저장 API가 409 를 돌려준다(`MISMATCH_SAVE_BLOCK = true`, `lib/vendor-mismatch-policy.ts`).
+저장이 이 사유로 막혔다는 문의가 오면: 매출처 상세 › 소속 업체 변경으로 고치는 것이 맞는 길이고, 정상인 매출처가 걸린 것이면 매출처 고객관리 트랙에 알릴 것.
