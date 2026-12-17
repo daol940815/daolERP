@@ -456,7 +456,7 @@ ALTER TABLE vendors
 **시안 확인 (2026-12-17 사용자)**: 회사 밖 접속 제한 제외 · 임금명세서 미리보기 · 명세서를 아르바이트 연락처로 보내도록 복사 기능(문자 · 카톡 붙여넣기용 글 + 연락처 복사) · 그 외 권장안 → 1단계 구현 시작.
 1단계 구현 범위: 211 마이그레이션 + `/hr/parttime`(모집 · 면접 / 근무자 / 근무 기록 / 급여 정산 / 설정) + 담당 직원 근무 확인 + 아르바이트 본인 예상 급여 · 명세서. 정정 요청 · 누락 알림 · 세무사 엑셀 · 통장 연결은 2단계.
 
-### 1단계 구현 (2026-12-17 — 211 **실행 대기**, 사용자가 SQL 편집기에서 `211_parttime.sql` 실행)
+### 1단계 구현 (2026-12-17 배포 — 211 적용 2026-12-17 사용자 SQL 편집기 실행 완료)
 - 계산 규칙 한 곳 `lib/parttime.ts`(순수 함수 — 인정 시간 `autoDay` · 정산 `computeSettlement` · 명세서 `payslipFrom` · 복사용 글 `payslipText`), DB 접근 `lib/parttime-server.ts`.
 - 테이블: `parttime_seasons` · `parttime_applicants`(3년 뒤 `purgeExpiredApplicants` 가 개인정보 · 첨부 삭제 — 모집 탭 열 때 실행) · `parttime_interviews` · `parttime_terms`(근무 조건 — 계정의 `employees.work_start/end` 와 맞춤, 종료 다음 날 로그인 차단) · `parttime_work_days`(인정 시간 · 확인 — 출퇴근 원본 `attendance_records` 는 고치지 않음, 확인 뒤 원본이 바뀌면 '기록 바뀜') · `parttime_settlements`(확정본 = 판 번호, 다시 확정하면 이전 판 superseded) · `parttime_pay_info`(계좌 · 주민번호 `PAYMENT_ENC_KEY` 암호문 + 가려진 번호) · `parttime_pay_info_views`(전체 보기 기록) · `parttime_pay_policy`(설정 1줄). `v_employee_has_records` 에 근무 조건 추가(삭제 방지).
 - 화면: `/hr/parttime` 탭 5개(급여 정산 탭은 급여 열람 + 인사 · 총무 조회). 담당 직원 = 내 대시보드 `/me?tab=parttime`(담당 근무가 있을 때만 탭, 금액 없음, API `/api/me/parttime`). 아르바이트 본인 = `/me?tab=pay`(내 급여).
