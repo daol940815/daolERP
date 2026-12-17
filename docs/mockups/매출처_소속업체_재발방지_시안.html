@@ -45,6 +45,16 @@
   .seg { display: inline-flex; border: 1px solid #94a3b8; border-radius: 8px; overflow: hidden; } .seg button { border: 0; background: #fff; padding: 5px 11px; font-size: 12px; cursor: pointer; color: #334155; } .seg button.on { background: #0f172a; color: #fff; font-weight: 700; }
   .strike { text-decoration: line-through; color: #94a3b8; }
   .chk { display: flex; gap: 7px; align-items: flex-start; font-size: 12.5px; line-height: 1.6; margin-top: 5px; } .chk input { margin-top: 3px; }
+  .mini { border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 7px; font-size: 12px; background: #fff; color: #334155; min-height: 26px; }
+  .mini.ph { color: #94a3b8; }
+  .inl { margin-top: 8px; padding: 9px; border-radius: 8px; border: 1px solid #bfdbfe; background: #f8fbff; }
+  .inl.gray { border-color: #cbd5e1; background: #f8fafc; } .inl.amber { border-color: #fde68a; background: #fffbeb; color: #92400e; font-size: 12px; }
+  .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; } .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .lb { font-size: 12px; color: #475569; font-weight: 600; margin-bottom: 2px; }
+  .okbox { margin-top: 8px; border-radius: 8px; padding: 9px 11px; font-size: 12px; line-height: 1.7; background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
+  .sec { border-top: 1px solid #e2e8f0; margin-top: 14px; padding-top: 12px; } .sec .st { font-size: 12.5px; color: #64748b; margin-bottom: 6px; } .sec .st b { color: #0f172a; }
+  #s7 [data-st] { display: none; } #s7 div[data-st].on { display: block; } #s7 span[data-st].on, #s7 b[data-st].on { display: inline; }
+  .sum { margin-top: 14px; border-radius: 8px; background: #f1f5f9; padding: 9px 11px; font-size: 12.5px; line-height: 1.7; }
 </style></head><body><div class="wrap">
 
 <h1>매출처 이름 · 소속 업체 어긋남 재발 방지 — 시안</h1>
@@ -64,6 +74,7 @@
   <button data-s="s4">4. 저장 차단</button>
   <button data-s="s5">5. 매출처 목록</button>
   <button data-s="s6">6. 결정할 것</button>
+  <button data-s="s7">7. 새 매출처 등록 창 (추가 제안)</button>
 </div>
 
 <!-- 0 -->
@@ -76,6 +87,7 @@
       <tr><td><b>2</b></td><td><b>이름만 다른 업체명으로 고침</b></td><td>이름만 바뀌고 소속 업체는 그대로(경고 없음)</td><td>새 이름이 다른 업체명으로 시작하면 "소속 업체도 바꿀까요?" — 함께 바꾸거나 취소</td><td>2</td></tr>
       <tr><td><b>3</b></td><td><b>소속 업체를 바꾸는 기능이 없음</b></td><td>화면에서 못 고침 — SQL 필요</td><td>매출처 상세에 <b>소속 업체 변경</b>. 별칭 · 옛 이름 · 상담 연결까지 한 번에 정리</td><td>3</td></tr>
       <tr><td><b>4</b></td><td><b>어긋난 매출처로도 주문이 저장됨</b></td><td>그대로 저장 → 표기가 틀린 주문</td><td>주문 · 상담 저장을 막고 안내(마지막 안전장치)</td><td>4</td></tr>
+      <tr><td><b>+</b></td><td><b>새 매출처 등록이 카드 안에 작게 펼쳐짐</b><br><span class="muted">2026-12-17 추가 제안</span></td><td>칸 6개 + 안내 4줄, 화면마다 방식이 다름</td><td>등록 창 하나를 상담일지 · 주문서가 같이 쓴다 — 1번의 안내도 이 창에</td><td>7</td></tr>
       <tr><td><b>5</b></td><td><b>목록에서 안 보임</b></td><td>매출처 목록에 소속 업체가 없어 정상처럼 보임</td><td>이름 아래 소속 업체 표시 · 어긋난 곳은 빨간 표시 + 모아 보기</td><td>5</td></tr>
     </table>
   </div>
@@ -280,10 +292,133 @@
   </div>
 </div>
 
+<!-- 7 -->
+<div class="screen" id="s7">
+  <div class="note"><b>사용자 제안(2026-12-17)</b> — 상담일지 · 주문서에서 새 매출처를 등록할 때 별도 창을 띄우자. 지금은 업체 정보 카드 아래에 작게 펼쳐져 직관적이지 않고, 입력 칸이 많아 화면이 어지럽다.<br>
+    <b>검토 결과</b> — 창으로 바꾸는 쪽이 맞다. 지금은 두 화면이 서로 다른 방식으로 같은 일을 하고(아래), 이번 재발 방지의 "업체 불일치" 안내를 넣을 자리도 좁다. 등록 창 하나를 두 화면이 같이 쓰게 한다.</div>
+
+  <h2>지금 — 업체 정보 카드 안에 펼쳐지는 것들</h2>
+  <div class="grid2">
+    <div class="card">
+      <div class="tag now">상담일지 — 한 번에 6칸 + 안내 최대 4줄</div>
+      <div class="inl amber">자유 입력한 업체·지점이 매출처 마스터에 없습니다 — 등록하면 매출처 목록에 반영되고 주문 전환 시 바로 쓸 수 있습니다. <b style="float:right">+ 매출처 마스터 등록</b></div>
+      <div class="inl gray">
+        <div class="lb" style="color:#0f172a">신규 매출처 등록 <span class="muted" style="font-weight:400">이름이 같은 기존 지점·담당자가 있으면 새로 만들지 않고 연결됩니다</span></div>
+        <div class="g5" style="margin-top:6px">
+          <div><div class="lb">업체명</div><div class="mini">우리은행</div></div><div><div class="lb">지점명</div><div class="mini">장위지점</div></div>
+          <div><div class="lb">담당자 이름</div><div class="mini ph">예: 권오병</div></div><div><div class="lb">직함</div><div class="mini ph">예: 부장</div></div><div><div class="lb">핸드폰</div><div class="mini ph">010-</div></div>
+          <div><div class="lb">다올 담당</div><div class="mini ph">선택</div></div>
+        </div>
+        <div class="hint">등록될 지점 <b>우리은행 장위지점</b> · 업체: 우리은행 (지점 812곳)</div>
+        <div class="old">이미 등록된 매출처가 있습니다 — <b>우리은행 장위지점</b><br>새로 만들지 않고 이 매출처를 씁니다.</div>
+        <div class="row" style="margin-top:6px; justify-content:flex-end"><span class="muted" style="font-size:12px; margin-right:auto">인물 마스터에는 이름만 저장됩니다 — 직함은 배정 정보로, 존칭은 표시에서 붙습니다.</span><button class="btn btn-line btn-sm">닫기</button><button class="btn btn-dark btn-sm">기존 매출처 사용</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tag now">주문서 — 패널이 따로 3종(지점 · 담당자 · 개인 고객)</div>
+      <div class="inl">
+        <div class="lb" style="color:#1e40af">신규 매출처 등록</div>
+        <div class="row" style="align-items:flex-end; margin-top:4px"><div><div class="lb">업체명 *</div><div class="mini" style="width:120px">우리은행</div></div><div><div class="lb">지점(부서)명</div><div class="mini" style="width:140px">장위지점</div></div><button class="btn btn-dark btn-sm">등록</button><button class="btn btn-line btn-sm">취소</button></div>
+        <div class="muted" style="font-size:12px; margin-top:4px">거래처 마스터에 즉시 등록됩니다 (매출처 허브에도 보임) — 같은 이름이 있으면 새로 만들지 않고 선택합니다</div>
+      </div>
+      <div class="inl">
+        <div class="row" style="align-items:flex-end"><div><div class="lb">이름 *</div><div class="mini" style="width:90px"></div></div><div><div class="lb">직함</div><div class="mini ph" style="width:80px">지점장 등</div></div><div><div class="lb">휴대폰</div><div class="mini ph" style="width:100px">010-</div></div><div><div class="lb">다올 담당 *</div><div class="mini ph" style="width:90px">선택</div></div><button class="btn btn-dark btn-sm">등록</button><button class="btn btn-line btn-sm">취소</button></div>
+        <div class="muted" style="font-size:12px; margin-top:4px">거래처 담당자 마스터에 즉시 등록됩니다</div>
+      </div>
+      <p class="sub" style="margin-top:8px">지점을 등록한 뒤 담당자 패널을 따로 열어 또 등록한다(두 번). 상담일지와 저장 방식도 다르다. 개인 고객은 세 번째 패널이 따로 뜬다.</p>
+    </div>
+  </div>
+
+  <h2 style="margin-top:6px">바뀐 뒤 — 카드는 깔끔하게, 등록은 창에서</h2>
+  <div class="card">
+    <div class="tag new">업체 정보 카드 (상담일지 · 주문서 공통)</div>
+    <div class="g4"><div><label style="margin-top:0">업체(은행)</label><div class="input pick">우리은행</div></div><div><label style="margin-top:0">지점(부서)</label><div class="input" style="border-color:#f59e0b">장위지점</div></div><div><label style="margin-top:0">담당자</label><div class="input" style="color:#94a3b8">담당자 선택</div></div><div><label style="margin-top:0">연락처</label><div class="input auto">&nbsp;</div></div></div>
+    <div class="row" style="margin-top:8px"><span class="b b-amber">마스터에 없는 지점</span><span class="muted">"우리은행 장위지점"은 아직 등록되지 않았습니다.</span><button class="btn btn-dark btn-sm">새 매출처 등록</button></div>
+    <p class="sub" style="margin-top:6px">카드에는 한 줄만 남는다. 지점 목록 맨 아래 "+ 새 매출처 등록", 담당자 목록 맨 아래 "+ 담당자 추가"도 같은 창을 연다. 상담에서 주문으로 넘길 때 미등록이면 창이 자동으로 열린다(지금도 패널이 자동으로 펼쳐진다).</p>
+  </div>
+
+  <div class="row sp" style="margin:4px 0 8px"><h3 style="margin:0">등록 창 — 입력에 따라 달라지는 모습</h3>
+    <span class="seg" id="stSeg"><button class="on" data-v="new">새로 등록</button><button data-v="exist">이미 있는 매출처</button><button data-v="bad">업체 불일치</button><button data-v="bank">은행 점포 대조</button><button data-v="ind">개인 고객</button></span></div>
+  <div class="ov"><div class="modal" style="width:680px">
+    <div class="row sp"><h3 style="font-size:15px; margin:0">새 매출처 등록</h3><span class="muted" style="font-size:12px">상담일지에 적은 내용을 미리 채웠습니다</span></div>
+
+    <div class="sec" style="border-top:0; margin-top:8px; padding-top:0"><div class="st">1. 업체 · 지점 <span>— 업체는 목록에서 고르고, 없으면 새 업체로 입력</span></div>
+      <div class="g2">
+        <div><label style="margin-top:0">업체(은행) <span style="color:#dc2626">*</span></label>
+          <div class="input pick"><span data-st="new exist bad" class="on">우리은행</span><span data-st="bank">하나은행</span><span data-st="ind">개인</span></div></div>
+        <div data-st="new exist bad bank" class="on"><label style="margin-top:0">지점(부서)명 <span class="muted" style="font-weight:400">없으면 비움(단일 업체)</span></label><div class="input">장위지점</div></div>
+        <div data-st="ind"><label style="margin-top:0">지점</label><div class="input auto">개인 고객은 지점 없음 — 전용 매출처 자동 생성</div></div>
+      </div>
+      <div data-st="new" class="on"><div class="okbox"><b>새 매출처로 등록됩니다</b> — 등록될 이름 <b>우리은행 장위지점</b> · 업체 우리은행(지점 812곳)</div></div>
+      <div data-st="exist"><div class="hint" style="margin-top:8px"><b>이미 등록된 매출처입니다</b> — <b>우리은행 장위지점</b> · 소속 업체 우리은행 · 담당자 2명 · 최근 주문 2026-11-28<br>새로 만들지 않고 이 매출처를 씁니다. 아래에서 담당자를 고르거나 추가하세요.</div></div>
+      <div data-st="bad"><div class="bad"><b>같은 이름의 매출처가 있는데 소속 업체가 다릅니다.</b><br>등록된 매출처 <b>우리은행 장위지점</b> — 소속 업체 <span class="b b-red">하나은행</span> · 지금 고른 업체 <span class="b b-blue">우리은행</span><br>소속 업체를 먼저 고쳐야 이 매출처를 쓸 수 있습니다.
+        <div class="row" style="margin-top:8px"><button class="btn btn-dark btn-sm">소속 업체를 우리은행으로 바꾸기</button><span class="muted">권한이 없으면 "매출처 담당에게 요청" 버튼으로 바뀝니다(1번 탭).</span></div></div></div>
+      <div data-st="bank"><div class="warn"><b>하나은행 점포 목록(은행연합회)에 "장위지점"이 없습니다.</b><br>같은 이름의 점포가 있는 은행: <b>우리은행 장위지점</b> · 서울 성북구 …
+        <div class="row" style="margin-top:6px"><button class="btn btn-dark btn-sm">업체를 우리은행으로 바꾸기</button><button class="btn btn-line btn-sm">하나은행이 맞음 — 그대로 등록</button></div>
+        <div class="muted" style="margin-top:4px">본점 부서 · 팀 · 새로 생긴 점포는 목록에 없을 수 있어 막지는 않는다.</div></div></div>
+      <div data-st="ind"><div class="hint" style="margin-top:8px">등록될 매출처 <b>개인 홍예시</b> — 고객 이름으로 자동 생성. 이후 이 고객의 주문 · 미수가 여기에 모입니다.</div></div>
+    </div>
+
+    <div class="sec"><div class="st"><b data-st="new exist bad bank" class="on">2. 담당자 </b><b data-st="ind">2. 고객 </b><span data-st="new bad bank" class="on">— 선택. 비워 두고 지점만 등록해도 됩니다</span><span data-st="exist">— 이 지점의 담당자를 고르거나 새로 추가</span><span data-st="ind">— 개인 고객은 필수</span></div>
+      <div data-st="exist"><div class="dd" style="margin:0 0 8px; box-shadow:none"><div class="it sel"><span>이예시 지점장님 <span class="b b-blue">대표</span></span><span class="p">010-0000-1234 · 다올 홍창의</span></div><div class="it"><span>박가상 과장님</span><span class="p">010-0000-5678 · 다올 홍창의</span></div><div class="it" style="color:#1d4ed8; font-weight:600">+ 새 담당자 추가</div></div></div>
+      <div data-st="new bad bank ind" class="on">
+        <div class="g4"><div><label style="margin-top:0">이름 <span class="muted" style="font-weight:400">직함 · 님 제외</span></label><div class="input"><span data-st="new bad bank" class="on">이예시</span><span data-st="ind">홍예시</span></div></div><div><label style="margin-top:0">직함</label><div class="input"><span data-st="new bad bank" class="on">지점장</span><span data-st="ind">&nbsp;</span></div></div><div><label style="margin-top:0">핸드폰</label><div class="input">010-0000-1234</div></div><div><label style="margin-top:0">다올 담당 <span style="color:#dc2626">*</span></label><div class="input pick">홍창의</div></div></div>
+      </div>
+      <div data-st="ind"><div class="warn"><b>다른 곳에 같은 이름의 고객이 있습니다</b> — 홍예시 팀장님 (가람은행 예시지점 · C-100123)
+        <div class="row" style="margin-top:6px"><button class="btn btn-dark btn-sm">같은 분 — 이 고객으로 등록</button><button class="btn btn-line btn-sm">다른 분 — 새 고객으로</button></div>
+        <div class="muted" style="margin-top:4px">같은 분이면 인물은 하나로 두고 소속만 하나 더 붙는다(지점 매출 + 개인 매출이 고객 화면에서 합쳐진다).</div></div></div>
+    </div>
+
+    <div class="sum">
+      <span data-st="new" class="on"><b>등록하면</b> 매출처 1곳(우리은행 장위지점) · 담당자 1명(이예시 지점장님, 다올 담당 홍창의)이 만들어지고 이 상담에 바로 선택됩니다.</span>
+      <span data-st="exist"><b>선택하면</b> 기존 매출처 우리은행 장위지점 · 담당자 이예시 지점장님이 이 상담에 들어갑니다(새로 만드는 것 없음).</span>
+      <span data-st="bad"><b>등록할 수 없습니다</b> — 소속 업체를 고친 뒤 다시 시도하세요. 입력한 내용은 창에 그대로 남습니다.</span>
+      <span data-st="bank"><b>확인 필요</b> — 위에서 업체를 바꾸거나 "하나은행이 맞음"을 골라야 등록 버튼이 켜집니다.</span>
+      <span data-st="ind"><b>등록하면</b> 고객 1명 · 전용 매출처 1곳(개인 홍예시)이 만들어지고 이 상담에 바로 선택됩니다.</span>
+    </div>
+    <div class="row" style="justify-content:flex-end; margin-top:12px"><button class="btn btn-line">취소</button>
+      <button class="btn btn-dark" id="okBtn">등록하고 선택</button></div>
+  </div></div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>무엇이 달라지나</h2>
+    <table>
+      <tr><th style="width:190px">항목</th><th>지금</th><th>바뀐 뒤</th></tr>
+      <tr><td>업체 정보 카드</td><td>패널 최대 3종이 카드 안에 펼쳐짐(6칸 + 안내 4줄)</td><td>한 줄 안내 + 버튼. 입력 칸은 창 안에만</td></tr>
+      <tr><td>두 화면의 방식</td><td>상담일지 = 지점 + 담당자 한 번에 / 주문서 = 지점 등록 → 담당자 등록 따로</td><td>같은 창 · 같은 저장 방식(지점 + 담당자 한 번에)</td></tr>
+      <tr><td>결과 안내</td><td>작은 글 4줄이 칸 아래 섞여 나옴</td><td>상태 하나를 큰 상자로(새로 등록 / 이미 있음 / 업체 불일치 / 은행 점포 대조)</td></tr>
+      <tr><td>등록 결과 확인</td><td>등록 뒤 화면 위 알림 한 줄</td><td>등록 전에 "무엇이 만들어지는지" 요약</td></tr>
+      <tr><td>개인 고객</td><td>별도 패널</td><td>같은 창 — 업체가 '개인'이면 칸이 바뀜</td></tr>
+      <tr><td>업체를 잘못 고른 경우</td><td>알 수 없음</td><td>은행이면 점포 목록과 대조해 경고(막지는 않음)</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>결정할 것 (이 탭)</h2>
+    <table>
+      <tr><th style="width:36px"></th><th style="width:250px">항목</th><th>선택지</th><th style="width:270px">권고</th></tr>
+      <tr><td><b>7</b></td><td>적용 범위</td><td>상담일지 · 주문서 / + 매출처 관리의 새 매출처 등록 창도 같은 부품으로</td><td><b>상담일지 · 주문서 먼저</b>, 매출처 관리 등록 창은 다음에 맞춤</td></tr>
+      <tr><td><b>8</b></td><td>담당자를 같은 창에서</td><td>같이(선택 칸) / 지점만 등록하고 담당자는 따로</td><td><b>같이</b> — 주문서의 두 번 등록이 한 번으로 준다</td></tr>
+      <tr><td><b>9</b></td><td>개인 고객 등록</td><td>같은 창으로 합침 / 지금 패널 그대로</td><td><b>합침</b> — 같은 이름의 다른 지점 고객 확인(12-14 보고한 중복 인물 문제)도 여기서</td></tr>
+      <tr><td><b>10</b></td><td>은행 점포 대조 경고</td><td>넣기 / 빼기</td><td><b>넣기</b> — 처음에 업체를 잘못 고르는 것을 잡는 유일한 수단. 점포 목록에 실제로 걸리는 범위는 구현 때 확인</td></tr>
+      <tr><td><b>11</b></td><td>상담일지의 자유 입력</td><td>지금처럼 등록 없이 저장 허용 / 저장 전에 등록 필수</td><td><b>지금처럼 허용</b> — 문의 단계 상담은 등록 없이 남길 수 있어야 한다</td></tr>
+      <tr><td><b>12</b></td><td>재발 방지(1~5번 탭)와의 순서</td><td>같이 / 재발 방지 먼저, 창은 다음</td><td><b>같이</b> — "업체 불일치" 안내를 이 창에 넣는 것이 한 번에 끝난다. 다만 두 화면을 함께 고쳐 작업량은 늘어난다</td></tr>
+    </table>
+    <p class="sub" style="margin-top:8px">주의: 창이 뜨면 뒤의 상담 내용이 가려진다 → 적어 둔 업체 · 지점 · 담당자 · 연락처를 미리 채워 다시 입력하지 않게 한다. 등록은 기존 저장 방식 그대로(새 표 없음), 아르바이트 계정의 신규 등록 차단도 그대로.</p>
+  </div>
+</div>
+
 <script>
   const show = id => { document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.s === id)); document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); window.scrollTo(0, 0) }
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => show(b.dataset.s))
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => show(b.dataset.go))
+  document.querySelectorAll('#stSeg button').forEach(b => b.onclick = () => {
+    const v = b.dataset.v
+    document.querySelectorAll('#stSeg button').forEach(x => x.classList.toggle('on', x === b))
+    document.querySelectorAll('#s7 [data-st]').forEach(e => e.classList.toggle('on', e.dataset.st.split(' ').includes(v)))
+    const ok = document.getElementById('okBtn')
+    ok.textContent = v === 'exist' ? '이 매출처 선택' : '등록하고 선택'
+    ok.style.opacity = (v === 'bad' || v === 'bank') ? '.4' : '1'
+  })
   document.querySelectorAll('#permSeg button').forEach(b => b.onclick = () => {
     document.querySelectorAll('#permSeg button').forEach(x => x.classList.toggle('on', x === b))
     document.getElementById('permEdit').style.display = b.dataset.p === 'edit' ? 'flex' : 'none'
