@@ -386,7 +386,7 @@ export function OrgDialog({ mode, org, vendorId, vendorName, onClose, onDone }: 
             <span className="flex-1">이름도 규칙에 맞춰 바꾸기 (고쳐 쓸 수 있음)
               <input value={renameText} disabled={!useRename} onChange={e => setRenameText(e.target.value)}
                 className="mt-1 w-full border border-blue-200 rounded px-2 py-1 text-sm text-slate-900 bg-white disabled:opacity-50" />
-              <span className="text-blue-700">업체명 + 상위 단위 + 팀명. 옛 이름은 별칭으로 남아 계산서 · ERP 표기 연결은 그대로입니다.</span></span>
+              <span className="text-blue-700">업체명 + 상위 단위 + 팀명. 옛 이름은 이름 · 연결에 남아 계산서 · 주문 표기 연결은 그대로입니다.</span></span>
           </label>
         )}
 

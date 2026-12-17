@@ -43,7 +43,7 @@ const REF_TABLES: { key: string; label: string; table: string; col?: string }[] 
   { key: 'cash_receipts', label: '현금영수증', table: 'cash_receipts' },
   { key: 'journal_lines', label: '분개 라인', table: 'journal_lines' },
   { key: 'ledger', label: '거래처 원장', table: 'vendor_ledger_entries' },
-  { key: 'aliases', label: 'ERP 별칭', table: 'erp_vendor_aliases' },
+  { key: 'aliases', label: '주문 표기', table: 'erp_vendor_aliases' },
   { key: 'name_links', label: '담당자 표기 연결', table: 'contact_name_links' },
   { key: 'snapshot', label: '과거 매출 스냅샷', table: 'doc_sales_snapshot' },
   { key: 'purchase_orders', label: '발주서', table: 'erp_purchase_orders' },

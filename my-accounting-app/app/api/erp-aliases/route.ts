@@ -49,11 +49,12 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '수정할 필드가 없습니다.' }, { status: 400 })
   }
 
-  // 매출처 별칭의 연결 해제 가드(2026-12-17): 주문 · 선결제 원장이 붙은 별칭은 풀 수 없다 — 풀면 그 주문이 어느 매출처 집계에도
-  // 안 잡힌다(2026-12-16 실제 발생). 다른 매출처로 옮기는 것(vendor_id 를 다른 값으로)은 그대로 된다. 매입처 별칭은 지금 동작 그대로.
-  if ('vendor_id' in body && !body.vendor_id) {
+  // 매출처 주문 표기의 연결 가드(2026-12-17): 이미 매출처에 붙어 있고 주문 · 선결제 원장이 달린 표기는 여기서 풀거나 바꿀 수 없다.
+  //   풀면 그 주문이 어느 매출처 집계에도 안 잡히고(2026-12-16 실제 발생), 다른 매출처로 바꾸면 미수 · 선결제 잔액이 말없이 넘어간다.
+  //   옮기기는 매출처 상세 › 이름 · 연결(미리보기 + 사유 + 이력, lib/vendor-names.ts)에서 한다. 처음 연결(미연결 → 매출처) · 주문 없는 표기 · 매입처 표기는 그대로.
+  if ('vendor_id' in body) {
     const { data: cur } = await admin.from('erp_vendor_aliases').select('alias_type, erp_name, vendor_id').eq('id', id).maybeSingle()
-    if (cur?.alias_type === 'customer' && cur.vendor_id) {
+    if (cur?.alias_type === 'customer' && cur.vendor_id && (body.vendor_id ?? null) !== cur.vendor_id) {
       const [o, p] = await Promise.all([
         admin.from('erp_orders').select('id', { count: 'exact', head: true }).eq('customer_alias_id', id),
         admin.from('erp_prepayments').select('id', { count: 'exact', head: true }).eq('alias_id', id),
@@ -61,9 +62,11 @@ export async function PATCH(req: NextRequest) {
       const orders = o.error ? 0 : o.count ?? 0
       const ledger = p.error ? 0 : p.count ?? 0
       if (orders || ledger) {
+        const attached = [orders ? `주문 ${orders}건` : '', ledger ? `선결제 원장 ${ledger}줄` : ''].filter(Boolean).join(' · ')
         return NextResponse.json({
-          error: `'${cur.erp_name}'에는 ${[orders ? `주문 ${orders}건` : '', ledger ? `선결제 원장 ${ledger}줄` : ''].filter(Boolean).join(' · ')}이 붙어 있어 연결을 풀 수 없습니다 — `
-            + '풀면 그 주문이 어느 매출처 집계에도 잡히지 않습니다. 잘못 붙은 것이면 맞는 매출처를 골라 바로 연결하세요(옮기기).',
+          error: body.vendor_id
+            ? `'${cur.erp_name}'에는 ${attached}이 붙어 있어 여기서 매출처를 바꿀 수 없습니다 — 매출처 상세 › 이름 · 연결 › "다른 매출처로 옮기기"를 쓰세요(넘어가는 주문 · 선결제 잔액을 보여 주고 사유를 남깁니다).`
+            : `'${cur.erp_name}'에는 ${attached}이 붙어 있어 연결을 풀 수 없습니다 — 풀면 그 주문이 어느 매출처 집계에도 잡히지 않습니다. 잘못 붙은 것이면 매출처 상세 › 이름 · 연결 › "다른 매출처로 옮기기"를 쓰세요.`,
         }, { status: 409 })
       }
     }

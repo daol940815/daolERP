@@ -13,6 +13,8 @@ import type { KpiCategory, KpiFlags, VendorFlag } from './_components/CustomerKp
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 import Pager, { pageSlice } from '@/components/ui/pager'
+import UnlinkedLabelsChip from './unlinked-labels'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 
 // 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
 const PAGE_SIZES = [50, 100, 300]
@@ -482,7 +484,7 @@ export default function SalesHubPage() {
 
       {/* 필터 — 검색창이 맨 앞 */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="매출처명 · ERP 별칭 · 사업자번호 검색"
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="매출처명 · 옛 이름 · 주문 표기 · 사업자번호 검색"
           className="border border-slate-400 rounded-lg px-3 py-1 text-xs w-72" />
         <input type="date" value={from} onChange={e => setFrom(e.target.value)}
           className="border border-slate-400 rounded px-2 py-1 text-xs" />
@@ -516,11 +518,12 @@ export default function SalesHubPage() {
         )}
         {mismatchCount > 0 && (
           <button onClick={() => setMismatchOnly(v => !v)}
-            title="이름은 다른 업체로 시작하는데 소속 업체가 다른 매출처 — 주문 · 상담을 저장할 수 없습니다. 매출처 상세 › 소속 업체 변경에서 고칩니다"
+            title={`이름은 다른 업체로 시작하는데 소속 업체가 다른 매출처 — ${MISMATCH_SAVE_BLOCK ? '주문 · 상담을 저장할 수 없습니다' : '주문에 소속 업체 이름이 찍힙니다'}. 매출처 상세 › 소속 업체 변경에서 고칩니다`}
             className={`px-2.5 py-1 rounded-full text-xs font-bold border ${mismatchOnly ? 'bg-red-600 text-white border-red-600' : 'bg-red-50 text-red-700 border-red-300'}`}>
             업체 불일치 {mismatchCount}
           </button>
         )}
+        <UnlinkedLabelsChip onChanged={() => load(from, to)} />
         {individualCount > 0 && (
           <select value={indFilter} onChange={e => setIndFilter(e.target.value as '' | 'only' | 'exclude')}
             className="border border-slate-400 rounded px-2 py-1 text-xs">
@@ -613,7 +616,7 @@ export default function SalesHubPage() {
                         <div className="text-xs text-slate-500">
                           {r.group_name && !r.individual && <span className={r.group_mismatch ? 'text-red-700 font-bold' : 'text-slate-600'}>{r.group_name} · </span>}
                           {view === 'list' && parentName && <span className="text-slate-600">상위: {parentName} · </span>}
-                          별칭 {r.alias_count} · 카드 {r.card_count || '-'}{r.vip_total > 0 ? ` · VIP 누적 ${eok(r.vip_total)}` : ''}
+                          주문 표기 {r.alias_count} · 카드 {r.card_count || '-'}{r.vip_total > 0 ? ` · VIP 누적 ${eok(r.vip_total)}` : ''}
                         </div>
                       </Link>
                     </td>

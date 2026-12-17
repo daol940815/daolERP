@@ -40,7 +40,25 @@ export interface GroupChangePreview {
   clears: string[]
   orders: { total: number; live: string[] }
   blockers: string[]
+  child_count: number                    // 하위 조직(아래 단계 모두) 수 — 있으면 "하위 조직도 함께" 를 켜야 바꿀 수 있다
+  children: { id: string; name: string; new_name: string; blockers: string[] }[]   // 함께 옮길 하위 조직(켰을 때만)
 }
+
+// 하위 조직 전체(아래 단계 모두, 위에서 아래 순서) — 120 미적용이면 없음
+async function descendantsOf(admin: SupabaseClient, rootId: string): Promise<{ id: string; name: string }[]> {
+  const out: { id: string; name: string }[] = []
+  let level = [rootId]
+  for (let depth = 0; depth < 8 && level.length; depth++) {
+    const { data, error } = await admin.from('vendors').select('id, name, status').in('parent_vendor_id', level.slice(0, 200))
+    if (error) break
+    const rows = (data ?? []).filter(r => r.status !== 'merged' && !out.some(o => o.id === r.id) && r.id !== rootId)
+    out.push(...rows.map(r => ({ id: r.id as string, name: r.name as string })))
+    level = rows.map(r => r.id as string)
+  }
+  return out
+}
+
+interface ChangeScope { withChildren?: boolean; subtree?: Set<string> }   // subtree = 함께 옮기는 매출처들(서로를 가리키는 연결은 막지 않는다)
 
 type VRow = {
   id: string; name: string; group_id: string | null; status: string | null; match_aliases: string[] | null
@@ -56,7 +74,7 @@ async function loadVendor(admin: SupabaseClient, id: string): Promise<VRow | nul
 }
 
 export async function previewGroupChange(
-  admin: SupabaseClient, vendorId: string, toGroupId: string | null, newNameIn?: string | null,
+  admin: SupabaseClient, vendorId: string, toGroupId: string | null, newNameIn?: string | null, scope: ChangeScope = {},
 ): Promise<GroupChangePreview | { error: string }> {
   const v = await loadVendor(admin, vendorId)
   if (!v || v.status === 'merged') return { error: '매출처를 찾을 수 없습니다.' }
@@ -79,19 +97,35 @@ export async function previewGroupChange(
     }
   }
 
-  // 하위 조직 · 이 매출처를 위치 · 청구처로 쓰는 곳이 있으면 함께 옮겨야 해서 막는다(다음 단계에서 지원)
+  // 하위 조직은 "하위 조직도 함께"를 켜면 같이 옮긴다. 이 매출처를 위치 · 청구처로 쓰는 곳(함께 옮기는 것 제외)이 있으면 막는다
+  const inSub = scope.subtree ?? new Set<string>()
+  const desc = inSub.size ? [] : await descendantsOf(admin, v.id)   // 하위 조직으로 불린 경우에는 다시 내려가지 않는다(맨 위에서 한 번에 구한다)
+  const subtree = inSub.size ? inSub : new Set([v.id, ...desc.map(d => d.id)])
+  const children: GroupChangePreview['children'] = []
   {
-    const [kids, loc, bill] = await Promise.all([
-      admin.from('vendors').select('id', { count: 'exact', head: true }).eq('parent_vendor_id', v.id).neq('status', 'merged'),
-      admin.from('vendors').select('id', { count: 'exact', head: true }).eq('location_vendor_id', v.id).neq('status', 'merged'),
-      admin.from('vendors').select('id', { count: 'exact', head: true }).eq('billing_vendor_id', v.id).neq('status', 'merged'),
+    const [loc, bill] = await Promise.all([
+      admin.from('vendors').select('id, status').eq('location_vendor_id', v.id),
+      admin.from('vendors').select('id, status').eq('billing_vendor_id', v.id),
     ])
-    const parts = [
-      !kids.error && kids.count ? `하위 조직 ${kids.count}곳` : '',
-      !loc.error && loc.count ? `이 지점에 자리한 조직 ${loc.count}곳` : '',
-      !bill.error && bill.count ? `이 매출처를 청구처로 쓰는 곳 ${bill.count}곳` : '',
-    ].filter(Boolean)
+    const outside = (r: { data: { id: unknown; status: unknown }[] | null; error: unknown }) =>
+      r.error ? 0 : (r.data ?? []).filter(x => x.status !== 'merged' && !subtree.has(x.id as string)).length   // 하위 조직은 아래에서 따로 다룬다
+    const nLoc = outside(loc), nBill = outside(bill)
+    const parts = [nLoc ? `이 지점에 자리한 조직 ${nLoc}곳` : '', nBill ? `이 매출처를 청구처로 쓰는 곳 ${nBill}곳` : ''].filter(Boolean)
     if (parts.length) blockers.push(`${parts.join(' · ')}이 있어 소속 업체만 바꿀 수 없습니다 — 그 연결을 먼저 정리하거나 ERP 담당에게 요청하세요.`)
+    if (desc.length && !scope.withChildren) {
+      blockers.push(`하위 조직 ${desc.length}곳이 있습니다 — 아래 "하위 조직도 함께 옮기기"를 켜면 같이 바뀝니다.`)
+    }
+    if (desc.length && scope.withChildren && to) {
+      for (const d of desc) {
+        const cp = await previewGroupChange(admin, d.id, to.id, null, { subtree })
+        if ('error' in cp) { children.push({ id: d.id, name: d.name, new_name: d.name, blockers: [cp.error] }); continue }
+        // 이미 그 업체 소속인 하위 조직은 그대로 둔다
+        const same = cp.from?.id === to.id
+        children.push({ id: d.id, name: d.name, new_name: same ? d.name : cp.new_name, blockers: same ? [] : cp.blockers })
+      }
+      const bad = children.filter(c => c.blockers.length)
+      if (bad.length) blockers.push(`하위 조직 ${bad.map(c => `'${c.name}'`).join(', ')}을(를) 함께 옮길 수 없습니다 — ${bad[0].blockers[0]}`)
+    }
   }
 
   // 옛 이름 — 옛 업체명이 들어간 것 · 업체명 없는 지점 이름은 빼는 쪽이 기본
@@ -153,17 +187,24 @@ export async function previewGroupChange(
     old_names, aliases, consults, clears,
     orders: { total: ords.length, live: ords.filter(o => !o.canceled_at).map(o => o.order_no ?? '').filter(Boolean).slice(0, 8) },
     blockers,
+    child_count: desc.length, children,
   }
+}
+
+async function needsMove(admin: SupabaseClient, vendorId: string, toGroupId: string): Promise<boolean> {
+  const { data } = await admin.from('vendors').select('group_id').eq('id', vendorId).maybeSingle()
+  return !!data && data.group_id !== toGroupId
 }
 
 export async function applyGroupChange(
   admin: SupabaseClient, vendorId: string, toGroupId: string,
-  opts: { reason: string; removeNames?: string[] | null; newName?: string | null },
+  opts: { reason: string; removeNames?: string[] | null; newName?: string | null; withChildren?: boolean },
   actor: { id: string | null; name: string | null },
-): Promise<{ error: string } | { ok: true; name: string; group: GroupLite; renamed_alias: string | null; removed_names: string[]; logged: boolean; live_orders: string[] }> {
+  scope: ChangeScope = {},
+): Promise<{ error: string } | { ok: true; name: string; group: GroupLite; renamed_alias: string | null; removed_names: string[]; logged: boolean; live_orders: string[]; children_moved: string[]; children_failed: string[] }> {
   const reason = (opts.reason ?? '').trim()
   if (reason.length < 2) return { error: '변경 사유를 적어 주세요.' }
-  const pv = await previewGroupChange(admin, vendorId, toGroupId, opts.newName)
+  const pv = await previewGroupChange(admin, vendorId, toGroupId, opts.newName, scope.subtree ? scope : { withChildren: !!opts.withChildren })
   if ('error' in pv) return pv
   if (!pv.to) return { error: '바꿀 업체를 골라 주세요.' }
   if (pv.blockers.length) return { error: pv.blockers[0] }
@@ -203,5 +244,17 @@ export async function applyGroupChange(
     changed_by: actor.id, changed_by_name: actor.name, reason,
     detail: { name_before: v.name, name_after: pv.new_name, removed_names: removed, renamed_alias: ra ? { from: ra.erp_name, to: ra.new_name } : null, cleared: pv.clears },
   })
-  return { ok: true, name: pv.new_name, group: pv.to, renamed_alias: renamedAlias, removed_names: removed, logged: !le, live_orders: pv.orders.live }
+  // ⑥ 하위 조직 — 위에서 아래 순서로 같은 변경(상위가 먼저 옮겨져 있어 상위 조직 연결은 그대로 남는다)
+  const childrenMoved: string[] = [], childrenFailed: string[] = []
+  const liveOrders = [...pv.orders.live]
+  if (opts.withChildren && !scope.subtree && pv.children.length) {
+    const subtree = new Set([vendorId, ...pv.children.map(c => c.id)])
+    for (const c of pv.children) {
+      if (c.new_name === c.name && !(await needsMove(admin, c.id, pv.to.id))) continue
+      const r = await applyGroupChange(admin, c.id, pv.to.id, { reason: `${reason} (상위 조직 ${pv.new_name}과 함께)` }, actor, { subtree })
+      if ('error' in r) childrenFailed.push(`${c.name}: ${r.error}`)
+      else { childrenMoved.push(r.name); liveOrders.push(...r.live_orders) }
+    }
+  }
+  return { ok: true, name: pv.new_name, group: pv.to, renamed_alias: renamedAlias, removed_names: removed, logged: !le, live_orders: liveOrders, children_moved: childrenMoved, children_failed: childrenFailed }
 }
