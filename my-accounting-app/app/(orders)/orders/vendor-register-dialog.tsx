@@ -3,7 +3,7 @@
 // 매출처 등록 · 변경 창 (2026-12-17 — 개편 3단계. 시안 docs/mockups/매출처_소속업체_재발방지_시안.html 7번 탭 ·
 // 기획서 docs/mockups/매출처_담당자_별칭_개편_기획서.html 3장). 상담일지 · 주문서가 함께 쓴다.
 // 전에는 업체 정보 카드 아래에 패널 3종(지점 · 담당자 · 개인 고객)이 따로 펼쳐졌다 — 창 하나로 모으고 지점 + 담당자를 한 번에 등록한다.
-// 1차(이 파일): 새 지점 등록 / 담당자 추가 · 교체. 2차(4단계): 담당자 이동 / 지점 이름 변경 / 은행 점포 대조.
+// 1차(이 파일): 새 지점 등록 / 담당자 추가 · 교체. 2차(4단계, 2026-12-18): 담당자 이동 / 지점 이름 변경(vendor-change-tabs.tsx) · 은행 점포 대조 · 직함 변경.
 // 저장은 기존 API 그대로(/api/orders-portal/masters — create_sales_vendor · create_individual · add_contact). 새 표 없음.
 // 창이 하지 않는 것: 사업자번호 · 청구처 · 카드 · 소속 업체 변경(매출처 상세), 이미 저장된 주문의 표기 고치기.
 import { useEffect, useMemo, useState } from 'react'
@@ -12,9 +12,10 @@ import { Button, Field, fieldBox } from '@/components/ui/kit'
 import { contactLabel } from '@/lib/contact-label'
 import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
 import { asgPlace, useCustomerSearch, type CustomerAsg, type CustomerHit } from './customer-search'
-import type { ContactOpt, Employee, VendorGroup } from './form-shared'
+import type { ContactOpt, Employee, Vendor, VendorGroup } from './form-shared'
+import { MoveTab, RenameTab, type MovePerson } from './vendor-change-tabs'
 
-export type RegisterTask = 'branch' | 'contact'
+export type RegisterTask = 'branch' | 'move' | 'rename' | 'contact'
 export interface RegisterInitial {
   task: RegisterTask
   groupId: string | null
@@ -22,6 +23,8 @@ export interface RegisterInitial {
   branchName: string
   vendorId: string | null          // 화면에서 이미 고른 지점(담당자 추가 · 교체의 대상)
   vendorLabel?: string
+  contactId?: string | null        // 화면에서 이미 고른 담당자(담당자 이동의 대상)
+  contactLabelName?: string
   contactName: string
   contactTitle: string
   contactPhone: string
@@ -34,6 +37,7 @@ export interface RegisterResult {
   individual: boolean
   vendor_created: boolean          // 새로 만들었거나 비활성에서 되살림 — 화면의 매출처 목록을 다시 읽어야 한다
   contact: { contact_id: string; name: string; title: string | null; phone: string | null; staff_employee_id: string | null } | null
+  keep_contact?: boolean           // 지점 이름만 바꾼 경우 — 화면의 담당자는 그대로 둔다
   notice: string
 }
 
@@ -45,12 +49,15 @@ const post = async (body: Record<string, unknown>) => {
 }
 const TASKS: { id: RegisterTask; title: string; sub: string }[] = [
   { id: 'branch', title: '새 지점 등록', sub: '처음 거래하는 곳' },
+  { id: 'move', title: '담당자 이동', sub: '다른 지점으로 옮김 · 겸임' },
+  { id: 'rename', title: '지점 이름 변경', sub: '같은 곳인데 이름만 바뀜' },
   { id: 'contact', title: '담당자 추가 · 교체', sub: '고른 지점에 새 담당자' },
 ]
 
-export default function VendorRegisterDialog({ source, groups, employees, canEditCustomers, initial, onClose, onDone }: {
+export default function VendorRegisterDialog({ source, groups, vendors, employees, canEditCustomers, initial, onClose, onDone }: {
   source: '상담일지' | '주문서'
   groups: VendorGroup[]
+  vendors: Vendor[]                // 담당자 이동의 옮긴 곳 · 이름이 바뀐 지점을 고를 때 쓴다(화면에 이미 내려와 있는 목록)
   employees: Employee[]
   canEditCustomers: boolean        // 이전 담당자 종료 · 대표 지정(변경 조작) 노출
   initial: RegisterInitial
@@ -90,6 +97,13 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
   const [forceNew, setForceNew] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [movePerson, setMovePerson] = useState<MovePerson | null>(initial.contactId ? { contact_id: initial.contactId, name: initial.contactLabelName ?? initial.contactName, phone: initial.contactPhone || null } : null)
+  // 옮긴 곳의 기본값 — 화면에서 담당자를 이미 골랐으면 그 지점은 '지금 소속'이므로 비워 두고, 아니면 화면에서 고른 지점
+  const [moveTo, setMoveTo] = useState<string | null>(initial.contactId ? null : initial.vendorId)
+  const [retitle, setRetitle] = useState(false)          // 고른 담당자의 직함도 함께 바꾼다(117 이력)
+  // 은행 점포 대조(121) — 그 은행에 없는 지점명인데 다른 은행에 같은 이름의 점포가 있으면 경고. 막지는 않고 한 번 확인받는다
+  const [bank, setBank] = useState<{ key: string; elsewhere: { group_name: string; display_name: string; address: string | null }[] } | null>(null)
+  const [bankAck, setBankAck] = useState<string | null>(null)
 
   useEffect(() => {
     setCurrent([]); setEndIds(new Set())
@@ -107,6 +121,22 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetVendorId])
   useEffect(() => { setSame(null); setDups([]); setForceNew(false) }, [name, task])
+
+  const bankKey = `${selGroup?.name ?? ''}\u0000${branch.trim()}`
+  const bankApplies = task === 'branch' && !individual && !!selGroup && !!branch.trim() && check.checked && !check.existing
+  useEffect(() => {
+    if (!bankApplies || !selGroup) { setBank(null); return }
+    let alive = true
+    fetch(`/api/orders-portal/vendor-change?bank_check=1&group=${encodeURIComponent(selGroup.name)}&branch=${encodeURIComponent(branch.trim())}`)
+      .then(r => r.ok ? r.json() : null).then(j => { if (alive) setBank(j && j.is_bank && !j.found && j.elsewhere?.length ? { key: bankKey, elsewhere: j.elsewhere } : null) }).catch(() => {})
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bankApplies, bankKey])
+  const bankWarn = bankApplies && bank?.key === bankKey ? bank : null
+
+  // 고른 담당자의 직함이 적어 둔 직함과 다르면 함께 바꿀지 묻는다(기획서 2장 '라' — 승진). 변경 조작이라 수정 권한자에게만
+  const titleTarget = pick !== 'new' && pick !== 'none' ? current.find(c => c.contact_id === pick) ?? null : null
+  const titleDiff = canEditCustomers && !!targetVendorId && !!titleTarget && !!title.trim() && title.trim().replace(/님$/, '') !== (titleTarget.title ?? '')
 
   // 다른 곳에 같은 이름의 담당자(인물 마스터 전체) — 같은 분이면 인물을 새로 만들지 않는다
   const wantsNew = pick === 'new' && name.trim().length >= 2
@@ -142,6 +172,7 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
       }
       if (!check.checked) return '이름을 확인하는 중입니다.'
       if (check.mismatch) return '소속 업체가 다른 매출처라 쓸 수 없습니다 — 위 안내를 확인하세요.'
+      if (bankWarn && bankAck !== bankKey) return '은행 점포 목록에 없는 지점명입니다 — 위 안내에서 골라 주세요.'
     } else if (!initial.vendorId) return '화면에서 지점을 먼저 고르세요.'
     if (pick === 'new') {
       if (task === 'contact' && name.trim().length < 2) return '담당자 이름을 입력하세요.'
@@ -229,6 +260,12 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
       if (pick !== 'new' && pick !== 'none') {
         const c = current.find(x => x.contact_id === pick)
         if (c) contact = { contact_id: c.contact_id, name: c.name, title: c.title, phone: c.phone, staff_employee_id: c.staff_employee_id ?? null }
+        if (c && titleDiff && retitle) {
+          const tr = await fetch('/api/orders-portal/vendor-change', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'change_title', vendor_id: vendorId, contact_id: c.contact_id, title: title.trim() }) })
+          if (tr.ok) { contact = { ...contact!, title: title.trim().replace(/님$/, '') }; notes.push(`직함을 ${title.trim().replace(/님$/, '')}(으)로 바꿨습니다`) }
+          else notes.push('직함은 바꾸지 못했습니다')
+        }
       } else if (pick === 'new' && name.trim()) {
         const r = await post({
           action: 'add_contact', vendor_id: vendorId, name: name.trim(), title: title.trim(), phone: phone.trim(), staff_employee_id: staff,
@@ -292,25 +329,34 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
           <span>다른 분 — 새로 등록</span>
         </label>
       </div>
-      {!individual && <div className="mt-1 text-amber-800">지점을 옮긴 것이면 지금은 고객 화면의 &ldquo;이동 처리&rdquo;를 쓰세요(이 창의 &lsquo;담당자 이동&rsquo;은 다음 단계에 들어옵니다).</div>}
+      {!individual && (
+        <div className="mt-1 text-amber-800">
+          지점을 옮겨 온 것이면{' '}
+          {targetVendorId && elsewhere[0]
+            ? <button type="button" disabled={busy} className="underline font-semibold"
+                onClick={() => { setMovePerson({ contact_id: elsewhere[0].hit.contact_id, name: elsewhere[0].hit.name, phone: elsewhere[0].hit.phone }); setMoveTo(targetVendorId); setTask('move'); setErr(null) }}>담당자 이동으로</button>
+            : <>지점을 먼저 등록한 뒤 &lsquo;담당자 이동&rsquo;을 쓰세요</>}
+          {' '}— 이전 지점의 소속을 끝냅니다.
+        </div>
+      )}
     </div>
   ) : null
 
   return (
     <Modal title="매출처 등록 · 변경" size="lg" onClose={busy ? undefined : onClose}
-      desc={`${source}에 적은 내용을 미리 채웠습니다. 등록하면 이 ${source === '상담일지' ? '상담' : '주문'}에 바로 선택됩니다.`}
-      footer={<>
+      desc={`${source}에 적은 내용을 미리 채웠습니다. 저장하면 이 ${source === '상담일지' ? '상담' : '주문'}에 바로 선택됩니다.`}
+      footer={task === 'move' || task === 'rename' ? undefined : <>
         {blockReason && <span className="mr-auto self-center text-xs text-slate-600">{blockReason}</span>}
         <Button onClick={onClose} disabled={busy}>취소</Button>
         <Button variant="primary" onClick={submit} disabled={busy || !!blockReason}>
           {busy ? '등록 중...' : task === 'branch' && existingVendor && (pick !== 'new' || !name.trim() || !!inThisVendor) ? '선택' : '등록하고 선택'}
         </Button>
       </>}>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {TASKS.map(t => {
           const off = t.id === 'contact' && !initial.vendorId
           return (
-            <button key={t.id} type="button" disabled={busy || off} onClick={() => { setTask(t.id); setErr(null); setPick('new') }}
+            <button key={t.id} type="button" disabled={busy || off} onClick={() => { setTask(t.id); setErr(null); setPick('new'); setRetitle(false) }}
               title={off ? '화면에서 지점을 먼저 고르면 쓸 수 있습니다' : undefined}
               className={`text-left rounded-lg border px-3 py-2 disabled:opacity-50 ${task === t.id ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-50' : 'border-slate-300 hover:border-slate-500'}`}>
               <div className="text-sm font-bold text-slate-900">{t.title}</div>
@@ -320,7 +366,14 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
         })}
       </div>
 
-      {task === 'branch' ? (
+      {task === 'move' ? (
+        <MoveTab key={`${movePerson?.contact_id ?? 'none'}:${moveTo ?? ''}`} source={source} vendors={vendors} groups={groups} employees={employees} canEdit={canEditCustomers}
+          person={movePerson} personQuery={initial.contactName} toVendorId={moveTo} newTitle={movePerson && !initial.contactId ? title : ''}
+          onClose={onClose} onDone={onDone} />
+      ) : task === 'rename' ? (
+        <RenameTab source={source} vendors={vendors} groups={groups} canEdit={canEditCustomers} vendorId={initial.vendorId} newBranch={initial.vendorId ? '' : initial.branchName}
+          onClose={onClose} onDone={onDone} />
+      ) : task === 'branch' ? (
         <>
           <div className="mt-4 text-xs font-bold text-slate-800">1. 업체 · 지점</div>
           <div className="mt-1.5 grid grid-cols-2 gap-3">
@@ -349,6 +402,25 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
               <ExistingVendorNote c={check} reuseInactive />
             </div>
           )}
+          {bankWarn && selGroup && (
+            <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 leading-relaxed">
+              <b>{selGroup.name} 점포 목록(은행연합회)에 &ldquo;{branch.trim()}&rdquo;이(가) 없습니다.</b> 같은 이름의 점포가 있는 은행:
+              <div className="mt-1 space-y-1">
+                {bankWarn.elsewhere.map(e => (
+                  <div key={e.group_name} className="flex items-center gap-2 flex-wrap">
+                    <span><b>{e.group_name} {e.display_name}</b>{e.address ? <span className="text-amber-800"> · {e.address}</span> : null}</span>
+                    <button type="button" disabled={busy} onClick={() => { setGroupText(e.group_name); setBankAck(null) }}
+                      className="px-2 py-0.5 rounded border border-amber-400 bg-white font-semibold hover:bg-amber-100">업체를 {e.group_name}(으)로 바꾸기</button>
+                  </div>
+                ))}
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={bankAck === bankKey} onChange={e => setBankAck(e.target.checked ? bankKey : null)} disabled={busy} />
+                  <span><b>{selGroup.name}</b>이(가) 맞음 — 그대로 등록</span>
+                </label>
+              </div>
+              <div className="mt-1 text-amber-800">본점 부서 · 팀 · 새로 생긴 점포는 목록에 없을 수 있어 막지는 않습니다.</div>
+            </div>
+          )}
 
           <div className="mt-4 text-xs font-bold text-slate-800">
             {individual ? '2. 고객' : '2. 담당자'}
@@ -368,6 +440,12 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
                 <span>+ 새 담당자 추가{!current.length && <span className="ml-1.5 text-xs text-slate-600">이 지점에 등록된 담당자가 없습니다</span>}</span>
               </label>
             </div>
+          )}
+          {titleDiff && titleTarget && (
+            <label className="mt-2 flex items-start gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800">
+              <input type="checkbox" className="mt-0.5" checked={retitle} onChange={e => setRetitle(e.target.checked)} disabled={busy} />
+              <span>{source}에 적은 직함이 다릅니다 — <b>{contactLabel(titleTarget.name, null)}</b>의 직함을 <b>{title.trim().replace(/님$/, '')}</b>(으)로 바꾸기 <span className="text-slate-600">(지금: {titleTarget.title ?? '없음'} · 변경 이력에 남습니다)</span></span>
+            </label>
           )}
           {(individual || pick === 'new') && <div className="mt-2">{contactFields}</div>}
           {(individual || pick === 'new') && sameBox}
@@ -423,11 +501,11 @@ export default function VendorRegisterDialog({ source, groups, employees, canEdi
         </>
       )}
 
-      {summary && (
+      {task !== 'move' && task !== 'rename' && summary && (
         <div className="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 leading-relaxed"><b>등록하면</b> {summary}</div>
       )}
-      {err && <div className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">{err}</div>}
-      <div className="mt-2 text-xs text-slate-500">인물 마스터에는 이름만 저장됩니다 — 직함은 소속 정보로, 존칭은 표시에서 붙습니다. 사업자번호 · 청구처 · 카드 · 소속 업체 변경은 매출처 상세에서 합니다.</div>
+      {task !== 'move' && task !== 'rename' && err && <div className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">{err}</div>}
+      {task !== 'move' && task !== 'rename' && <div className="mt-2 text-xs text-slate-500">인물 마스터에는 이름만 저장됩니다 — 직함은 소속 정보로, 존칭은 표시에서 붙습니다. 사업자번호 · 청구처 · 카드 · 소속 업체 변경은 매출처 상세에서 합니다.</div>}
     </Modal>
   )
 }

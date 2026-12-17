@@ -121,6 +121,11 @@ function NewRequestForm() {
           '---- 자동 첨부 ----', `화면: ${q}`, `계정: ${meEmp?.name ?? ''}${meEmp?.team ? ` (${meEmp.team})` : ''}`, `브라우저: ${deviceLabelFrom(navigator.userAgent)}`,
         ].join('\n'))
         setDue(questionDueLocal())
+      } else if (sp.get('title')) {
+        // 다른 화면에서 내용을 채워 여는 요청(2026-12-18 — 매출처 등록 · 변경 창의 '변경 요청': 권한이 없는 직원이 담당자 이동 · 지점 이름 변경을 부탁)
+        // 제목 · 내용만 미리 채우고 담당자는 직접 고른다. 카드번호 검사 등 저장 규칙은 그대로.
+        setTitle(sp.get('title') ?? ''); setTitleTouched(true)
+        if (sp.get('content')) setContent(sp.get('content') ?? '')
       }
     }).catch(() => null)
     const from = sp.get('from')

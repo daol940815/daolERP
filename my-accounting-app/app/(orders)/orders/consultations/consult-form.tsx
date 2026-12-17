@@ -670,6 +670,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       task: kind, groupId, groupName: bankText.trim(), branchName: vendorId ? '' : branchText.trim(),
       vendorId: kind === 'contact' ? vendorId : null, vendorLabel: selVendor?.name ?? [bankText, branchText].filter(Boolean).join(' '),
       contactName: mgr.name, contactTitle: mgr.title, contactPhone: phone.trim(),
+      // 화면에서 고른 담당자 — 창의 '담당자 이동'이 이 사람을 미리 고른다
+      contactId: indPick ? null : contactId, contactLabelName: contacts.find(c => c.contact_id === contactId)?.name,
     })
   }
 
@@ -721,6 +723,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     if (r.group_name) setBankText(r.group_name)
     setBranchText(r.individual ? '' : branchLabel(r.vendor_name, r.group_name))
     setContactsTick(n => n + 1)
+    if (!r.contact && r.vendor_id !== vendorId) setContactId(null)   // 지점이 바뀌었는데 담당자를 정하지 않았으면 이전 지점의 담당자 연결은 푼다(적어 둔 글자는 그대로)
     if (r.contact) {
       setContactId(r.contact.contact_id)
       setManagerText(contactLabel(r.contact.name, r.contact.title))
@@ -1370,7 +1373,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           </div>
         )}
         {regDlg && (
-          <VendorRegisterDialog source="상담일지" groups={groups} employees={employees} canEditCustomers={canEditCustomers}
+          <VendorRegisterDialog source="상담일지" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
             initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
       </div>
