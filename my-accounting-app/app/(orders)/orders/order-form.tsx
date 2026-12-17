@@ -502,7 +502,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   // 매출처 등록 · 변경 창에서 등록 · 선택을 마친 뒤 — 지점 · 담당자를 이 주문에 넣는다
   const openRegister = (task: 'branch' | 'contact', extra: Partial<RegisterInitial> = {}) => setRegDlg({
     task, groupId, groupName: selGroup?.name ?? '', branchName: '', vendorId: task === 'contact' ? vendorId : null,
-    vendorLabel: task === 'contact' ? (selVendor?.name ?? '') : undefined, contactName: '', contactTitle: '', contactPhone: '', ...extra,
+    vendorLabel: task === 'contact' ? (selVendor?.name ?? '') : undefined, contactName: '', contactTitle: '', contactPhone: '',
+    // 화면에서 고른 담당자 — 창의 '담당자 이동'이 이 사람을 미리 고른다
+    contactId: indPick ? null : contactId, contactLabelName: contacts.find(c => c.contact_id === contactId)?.name, ...extra,
   })
   const onRegistered = async (r: RegisterResult) => {
     setRegDlg(null); setError(null); setPendingManager(null)
@@ -515,10 +517,11 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     setGroupId(r.group_id ?? groupId)
     setVendorId(r.vendor_id)
     await loadContacts(r.vendor_id)          // 같은 지점에 담당자만 추가한 경우에도 목록을 다시 읽는다
-    setContactId(r.contact?.contact_id ?? null)
+    const keep = !!r.keep_contact && r.vendor_id === vendorId   // 지점 이름만 바꾼 경우 — 고른 담당자는 그대로
+    if (!keep) setContactId(r.contact?.contact_id ?? null)
     if (r.contact?.phone) setPhone(r.contact.phone)
     if (r.contact) { autoCounselor.current = true; setCounselorId(r.contact.staff_employee_id) }   // 새 고객의 다올 담당 = 상담자
-    setNotice(r.notice + (r.contact ? '' : ' 담당자를 선택하거나 등록해 주세요.'))
+    setNotice(r.notice + (r.contact || keep ? '' : ' 담당자를 선택하거나 등록해 주세요.'))
   }
 
   // 비활성 매출처 다시 사용 (2026-11-19) — 지점 검색의 회색 항목을 고르면 활성화 후 선택
@@ -1165,7 +1168,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         )}
         <VendorMismatchNote vendor={selVendor} ownGroup={selGroup?.name ?? groups.find(g => g.id === selVendor?.group_id)?.name} />
         {regDlg && (
-          <VendorRegisterDialog source="주문서" groups={groups} employees={employees} canEditCustomers={canEditCustomers}
+          <VendorRegisterDialog source="주문서" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
             initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
       </div>

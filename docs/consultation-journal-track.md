@@ -743,3 +743,8 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 `consult-form.tsx` 에서 `regOpen` · `regGroupName` · `registerVendor` 등은 사라지고 `regDlg` · `openRegister(task?)` · `onRegistered(result)` 가 그 자리다.
 저장 방식은 같다(`create_sales_vendor` · `create_individual`). 등록 없이 저장(자유 입력)도 그대로 된다. 같은 지점에 담당자만 추가한 뒤 목록을 다시 읽으려고 `contactsTick` 을 뒀다.
 상세: docs/customer-management-track.md '개편 3단계'.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 2차 (2026-12-18, 매출처 고객관리 트랙 개편 4단계 · main 배포)
+
+상담일지의 '매출처 등록 · 변경' 창에 '담당자 이동' · '지점 이름 변경' 탭이 생겼다(`vendor-change-tabs.tsx`, API `/api/orders-portal/vendor-change`).
+`consult-form.tsx` 는 창에 `vendors`(화면의 매출처 목록)와 화면에서 고른 담당자(`contactId`)를 넘기고, 결과의 `keep_contact`(이름만 바꾼 경우 담당자 유지)를 본다. 저장 흐름은 바뀌지 않았다.
