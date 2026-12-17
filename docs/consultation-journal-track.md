@@ -736,3 +736,10 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 ## 다른 트랙 변경 알림 — 상담 배송지 비우기 저장 · 전환 (2026-12-14, 주문시스템 트랙 · 마이그레이션 없음)
 - 상담 수정에서 배송지를 비우면 빈값으로 저장된다(`compatConsultFields` 의 706 호환 제거). 주문 전환 때 상담 배송지가 비어 있으면 빈칸(최근 배송지 자동 채움 안 함, 상담에 vendor_id 가 없던 경우만 예외). 상세 docs/order-system-track.md.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 (2026-12-17, 매출처 고객관리 트랙 개편 3단계 · main 배포)
+
+상담일지 1번 카드 아래의 "신규 매출처 등록" 패널과 개인 고객 등록 패널을 없애고 창 하나(`app/(orders)/orders/vendor-register-dialog.tsx`, 주문서와 공용)로 바꿨다.
+`consult-form.tsx` 에서 `regOpen` · `regGroupName` · `registerVendor` 등은 사라지고 `regDlg` · `openRegister(task?)` · `onRegistered(result)` 가 그 자리다.
+저장 방식은 같다(`create_sales_vendor` · `create_individual`). 등록 없이 저장(자유 입력)도 그대로 된다. 같은 지점에 담당자만 추가한 뒤 목록을 다시 읽으려고 `contactsTick` 을 뒀다.
+상세: docs/customer-management-track.md '개편 3단계'.
