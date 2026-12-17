@@ -1705,3 +1705,10 @@
 
 - `erp_purchase_orders.advance_payment`(610) — 주문 상세 발주 칸에서 체크, 발주서 카드 · 발주서 목록에 '선입금 후출고' 배지.
   체크한 매입처가 월정산이면 일정산으로 저장할지 묻는다(매입처 관리 API). 상세: docs/purchase-hub-track.md.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 (2026-12-17, 매출처 고객관리 트랙 개편 3단계 · main 배포)
+
+주문서 1번 카드 아래의 등록 패널 3종(신규 매출처 · 신규 담당자 · 신규 개인 고객)을 없애고 창 하나(`app/(orders)/orders/vendor-register-dialog.tsx`, 상담일지와 공용)로 바꿨다.
+`order-form.tsx` 에서 `addingVendor` · `addingContact` · `addingIndividual` · `createVendor` · `createContact` 는 사라지고 `regDlg` · `openRegister(task, 미리 채울 값)` · `onRegistered(result)` 가 그 자리다.
+상담 → 주문 전환에서 주문처 · 담당자가 마스터에 없으면 이 창이 미리 채워져 열린다. 1 · 2단계에서 주문 저장 API에 넣은 업체 불일치 판정(지금은 경고만)도 이 문서에 처음 적는다 — `lib/vendor-group-mismatch.ts` · `lib/vendor-mismatch-policy.ts`.
+상세: docs/customer-management-track.md '개편 1 ~ 3단계'.

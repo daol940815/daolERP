@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { can } from '@/lib/permissions'
 import { registerBranch, searchUnlinkedBranches } from '@/lib/bank-branches'
 import { cleanContactName } from '@/lib/contact-label'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -6,7 +7,7 @@ import { getCurrentUser } from '@/lib/user-role'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { STAFF_REQUIRED_MSG } from '@/lib/customer-staff'
 import { loadBillingFamily } from '@/lib/billing'
-import { listIndividualCustomers, createIndividualCustomer } from '@/lib/individual-customer'
+import { listIndividualCustomers, createIndividualCustomer, ensureIndividualVendor } from '@/lib/individual-customer'
 import { standardizeGroupName, stripGroupPrefix } from '@/lib/vendor-group-names'
 import { checkVendorName, findGroupByName, findVendorByFullName, reuseMismatch } from '@/lib/vendor-name-check'
 import { foreignGroupOf } from '@/lib/vendor-group-mismatch'
@@ -157,6 +158,8 @@ export async function GET(req: NextRequest) {
       employee_id: me.employeeId, name: me.employeeName, role: me.role,
       // 아르바이트: 신규 거래처·담당자 인라인 등록 버튼 숨김용 ((b) 정책 — API는 미들웨어가 403)
       is_parttime: me.employmentType === 'parttime',
+      // 매출처 등록 · 변경 창의 변경 조작(이전 담당자 종료 · 대표 지정) 노출용 — 거래처 관리 수정 권한(2026-12-17)
+      can_edit_customers: can(me, 'customers', 'edit'),
     },
   })
 }
@@ -187,8 +190,16 @@ export async function POST(req: NextRequest) {
   if (body.action === 'create_individual') {
     const groupId = (body.group_id ?? '').trim()
     const staffId = (body.staff_employee_id ?? '').trim()
-    if (!groupId || !(body.name ?? '').trim()) return NextResponse.json({ error: '업체와 고객 이름이 필요합니다.' }, { status: 400 })
+    if (!groupId || (!(body.name ?? '').trim() && !(body.existing_contact_id ?? '').trim())) return NextResponse.json({ error: '업체와 고객 이름이 필요합니다.' }, { status: 400 })
     if (!staffId) return NextResponse.json({ error: STAFF_REQUIRED_MSG }, { status: 400 })
+    // 지점 담당자로 이미 등록된 같은 분(2026-12-17, 등록 · 변경 창) — 인물을 새로 만들지 않고 그 인물의 개인 고객 매출처를 만든다.
+    // 지점 매출과 개인 매출이 고객 화면에서 한 사람으로 모인다(12-14 보고한 같은 사람 2명 문제).
+    const existingContact = (body.existing_contact_id ?? '').trim()
+    if (existingContact) {
+      const ev = await ensureIndividualVendor(admin, { groupId, contactId: existingContact, title: cleanContactName(body.name, body.title).title, staffEmployeeId: staffId })
+      if ('error' in ev) return NextResponse.json({ error: ev.error }, { status: 400 })
+      return NextResponse.json({ vendor_id: ev.vendorId, vendor_name: ev.vendorName, contact_id: existingContact, linked_existing: true })
+    }
     const r = await createIndividualCustomer(admin, {
       groupId, ...cleanContactName(body.name, body.title), phone: body.phone ?? null,
       staffEmployeeId: staffId, forceNew: String(body.force_new) === 'true',
@@ -299,6 +310,69 @@ export async function POST(req: NextRequest) {
       vendor_reused: vendorReused, vendor_reactivated: !!existing?.reactivated,
       contact_id: contactId, contact_reused: contactReused,
     })
+  }
+
+  // 매출처 등록 · 변경 창 › 담당자 추가 · 교체 (2026-12-17, 개편 3단계 — components/vendors/vendor-register-dialog.tsx)
+  //   새 담당자를 그 지점에 붙이고(같은 지점의 같은 이름은 다시 쓴다), 고르면 이전 담당자의 소속을 끝내고 대표 담당자로 지정한다.
+  //   existing_contact_id = 다른 지점에 이미 있는 같은 분 — 인물을 새로 만들지 않고 소속만 하나 더 붙인다(겸임. 옮김은 4단계 '담당자 이동').
+  //   이전 담당자 종료 · 대표 지정은 다른 직원의 화면에도 영향을 주는 변경이라 거래처 관리 수정 권한자만.
+  if (body.action === 'add_contact') {
+    const raw = body as unknown as Record<string, unknown>
+    const vendorId = String(raw.vendor_id ?? '').trim()
+    const existingId = String(raw.existing_contact_id ?? '').trim() || null
+    const endIds = Array.isArray(raw.end_contact_ids) ? (raw.end_contact_ids as unknown[]).map(String).filter(Boolean) : []
+    const makeRep = raw.make_representative === true || raw.make_representative === 'true'
+    const { name, title } = cleanContactName(body.name, body.title)
+    if (!vendorId || (!existingId && !name)) return NextResponse.json({ error: '지점과 담당자 이름이 필요합니다.' }, { status: 400 })
+    if ((endIds.length || makeRep) && !can(me, 'customers', 'edit')) {
+      return NextResponse.json({ error: '이전 담당자 종료 · 대표 담당자 지정은 거래처 관리 수정 권한이 필요합니다. 영업지원팀 홍창의 부장 또는 ERP 담당에게 요청해 주세요.' }, { status: 403 })
+    }
+    const { data: v } = await admin.from('vendors').select('id, type, status').eq('id', vendorId).maybeSingle()
+    if (!v || v.status === 'merged' || !SALES_TYPES.includes(String(v.type))) return NextResponse.json({ error: '담당자를 붙일 수 없는 매출처입니다.' }, { status: 400 })
+    const norm = (x: string) => x.replace(/\s+/g, '').toLowerCase()
+    const today = new Date().toISOString().slice(0, 10)
+    const { data: cur, error: curErr } = await admin.from('contact_assignments')
+      .select('id, contact_id, contacts(name)').eq('vendor_id', vendorId).is('ended_at', null)
+    if (curErr) return NextResponse.json({ error: curErr.message }, { status: 500 })
+    const rows = (cur ?? []) as unknown as { id: string; contact_id: string; contacts: { name: string } | null }[]
+
+    let contactId: string | null = null
+    let reused = false
+    const hit = existingId ? rows.find(r => r.contact_id === existingId) : rows.find(r => norm(r.contacts?.name ?? '') === norm(name))
+    if (hit) { contactId = hit.contact_id; reused = true }
+    else {
+      const staffId = (body.staff_employee_id ?? '').trim() || null
+      if (!staffId) return NextResponse.json({ error: STAFF_REQUIRED_MSG }, { status: 400 })
+      if (existingId) {
+        const { data: c } = await admin.from('contacts').select('id').eq('id', existingId).maybeSingle()
+        if (!c) return NextResponse.json({ error: '고른 담당자를 찾을 수 없습니다.' }, { status: 400 })
+        contactId = existingId
+      } else {
+        const phone = (body.phone ?? '').trim() || null
+        const { data: c, error: cErr } = await admin.from('contacts').insert({ name, phone }).select('id').single()
+        if (cErr) return NextResponse.json({ error: `담당자 등록 실패: ${cErr.message}` }, { status: 500 })
+        contactId = c.id as string
+      }
+      const { error: aErr } = await admin.from('contact_assignments').insert({
+        contact_id: contactId, vendor_id: vendorId, title, staff_employee_id: staffId, started_at: today,
+      })
+      if (aErr) return NextResponse.json({ error: `담당자 배정 실패: ${aErr.message}` }, { status: 500 })
+    }
+    // 이전 담당자 소속 종료(이 지점의 현재 소속만 — 새 담당자 본인은 빼고)
+    let ended = 0
+    const toEnd = rows.filter(r => endIds.includes(r.contact_id) && r.contact_id !== contactId)
+    if (toEnd.length) {
+      const { error } = await admin.from('contact_assignments').update({ ended_at: today, is_representative: false }).in('id', toEnd.map(r => r.id))
+      if (error) return NextResponse.json({ error: `이전 담당자 종료 실패: ${error.message}`, contact_id: contactId }, { status: 500 })
+      ended = toEnd.length
+    }
+    let representative = false
+    if (makeRep) {
+      await admin.from('contact_assignments').update({ is_representative: false }).eq('vendor_id', vendorId).eq('is_representative', true).is('ended_at', null)
+      const { error } = await admin.from('contact_assignments').update({ is_representative: true }).eq('vendor_id', vendorId).eq('contact_id', contactId).is('ended_at', null)
+      representative = !error
+    }
+    return NextResponse.json({ contact_id: contactId, reused, ended, representative })
   }
 
   if (body.action === 'create_contact') {
