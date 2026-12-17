@@ -351,7 +351,7 @@ export async function buildHubList(
       group_mismatch: (() => {
         const gid = groupOf.get(vid)
         if (!gid || !v?.name || individualIds.has(vid)) return null
-        const own = groupName.has(gid) ? { id: gid, name: groupName.get(gid)! } : null
+        const own = groupList.find(g => g.id === gid) ?? null   // 개인 고객 업체 표시(is_individual)까지 넘긴다 — 그 아래 모임은 불일치가 아니다
         return foreignGroupOf(v.name, own, groupList)?.name ?? null
       })(),
       alias_names: aliasNames.get(vid) ?? [],
