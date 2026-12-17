@@ -91,7 +91,7 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
         <>
           <div className="grid grid-cols-2 gap-3">
             <Field label="지금 소속 업체">
-              <div className={fieldBox({ kind: 'auto' })}>{pv.from?.name ?? '(없음)'}</div>
+              <div className={fieldBox({ kind: 'auto', extra: 'flex items-center' })}>{pv.from?.name ?? '(없음)'}</div>
             </Field>
             <Field label="바꿀 업체" required hint={pv.suggested ? `이름이 가리키는 업체: ${pv.suggested.name}` : undefined}>
               <select value={to} onChange={e => pickTo(e.target.value)} className={fieldBox({ kind: 'pick' })}>
