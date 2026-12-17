@@ -1705,3 +1705,36 @@
 
 - `erp_purchase_orders.advance_payment`(610) — 주문 상세 발주 칸에서 체크, 발주서 카드 · 발주서 목록에 '선입금 후출고' 배지.
   체크한 매입처가 월정산이면 일정산으로 저장할지 묻는다(매입처 관리 API). 상세: docs/purchase-hub-track.md.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 (2026-12-17, 매출처 고객관리 트랙 개편 3단계 · main 배포)
+
+주문서 1번 카드 아래의 등록 패널 3종(신규 매출처 · 신규 담당자 · 신규 개인 고객)을 없애고 창 하나(`app/(orders)/orders/vendor-register-dialog.tsx`, 상담일지와 공용)로 바꿨다.
+`order-form.tsx` 에서 `addingVendor` · `addingContact` · `addingIndividual` · `createVendor` · `createContact` 는 사라지고 `regDlg` · `openRegister(task, 미리 채울 값)` · `onRegistered(result)` 가 그 자리다.
+상담 → 주문 전환에서 주문처 · 담당자가 마스터에 없으면 이 창이 미리 채워져 열린다. 1 · 2단계에서 주문 저장 API에 넣은 업체 불일치 판정(지금은 경고만)도 이 문서에 처음 적는다 — `lib/vendor-group-mismatch.ts` · `lib/vendor-mismatch-policy.ts`.
+상세: docs/customer-management-track.md '개편 1 ~ 3단계'.
+
+## 택배비(판매) 합계 입력 (2026-12-17 사용자 문의 → 확인 보고 · 시안, 결정 대기)
+
+- 문의: 상담일지에서 박스 단위에 구애받지 않고 배송비 추가(예: 3박스 출고, 배송비 4,500원 청구).
+- 확인(코드): 지점 품목의 택배비(판매)는 박스 수가 계산되면(매입배송비 · 카톤 정보) **박스당 단가만** 받는다(`customerShipInput` · `reshipPatch`, form-shared). 합계 그대로는 매입배송비 0일 때만.
+  박스 수로 안 나뉘는 금액 · 계산 박스 수와 실제가 다른 경우는 넣을 수 없음. 품명 '배송비' 직접 입력 줄은 발주 대상으로 판정돼 권하지 않음. 비용 품목(배송비) 등록 줄은 가능(등록 여부 미확인).
+- 제안: 가안(권장) 택배비(판매) 칸에 '박스당 | 합계' 전환(DB 변경 없음, 저장은 지금처럼 shipping_fee 합계) / 나안 '택배비(고객 청구)' 비용 품목 줄.
+- 시안: docs/mockups/택배비_합계입력_시안.html (이미지 전달). 한계(보고함): 전환 상태는 저장하지 않아, 박스 수로 나누어떨어지는 합계는 다시 열면 박스당으로 보이고 그 뒤 수량을 바꾸면 합계가 박스 수에 맞춰 바뀐다 — 막으려면 품목 줄에 '합계 고정' 칸(마이그레이션) 필요.
+- 2026-12-17 사용자 결정: **시안대로 + 고른 방식(박스당 · 합계) 저장** → 구현 · 배포, **521 실행 대기**(`521_ship_fee_mode.sql` — `erp_order_items` · `erp_consultation_items`.ship_fee_mode TEXT, 'total' = 합계 고정 · NULL = 박스당, 기존 데이터 변경 없음).
+  - 화면(form-shared): `ItemDraft.ship_total` · `shipModePatch`(전환 때 지금 합계를 그대로 옮김, 합계 → 박스당에서 안 나뉘면 '박스당 단가 확인') · `reshipPatch`(합계 고정이면 수량이 바뀌어도 그대로) ·
+    `customerShipInput` · `withShipUnit`(저장된 'total' → 합계로 열기, 방식 없는 옛 줄은 나누어떨어지지 않는 합계만 합계로) · `draftExtrasFromRow`(ship_fee_mode 읽기 — 상담 · 주문 수정 · 재등록 · 상담 전환 · 상담 복사 모두 이 함수).
+    작업 중 같은 작업 폴더에 '저장 안 하는 합계 전환'이 이미 들어와 있었음(커밋 안 된 변경, 출처 불명 — 다른 세션으로 보임) → 덮어쓰지 않고 그 위에 저장 기능을 얹음.
+  - 저장: 상담 `parseConsultBody` · 주문 `parseOrderBody`(지점 품목만 'total'), `insertConsultItems` · `insertOrderItems`(쓴 저장에만 칸 전송, **521 미적용이면 칸 없이 다시 저장** — 금액 합계는 그대로),
+    주문 수정에서 금액이 같은 보존 행은 방식만 갱신(칸이 있는 DB만). 품목 내용 키(itemKey)에는 넣지 않음 — 방식만 바뀌어도 행을 새로 만들지 않게.
+  - 판매합계 · 마진 · 계산서 · 미수 · 발주서는 지금처럼 shipping_fee 합계를 씀(변화 없음). 매입배송비 자동 계산도 그대로.
+  - 검증(가상 데이터): 저장 합계 4,500(3박스로 나뉨) 다시 열기 → 합계 유지 · 수량 40(4박스) → 4,500 그대로 / 방식 없는 옛 줄 4,500 → 박스당 1,500 · 4,000 → 합계 / 합계 → 박스당 전환 1,500 · 안 나뉘면 단가 없음 / 입력 · 상담 저장 값(지점만 total). 빌드 통과. 운영 화면은 직접 못 봄.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 2차 (2026-12-18, 매출처 고객관리 트랙 개편 4단계 · main 배포)
+
+주문서의 '매출처 등록 · 변경' 창에 '담당자 이동' · '지점 이름 변경' 탭이 생겼다(`vendor-change-tabs.tsx`, API `/api/orders-portal/vendor-change`).
+`order-form.tsx` 는 창에 `vendors`(화면의 매출처 목록)와 화면에서 고른 담당자(`contactId`)를 넘기고, 결과의 `keep_contact`(이름만 바꾼 경우 담당자 유지)를 본다. 저장 흐름은 바뀌지 않았다.
+
+## 다른 트랙 알림 — 업체 불일치 매출처 저장 차단 (2026-12-18, 매출처 고객관리 트랙 · main 배포)
+
+소속 업체와 이름이 어긋난 매출처(이름이 다른 등록 업체명으로 시작 — `lib/vendor-group-mismatch.ts`)로는 상담 · 주문 저장 API가 409 를 돌려준다(`MISMATCH_SAVE_BLOCK = true`, `lib/vendor-mismatch-policy.ts`).
+저장이 이 사유로 막혔다는 문의가 오면: 매출처 상세 › 소속 업체 변경으로 고치는 것이 맞는 길이고, 정상인 매출처가 걸린 것이면 매출처 고객관리 트랙에 알릴 것.

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { applyIndividualToConsultFields } from '@/lib/individual-customer'
+import { mismatchBlockMessage, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { decryptPayment, encryptPayment, encryptionReady, maskPayment } from '@/lib/payment-crypto'
@@ -277,6 +279,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란)
   await applyIndividualToConsultFields(admin, parsed.fields)
+  // 이름과 소속 업체가 어긋난 매출처로는 상담을 저장하지 않는다(2026-12-17 — 주문으로 넘기면 다른 업체로 찍힌다)
+  if (parsed.fields.vendor_id) {
+    const mm = await vendorGroupMismatch(admin, parsed.fields.vendor_id)
+    if (mm && MISMATCH_SAVE_BLOCK) return NextResponse.json({ error: mismatchBlockMessage(mm, '상담'), group_mismatch: mm }, { status: 409 })
+  }
 
   parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결
   // 보내는분 그룹별 결제 정보 · 결제 진행 요청 대기 (713) — 저장 전에 검사

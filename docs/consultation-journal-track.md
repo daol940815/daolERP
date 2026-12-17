@@ -736,3 +736,20 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 ## 다른 트랙 변경 알림 — 상담 배송지 비우기 저장 · 전환 (2026-12-14, 주문시스템 트랙 · 마이그레이션 없음)
 - 상담 수정에서 배송지를 비우면 빈값으로 저장된다(`compatConsultFields` 의 706 호환 제거). 주문 전환 때 상담 배송지가 비어 있으면 빈칸(최근 배송지 자동 채움 안 함, 상담에 vendor_id 가 없던 경우만 예외). 상세 docs/order-system-track.md.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 (2026-12-17, 매출처 고객관리 트랙 개편 3단계 · main 배포)
+
+상담일지 1번 카드 아래의 "신규 매출처 등록" 패널과 개인 고객 등록 패널을 없애고 창 하나(`app/(orders)/orders/vendor-register-dialog.tsx`, 주문서와 공용)로 바꿨다.
+`consult-form.tsx` 에서 `regOpen` · `regGroupName` · `registerVendor` 등은 사라지고 `regDlg` · `openRegister(task?)` · `onRegistered(result)` 가 그 자리다.
+저장 방식은 같다(`create_sales_vendor` · `create_individual`). 등록 없이 저장(자유 입력)도 그대로 된다. 같은 지점에 담당자만 추가한 뒤 목록을 다시 읽으려고 `contactsTick` 을 뒀다.
+상세: docs/customer-management-track.md '개편 3단계'.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 2차 (2026-12-18, 매출처 고객관리 트랙 개편 4단계 · main 배포)
+
+상담일지의 '매출처 등록 · 변경' 창에 '담당자 이동' · '지점 이름 변경' 탭이 생겼다(`vendor-change-tabs.tsx`, API `/api/orders-portal/vendor-change`).
+`consult-form.tsx` 는 창에 `vendors`(화면의 매출처 목록)와 화면에서 고른 담당자(`contactId`)를 넘기고, 결과의 `keep_contact`(이름만 바꾼 경우 담당자 유지)를 본다. 저장 흐름은 바뀌지 않았다.
+
+## 다른 트랙 알림 — 업체 불일치 매출처 저장 차단 (2026-12-18, 매출처 고객관리 트랙 · main 배포)
+
+소속 업체와 이름이 어긋난 매출처(이름이 다른 등록 업체명으로 시작 — `lib/vendor-group-mismatch.ts`)로는 상담 · 주문 저장 API가 409 를 돌려준다(`MISMATCH_SAVE_BLOCK = true`, `lib/vendor-mismatch-policy.ts`).
+저장이 이 사유로 막혔다는 문의가 오면: 매출처 상세 › 소속 업체 변경으로 고치는 것이 맞는 길이고, 정상인 매출처가 걸린 것이면 매출처 고객관리 트랙에 알릴 것.

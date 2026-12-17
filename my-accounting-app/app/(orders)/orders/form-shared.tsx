@@ -11,7 +11,9 @@ import { fieldBox } from '@/components/ui/kit'
 // 주문 입력·상담일지 폼 공용 부품 — 마스터 타입, 품목 행 모델, 가격 규칙, 자동완성 콤보.
 // 가격 규칙(구분별 자동)은 두 화면이 반드시 같아야 하므로 여기 한 곳에만 둔다.
 
-export interface Vendor { id: string; name: string; type: string | null; group_id?: string | null; individual_contact_id?: string | null; parent_vendor_id?: string | null }
+export interface Vendor { id: string; name: string; type: string | null; group_id?: string | null; individual_contact_id?: string | null; parent_vendor_id?: string | null
+  group_mismatch?: string | null   // 이름이 가리키는 다른 업체(2026-12-17 — 소속 업체와 어긋난 매출처, 저장은 서버가 막는다)
+}
 
 // 하위 조직(120) 경로 — 지점 검색 결과에 '본점 › 채널전략부 ›'처럼 상위 조직 단위를 붙인다(같은 이름 팀 구분용, 표시 전용).
 // 단위 이름 = 매출처 이름에서 상위 조직 이름(없으면 업체명)을 뗀 것.
@@ -96,6 +98,9 @@ export interface ItemDraft {
   // 고객 택배비 박스당 단가 (화면 전용 — 저장은 shipping_fee 합계만, 2026-11-12 택배비 확정)
   // null = 합계 입력 상태(매입배송비 0 · 박스 수 불명 · 나누어떨어지지 않는 옛 값)
   ship_unit?: number | null
+  // 택배비(판매) 합계 입력 (2026-12-17 사용자 결정 — 시안 docs/mockups/택배비_합계입력_시안.html): true = 받을 금액을 그대로(박스 수와 무관, 수량을 바꿔도 유지).
+  // 저장(521 ship_fee_mode = 'total', 2026-12-17 사용자 결정) — 다시 열어도 합계로 보인다. 521 미적용 · 옛 줄은 나누어떨어지지 않는 합계만 합계로 연다
+  ship_total?: boolean
   // 재고 칸 (1400, 주문 입력 전용 — 상담일지는 쓰지 않음): in 선매입 입고 / out 재고 출고 / null 없음
   stock_role?: 'in' | 'out' | null
   stock_dismissed?: boolean       // 재고 있음 안내에서 "새로 매입"을 고름 (화면 전용 — 서버 전송 안 함)
@@ -203,7 +208,18 @@ export function shipUnitFromTotal(it: Pick<ItemDraft, 'order_kind' | 'shipping_f
   return fee % boxes === 0 ? fee / boxes : null
 }
 
-export const withShipUnit = (d: ItemDraft): ItemDraft => ({ ...d, ship_unit: shipUnitFromTotal(d) })
+export const withShipUnit = (d: ItemDraft): ItemDraft => {
+  // 저장된 방식이 합계(521)면 합계로 연다. 그 밖에 박스 수가 있는데 나누어떨어지지 않는 합계 = 합계로 넣은 값 — 합계로 연다(수량을 바꿔도 유지)
+  if (d.ship_total && customerShipApplies(d)) return { ...d, ship_unit: null, ship_total: true }
+  const unit = shipUnitFromTotal(d)
+  const total = unit == null && customerShipApplies(d) && !!boxCountOf(d) && (d.shipping_fee || 0) > 0
+  return { ...d, ship_unit: unit, ship_total: total }
+}
+// 박스당 | 합계 전환 — 금액이 사라지지 않게 지금 합계를 그대로 옮긴다. 합계 → 박스당에서 안 나뉘면 단가 없이 합계 유지('박스당 단가 확인')
+export function shipModePatch(it: ItemDraft, total: boolean): Partial<ItemDraft> {
+  if (total) return { ship_total: true, ship_unit: null }
+  return { ship_total: false, ship_unit: shipUnitFromTotal(it) }
+}
 
 // 수량 · 매입배송비 · 구분이 바뀐 뒤 고객 택배비 재계산 (patch를 적용한 다음 상태를 받는다)
 //  - 박스 수 있음 + 박스당 단가 있음 → 단가 유지 × 새 박스 수
@@ -211,6 +227,7 @@ export const withShipUnit = (d: ItemDraft): ItemDraft => ({ ...d, ship_unit: shi
 //  - 박스 수 없음(매입배송비 0 등) → 마지막 합계 유지, 합계 입력 상태로 (남는 문제 '가' — 고객 택배비가 소리 없이 0이 되지 않게)
 export function reshipPatch(next: ItemDraft): Partial<ItemDraft> {
   if (!customerShipApplies(next)) return { ship_unit: null }
+  if (next.ship_total) return { ship_unit: null }   // 합계 입력 — 박스 수가 바뀌어도 합계 그대로 (2026-12-17)
   const boxes = boxCountOf(next)
   if (!boxes) return { ship_unit: null }
   if (next.ship_unit != null) return { shipping_fee: next.ship_unit * boxes }
@@ -229,6 +246,7 @@ export const savedBeforeShipColumn = (updatedAt: unknown) => {
 
 // '택배비(판매)' 칸에 값 입력
 export function customerShipInput(it: ItemDraft, v: number): Partial<ItemDraft> {
+  if (it.ship_total) return { ship_unit: null, shipping_fee: v }   // 합계 입력 (2026-12-17)
   const boxes = customerShipApplies(it) ? boxCountOf(it) : null
   return boxes ? { ship_unit: v, shipping_fee: v * boxes } : { ship_unit: null, shipping_fee: v }
 }
@@ -246,22 +264,34 @@ export function CustomerShipInput({ it, disabled, onChange, className }: {
     )
   }
   const boxes = boxCountOf(it)
-  const perBox = !!boxes && it.ship_unit != null
-  const needCheck = !!boxes && it.ship_unit == null && (it.shipping_fee || 0) > 0
+  const totalMode = !!boxes && !!it.ship_total            // 합계 입력 (2026-12-17) — 박스 수를 알 때만 고를 수 있다
+  const perBox = !!boxes && !totalMode && it.ship_unit != null
+  const needCheck = !!boxes && !totalMode && it.ship_unit == null && (it.shipping_fee || 0) > 0
   const shown = perBox ? it.ship_unit! : (it.shipping_fee || 0)
   return (
     <>
       <NumInput value={shown ? won(shown) : ''} disabled={disabled}
         onChange={e => onChange(customerShipInput(it, toInt(e.target.value)))}
-        title={boxes
+        title={totalMode
+          ? `받을 금액(합계)을 그대로 입력 — 박스 수(${boxes}박스)와 상관없이, 수량을 바꿔도 유지됩니다`
+          : boxes
           ? `박스당 단가 입력 — ${boxBreakdown(it)} = ${boxes}박스`
           : (it.purchase_shipping || 0) > 0
             ? `받는 금액(합계)을 입력 — 직접 고친 매입배송비 ${won(it.purchase_shipping)}가 박스당 택배비${boxFeeOf(it) ? ` ${won(boxFeeOf(it))}` : '(품목 관리 값 없음)'}로 나누어떨어지지 않아 박스 수를 셀 수 없습니다`
             : '받는 금액(합계)을 그대로 입력 — 매입배송비가 없어 박스 계산이 없습니다'}
         className={className} placeholder="0" />
       {/* 둘째 줄 — 긴 문구는 두 줄로 나눈다(2026-11-30 사용자 결정 가안: 한 줄이면 칸 밖으로 넘쳤다). '박스당' 표시는 남긴다(합계를 잘못 넣는 실수 방지) */}
+      {!!boxes && (
+        <span className="mt-0.5 inline-flex border border-slate-400 rounded-md overflow-hidden text-xs" role="group" aria-label="택배비 입력 방식">
+          {([[false, '박스당'], [true, '합계']] as const).map(([v, l]) => (
+            <button key={l} type="button" disabled={disabled} onClick={() => onChange(shipModePatch(it, v))}
+              className={`px-1.5 py-px ${totalMode === v ? 'bg-slate-900 text-white font-bold' : 'bg-white text-slate-700'}`}
+              title={v ? '받을 금액을 그대로 입력 — 박스 수로 안 나뉘어도 되고 수량을 바꿔도 유지' : '박스당 단가 × 계산된 박스 수'}>{l}</button>
+          ))}
+        </span>
+      )}
       <div className={`text-xs mt-0.5 tabular-nums whitespace-nowrap ${needCheck ? 'text-amber-600' : 'text-slate-500'}`}>
-        {(needCheck
+        {(totalMode ? [`합계 · ${boxes}박스`] : needCheck
           ? ['박스당 단가 확인', `(${boxes}박스)`]
           : boxes
             ? [`박스당 · ${boxes}박스`, ...((it.shipping_fee || 0) > 0 ? [`= ${won(it.shipping_fee)}`] : [])]
@@ -349,7 +379,8 @@ export const lineCost = (it: Pick<ItemDraft, 'purchase_price' | 'quantity' | 'pu
 export { fmtPurchasePrice, purchaseAmount, toPurchasePrice }
 
 // 저장된 품목 행(상담·주문)에서 매입할인 · 주문시기 읽기 — 708 미적용 DB면 기본값
-export const draftExtrasFromRow = (r: Record<string, unknown>): Pick<ItemDraft, 'purchase_discount' | 'purchase_discount_mode' | 'purchase_discount_unit' | 'order_season'> => ({
+export const draftExtrasFromRow = (r: Record<string, unknown>): Pick<ItemDraft, 'purchase_discount' | 'purchase_discount_mode' | 'purchase_discount_unit' | 'order_season' | 'ship_total'> => ({
+  ship_total: r.ship_fee_mode === 'total',   // 택배비(판매) 합계 고정 (521) — 칸이 없거나 비면 박스당(withShipUnit 이 옛 줄을 다시 판정)
   purchase_discount: Number(r.purchase_discount ?? 0) || 0,
   purchase_discount_mode: r.purchase_discount_mode === '단가' ? '단가' : '정액',
   purchase_discount_unit: Number(r.purchase_discount_unit ?? 0) || 0,
@@ -413,7 +444,7 @@ export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft
     // 마스터 상태 자동표기 (수정 가능) — 원가표 메모 첫 줄 우선, 없으면 품절 플래그
     status: (p.status_note ?? '').split('\n')[0].trim() || (p.is_soldout ? '품절' : ''),
     is_shipping: !!p.is_shipping,
-    shipping_fee: 0, ship_unit: null,   // 품목을 새로 고르면 고객 택배비는 기본 0원 (2026-11-12)
+    shipping_fee: 0, ship_unit: null, ship_total: false,   // 품목을 새로 고르면 고객 택배비는 기본 0원 (2026-11-12)
     ...master,
     ...priceRule({ ...base, ...master }, base.quantity || 1),
     // 매입배송비 자동 (704 확정): 카톤 정보가 있으면 수량 기준 카톤단위/카톤외 자동 구분

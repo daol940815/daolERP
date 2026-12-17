@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { applyIndividualToConsultFields } from '@/lib/individual-customer'
+import { mismatchBlockMessage, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 import { getCurrentUser } from '@/lib/user-role'
 import { isManagerLike } from '@/lib/permissions'
 import { encryptPayment, encryptionReady } from '@/lib/payment-crypto'
@@ -249,6 +251,11 @@ export async function POST(req: NextRequest) {
 
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란) — 일반 판별보다 먼저
   await applyIndividualToConsultFields(admin, parsed.fields)
+  // 이름과 소속 업체가 어긋난 매출처로는 상담을 저장하지 않는다(2026-12-17 — 주문으로 넘기면 다른 업체로 찍힌다)
+  if (parsed.fields.vendor_id) {
+    const mm = await vendorGroupMismatch(admin, parsed.fields.vendor_id)
+    if (mm && MISMATCH_SAVE_BLOCK) return NextResponse.json({ error: mismatchBlockMessage(mm, '상담'), group_mismatch: mm }, { status: 409 })
+  }
 
   // 인물 자동 판별 (2026-10-16): 담당자를 마스터에서 고르지 않고 이름만 적어도
   // 거래처가 특정되면 자동으로 인물을 찾거나 만들어 연결한다. 실패해도 저장은 계속.

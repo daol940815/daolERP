@@ -27,7 +27,7 @@ export interface OrgData {
   rows: OrgRow[]
   child_count: number
   totals: { self: OrgTotals; subtree: OrgTotals }
-  changes: { field: string; old_name: string | null; new_name: string | null; changed_by_name: string | null; changed_at: string }[]
+  changes: { field: string; old_name: string | null; new_name: string | null; changed_by_name: string | null; changed_at: string; reason?: string | null }[]
   can_edit: boolean
   located?: LocatedRow[]
 }
@@ -242,10 +242,10 @@ export function OrgTab({ org, onEdit, onChanged }: {
       </div>
       {org.changes.length > 0 && (
         <div className="bg-white border border-slate-300 rounded-xl px-4 py-3">
-          <div className="text-xs font-bold text-slate-800 mb-1">상위 조직 · 위치 변경 이력 (이 조직)</div>
+          <div className="text-xs font-bold text-slate-800 mb-1">변경 이력 (이 조직) <span className="font-normal text-slate-600">상위 조직 · 위치 · 소속 업체</span></div>
           {org.changes.map((c, i) => (
             <div key={i} className="text-xs text-slate-700 py-0.5">
-              {c.changed_at.slice(0, 10)} · {c.field === 'parent' ? '상위 조직' : '위치'} {c.old_name ?? '(없음)'} → <b>{c.new_name ?? '(없음)'}</b>{c.changed_by_name ? ` · ${c.changed_by_name}` : ''}
+              {c.changed_at.slice(0, 10)} · {c.field === 'parent' ? '상위 조직' : c.field === 'location' ? '위치' : c.field === 'group' ? '소속 업체' : c.field === 'name' ? '이름' : c.field} {c.old_name ?? '(없음)'} → <b>{c.new_name ?? '(없음)'}</b>{c.changed_by_name ? ` · ${c.changed_by_name}` : ''}{c.reason ? ` · 사유: ${c.reason}` : ''}
             </div>
           ))}
         </div>
@@ -386,7 +386,7 @@ export function OrgDialog({ mode, org, vendorId, vendorName, onClose, onDone }: 
             <span className="flex-1">이름도 규칙에 맞춰 바꾸기 (고쳐 쓸 수 있음)
               <input value={renameText} disabled={!useRename} onChange={e => setRenameText(e.target.value)}
                 className="mt-1 w-full border border-blue-200 rounded px-2 py-1 text-sm text-slate-900 bg-white disabled:opacity-50" />
-              <span className="text-blue-700">업체명 + 상위 단위 + 팀명. 옛 이름은 별칭으로 남아 계산서 · ERP 표기 연결은 그대로입니다.</span></span>
+              <span className="text-blue-700">업체명 + 상위 단위 + 팀명. 옛 이름은 이름 · 연결에 남아 계산서 · 주문 표기 연결은 그대로입니다.</span></span>
           </label>
         )}
 

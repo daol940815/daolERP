@@ -141,7 +141,7 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
             </table>
             <ul className="mt-3 text-xs text-slate-700 space-y-1 list-disc pl-4">
               <li>&lsquo;{pv.from_name}&rsquo;이(가) 병합 전 상태로 되살아나 목록에 다시 나타납니다.</li>
-              {pv.aliases_remove.length > 0 && <li>이 매출처의 별칭에서 {pv.aliases_remove.map(a => `'${a}'`).join(', ')}을(를) 뺍니다 — 그 이름은 다시 되살아난 매출처로 잡힙니다.</li>}
+              {pv.aliases_remove.length > 0 && <li>이 매출처의 옛 이름에서 {pv.aliases_remove.map(a => `'${a}'`).join(', ')}을(를) 뺍니다 — 그 이름은 다시 되살아난 매출처로 잡힙니다.</li>}
               {pv.staff_restore > 0 && <li>같은 직원이 양쪽 담당이어서 병합 때 정리된 지점 담당 {pv.staff_restore}줄을 되살립니다.</li>}
               {(pv.opening_from ?? 0) !== 0 && <li>합산했던 기초잔액 {Number(pv.opening_from).toLocaleString()}원을 되살아난 매출처로 돌려놓습니다.</li>}
               {(pv.purchase_opening_from ?? 0) !== 0 && <li>합산했던 매입 기초잔액 {Number(pv.purchase_opening_from).toLocaleString()}원을 돌려놓습니다.</li>}

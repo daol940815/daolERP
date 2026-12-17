@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
+import { mismatchBlockMessage, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 import { prepayReductionBlock } from '@/lib/prepay'
 import { notifyOrderRequestDone } from '@/lib/order-request'
 import { notifyOrderEntered } from '@/lib/order-reply'
@@ -95,6 +97,12 @@ export async function POST(req: NextRequest) {
   // 개인 고객(115): 업체 '개인'의 입력 창구로 들어오면 고객(인물)의 전용 매출처로 바꾼다
   const ind = await resolveIndividualVendorForSave(admin, { vendorId: input.vendor_id, contactId: input.contact_id, eventDate: input.order_date })
   if (ind) { input.vendor_id = ind.vendorId; input.contact_id = ind.contactId }
+
+  // 이름과 소속 업체가 어긋난 매출처로는 주문을 저장하지 않는다(2026-12-17 — 주문 표기가 다른 업체로 찍힌다)
+  {
+    const mm = await vendorGroupMismatch(admin, input.vendor_id)
+    if (mm && MISMATCH_SAVE_BLOCK) return NextResponse.json({ error: mismatchBlockMessage(mm, '주문'), group_mismatch: mm }, { status: 409 })
+  }
 
   const vendorNames = await resolveVendorNames(admin, input.vendor_id)
   if ('error' in vendorNames) return NextResponse.json({ error: vendorNames.error }, { status: 400 })

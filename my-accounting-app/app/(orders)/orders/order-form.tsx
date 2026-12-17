@@ -7,7 +7,7 @@ import { hasShip, needsShip, type ShipInput } from '@/lib/ship-address'
 import RosterCard, { useRoster, type RosterLine } from './roster-card'
 import { normTel } from '@/lib/contact-phone-sync'
 import {
-  CustomerHitList, FillBanner, PhoneSearchInput, SimilarHint, asgPlace, bannerBtn, bannerBtnPri, isPhoneLike, useCustomerSearch,
+  CustomerHitList, FillBanner, PhoneSearchInput, asgPlace, bannerBtn, bannerBtnPri, isPhoneLike, useCustomerSearch,
   type CustomerAsg, type CustomerHit,
 } from './customer-search'
 import { useMemo } from 'react'
@@ -19,13 +19,13 @@ import {
 import { defaultSeason, normalizeSeason, seasonOptions } from '@/lib/order-season'
 import type { ContactOpt, Employee, IndividualCustomerOpt, ItemDraft, Product, Vendor, VendorGroup } from './form-shared'
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
-import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
+import { btnCls, fieldCls, labelCls } from '@/components/ui/kit'
 import { isMoimVendor, orgSubLabel } from './form-shared'
 import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from './product-register-dialog'
-import IndividualRegister from './individual-register'
+import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from './vendor-register-dialog'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from './inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from './bank-branch-hits'
-import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
+import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupSearchKeywords } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
@@ -34,6 +34,7 @@ import { cartonShipping } from './form-shared'
 import { alertDialog } from '@/components/ui/confirm-dialog'
 import PayRequestBox from '@/components/orders/pay-request-box'
 import { normSender, payPresetProblem, samePayPreset, senderLabel, type PayGroupEntry, type PayRequestPreset } from '@/lib/consult-groups'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 // 선매입 재고 안내 (1400) — /api/stock/available 응답
 type StockAvail = Record<string, { qty: number; lots: { date: string; order_no: string | null; remaining: number; unit_cost: number }[] }>
 const mmdd = (d: string) => d.slice(5).replace('-', '/')
@@ -57,6 +58,13 @@ function enforceStock(it: ItemDraft): ItemDraft {
 // consultId가 오면 상담일지 내용으로 미리 채워 전환 모드로 동작한다.
 // reissueId가 오면 취소·재등록 모드: 원본 내용 프리필(주문일 포함 — 수정 가능),
 // 저장 시 원본이 취소 처리되고 새 주문번호로 등록된다 (2026-08-25 확정).
+
+// "권오병 부장님" → 이름 권오병 · 직함 부장 (인물 마스터는 순수 이름만 저장)
+function splitManager(text: string): { name: string; title: string } {
+  const stripped = text.trim().replace(/님$/, '').trim()
+  const parts = stripped.split(/\s+/)
+  return parts.length >= 2 ? { name: parts.slice(0, -1).join(' '), title: parts[parts.length - 1] } : { name: stripped, title: '' }
+}
 
 export default function OrderForm({ orderId, consultId, reissueId, groupSender }: {
   orderId?: string; consultId?: string; reissueId?: string
@@ -134,25 +142,19 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  // 신규 담당자 인라인 등록
-  const [addingContact, setAddingContact] = useState(false)
-  const [newContact, setNewContact] = useState({ name: '', title: '', phone: '', staff_employee_id: '' })
+  // 매출처 등록 · 변경 창 (2026-12-17, 개편 3단계) — 전에는 카드 아래에 패널 3종(지점 · 담당자 · 개인 고객)이 따로 펼쳐졌다
+  const [regDlg, setRegDlg] = useState<RegisterInitial | null>(null)
+  const [canEditCustomers, setCanEditCustomers] = useState(false)
   // 상담자 = 고객(지점 × 담당자)의 다올 담당 (112, 2026-11-05). 신규 · 상담 전환은 고객이 정해지면 자동,
   // 직원이 상담자를 직접 고르면 그 뒤로는 덮어쓰지 않는다
   const autoCounselor = useRef(!orderId && !reissueId)
 
-  // 신규 매출처 인라인 등록 (2026-08-25 확정) — vendors 마스터 단일 원천에 등록
-  const [addingVendor, setAddingVendor] = useState(false)
-  const [newVendor, setNewVendor] = useState({ group_name: '', branch_name: '' })
-  // 업체명 자동 표준화 (2026-11-19) — 표준 업체명 · 지점명 정리 · 이미 있는 매출처
-  const vnCheck = useVendorNameCheck('/api/orders-portal/masters?name_check=1', newVendor.group_name, newVendor.branch_name, { enabled: addingVendor })
   // 상담 전환: 자유 입력 담당자명 — 담당자 목록 로드 후 자동 매칭/프리필
   const [pendingManager, setPendingManager] = useState<string | null>(null)
   const [contactsLoadedFor, setContactsLoadedFor] = useState<string | null>(null)
 
   // 개인 고객(115): 업체가 '개인'이면 지점 없이 고객을 고른다 — 고객마다 전용 매출처
   const [indCustomers, setIndCustomers] = useState<IndividualCustomerOpt[]>([])
-  const [addingIndividual, setAddingIndividual] = useState<{ name?: string; title?: string } | null>(null)
 
   // 상담일지 전환 모드 정보
   const [consultInfo, setConsultInfo] = useState<{ label: string; needMaster: boolean } | null>(null)
@@ -187,6 +189,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         setEmployees(m.employees ?? [])
         setMeName(m.me?.name ?? '')
         setIsParttime(m.me?.is_parttime === true)
+        setCanEditCustomers(m.me?.can_edit_customers === true)
         const p = await pRes.json()
         if (pRes.ok) setProducts((p.products ?? []).filter((x: Product) => x.is_active))
         setCanRegisterProduct(p.can_edit === true)   // 품목 등록 권한(영업 · 주문 수정) — '품목 등록' 버튼 노출용
@@ -303,8 +306,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
               setVendorId(matched.id)
               setGroupId(matched.group_id ?? null)
             } else {
-              setNewVendor({ group_name: bank || branch, branch_name: bank ? branch : '' })
-              setAddingVendor(true)
+              // 마스터에 없는 주문처 — 등록 창에 업체 · 지점 · 담당자를 한 번에 채워 연다
+              const mgr = splitManager(String(consult.manager_name ?? ''))
+              setRegDlg({ task: 'branch', groupId: consult.vendor_group_id ?? null, groupName: bank || branch, branchName: bank ? branch : '', vendorId: null,
+                contactName: consult.contact_id ? '' : mgr.name, contactTitle: consult.contact_id ? '' : mgr.title, contactPhone: String(consult.phone ?? '') })
             }
           }
           // 자유 입력 담당자: 담당자 목록 로드 후 자동 매칭/신규 등록 프리필
@@ -424,7 +429,6 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     if (c.phone) setPhone(c.phone)
     autoCounselor.current = true
     setCounselorId(c.staff_employee_id ?? null)
-    setAddingIndividual(null)
   }
 
   // 주문처 선택 → 담당자 목록 + 계산서 발행처(청구처, 114)
@@ -457,15 +461,12 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   // "권오병 부장님" → 이름 권오병·직함 부장 (인물 마스터는 순수 이름만 저장)
   useEffect(() => {
     if (!pendingManager) return
-    const stripped = pendingManager.trim().replace(/님$/, '').trim()
-    const parts = stripped.split(/\s+/)
-    const name = parts.length >= 2 ? parts.slice(0, -1).join(' ') : stripped
-    const title = parts.length >= 2 ? parts[parts.length - 1] : ''
+    const { name, title } = splitManager(pendingManager)
     // 개인 고객: 같은 이름의 개인 고객이 하나면 선택, 아니면 신규 개인 고객 등록 프리필
     if (indPick && groupId) {
       const same = indCustomers.filter(c => c.name === name)
       if (same.length === 1) pickIndividual(same[0])
-      else setAddingIndividual({ name, title })
+      else setRegDlg({ task: 'branch', groupId, groupName: selGroup?.name ?? '', branchName: '', vendorId: null, contactName: name, contactTitle: title, contactPhone: phone })
       setPendingManager(null)
       return
     }
@@ -475,8 +476,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
       setContactId(found.contact_id)
       if (found.phone) setPhone(found.phone)
     } else {
-      setNewContact({ name, title, phone: '', staff_employee_id: '' })
-      setAddingContact(true)
+      setRegDlg({ task: 'contact', groupId, groupName: selGroup?.name ?? '', branchName: '', vendorId, vendorLabel: selVendor?.name ?? '', contactName: name, contactTitle: title, contactPhone: phone })
     }
     setPendingManager(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -499,46 +499,29 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     setCounselorId(c?.staff_employee_id ?? null)
   }
 
-  const createContact = async () => {
-    if (!vendorId || !newContact.name.trim()) return
-    const res = await fetch('/api/orders-portal/masters', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'create_contact', vendor_id: vendorId, ...newContact }),
-    })
-    const json = await res.json()
-    if (!res.ok) { setError(json.error); return }
-    await loadContacts(vendorId)
-    setContactId(json.contact_id)
-    if (newContact.phone) setPhone(newContact.phone)
-    setCounselorId(newContact.staff_employee_id || null)   // 새 고객의 다올 담당 = 상담자
-    setAddingContact(false)
-    setNewContact({ name: '', title: '', phone: '', staff_employee_id: '' })
-  }
-
-  // 신규 매출처 등록 — 같은 이름이 이미 있으면 만들지 않고 그걸 선택 (서버 판정)
-  const createVendor = async () => {
-    if (!newVendor.group_name.trim()) { setError('업체명을 입력해주세요.'); return }
-    setError(null)
-    const res = await fetch('/api/orders-portal/masters', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'create_vendor', ...newVendor }),
-    })
-    const json = await res.json()
-    if (!res.ok) { setError(json.error); return }
-    // 마스터 목록 갱신 후 방금 등록한 매출처 선택
-    const mRes = await fetch('/api/orders-portal/masters')
-    const m = await mRes.json()
-    if (mRes.ok) { setVendors(m.vendors ?? []); setGroups(m.groups ?? []); setInactiveVendors(m.inactive_vendors ?? []) }
-    setGroupId(json.group_id ?? null)
-    setVendorId(json.vendor_id)
-    setContactId(null)
-    setAddingVendor(false)
-    setNewVendor({ group_name: '', branch_name: '' })
-    setNotice(json.reactivated
-      ? '비활성이던 같은 이름의 매출처를 다시 사용합니다(새로 만들지 않음) — 담당자를 선택하거나 신규 등록해주세요.'
-      : json.existed
-      ? '이미 등록된 매출처를 선택했습니다(새로 만들지 않음).'
-      : '매출처가 등록되었습니다 — 담당자를 선택하거나 신규 등록해주세요.')
+  // 매출처 등록 · 변경 창에서 등록 · 선택을 마친 뒤 — 지점 · 담당자를 이 주문에 넣는다
+  const openRegister = (task: 'branch' | 'contact', extra: Partial<RegisterInitial> = {}) => setRegDlg({
+    task, groupId, groupName: selGroup?.name ?? '', branchName: '', vendorId: task === 'contact' ? vendorId : null,
+    vendorLabel: task === 'contact' ? (selVendor?.name ?? '') : undefined, contactName: '', contactTitle: '', contactPhone: '',
+    // 화면에서 고른 담당자 — 창의 '담당자 이동'이 이 사람을 미리 고른다
+    contactId: indPick ? null : contactId, contactLabelName: contacts.find(c => c.contact_id === contactId)?.name, ...extra,
+  })
+  const onRegistered = async (r: RegisterResult) => {
+    setRegDlg(null); setError(null); setPendingManager(null)
+    if (r.vendor_created) {
+      const mRes = await fetch('/api/orders-portal/masters')
+      const m = await mRes.json().catch(() => ({}))
+      if (mRes.ok) { setVendors(m.vendors ?? []); setGroups(m.groups ?? []); setInactiveVendors(m.inactive_vendors ?? []) }
+    }
+    if (r.individual && r.group_id) await loadIndCustomers(r.group_id)
+    setGroupId(r.group_id ?? groupId)
+    setVendorId(r.vendor_id)
+    await loadContacts(r.vendor_id)          // 같은 지점에 담당자만 추가한 경우에도 목록을 다시 읽는다
+    const keep = !!r.keep_contact && r.vendor_id === vendorId   // 지점 이름만 바꾼 경우 — 고른 담당자는 그대로
+    if (!keep) setContactId(r.contact?.contact_id ?? null)
+    if (r.contact?.phone) setPhone(r.contact.phone)
+    if (r.contact) { autoCounselor.current = true; setCounselorId(r.contact.staff_employee_id) }   // 새 고객의 다올 담당 = 상담자
+    setNotice(r.notice + (r.contact || keep ? '' : ' 담당자를 선택하거나 등록해 주세요.'))
   }
 
   // 비활성 매출처 다시 사용 (2026-11-19) — 지점 검색의 회색 항목을 고르면 활성화 후 선택
@@ -597,7 +580,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     if (!contactTel.trim() && h.tel) setContactTel(h.tel)
     autoCounselor.current = true
     setCounselorId(a.staff_employee_id ?? null)     // 상담자 = 고객의 다올 담당 (112)
-    setAddingContact(false); setAddingIndividual(null); setGlobalOpen(false)
+    setGlobalOpen(false)
     const movedFrom = prev.vendorId && prev.vendorId !== a.vendor_id ? placeOfVendor(prev.vendorId) : null
     const staff = staffName(a.staff_employee_id)
     setFill({ text: `${asgPlace(a)} · ${contactLabel(h.name, a.title)}${staff ? ` · 다올담당 ${staff}` : ''}`, prev, movedFrom })
@@ -909,7 +892,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           {consultInfo.needMaster && (
             <span className="block text-xs mt-0.5 text-blue-600">
               상담에 자유 입력된 주문처·담당자가 있습니다 — 마스터에 같은 이름이 있으면 자동
-              선택했고, 없으면 아래 신규 등록 칸에 미리 채워 두었습니다. 등록 버튼만 누르면 됩니다.
+              선택했고, 없으면 &lsquo;매출처 등록 · 변경&rsquo; 창에 미리 채워 열었습니다. 확인하고 등록하면 됩니다.
             </span>
           )}
         </div>
@@ -924,6 +907,11 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           <div className="text-sm font-bold text-slate-900">
             1. 주문 정보 <span className="text-xs font-normal text-slate-500 ml-1">어디서 주문했는가 — 고객 · 담당 직원</span>
           </div>
+          {!isParttime && !(isEdit && !canEdit) && (
+            <button type="button" onClick={() => openRegister(vendorId && !indPick ? 'contact' : 'branch')}
+              title="마스터에 없는 지점 · 담당자를 등록하거나, 고른 지점에 담당자를 추가 · 교체합니다"
+              className={btnCls('secondary', 'sm')}>매출처 등록 · 변경</button>
+          )}
           <div className="ml-auto inline-flex items-center gap-2" title="행사 등 프로젝트로 쓰는 주문이면 '프로젝트 주문'을 고르세요. 발주서 · 결제는 평소대로 하고, 주문 현황 기본 목록에서는 빠집니다(칩 '프로젝트 주문').">
             <span className="text-xs font-bold text-slate-700">주문 구분</span>
             <div className="inline-flex rounded-lg border border-slate-400 overflow-hidden text-sm" role="group" aria-label="주문 구분">
@@ -953,7 +941,6 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 const individual = !!groups.find(g => g.id === id)?.is_individual
                 setVendorId(!individual && branches.length === 1 ? branches[0].id : null)
                 setContactId(null)
-                setAddingIndividual(null)
               }}
               placeholder="업체 검색 (지점에서 바로 검색도 가능)"
               footer={({ q, close }) => {
@@ -982,7 +969,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 .map(v => {
                   const gName = groups.find(g => g.id === v.group_id)?.name
                   // 하위 조직(120)이면 보조 줄에 상위 조직 경로(같은 이름 팀 구분)
-                  return { id: v.id, label: branchText(v.name, gName), sub: orgSubLabel(v, vendorById, gName) }
+                  return { id: v.id, label: branchText(v.name, gName), sub: [v.group_mismatch ? (MISMATCH_SAVE_BLOCK ? '업체 불일치 — 저장 불가' : '업체 불일치 — 확인 필요') : '', orgSubLabel(v, vendorById, gName)].filter(Boolean).join(' · ') }
                 })}
               onSelect={id => {
                 setVendorId(id)
@@ -1001,12 +988,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                   <BankBranchHits q={q} groupName={groups.find(g => g.id === groupId)?.name ?? null} parttime={isParttime}
                     onError={setError} onRegistered={r => { close(); pickRegisteredBranch(r) }} />
                   <button type="button" onMouseDown={e => e.preventDefault()}
-                    onClick={() => {
-                      setNewVendor(p => ({ ...p, group_name: groups.find(g => g.id === groupId)?.name ?? p.group_name }))
-                      setAddingVendor(true)
-                    }}
+                    onClick={() => { close(); openRegister('branch', { branchName: q.trim() }) }}
                     className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
-                    + 신규 매출처 등록
+                    + 매출처 등록 · 변경
                   </button>
                 </>
               )}
@@ -1043,7 +1027,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
               onQuery={setContactQ}
               footer={({ close }) => indPick ? (!isParttime && (
                 <button type="button" onMouseDown={e => e.preventDefault()}
-                  onClick={() => setAddingIndividual({})}
+                  onClick={() => { close(); openRegister('branch', { contactName: contactQ.trim() }) }}
                   className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
                   + 신규 개인 고객 등록
                 </button>
@@ -1066,9 +1050,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                   ))}
                   {vendorId && !isParttime && (
                     <button type="button" onMouseDown={e => e.preventDefault()}
-                      onClick={() => setAddingContact(true)}
+                      onClick={() => { close(); openRegister('contact', { contactName: isPhoneLike(contactQ) ? '' : contactQ.trim(), contactPhone: isPhoneLike(contactQ) ? contactQ.trim() : phone }) }}
                       className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
-                      + 신규 담당자 등록
+                      + 담당자 추가 · 교체
                     </button>
                   )}
                 </>
@@ -1182,106 +1166,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             </div>
           </div>
         )}
-        {addingVendor && (
-          <div className="mt-3 p-3 bg-blue-50/50 border border-blue-200 rounded-lg flex items-end gap-2 flex-wrap">
-            <div className="text-xs font-semibold text-blue-800 w-full">신규 매출처 등록</div>
-            <div>
-              <label className={label}>업체명 *</label>
-              <input value={newVendor.group_name}
-                onChange={e => setNewVendor(p => ({ ...p, group_name: e.target.value }))}
-                placeholder="하나은행" className={fieldBox({ noWidth: true, extra: 'w-40' })} />
-              <SimilarHint input={newVendor.group_name} items={groups} nameOf={g => g.name} what="업체"
-                onPick={g => { setGroupId(g.id); setNewVendor(p => ({ ...p, group_name: g.name })) }} />
-            </div>
-            <div>
-              <label className={label}>지점(부서)명</label>
-              <input value={newVendor.branch_name}
-                onChange={e => setNewVendor(p => ({ ...p, branch_name: e.target.value }))}
-                placeholder="OO지점 (단일 업체는 비움)" className={fieldBox({ noWidth: true, extra: 'w-44' })} />
-              {newVendor.branch_name.trim() && (
-                <SimilarHint what="지점"
-                  input={[newVendor.group_name, newVendor.branch_name].filter(Boolean).join(' ')}
-                  items={vendors.filter(v => !v.individual_contact_id)} nameOf={v => v.name}
-                  onPick={v => {
-                    setVendorId(v.id); setGroupId(v.group_id ?? null); setContactId(null)
-                    setAddingVendor(false); setNewVendor({ group_name: '', branch_name: '' })
-                  }} />
-              )}
-            </div>
-            {(newVendor.group_name.trim() || newVendor.branch_name.trim()) && (
-              <div className="w-full space-y-1.5">
-                <GroupStdHint c={vnCheck} onSuggest={n => setNewVendor(p => ({ ...p, group_name: n }))} />
-                <BranchStdHint c={vnCheck} />
-                <NamePreview c={vnCheck} label="등록될 지점" />
-                <ExistingVendorNote c={vnCheck} reuseInactive />
-              </div>
-            )}
-            <button type="button" onClick={createVendor}
-              className={`px-3 py-1.5 text-white rounded-lg text-sm ${vnCheck.existing ? 'bg-blue-600' : 'bg-slate-900'}`}>
-              {vnCheck.existing ? '기존 매출처 사용' : '등록'}
-            </button>
-            <button type="button" onClick={() => setAddingVendor(false)}
-              className={btnCls('secondary', 'md')}>취소</button>
-            <span className="text-xs text-slate-500">
-              거래처 마스터에 즉시 등록됩니다 (매출처 허브에도 보임) — 같은 이름이 있으면 새로 만들지 않고 선택합니다
-            </span>
-          </div>
-        )}
-
-        {addingIndividual && indPick && groupId && (
-          <IndividualRegister
-            groupId={groupId}
-            employees={employees}
-            initial={addingIndividual}
-            onCancel={() => setAddingIndividual(null)}
-            onPick={pickIndividual}
-            onDone={async r => {
-              const mRes = await fetch('/api/orders-portal/masters')
-              const m = await mRes.json().catch(() => ({}))
-              if (mRes.ok) setVendors(m.vendors ?? [])
-              await loadIndCustomers(groupId)
-              setVendorId(r.vendor_id)
-              setContactId(r.contact_id)
-              if (r.phone) setPhone(r.phone)
-              autoCounselor.current = true
-              setCounselorId(r.staff_employee_id)
-              setAddingIndividual(null)
-              setNotice('개인 고객을 등록했습니다 — 고객 전용 매출처가 함께 만들어졌습니다.')
-            }}
-          />
-        )}
-
-        {addingContact && (
-          <div className="mt-3 p-3 bg-blue-50/50 border border-blue-200 rounded-lg flex items-end gap-2 flex-wrap">
-            <div>
-              <label className={label}>이름 *</label>
-              <input value={newContact.name} onChange={e => setNewContact(p => ({ ...p, name: e.target.value }))}
-                className={fieldBox({ noWidth: true, extra: 'w-32' })} />
-            </div>
-            <div>
-              <label className={label}>직함</label>
-              <input value={newContact.title} onChange={e => setNewContact(p => ({ ...p, title: e.target.value }))}
-                placeholder="지점장 등" className={fieldBox({ noWidth: true, extra: 'w-28' })} />
-            </div>
-            <div>
-              <label className={label}>휴대폰</label>
-              <input value={newContact.phone} onChange={e => setNewContact(p => ({ ...p, phone: e.target.value }))}
-                placeholder="010-" className={fieldBox({ noWidth: true, extra: 'w-36' })} />
-            </div>
-            <div>
-              <label className={label}>다올 담당 *</label>
-              <select value={newContact.staff_employee_id} onChange={e => setNewContact(p => ({ ...p, staff_employee_id: e.target.value }))}
-                className={fieldBox({ noWidth: true, extra: 'w-36' })}>
-                <option value="">선택</option>
-                {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-              </select>
-            </div>
-            <button type="button" onClick={createContact} disabled={!newContact.name.trim() || !newContact.staff_employee_id}
-              className={btnCls('primary', 'md')}>등록</button>
-            <button type="button" onClick={() => setAddingContact(false)}
-              className={btnCls('secondary', 'md')}>취소</button>
-            <span className="text-xs text-slate-500">거래처 담당자 마스터에 즉시 등록됩니다</span>
-          </div>
+        <VendorMismatchNote vendor={selVendor} ownGroup={selGroup?.name ?? groups.find(g => g.id === selVendor?.group_id)?.name} />
+        {regDlg && (
+          <VendorRegisterDialog source="주문서" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
+            initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
       </div>
 

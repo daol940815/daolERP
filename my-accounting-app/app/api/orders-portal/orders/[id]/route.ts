@@ -5,6 +5,8 @@ import { loadOrderProjects, setOrderProject } from '@/lib/projects-server'
 import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
+import { mismatchBlockMessage, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
@@ -320,6 +322,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // 개인 고객(115): 업체 '개인' 입력 창구 → 고객 전용 매출처
   const ind = await resolveIndividualVendorForSave(admin, { vendorId: parsed.input.vendor_id, contactId: parsed.input.contact_id, eventDate: parsed.input.order_date })
   if (ind) { parsed.input.vendor_id = ind.vendorId; parsed.input.contact_id = ind.contactId }
+
+  // 이름과 소속 업체가 어긋난 매출처로는 주문을 저장하지 않는다(2026-12-17)
+  {
+    const mm = await vendorGroupMismatch(admin, parsed.input.vendor_id)
+    if (mm && MISMATCH_SAVE_BLOCK) return NextResponse.json({ error: mismatchBlockMessage(mm, '주문'), group_mismatch: mm }, { status: 409 })
+  }
 
   const names = await resolveDisplayNames(admin, parsed.input)
   if (names.error) return NextResponse.json({ error: names.error }, { status: 400 })
