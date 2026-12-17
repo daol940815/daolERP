@@ -45,6 +45,7 @@ export interface OrderItemInput {
   parent_line_no?: number | null      // 옵션(부가상품) 행이 딸린 본 상품 행 번호
   stock_role?: StockRole | null       // 재고 칸 (1400): in 선매입 입고 / out 재고 출고 / null 없음
   line_key?: string | null            // 품목 줄 고유 번호 (712) — 상담에서 승계 · 배송명단 연결 키
+  ship_fee_mode?: 'total' | null      // 택배비(판매) 합계 고정 (521) — null = 박스당
 }
 
 export interface OrderInput {
@@ -117,6 +118,7 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       parent_line_no: toInt(r.parent_line_no) > 0 ? toInt(r.parent_line_no) : null,
       stock_role: stockRole,
       line_key: toLineKey(r.line_key),
+      ship_fee_mode: r.order_kind === '지점' && (r.ship_total === true || r.ship_fee_mode === 'total') ? 'total' : null,
     })
     // 재고 칸 규칙 (2026-11-23 확정 — 서버에서 다시 고정한다)
     //  선매입 입고는 주문 입력에서 받지 않는다(위에서 거부 — 선매입 문서 lib/stock-doc.ts 가 판매 쪽 0으로 만든다).
@@ -345,6 +347,7 @@ export function buildOrderRows(input: OrderInput, ctx: ApplyContext) {
     memo: it.memo ?? null,
     stock_role: it.stock_role ?? null,
     line_key: it.line_key ?? null,
+    ship_fee_mode: it.ship_fee_mode ?? null,
   }))
   return { orderFields, shipFields, itemRows, total }
 }
@@ -363,6 +366,8 @@ export async function insertOrderItems(
   const has708 = itemRows.some(it => it.purchase_discount > 0 || it.purchase_discount_mode === '단가' || it.order_season != null)
   // 1400 미적용 호환: 재고 칸을 쓴 저장에만 stock_role 을 보낸다
   const hasStock = itemRows.some(it => it.stock_role != null)
+  // 521 미적용 호환: 택배비 합계 고정을 쓴 저장에만 보낸다
+  const hasShipMode = itemRows.some(it => it.ship_fee_mode != null)
   const rows = []
   for (const it of itemRows) {
     const aliasId = it.purchase_vendor_name
@@ -370,10 +375,11 @@ export async function insertOrderItems(
       : null
     const {
       parent_line_no, discount_mode, discount_unit,
-      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, stock_role, line_key, ...rest
+      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, stock_role, line_key, ship_fee_mode, ...rest
     } = it
     rows.push({
       ...rest,
+      ...(hasShipMode ? { ship_fee_mode } : {}),
       ...(line_key ? { line_key } : {}),
       ...(hasStock ? { stock_role } : {}),
       ...(has708 ? { purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season } : {}),
@@ -389,6 +395,10 @@ export async function insertOrderItems(
     ;({ error } = await admin.from('erp_order_items').insert(rows.map(r => without712(r as Record<string, unknown>))))
   }
   if (error && isStockMissing(error.message)) return STOCK_MIGRATION_HINT
+  // 521 미적용 — 방식 칸 없이 다시(금액 합계는 그대로 저장)
+  if (error && hasShipMode && /ship_fee_mode/i.test(error.message)) {
+    ;({ error } = await admin.from('erp_order_items').insert(rows.map(r => { const { ship_fee_mode: _m, ...x } = r as Record<string, unknown>; void _m; return x })))
+  }
   if (error && /purchase_discount|order_season/i.test(error.message)) return MIGRATION_708_HINT
   if (error && /parent_line_no/i.test(error.message)) {
     return '504 마이그레이션(부가상품 옵션)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
@@ -565,6 +575,8 @@ export async function applyOrderEdit(
       settlement_month: newRow.settlement_month,
       // 품목 줄 번호 (712) — 화면이 보낸 번호로 맞춘다(칸이 있는 DB에서만 — row 에 칸이 있으면 적용된 DB)
       ...(newRow.line_key && 'line_key' in row && row.line_key !== newRow.line_key ? { line_key: newRow.line_key } : {}),
+      // 택배비 입력 방식 (521) — 금액이 같으면 행은 그대로 두고 방식만 맞춘다(칸이 있는 DB에서만)
+      ...('ship_fee_mode' in row && (row.ship_fee_mode ?? null) !== (newRow.ship_fee_mode ?? null) ? { ship_fee_mode: newRow.ship_fee_mode ?? null } : {}),
     }).eq('id', row.id as string)
     if (error) return { error: `품목 갱신 실패: ${error.message}` }
   }
