@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { GROUP_STANDARD_WHY, standardizeVendorInput, type VendorNameInput } from '@/lib/vendor-group-names'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 
 // ─────────────────────────────────────────────────────────
 // 업체명 자동 표준화 안내 (2026-11-19 사용자 승인, 시안 docs/mockups/업체명_자동표준화_시안.html)
@@ -15,6 +16,8 @@ export interface NameCheck {
   input: VendorNameInput
   group: { id: string; name: string; branch_count: number } | null
   existing: { id: string; name: string; group_id: string | null; is_active: boolean; via_alias: string | null } | null
+  // 그 매출처의 소속 업체가 고른 업체와 다름 — 쓰지 못한다(2026-12-17, lib/vendor-group-mismatch.ts). 화면은 등록 · 사용 버튼을 끈다
+  mismatch: { kind: 'vendor_wrong' | 'pick_other' | 'old_name'; vendor: { id: string; name: string }; existing_group: { id: string; name: string }; selected_group: string; via_alias: string | null; message: string } | null
   checked: boolean   // 서버 확인이 지금 입력 기준으로 끝났는지
 }
 
@@ -23,7 +26,7 @@ export function useVendorNameCheck(endpoint: string, group: string, branch: stri
   const enabled = opts?.enabled ?? true
   const groupId = opts?.groupId ?? null
   const input = useMemo(() => standardizeVendorInput(group, branch, groupId ? (opts?.groupName ?? null) : null), [group, branch, groupId, opts?.groupName])
-  const [srv, setSrv] = useState<{ key: string; group: NameCheck['group']; existing: NameCheck['existing'] } | null>(null)
+  const [srv, setSrv] = useState<{ key: string; group: NameCheck['group']; existing: NameCheck['existing']; mismatch: NameCheck['mismatch'] } | null>(null)
   const key = `${group}\u0000${branch}\u0000${groupId ?? ''}`
   useEffect(() => {
     if (!enabled || !(group.trim() || groupId)) { setSrv(null); return }
@@ -32,13 +35,13 @@ export function useVendorNameCheck(endpoint: string, group: string, branch: stri
       const sep = endpoint.includes('?') ? '&' : '?'
       const qs = `group=${encodeURIComponent(group)}&branch=${encodeURIComponent(branch)}${groupId ? `&group_id=${groupId}` : ''}`
       fetch(`${endpoint}${sep}${qs}`).then(r => r.ok ? r.json() : null).then(j => {
-        if (alive && j) setSrv({ key, group: j.group ?? null, existing: j.existing ?? null })
+        if (alive && j) setSrv({ key, group: j.group ?? null, existing: j.existing ?? null, mismatch: j.mismatch ?? null })
       }).catch(() => {})
     }, 300)
     return () => { alive = false; clearTimeout(t) }
   }, [endpoint, group, branch, groupId, enabled, key])
   const fresh = srv?.key === key
-  return { input, group: fresh ? srv!.group : null, existing: fresh ? srv!.existing : null, checked: fresh }
+  return { input, group: fresh ? srv!.group : null, existing: fresh ? srv!.existing : null, mismatch: fresh ? srv!.mismatch : null, checked: fresh }
 }
 
 const box = 'mt-1.5 rounded-lg px-2.5 py-1.5 text-xs leading-relaxed'
@@ -100,12 +103,45 @@ export function NamePreview({ c, label = '등록될 매출처 이름' }: { c: Na
 export function ExistingVendorNote({ c, children, reuseInactive }: { c: NameCheck; children?: ReactNode; reuseInactive?: boolean }) {
   const e = c.existing
   if (!e) return null
+  // 소속 업체가 고른 업체와 다르면 다시 쓰지 못한다 — 이유와 고치는 길을 보여 준다(2026-12-17)
+  if (c.mismatch) {
+    const m = c.mismatch
+    return (
+      <div className={`${box} bg-red-50 border border-red-300 text-red-800`}>
+        <b>{m.kind === 'pick_other' ? '같은 이름의 매출처가 다른 업체에 있습니다.' : m.kind === 'old_name' ? '다른 업체 매출처의 옛 이름입니다.' : '같은 이름의 매출처가 있는데 소속 업체가 다릅니다.'}</b><br />
+        등록된 매출처 <b>{m.vendor.name}</b>
+        {m.via_alias && <span className="ml-1 inline-block rounded px-1.5 py-0.5 text-xs bg-slate-100 text-slate-700">옛 이름: {m.via_alias}</span>}
+        {' '}— 소속 업체 <b>{m.existing_group.name}</b> · 지금 고른 업체 <b>{m.selected_group}</b><br />
+        {m.kind === 'pick_other' && <>업체를 <b>{m.existing_group.name}</b>(으)로 골라 그 매출처를 쓰세요.</>}
+        {m.kind === 'old_name' && <>그 매출처가 맞으면 업체를 <b>{m.existing_group.name}</b>(으)로 고르고, 다른 곳이면 그 매출처의 옛 이름을 지워야 합니다(ERP 담당에게 요청).</>}
+        {m.kind === 'vendor_wrong' && <>
+          이대로 쓰면 주문에 &ldquo;{m.existing_group.name} / {m.vendor.name}&rdquo;으로 찍힙니다. 소속 업체를 먼저 고쳐야 이 매출처를 쓸 수 있습니다.{' '}
+          <a href={`/sales-hub/${m.vendor.id}?group_change=1`} target="_blank" rel="noreferrer" className="underline font-semibold">매출처 상세에서 소속 업체 변경</a>
+          <span className="text-red-700"> (거래처 관리 수정 권한 — 없으면 영업지원팀 홍창의 부장 또는 ERP 담당에게 요청). 고친 뒤 이 칸을 다시 입력하면 됩니다.</span>
+        </>}
+      </div>
+    )
+  }
   return (
     <div className={`${box} bg-amber-50 border border-amber-200 text-amber-800`}>
       이미 등록된 매출처가 있습니다 — <b>{e.name}</b>
       {e.via_alias && <span className="ml-1 inline-block rounded px-1.5 py-0.5 text-xs bg-slate-100 text-slate-700">옛 이름: {e.via_alias}</span>}
       {!e.is_active && <span className="ml-1 text-red-600">{reuseInactive ? '(비활성 — 사용하면 다시 활성화됩니다)' : '(비활성 — 상세에서 재활성하세요)'}</span>}
       <br />새로 만들지 않고 이 매출처를 씁니다. {children}
+    </div>
+  )
+}
+
+// 고른 매출처의 이름과 소속 업체가 어긋나 있을 때(2026-12-17) — 상담일지 · 주문서의 업체 정보 카드 아래. 저장은 서버가 막는다.
+export function VendorMismatchNote({ vendor, ownGroup }: { vendor: { id: string; name: string; group_mismatch?: string | null } | null | undefined; ownGroup: string | null | undefined }) {
+  if (!vendor?.group_mismatch) return null
+  return (
+    <div className="mt-3 rounded-lg px-3 py-2 text-xs leading-relaxed bg-red-50 border border-red-300 text-red-800">
+      <b>{MISMATCH_SAVE_BLOCK ? '이 매출처는 소속 업체와 이름이 맞지 않아 저장할 수 없습니다.' : '이 매출처는 소속 업체와 이름이 맞지 않습니다 — 저장하기 전에 확인하세요.'}</b><br />
+      <b>{vendor.name}</b> — 소속 업체 <b>{ownGroup ?? '-'}</b> · 이름은 <b>{vendor.group_mismatch}</b>(으)로 시작합니다.
+      이대로 저장하면 &ldquo;{ownGroup ?? ''} / {vendor.name}&rdquo;으로 찍힙니다.{' '}
+      <a href={`/sales-hub/${vendor.id}?group_change=1`} target="_blank" rel="noreferrer" className="underline font-semibold">매출처 상세에서 소속 업체 변경</a>
+      <span> (거래처 관리 수정 권한 — 없으면 영업지원팀 홍창의 부장 또는 ERP 담당에게 요청). 고친 뒤 이 화면을 새로 고치면 됩니다.{MISMATCH_SAVE_BLOCK ? '' : ' 소속 업체가 맞는 매출처라면 그대로 저장해도 됩니다.'}</span>
     </div>
   )
 }

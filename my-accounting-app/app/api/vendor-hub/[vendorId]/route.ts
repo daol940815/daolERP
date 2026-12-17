@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { foreignGroupOf, loadGroups, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
 import { createAdminClient } from '@/lib/supabase-server'
 import { buildHubDetail } from '@/lib/vendor-hub'
 import { getCurrentUser } from '@/lib/user-role'
@@ -36,7 +37,13 @@ export async function GET(
     findSameNameVendors(admin, params.vendorId, result.vendor.name as string),   // 같은 이름 매출처 (중복 안내)
   ])
   const me = await getCurrentUser()
-  return NextResponse.json({ ...result, doc_sales: docSales, billing_detail: billing, individual, same_name: sameName, can_edit: !!me && can(me, 'customers', 'edit') })
+  // 소속 업체와 이름이 어긋났는지(2026-12-17) — 머리 표시 · 소속 업체 변경 창
+  const groups = await loadGroups(admin)
+  const { data: gv } = await admin.from('vendors').select('group_id').eq('id', params.vendorId).maybeSingle()
+  const group = groups.find(g => g.id === gv?.group_id) ?? null
+  const groupMismatch = individual ? null : await vendorGroupMismatch(admin, params.vendorId, groups)
+  return NextResponse.json({ ...result, doc_sales: docSales, billing_detail: billing, individual, same_name: sameName, can_edit: !!me && can(me, 'customers', 'edit'),
+    group, group_mismatch: groupMismatch ? { own: groupMismatch.own, foreign: groupMismatch.foreign } : null })
 }
 
 // PATCH — 활동 메모(note) 저장 + 기본정보(name·biz_number·is_active) 수정
@@ -61,6 +68,19 @@ export async function PATCH(
       .select('name, match_aliases').eq('id', params.vendorId).single()
     if (ce) return NextResponse.json({ error: ce.message }, { status: 500 })
     if (cur.name !== name) {
+      // 새 이름이 다른 업체명으로 시작하면 이름만 바꾸지 않는다(2026-12-17 — 소속 업체와 어긋난 매출처가 된다). 화면이 소속 업체 변경 창을 연다
+      {
+        const groups = await loadGroups(admin)
+        const { data: gv } = await admin.from('vendors').select('group_id, individual_contact_id').eq('id', params.vendorId).maybeSingle()
+        const own = groups.find(g => g.id === gv?.group_id) ?? null
+        const foreign = gv?.individual_contact_id ? null : foreignGroupOf(name, own, groups)
+        if (own && foreign) {
+          return NextResponse.json({
+            error: `새 이름이 다른 업체 '${foreign.name}'(으)로 시작합니다(지금 소속 업체: ${own.name}). 이름만 바꾸면 주문에 "${own.name} / ${name}"으로 찍힙니다 — 소속 업체를 함께 바꿔 주세요.`,
+            group_mismatch: { own, foreign },
+          }, { status: 409 })
+        }
+      }
       patch.name = name
       patch.match_aliases = Array.from(new Set([...((cur.match_aliases as string[] | null) ?? []), cur.name as string]))
         .filter(a => a && a !== name)

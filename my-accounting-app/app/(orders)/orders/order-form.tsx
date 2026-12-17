@@ -25,7 +25,7 @@ import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } 
 import IndividualRegister from './individual-register'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from './inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from './bank-branch-hits'
-import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
+import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck, VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupSearchKeywords } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
@@ -34,6 +34,7 @@ import { cartonShipping } from './form-shared'
 import { alertDialog } from '@/components/ui/confirm-dialog'
 import PayRequestBox from '@/components/orders/pay-request-box'
 import { normSender, payPresetProblem, samePayPreset, senderLabel, type PayGroupEntry, type PayRequestPreset } from '@/lib/consult-groups'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 // 선매입 재고 안내 (1400) — /api/stock/available 응답
 type StockAvail = Record<string, { qty: number; lots: { date: string; order_no: string | null; remaining: number; unit_cost: number }[] }>
 const mmdd = (d: string) => d.slice(5).replace('-', '/')
@@ -982,7 +983,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 .map(v => {
                   const gName = groups.find(g => g.id === v.group_id)?.name
                   // 하위 조직(120)이면 보조 줄에 상위 조직 경로(같은 이름 팀 구분)
-                  return { id: v.id, label: branchText(v.name, gName), sub: orgSubLabel(v, vendorById, gName) }
+                  return { id: v.id, label: branchText(v.name, gName), sub: [v.group_mismatch ? (MISMATCH_SAVE_BLOCK ? '업체 불일치 — 저장 불가' : '업체 불일치 — 확인 필요') : '', orgSubLabel(v, vendorById, gName)].filter(Boolean).join(' · ') }
                 })}
               onSelect={id => {
                 setVendorId(id)
@@ -1182,6 +1183,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             </div>
           </div>
         )}
+        <VendorMismatchNote vendor={selVendor} ownGroup={selGroup?.name ?? groups.find(g => g.id === selVendor?.group_id)?.name} />
         {addingVendor && (
           <div className="mt-3 p-3 bg-blue-50/50 border border-blue-200 rounded-lg flex items-end gap-2 flex-wrap">
             <div className="text-xs font-semibold text-blue-800 w-full">신규 매출처 등록</div>
@@ -1216,8 +1218,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 <ExistingVendorNote c={vnCheck} reuseInactive />
               </div>
             )}
-            <button type="button" onClick={createVendor}
-              className={`px-3 py-1.5 text-white rounded-lg text-sm ${vnCheck.existing ? 'bg-blue-600' : 'bg-slate-900'}`}>
+            <button type="button" onClick={createVendor} disabled={!!vnCheck.mismatch}
+              title={vnCheck.mismatch ? '소속 업체가 다른 매출처라 쓸 수 없습니다 — 위 안내를 확인하세요' : undefined}
+              className={`px-3 py-1.5 text-white rounded-lg text-sm disabled:opacity-40 ${vnCheck.existing ? 'bg-blue-600' : 'bg-slate-900'}`}>
               {vnCheck.existing ? '기존 매출처 사용' : '등록'}
             </button>
             <button type="button" onClick={() => setAddingVendor(false)}

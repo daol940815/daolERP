@@ -11,7 +11,9 @@ import { fieldBox } from '@/components/ui/kit'
 // 주문 입력·상담일지 폼 공용 부품 — 마스터 타입, 품목 행 모델, 가격 규칙, 자동완성 콤보.
 // 가격 규칙(구분별 자동)은 두 화면이 반드시 같아야 하므로 여기 한 곳에만 둔다.
 
-export interface Vendor { id: string; name: string; type: string | null; group_id?: string | null; individual_contact_id?: string | null; parent_vendor_id?: string | null }
+export interface Vendor { id: string; name: string; type: string | null; group_id?: string | null; individual_contact_id?: string | null; parent_vendor_id?: string | null
+  group_mismatch?: string | null   // 이름이 가리키는 다른 업체(2026-12-17 — 소속 업체와 어긋난 매출처, 저장은 서버가 막는다)
+}
 
 // 하위 조직(120) 경로 — 지점 검색 결과에 '본점 › 채널전략부 ›'처럼 상위 조직 단위를 붙인다(같은 이름 팀 구분용, 표시 전용).
 // 단위 이름 = 매출처 이름에서 상위 조직 이름(없으면 업체명)을 뗀 것.

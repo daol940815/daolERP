@@ -38,6 +38,8 @@
 - 마스터는 한 곳에서만 등록·수정, 나머지는 참조만:
   - 직원: `employees` (로그인 계정·권한 포함) — 화면: 직원·계정 관리
   - 거래처: `vendors` + 별칭 `erp_vendor_aliases` — 화면: 매출처 허브 / 매입처 관리
+    (매출처 이름 = '업체명 지점명' · 소속 업체 `vendors.group_id`. 이름이 다른 업체명으로 시작하는 '업체 불일치' 판정은 `lib/vendor-group-mismatch.ts` 한 곳(2026-12-17) —
+    같은 이름 매출처를 다시 쓰는 등록 코드를 새로 만들면 `reuseMismatch`(`lib/vendor-name-check.ts`)를 거칠 것. 소속 업체는 매출처 상세 › 소속 업체 변경(`lib/vendor-group-change.ts`)으로만 바꾼다.)
   - 거래처 담당자(고객사 인물): `contacts` + `contact_assignments` (A안: 인물 마스터 단일화.
     CRM 트랙의 crm_contacts는 사용하지 않기로 확정)
   - 계정과목: `accounts`
