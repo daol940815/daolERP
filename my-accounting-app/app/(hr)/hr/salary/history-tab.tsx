@@ -6,6 +6,7 @@ import { useAskDialog } from '@/components/ui/ask-dialog'
 import { won } from '@/lib/dc-pension'
 import TermDialog, { type TermEdit } from './term-dialog'
 import UploadDialog from './upload-dialog'
+import { Modal } from '@/components/ui/modal'
 
 export interface Term { id: string; effective_from: string; monthly_pay: number; base_pay: number | null; nontax_pay: number | null; other_pay: number | null; memo: string | null; source: string; created_at: string; created_by_name: string | null }
 export interface Emp {
@@ -25,6 +26,7 @@ export default function HistoryTab({ canEdit }: { canEdit: boolean }) {
   const [open, setOpen] = useState<string | null>(null)
   const [edit, setEdit] = useState<TermEdit | null>(null)
   const [upload, setUpload] = useState(false)
+  const [tpl, setTpl] = useState(false)
 
   const load = useCallback(async () => {
     const res = await fetch('/api/hr/salary?view=history')
@@ -56,10 +58,11 @@ export default function HistoryTab({ canEdit }: { canEdit: boolean }) {
 
   return (
     <div>
-      {canEdit && (
+      {(
         <div className="flex justify-end gap-1.5 -mt-2 mb-2">
-          <Button onClick={() => setUpload(true)}>급여 표 올리기</Button>
-          <Button variant="primary" onClick={() => setEdit({ mode: 'add' })}>+ 급여 변경 등록</Button>
+          <Button onClick={() => setTpl(true)}>양식 내려받기</Button>
+          {canEdit && <Button onClick={() => setUpload(true)}>급여 표 올리기</Button>}
+          {canEdit && <Button variant="primary" onClick={() => setEdit({ mode: 'add' })}>+ 급여 변경 등록</Button>}
         </div>
       )}
       {error && <div className="mb-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
@@ -135,7 +138,40 @@ export default function HistoryTab({ canEdit }: { canEdit: boolean }) {
       <p className="text-xs text-slate-600 mt-2">월급은 세전 합계(비과세 포함)입니다 — DC 임금총액에 모두 넣습니다(2026-12-21 결정). 실제 지급액(연장 수당 등)과 다를 수 있으니 납입 전 세무사 급여 자료와 맞춰 보세요.</p>
       {edit && <TermDialog edit={edit} emps={emps ?? []} onClose={() => setEdit(null)} onSaved={msg => { setEdit(null); setFlash(msg); load() }} />}
       {upload && <UploadDialog emps={emps ?? []} onClose={() => setUpload(false)} onDone={msg => { setUpload(false); setFlash(msg); load() }} />}
+      {tpl && <TemplateDialog emps={emps ?? []} onClose={() => setTpl(false)} />}
       {askDlg.node}
     </div>
+  )
+}
+
+// 급여 표 양식 내려받기 — 연도 범위 · 퇴사자 포함을 고르고 받는다. 금액이 들어간 파일(서버가 급여 열람 권한을 본다)
+function TemplateDialog({ emps, onClose }: { emps: Emp[]; onClose: () => void }) {
+  const thisYear = new Date().getFullYear()
+  const firstTerm = emps.flatMap(e => e.terms).reduce((m, t) => Math.min(m, Number(t.effective_from.slice(0, 4))), thisYear)
+  const [from, setFrom] = useState(Math.min(firstTerm, thisYear - 2))
+  const [to, setTo] = useState(thisYear)
+  const [gone, setGone] = useState(false)
+  const opts = Array.from({ length: 12 }, (_, i) => thisYear - 10 + i)
+  const href = `/api/hr/salary/template?from=${from}&to=${to}${gone ? '&gone=1' : ''}`
+  return (
+    <Modal size="md" onClose={onClose} title="급여 표 양식 내려받기"
+      desc="직원 1줄 × 연도별 월급(세전) 엑셀입니다. ERP에 기록된 월급이 미리 채워져 있습니다 — 새해 인상분 등을 적어 [급여 표 올리기]로 올리면 바뀐 칸만 반영됩니다."
+      footer={<>
+        <Button onClick={onClose}>닫기</Button>
+        <a href={href} onClick={() => setTimeout(onClose, 300)} className={btnCls('primary', 'md')}>내려받기</a>
+      </>}>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-sm"><span className="block mb-1 text-xs font-bold text-slate-700">시작 연도</span>
+          <select value={from} onChange={ev => setFrom(Math.min(Number(ev.target.value), to))} className={fieldBox({ kind: 'pick' })}>
+            {opts.filter(y => y <= to).map(y => <option key={y} value={y}>{y}년</option>)}
+          </select></label>
+        <label className="text-sm"><span className="block mb-1 text-xs font-bold text-slate-700">끝 연도</span>
+          <select value={to} onChange={ev => setTo(Math.max(Number(ev.target.value), from))} className={fieldBox({ kind: 'pick' })}>
+            {opts.filter(y => y >= from).map(y => <option key={y} value={y}>{y}년{y === thisYear + 1 ? ' (다음 해 인상분)' : ''}</option>)}
+          </select></label>
+      </div>
+      <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={gone} onChange={ev => setGone(ev.target.checked)} /> 퇴사자 포함 (DC 정산용으로 퇴사자 과거 월급을 채울 때)</label>
+      <p className="mt-3 text-xs text-slate-600">해 중간에 바뀐 월급은 양식에 넣지 말고 이 화면의 [+ 급여 변경 등록]으로 날짜를 넣어 등록하세요 — 양식은 연도당 한 칸입니다. 파일에 급여가 들어 있으니 작업 뒤 지워 주세요.</p>
+    </Modal>
   )
 }
