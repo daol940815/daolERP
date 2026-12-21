@@ -64,13 +64,13 @@ function RestCard({ invoiceId, it, accounts, onLater, onDone }: {
   const pickedSum = it.invoices.filter(i => picked.has(i.id)).reduce((s, i) => s + i.remaining, 0)
   const options = (accounts ?? []).filter(a => a.code !== splitCode)
   const needsAccount = kind !== 'invoices'
-  const ready = kind === 'invoices' ? picked.size > 0 : kind === 'refund' ? !!refundId && !!accountId : !!accountId
+  const ready = kind === 'invoices' ? picked.size > 0 : kind === 'refund' ? !!refundId && !!it.refund_account : !!accountId
   const blocked = needsAccount && !it.invoice_classified
 
   const submit = async () => {
     setBusy(true); setErr(null)
     const body = kind === 'invoices' ? { kind, tx_id: it.tx_id, invoice_ids: Array.from(picked) }
-      : kind === 'refund' ? { kind, tx_id: it.tx_id, refund_tx_id: refundId, account_id: accountId }
+      : kind === 'refund' ? { kind, tx_id: it.tx_id, refund_tx_id: refundId }
       : { kind, tx_id: it.tx_id, account_id: accountId }
     const res = await fetch(`/api/tax-invoices/${invoiceId}/rest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const j = await res.json().catch(() => ({}))
@@ -145,12 +145,9 @@ function RestCard({ invoiceId, it, accounts, onLater, onDone }: {
                   </label>
                 ))}
             </div>
-            {it.refunds.length > 0 && (
-              <div>
-                <div className="mb-1 text-slate-700">두 거래를 함께 잡을 계정 <span className="text-slate-500">(같은 계정에 받은 것 · 돌려준 것이 잡혀 서로 지워집니다 — 예: {it.sales ? '선수금 · 가수금' : '선급금 · 가지급금'})</span></div>
-                {accountSelect}
-              </div>
-            )}
+            {it.refunds.length > 0 && (it.refund_account
+              ? <div className="text-slate-700">두 거래를 <b>{it.refund_account.code} {it.refund_account.name}</b>(으)로 함께 잡습니다 — {it.sales ? '받은 것과 돌려준 것' : '보낸 것과 돌려받은 것'}이 같은 계정에서 서로 지워집니다.</div>
+              : <div className="rounded border border-amber-300 bg-white px-3 py-1.5 text-amber-900">계정과목에 {it.sales ? '선수금' : '선급금'}이 없습니다 — 계정과목 관리에서 추가하거나 &lsquo;그 밖&rsquo;에서 계정을 직접 고르세요.</div>)}
           </div>
         )}
 
@@ -160,7 +157,7 @@ function RestCard({ invoiceId, it, accounts, onLater, onDone }: {
 
       {blocked && <div className="rounded border border-amber-300 bg-white px-3 py-1.5 text-amber-900">이 계산서의 계정과목이 아직 없어 계정을 지정할 수 없습니다 — 계산서의 계정을 먼저 지정하세요(다른 계산서에 붙이는 것은 가능).</div>}
       {it.confirmed && it.account?.code === splitCode && <div className="rounded border border-amber-300 bg-white px-3 py-1.5 text-amber-900">지금은 거래 전액 {won(it.amount)}이 {it.account.name}(으)로 잡혀 있어, 계산서가 없는 {won(it.rest)}까지 그 계정에 들어가 있습니다.</div>}
-      {needsAccount && !blocked && it.confirmed && <div className="text-slate-600">이 거래는 이미 계정이 확정돼 있습니다. 처리하면 계산서 몫은 {it.sales ? '외상매출금' : '미지급금'}, 남은 금액은 고른 계정으로 분개를 다시 잡습니다.</div>}
+      {needsAccount && !blocked && it.confirmed && <div className="text-slate-600">이 거래는 이미 계정이 확정돼 있습니다. 처리하면 계산서 몫은 {it.sales ? '외상매출금' : '미지급금'}, 남은 금액은 {kind === 'refund' ? (it.refund_account?.name ?? '고정 계정') : '고른 계정'}(으)로 분개를 다시 잡습니다.</div>}
       {err && <div className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-red-700">{err}</div>}
       <div className="flex justify-end gap-2">
         <Button size="sm" disabled={busy} onClick={onLater}>{!it.needs ? '닫기' : '나중에'}</Button>

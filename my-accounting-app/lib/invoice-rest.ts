@@ -9,6 +9,7 @@ import { logLink } from '@/lib/match-log'
 //  계산서에 붙인 통장 거래의 금액이 계산서들에 붙인 합보다 크면 "남은 금액"이 생긴다. 계정을 바로 묻지 않고 어떻게 할지부터 고른다:
 //   ① 다른 계산서 대금 — 같은 거래처의 미확인 · 부분 확인 계산서에 이어서 붙인다(한 입금으로 여러 장)
 //   ② 환불 · 반환     — 반대 방향 · 같은 금액 거래와 같은 계정으로 함께 확정해 서로 지운다(초과 입금 후 환불)
+//                       계정은 고정(2026-12-21 사용자 결정): 매입 = 선급금(1201) · 매출 = 선수금. 그 밖의 계정이 맞으면 ③ 으로
 //   ③ 그 밖           — 남은 금액의 계정을 직접 지정
 //  분개: ① 은 계산서 입금 연결과 같음(전액이 계산서 대금이 되면 1319 자동 확정). ② · ③ 은 원 거래 = 계산서 몫(1101 · 2001) + 남은 금액(고른 계정)
 //        — invoice_split 표시로 나눠 전기한다. 환불 거래는 고른 계정으로 확정. 통장 내역에서 손으로 한 것과 같은 결과다.
@@ -35,6 +36,7 @@ export interface RestItem {
   invoices: RestInvoice[]        // ① 후보
   preselect: string[]            // 남은 금액과 딱 맞는 한 장 · 합이 딱 맞는 조합(하나뿐일 때)
   refunds: RestRefund[]          // ② 후보
+  refund_account: { id: string; code: string; name: string } | null   // ② 의 고정 계정 — 계정과목에 없으면 null(등록 안내)
 }
 
 const DAY = 86_400_000
@@ -76,6 +78,9 @@ export async function loadInvoiceRestItems(admin: SupabaseClient, invoiceId: str
     admin.from('accounts').select('id, code, name'),
   ])
   const acct = new Map((accts ?? []).map(a => [a.id as string, { id: a.id as string, code: String(a.code ?? ''), name: String(a.name ?? '') }]))
+  // ② 고정 계정 — 매입(더 보낸 돈을 돌려받음) = 선급금 1201, 매출(더 받은 돈을 돌려줌) = 선수금(이름으로 찾는다)
+  const all = Array.from(acct.values())
+  const refundAccount = sales ? all.find(a => a.name.replace(/\s/g, '') === '선수금') ?? null : all.find(a => a.code === '1201') ?? all.find(a => a.name.replace(/\s/g, '') === '선급금') ?? null
   const linkedBy = new Map<string, number>()
   for (const p of allPays ?? []) if (Number(p.amount ?? 0) > 0) linkedBy.set(p.transaction_id as string, (linkedBy.get(p.transaction_id as string) ?? 0) + Number(p.amount))
 
@@ -121,7 +126,7 @@ export async function loadInvoiceRestItems(admin: SupabaseClient, invoiceId: str
       account: x.t.confirmed_account_id ? acct.get(x.t.confirmed_account_id as string) ?? null : null, confirmed: x.t.status === 'confirmed',
       needs: !x.t.confirmed_account_id || acct.get(x.t.confirmed_account_id as string)?.code === (sales ? '1101' : '2001'),
       invoice_classified: !!inv.confirmed_account_id,
-      invoices, preselect, refunds,
+      invoices, preselect, refunds, refund_account: refundAccount,
     })
   }
   return out
@@ -129,7 +134,7 @@ export async function loadInvoiceRestItems(admin: SupabaseClient, invoiceId: str
 
 type Act =
   | { kind: 'invoices'; tx_id: string; invoice_ids: string[] }
-  | { kind: 'refund'; tx_id: string; refund_tx_id: string; account_id: string }
+  | { kind: 'refund'; tx_id: string; refund_tx_id: string }
   | { kind: 'account'; tx_id: string; account_id: string }
 
 // 남은 금액의 계정 지정 — 이미 계정이 있어도 바꾼다(사람이 이 창에서 정한 것). 확정 계정 = 남은 금액용(invoice_split), 분개는 계산서 몫 + 남은 금액으로 나뉜다
@@ -166,8 +171,10 @@ export async function applyInvoiceRest(admin: SupabaseClient, invoiceId: string,
   }
 
   if (!it.invoice_classified) return { error: '이 계산서의 계정과목이 아직 없습니다. 계산서의 계정을 먼저 지정한 뒤 남은 금액을 처리하세요.' }
-  const { data: acc } = await admin.from('accounts').select('id, name, is_active').eq('id', (b as { account_id?: string }).account_id ?? '').maybeSingle()
-  if (!acc || acc.is_active === false) return { error: '계정과목을 고르세요.' }
+  if (b.kind === 'refund' && !it.refund_account) return { error: `계정과목에 ${it.sales ? '선수금' : '선급금'}이 없습니다. 계정과목 관리에서 추가한 뒤 다시 처리하거나, '그 밖'에서 계정을 직접 고르세요.` }
+  const wantId = b.kind === 'refund' ? it.refund_account!.id : (b as { account_id?: string }).account_id ?? ''
+  const { data: acc } = await admin.from('accounts').select('id, name, is_active').eq('id', wantId).maybeSingle()
+  if (!acc || acc.is_active === false) return { error: b.kind === 'refund' ? `${it.refund_account!.name} 계정이 사용 중지 상태입니다. '그 밖'에서 계정을 직접 고르세요.` : '계정과목을 고르세요.' }
 
   if (b.kind === 'account') {
     const r = await setRestAccount(admin, it.tx_id, acc.id as string, userId)
@@ -180,7 +187,7 @@ export async function applyInvoiceRest(admin: SupabaseClient, invoiceId: string,
     if (!rf) return { error: '환불 거래를 찾을 수 없습니다. 화면을 새로 고쳐 주세요.' }
     const { data: t } = await admin.from('transactions').select('id, tx_date, description, vendor_id, amount_out, status, confirmed_account_id').eq('id', rf.id).maybeSingle()
     if (!t) return { error: '환불 거래를 찾을 수 없습니다.' }
-    if (t.status === 'confirmed' && t.confirmed_account_id && t.confirmed_account_id !== acc.id) return { error: `환불 거래가 이미 다른 계정(${rf.account_name ?? ''})으로 확정돼 있습니다. 통장 내역에서 확정을 풀거나, 같은 계정을 고르세요.` }
+    if (t.status === 'confirmed' && t.confirmed_account_id && t.confirmed_account_id !== acc.id) return { error: `환불 거래가 이미 다른 계정(${rf.account_name ?? ''})으로 확정돼 있습니다. 통장 내역에서 그 거래의 확정을 푼 뒤 다시 처리하세요.` }
     const r1 = await setRestAccount(admin, it.tx_id, acc.id as string, userId)
     if ('error' in r1) return r1
     // 환불 거래 — 같은 계정으로 확정, 거래처가 비어 있으면 계산서 거래처로
