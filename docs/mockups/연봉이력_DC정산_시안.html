@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 연봉 이력 · DC 퇴직연금 정산</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  .ask ol { margin-left: 18px; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 200px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; letter-spacing: .05em; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .side a.new { outline: 1px dashed #f59e0b; outline-offset: -1px; }
+  .main { padding: 16px 18px; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12.5px; color: #475569; margin: -4px 0 10px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin-bottom: 12px; }
+  .tabs span { padding: 7px 14px; font-size: 13px; font-weight: 600; color: #64748b; border-bottom: 2px solid transparent; }
+  .tabs span.on { color: #0f172a; border-color: #0f172a; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi .l { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .h { font-size: 11px; color: #64748b; margin-top: 1px; }
+  .kpi.amber .v { color: #d97706; } .kpi.red .v { color: #dc2626; } .kpi.green .v { color: #15803d; }
+  .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; color: #334155; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .inp { border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 8px; font-size: 12px; background: #fff; }
+  .inp.calc { background: #f1f5f9; border-color: #e2e8f0; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.lg { padding: 6px 14px; font-size: 12.5px; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 11px; color: #334155; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; }
+  td { padding: 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  th { white-space: nowrap; } .modal td:nth-child(-n+2) { white-space: nowrap; }
+  tr.open td { background: #f8fafc; }
+  tr.warn td { background: #fffbeb; }
+  tr.sum td { font-weight: 800; background: #f1f5f9; border-top: 1px solid #cbd5e1; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .muted { color: #64748b; font-size: 11px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .b-ok { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-gray { background: #f1f5f9; color: #64748b; } .b-red { background: #fee2e2; color: #dc2626; }
+  .hist { margin: 4px 0 2px 18px; border-left: 2px solid #cbd5e1; padding-left: 14px; font-size: 12px; line-height: 2; }
+  .hist b { display: inline-block; width: 92px; font-variant-numeric: tabular-nums; }
+  .hist .amt { display: inline-block; width: 120px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 12px; }
+  .modal-bg { background: rgba(15,23,42,.35); border-radius: 12px; padding: 28px; display: flex; justify-content: center; }
+  .modal { background: #fff; border-radius: 12px; width: 900px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
+  .modal h3 { font-size: 16px; font-weight: 700; }
+  .modal .desc { font-size: 12.5px; color: #475569; margin: 2px 0 12px; }
+  .steps { display: flex; gap: 6px; margin-bottom: 14px; }
+  .steps span { flex: 1; text-align: center; font-size: 12px; padding: 6px; border-radius: 8px; background: #f1f5f9; color: #64748b; font-weight: 600; }
+  .steps span.on { background: #0f172a; color: #fff; }
+  .steps span.done { background: #dcfce7; color: #166534; }
+  .sec { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .sec.new { outline: 1px dashed #f59e0b; outline-offset: 2px; }
+  .sec h4 { font-size: 13px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .total { display: flex; align-items: center; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 8px; }
+  .total b.big { font-size: 16px; }
+  .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  ul.dots { margin-left: 16px; font-size: 12.5px; line-height: 1.9; color: #334155; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 — 연봉 이력 · DC 퇴직연금 정산 (2026-12-21)</b><br>
+  배경: 퇴직급여 제도 = <b>DC형(확정기여형)</b>. 퇴사 때 회사가 할 일은 퇴직금 계산이 아니라 <b>재직 기간 부담금 중 미납분을 14일 안에 DC 계좌로 넣는 것</b>.
+  과거 급여 · 납입 기록이 없어 <b>직원별 연봉 이력</b>으로 해마다 넣어야 할 부담금을 계산한다.<br>
+  부담금 = 그 해 임금총액 ÷ 12. 임금총액 = 연봉 × 그 연봉이 적용된 기간(월 단위, 입사 · 퇴사 달은 일수 비례) + 연봉 외 지급(상여 · 연차수당).<br>
+  <b>이 시안의 연봉 · 납입 금액은 전부 가상 숫자입니다.</b> 노란 점선 = 새로 생기는 것.
+</div>
+
+<!-- ───────────── 화면 1: 연봉 이력 ───────────── -->
+<h2>1. 인사 · 총무 › 연봉 · 퇴직연금 › 연봉 이력 <small>새 화면 /hr/salary — 급여 열람 권한자만 메뉴가 보임</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div>
+    <div class="g">인사 · 총무</div>
+    <a>계정 관리</a>
+    <a>연차 내역</a>
+    <a>아르바이트 관리</a>
+    <a class="on new">연봉 · 퇴직연금</a>
+    <a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head">
+      <h1>연봉 · 퇴직연금</h1>
+      <span style="margin-left:auto"></span>
+      <span class="btn">엑셀 양식 내려받기</span>
+      <span class="btn">엑셀 올리기</span>
+      <span class="btn p lg">+ 연봉 변경 등록</span>
+    </div>
+    <p class="sub">직원별 계약 연봉과 적용 시작일을 기록합니다. 이 기록으로 해마다 DC 퇴직연금에 넣을 부담금과 퇴사 정산이 계산됩니다. 실제 지급액(연장 수당 등)과 다를 수 있으니 납입 전 세무사 급여 자료와 맞춰 보세요.</p>
+    <div class="tabs"><span class="on">연봉 이력</span><span>DC 부담금</span></div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="l">재직 직원 (아르바이트 제외)</div><div class="v">14</div><div class="h">퇴사 예정 1명 포함</div></div>
+      <div class="kpi green"><div class="l">연봉 입력됨</div><div class="v">9</div><div class="h">입사일부터 빈틈 없이</div></div>
+      <div class="kpi amber"><div class="l">빈 기간 있음</div><div class="v">2</div><div class="h">입사일 ~ 첫 연봉 사이가 빔</div></div>
+      <div class="kpi red"><div class="l">연봉 없음</div><div class="v">3</div><div class="h">부담금 계산 불가</div></div>
+    </div>
+    <div class="bar">
+      <input class="inp" style="width:160px" placeholder="이름 검색">
+      <span class="chip on">전체</span><span class="chip">빈 기간 있음</span><span class="chip">연봉 없음</span><span class="chip">퇴사 예정</span>
+    </div>
+
+    <table>
+      <thead><tr><th>직원</th><th>팀 · 직급</th><th>입사일</th><th class="num">현재 연봉</th><th>적용 시작</th><th class="num">이력</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+        <tr class="open">
+          <td><b>김보현</b> <span class="badge b-amber">퇴사 12/31</span></td><td>영업지원팀 · 주임</td><td>2024-07-01</td>
+          <td class="num"><b>34,800,000</b></td><td>2026-03-01</td><td class="num">3건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">접기</span></td>
+        </tr>
+        <tr class="open"><td colspan="8">
+          <div class="hist">
+            <div><b>2026-03-01 ~</b><span class="amt">34,800,000</span>정기 인상 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
+            <div><b>2025-03-01 ~</b><span class="amt">32,400,000</span>정기 인상 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
+            <div><b>2024-07-01 ~</b><span class="amt">30,000,000</span>입사 계약 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
+            <div class="muted">수정 · 삭제는 사유를 남기고 이력으로 보관합니다(덮어쓰지 않음). 월 환산 = 연봉 ÷ 12.</div>
+          </div>
+        </td></tr>
+        <tr><td><b>김주연</b></td><td>영업지원팀 · 대리</td><td>2022-09-01</td><td class="num">38,000,000</td><td>2026-03-01</td><td class="num">5건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">펼치기</span></td></tr>
+        <tr class="warn"><td><b>한정호</b></td><td>영업지원팀 · 사원</td><td>2026-08-03</td><td class="num">31,000,000</td><td>2026-09-01</td><td class="num">1건</td><td><span class="badge b-amber">빈 기간 08/03 ~ 08/31</span></td><td><span class="btn">펼치기</span></td></tr>
+        <tr><td><b>오철준</b></td><td>경영지원팀 · 과장</td><td>2023-12-19</td><td class="num"><span class="muted">-</span></td><td>-</td><td class="num">0건</td><td><span class="badge b-red">연봉 없음</span></td><td><span class="btn">+ 입력</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h2>1-1. 엑셀 올리기 미리보기 <small>연봉 테이블을 한 번에 — 1줄 = 1번의 연봉 변경</small></h2>
+<div class="modal-bg"><div class="modal">
+  <h3>연봉 이력 엑셀 올리기</h3>
+  <p class="desc">양식 칸: 이름 · 입사일(확인용) · 적용 시작일 · 연봉 · 메모 · 관리 키(숨김). 올리기 전에 아래처럼 바뀌는 것만 보여 줍니다. 이미 같은 날짜 · 금액이 있으면 건너뜁니다.</p>
+  <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
+    <div class="kpi green"><div class="l">새로 추가</div><div class="v">27</div></div>
+    <div class="kpi"><div class="l">이미 있음 (건너뜀)</div><div class="v">3</div></div>
+    <div class="kpi amber"><div class="l">같은 날짜 다른 금액</div><div class="v">1</div><div class="h">고르면 이력으로 바뀜</div></div>
+    <div class="kpi red"><div class="l">확인 필요</div><div class="v">2</div><div class="h">이름 없음 · 입사일 전 날짜</div></div>
+  </div>
+  <table>
+    <thead><tr><th>줄</th><th>이름</th><th>적용 시작일</th><th class="num">연봉</th><th>결과</th></tr></thead>
+    <tbody>
+      <tr><td>4</td><td>김보현</td><td>2024-07-01</td><td class="num">30,000,000</td><td><span class="badge b-ok">추가</span></td></tr>
+      <tr class="warn"><td>11</td><td>김주연</td><td>2025-03-01</td><td class="num">36,500,000</td><td><span class="badge b-amber">기존 36,000,000 → 바꿈?</span> <span class="btn">바꾸기</span> <span class="btn">기존 유지</span></td></tr>
+      <tr><td>19</td><td>김보현J</td><td>2025-01-01</td><td class="num">29,000,000</td><td><span class="badge b-red">직원 없음</span></td></tr>
+    </tbody>
+  </table>
+  <div class="foot"><span class="btn lg">취소</span><span class="btn p lg">27건 추가 · 1건 바꾸기</span></div>
+</div></div>
+
+<!-- ───────────── 화면 2: DC 부담금 ───────────── -->
+<h2>2. 연봉 · 퇴직연금 › DC 부담금 <small>해마다 넣을 부담금 = 그 해 임금총액 ÷ 12 · 실제 납입과 대조</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div>
+    <div class="g">인사 · 총무</div>
+    <a>계정 관리</a><a>연차 내역</a><a>아르바이트 관리</a><a class="on new">연봉 · 퇴직연금</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head"><h1>연봉 · 퇴직연금</h1><span style="margin-left:auto"></span><span class="btn">엑셀 내려받기 (퇴직연금 사업자 제출용)</span></div>
+    <div class="tabs"><span>연봉 이력</span><span class="on">DC 부담금</span></div>
+    <div class="bar">
+      <b style="font-size:12.5px">귀속 연도</b>
+      <span class="chip">2024</span><span class="chip">2025</span><span class="chip on">2026</span>
+      <span class="muted" style="margin-left:8px">연도별 연봉 외 지급 · 실제 납입은 손 입력 (퇴직연금 사업자 납입 내역 기준)</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">2026 넣어야 할 부담금</div><div class="v">38,412,500</div><div class="h">계산 가능 11명</div></div>
+      <div class="kpi green"><div class="l">납입 입력됨</div><div class="v">0</div><div class="h">0명</div></div>
+      <div class="kpi amber"><div class="l">미납 (계산상)</div><div class="v">38,412,500</div><div class="h">규약상 납입일 확인 필요</div></div>
+      <div class="kpi red"><div class="l">계산 불가</div><div class="v">3명</div><div class="h">연봉 없음 · 빈 기간</div></div>
+    </div>
+    <table>
+      <thead><tr><th>직원</th><th>그 해 재직</th><th class="num">연봉 환산 임금</th><th class="num">연봉 외 지급</th><th class="num">임금총액</th><th class="num">부담금 (÷12)</th><th class="num">실제 납입</th><th class="num">미납</th><th>상태</th></tr></thead>
+      <tbody>
+        <tr><td><b>김보현</b> <span class="badge b-amber">퇴사</span></td><td>01/01 ~ 12/31</td><td class="num">34,400,000</td><td class="num"><input class="inp" style="width:96px;text-align:right" value="444,032"><div class="muted">퇴사 연차수당 4일</div></td><td class="num">34,844,032</td><td class="num"><b>2,903,670</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>2,903,670</b></td><td><span class="badge b-amber">미납</span></td></tr>
+        <tr><td><b>김주연</b></td><td>01/01 ~ 12/31</td><td class="num">37,666,667</td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num">37,666,667</td><td class="num"><b>3,138,889</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>3,138,889</b></td><td><span class="badge b-amber">미납</span></td></tr>
+        <tr class="warn"><td><b>한정호</b></td><td>08/03 ~ 12/31</td><td class="num"><span class="muted">08/03 ~ 08/31 연봉 없음</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td><span class="badge b-red">계산 불가</span></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:8px">한 줄을 누르면 계산 근거가 펼쳐집니다 — 예) 김보현 2026: 32,400,000 × 2/12 (01~02월) + 34,800,000 × 10/12 (03~12월) = 34,400,000 · 원 미만 올림.</p>
+  </div>
+</div>
+
+<!-- ───────────── 화면 3: 퇴사 처리 창 ───────────── -->
+<h2>3. 계정 관리 › 퇴사 처리 › 2 연차 정산 아래 — DC 퇴직연금 정산 <small>급여 열람 권한자에게만 보이는 칸</small></h2>
+<div class="modal-bg"><div class="modal">
+  <h3>퇴사 처리 — 김보현 주임</h3>
+  <p class="desc">영업지원팀 · 입사 2024-07-01 · 단계마다 저장되고, 닫아도 이어서 할 수 있습니다.</p>
+  <div class="steps"><span class="done">1 퇴사 정보</span><span class="on">2 연차 · 퇴직연금 정산</span><span>3 업무 정리</span><span>4 노무 체크</span></div>
+  <div class="sec" style="opacity:.6">
+    <h4>2026년 연차 — 퇴사일 2026-12-31 기준 <span class="muted">(지금과 같음 — 접어 둠)</span></h4>
+    <div class="total">수당 대상: 남은 기본 0 + 보상 0 + 차액 7 − 초과 사용 3 = <b class="big">4일</b></div>
+  </div>
+  <div class="sec new">
+    <h4>DC 퇴직연금 정산 <span class="badge b-gray">확정기여형</span> <span class="muted">입사 ~ 퇴사 부담금 − 실제 납입 = 퇴사 후 14일 안에 DC 계좌로 넣을 금액</span></h4>
+    <table>
+      <thead><tr><th>귀속 연도</th><th>재직</th><th>적용 연봉</th><th class="num">임금총액</th><th class="num">부담금</th><th class="num">실제 납입</th><th class="num">미납</th></tr></thead>
+      <tbody>
+        <tr><td>2024</td><td>07/01 ~ 12/31</td><td>30,000,000 × 6/12</td><td class="num">15,000,000</td><td class="num">1,250,000</td><td class="num">1,250,000</td><td class="num">0</td></tr>
+        <tr><td>2025</td><td>01/01 ~ 12/31</td><td>30,000,000 × 2/12 + 32,400,000 × 10/12</td><td class="num">32,000,000</td><td class="num">2,666,667</td><td class="num">2,600,000</td><td class="num" style="color:#dc2626">66,667</td></tr>
+        <tr><td>2026</td><td>01/01 ~ 12/31</td><td>32,400,000 × 2/12 + 34,800,000 × 10/12<br><span class="muted">+ 퇴사 연차수당 4일 444,032 (통상시급 13,876 × 8시간 × 4일)</span></td><td class="num">34,844,032</td><td class="num">2,903,670</td><td class="num"><input class="inp" style="width:90px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626">2,903,670</td></tr>
+        <tr class="sum"><td colspan="3">합계</td><td class="num">81,844,032</td><td class="num">6,820,337</td><td class="num">3,850,000</td><td class="num" style="color:#dc2626">2,970,337</td></tr>
+      </tbody>
+    </table>
+    <div class="total">
+      <span>DC 계좌에 넣을 금액 <b class="big">2,970,337원</b> · 기한 <b>2027-01-14</b> (퇴사 후 14일, 늦으면 지연이자)</span>
+      <span class="btn" style="margin-left:auto">정산표 내려받기 (CSV)</span>
+    </div>
+    <p class="muted" style="margin-top:6px">연봉 · 납입은 연봉 · 퇴직연금 화면 기록에서 가져옵니다(여기서 고친 납입액도 그 화면에 반영). 연봉 기록에 빈 기간이 있으면 계산하지 않고 &ldquo;연봉 이력 보완 필요&rdquo;로 표시합니다. 확정하면 이 숫자가 퇴사 기록에 그대로 남습니다.</p>
+  </div>
+  <div class="foot"><span class="btn lg">닫기</span><span class="btn lg">이전</span><span class="btn p lg">저장하고 다음</span></div>
+</div></div>
+
+<div class="grid2" style="margin-top:14px">
+  <div class="note" style="margin:0">
+    <b>4 노무 체크에 바뀌는 줄</b>
+    <ul class="dots">
+      <li>금품 청산 — 마지막 급여 · 연차 수당 (기존)</li>
+      <li><b>DC 미납 부담금 2,970,337원 납입 — 2027-01-14까지</b> (새 줄, 체크 기록)</li>
+      <li>퇴직금 항목은 DC형이라 없음 — 퇴직연금 사업자에 퇴직 통지 · 급여 지급 신청은 본인 · 회사가 사업자 절차로</li>
+    </ul>
+  </div>
+  <div class="note" style="margin:0">
+    <b>저장 (마이그레이션 212 — 안)</b>
+    <ul class="dots">
+      <li><code>employee_pay_terms</code> — 직원 · 적용 시작일 · 연봉 · 메모 · 입력자 · 수정 이력(지우지 않고 취소 상태)</li>
+      <li><code>dc_contributions</code> — 직원 · 귀속 연도 · 연봉 외 지급 · 실제 납입 · 납입일 · 메모 (계산값은 저장하지 않고 그때 계산)</li>
+      <li>퇴사 기록 <code>employee_resignations</code> 에 DC 정산 결과 칸 1개(확정 때 고정)</li>
+      <li>권한: 보기 = 급여 열람 + 인사 · 총무 조회 / 입력 = 급여 열람 + 인사 · 총무 수정</li>
+    </ul>
+  </div>
+</div>
+
+<div class="note ask" style="margin-top:16px">
+  <b>확인할 것 (권장안 먼저)</b>
+  <ol>
+    <li><b>위치</b>: 인사 · 총무에 새 화면 &ldquo;연봉 · 퇴직연금&rdquo;(탭: 연봉 이력 | DC 부담금) — 권장. / 계정 관리 직원 줄 안에 넣기.</li>
+    <li><b>권한</b>: 급여 열람(can_view_salary) 권한자만 메뉴 · 금액이 보임. 직원 본인에게는 보이지 않음(내 정보에 노출하지 않음) — 권장.</li>
+    <li><b>입사 · 퇴사 달</b>: 그 달 일수 비례(예: 15일 입사 → 그 달 17/31) — 권장. / 한 달 전체로 계산.</li>
+    <li><b>원 단위</b>: 부담금 원 미만 올림(덜 넣지 않게) — 권장.</li>
+    <li><b>연봉 외 지급</b>: 연도별 합계 한 칸 손 입력(상여 · 연차수당 · 기타 수당) — 권장. 퇴사로 생긴 연차수당은 통상시급(연봉 ÷ 12 ÷ 209)으로 자동 채움 — <b>DC 임금총액에 넣는지는 노무사 확인 항목</b>.</li>
+    <li><b>실제 납입</b>: 연도별 합계 손 입력(퇴직연금 사업자 납입 내역서 기준) — 1단계. 사업자 내역 엑셀 업로드 · 통장 출금 연결은 이후.</li>
+    <li><b>연봉 테이블 양식</b>: 지금 가지고 계신 연봉 테이블이 &ldquo;직원 × 연도&rdquo; 표라면 그 모양 그대로 올리는 양식도 만들 수 있습니다(연도 칸 = 그 해 1/1 적용으로 읽음). 연봉이 해 중간(예: 3/1)에 바뀌면 적용 시작일이 필요합니다.</li>
+  </ol>
+</div>
+
+</div>
+</body>
+</html>
