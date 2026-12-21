@@ -3,6 +3,8 @@ import { kstToday } from '@/lib/attendance'
 import { computeBalance } from '@/lib/leave-balance'
 import { loadPeriodBalances } from '@/lib/leave-balance.server'
 import { settle, type ResignRecord, type ResignSettlement } from '@/lib/resign'
+import { dcSettlement, type DcSettlement } from '@/lib/dc-pension'
+import { isMissing212, loadDcInputs, loadTerms, MIGRATION_HINT_212 } from '@/lib/dc-pension.server'
 
 // 퇴사 처리 서버 조회 (210). 규칙은 lib/resign.ts. 210 미적용이면 ready=false.
 
@@ -27,12 +29,15 @@ export interface ResignContext {
   /** 퇴사일 뒤에 생기는 연차 부여(예: 12/31 퇴사자의 2027-01-01 전환 비례 · 이월) — 정산에서 빼고, 퇴사 확정 때 취소 */
   futureGrants: { id: string; kind: string; days: number; grant_date: string }[]
   consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
+  /** DC 퇴직연금 정산(212) — withDc(급여 열람 권한자)일 때만. 입사 해 ~ 퇴사 해 부담금 − 실제 납입 */
+  dc?: DcSettlement | null
+  dcError?: string | null
 }
 
 const OPEN_REQ = ['requested', 'accepted', 'in_progress', 'done_reported']
 const OPEN_ASSIGNEE = ['invited', 'accepted', 'in_progress']
 
-export async function loadResignContext(admin: SupabaseClient, employeeId: string, resignDateOverride?: string | null): Promise<ResignContext | { error: string; status: number }> {
+export async function loadResignContext(admin: SupabaseClient, employeeId: string, resignDateOverride?: string | null, opts?: { withDc?: boolean }): Promise<ResignContext | { error: string; status: number }> {
   const e = await admin.from('employees')
     .select('id, name, team, position, hire_date, resign_date, is_active, leave_approve_level, auth_user_id').eq('id', employeeId).maybeSingle()
   if (e.error) return { error: e.error.message.includes('resign_date') ? RESIGN_HINT : e.error.message, status: e.error.message.includes('resign_date') ? 409 : 500 }
@@ -95,7 +100,21 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
     settlement = settle({ year, balance: b, hireDate: emp.hire_date, resignDate, erpGrantTotal, pastGrantTotal: record?.past_grant_total ?? null })
   }
 
+  // DC 퇴직연금 정산 (212) — 퇴사 연차수당 일수는 확정본이 있으면 그 값, 없으면 지금 계산한 값
+  let dc: DcSettlement | null = null
+  let dcError: string | null = null
+  if (opts?.withDc && resignDate && emp.hire_date) {
+    const [t, inp] = await Promise.all([loadTerms(admin, [employeeId]), loadDcInputs(admin, { employeeId })])
+    const err = t.error ?? inp.error
+    if (err) dcError = isMissing212(err) ? MIGRATION_HINT_212 : err
+    else {
+      const fixed = record?.status === 'done' ? record.settlement : null
+      dc = dcSettlement({ hireDate: emp.hire_date, resignDate, terms: t.map.get(employeeId) ?? [], inputs: inp.map.get(employeeId) ?? {}, leavePayDays: (fixed ?? settlement)?.payDays ?? 0 })
+    }
+  }
+
   return {
+    dc, dcError,
     ready: true, employee: emp, record, settlement, vendors, requests,
     futureLeaves: (fl.data ?? []) as ResignContext['futureLeaves'],
     futureGrants,

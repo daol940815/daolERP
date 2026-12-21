@@ -46,7 +46,7 @@ export function pickArea(me: CurrentUser, pathname: string, cookieArea: string |
 export function groupsFor(me: CurrentUser, area: AreaKey): MenuGroup[] {
   return MENU
     .filter(g => (g.area === area || g.area === 'all') && groupAccessible(me, g.key))
-    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me))) }))
+    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me)) && !(it.salaryViewer && !(me.isMaster || me.canViewSalary))) }))
     .filter(g => g.items.length > 0)
 }
 
