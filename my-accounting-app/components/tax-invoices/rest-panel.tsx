@@ -21,7 +21,7 @@ export function InvoiceRestPanel({ invoiceId, items, onItems, onOtherInvoicesCha
   const [accounts, setAccounts] = useState<Account[] | null>(null)
   // 펼침 — 계정이 아직 없는 거래는 펼쳐 두고, 이미 확정된 거래(이 창 · 통장 내역에서 정함)는 한 줄로 접어 둔다
   const [open, setOpen] = useState<Record<string, boolean>>({})
-  const isOpen = (it: RestItem) => open[it.tx_id] ?? !it.confirmed
+  const isOpen = (it: RestItem) => open[it.tx_id] ?? it.needs
   const [msg, setMsg] = useState<string | null>(null)
   useEffect(() => {
     if (items.length && !accounts) fetch('/api/accounts', { cache: 'no-store' }).then(r => r.json()).then(j => setAccounts((j.data ?? []) as Account[])).catch(() => setAccounts([]))
@@ -32,11 +32,11 @@ export function InvoiceRestPanel({ invoiceId, items, onItems, onOtherInvoicesCha
     <div className="mb-4 space-y-2">
       {msg && <div className="rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-800">{msg}</div>}
       {items.map(it => !isOpen(it) ? (
-        <div key={it.tx_id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs ${it.confirmed ? 'border-slate-300 bg-slate-50 text-slate-700' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
-          {it.confirmed
+        <div key={it.tx_id} className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs ${!it.needs ? 'border-slate-300 bg-slate-50 text-slate-700' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+          {!it.needs
             ? <span>{it.tx_date} {it.who} — 계산서에 붙이고 남은 <b className="tabular-nums">{won(it.rest)}</b>은 <b>{it.account ? `${it.account.code} ${it.account.name}` : '확정 계정'}</b>(으)로 확정돼 있습니다.</span>
             : <span>{it.tx_date} {it.who} — 남은 금액 <b className="tabular-nums">{won(it.rest)}</b> 처리를 미뤘습니다.</span>}
-          <button className="underline font-semibold" onClick={() => setOpen(o => ({ ...o, [it.tx_id]: true }))}>{it.confirmed ? '다시 처리' : '지금 처리'}</button>
+          <button className="underline font-semibold" onClick={() => setOpen(o => ({ ...o, [it.tx_id]: true }))}>{!it.needs ? '다시 처리' : '지금 처리'}</button>
         </div>
       ) : (
         <RestCard key={`${it.tx_id}:${it.rest}`} invoiceId={invoiceId} it={it} accounts={accounts}
@@ -159,10 +159,11 @@ function RestCard({ invoiceId, it, accounts, onLater, onDone }: {
       </div>
 
       {blocked && <div className="rounded border border-amber-300 bg-white px-3 py-1.5 text-amber-900">이 계산서의 계정과목이 아직 없어 계정을 지정할 수 없습니다 — 계산서의 계정을 먼저 지정하세요(다른 계산서에 붙이는 것은 가능).</div>}
+      {it.confirmed && it.account?.code === splitCode && <div className="rounded border border-amber-300 bg-white px-3 py-1.5 text-amber-900">지금은 거래 전액 {won(it.amount)}이 {it.account.name}(으)로 잡혀 있어, 계산서가 없는 {won(it.rest)}까지 그 계정에 들어가 있습니다.</div>}
       {needsAccount && !blocked && it.confirmed && <div className="text-slate-600">이 거래는 이미 계정이 확정돼 있습니다. 처리하면 계산서 몫은 {it.sales ? '외상매출금' : '미지급금'}, 남은 금액은 고른 계정으로 분개를 다시 잡습니다.</div>}
       {err && <div className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-red-700">{err}</div>}
       <div className="flex justify-end gap-2">
-        <Button size="sm" disabled={busy} onClick={onLater}>{it.confirmed ? '닫기' : '나중에'}</Button>
+        <Button size="sm" disabled={busy} onClick={onLater}>{!it.needs ? '닫기' : '나중에'}</Button>
         <Button size="sm" variant="primary" disabled={busy || !ready || blocked} onClick={submit}>{busy ? '처리 중…' : '처리'}</Button>
       </div>
     </div>
