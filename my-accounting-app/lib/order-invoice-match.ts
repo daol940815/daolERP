@@ -113,9 +113,9 @@ function findSubset(items: { id: string; amount: number }[], target: number): st
 }
 
 // 취소쌍 제외 — 같은 매출처 계산서 안에서 +A와 -A(90일 이내)를 짝지어 둘 다 제외
-function excludeCancelPairs<T extends { id: string; issue_date: string; total_amount: number }>(rows: T[]): T[] {
+function excludeCancelPairs<T extends { id: string; issue_date: string; total_amount: number; item_name?: string | null }>(rows: T[]): T[] {
   // 짝짓기 규칙은 lib/cancel-pair-rule.ts — 취소 계산서보다 먼저 발행된 원 계산서 우선(같은 날 재발행분을 숨기지 않게, 2026-12-21)
-  const m = pairCancelInvoices(rows.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount, group: 'g' })), CANCEL_PAIR_DAYS)
+  const m = pairCancelInvoices(rows.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount, group: 'g', item: r.item_name ?? null })), CANCEL_PAIR_DAYS)
   const excluded = new Set<string>(Array.from(m).flat())
   return rows.filter(r => r.total_amount > 0 && !excluded.has(r.id))
 }
@@ -385,9 +385,9 @@ export async function searchSalesInvoices(
 
   // 취소쌍 제외
   const totals = Array.from(new Set(cand.map(r => -(r.total_amount ?? 0))))
-  const negs: { id: string; vendor_id: string | null; total_amount: number; issue_date: string }[] = []
+  const negs: { id: string; vendor_id: string | null; total_amount: number; issue_date: string; item_name?: string | null }[] = []
   for (let i = 0; i < totals.length; i += 100) {
-    const { data, error } = await admin.from('tax_invoices').select('id, vendor_id, total_amount, issue_date')
+    const { data, error } = await admin.from('tax_invoices').select('id, vendor_id, total_amount, issue_date, item_name')
       .eq('direction', 'sales').in('total_amount', totals.slice(i, i + 100))
     if (error) return { error: error.message }
     negs.push(...((data ?? []) as typeof negs))
@@ -401,8 +401,8 @@ export async function searchSalesInvoices(
     const negFree = negs.filter(x => !knownPairs.cancels.has(x.id))
     const negById = new Map(negFree.map(n => [n.id, n]))
     const m = pairCancelInvoices([
-      ...free.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount ?? 0, group: r.vendor_id ?? '' })),
-      ...negFree.map(n => ({ id: n.id, issue_date: n.issue_date, total_amount: Number(n.total_amount), group: n.vendor_id ?? '' })),
+      ...free.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount ?? 0, group: r.vendor_id ?? '', item: (r as { item_name?: string | null }).item_name ?? null })),
+      ...negFree.map(n => ({ id: n.id, issue_date: n.issue_date, total_amount: Number(n.total_amount), group: n.vendor_id ?? '', item: n.item_name ?? null })),
     ], CANCEL_PAIR_DAYS)
     for (const [negId, posId] of Array.from(m)) { const n = negById.get(negId)!; blocked.set(posId, `취소 계산서와 짝(${n.issue_date.slice(5, 10)} ${Number(n.total_amount).toLocaleString('ko-KR')})`) }
   }

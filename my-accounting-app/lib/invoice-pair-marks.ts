@@ -16,7 +16,7 @@ export const PAIR_VIA_LABEL: Record<PairVia, string> = {
   direct: '계산서 내역에서 두 장을 직접 골라 상계',
 }
 const MEMO = '취소발행 상계'
-type Inv = { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null; counterparty_biz_number: string | null; tax_type: string | null; payment_memo: string | null }
+type Inv = { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null; counterparty_biz_number: string | null; tax_type: string | null; payment_memo: string | null; item_name?: string | null }
 const viaOf = (memo: string | null): PairVia => (memo ?? '').includes('주문 취소 기록') ? 'order' : (memo ?? '').includes('직접 선택') ? 'direct' : 'tool'
 const keyOf = (r: Inv) => r.vendor_id ?? (r.counterparty_biz_number ? `b:${r.counterparty_biz_number}` : `n:${(r.counterparty_name ?? '').trim()}`)
 const chunk = <T,>(a: T[], n = 150) => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o }
@@ -26,7 +26,7 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
   const pairs: Record<string, PairMark> = {}
   if (!rows.length) return { pairs, manual: [], memo_paid: [] }
   const ids = rows.map(r => r.id)
-  const INV_COLS = 'id, issue_date, total_amount, vendor_id, counterparty_name, counterparty_biz_number, tax_type, payment_memo'
+  const INV_COLS = 'id, issue_date, total_amount, vendor_id, counterparty_name, counterparty_biz_number, tax_type, payment_memo, item_name'
   const invById = new Map<string, Inv>()
   const toInv = (v: Inv): Inv => ({ ...v, total_amount: Number(v.total_amount ?? 0) })
 
@@ -67,7 +67,7 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
         for (const x of data ?? []) paid.add(x.tax_invoice_id as string)
       }
       const byId = new Map(pool.map(v => [v.id, v]))
-      for (const [negId, posId] of Array.from(pairCancelInvoices(pool.map(v => ({ id: v.id, issue_date: v.issue_date, total_amount: v.total_amount, group: keyOf(v), paid: paid.has(v.id) }))))) {
+      for (const [negId, posId] of Array.from(pairCancelInvoices(pool.map(v => ({ id: v.id, issue_date: v.issue_date, total_amount: v.total_amount, group: keyOf(v), paid: paid.has(v.id), item: v.item_name ?? null }))))) {
         const neg = byId.get(negId)!, pos = byId.get(posId)!
         const po = paid.has(pos.id)
         pairs[pos.id] = { partner: brief(neg), via: viaOf(pos.payment_memo), paid_original: po }

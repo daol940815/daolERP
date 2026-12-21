@@ -44,7 +44,7 @@ async function loadUnmatched(direction: string) {
 // 짝짓기 규칙은 lib/cancel-pair-rule.ts 한 곳 — 취소 계산서보다 먼저 발행된 원 계산서를 우선(같은 날 재발행분을 원 계산서로 잡지 않게, 2026-12-21)
 function findPairs(rows: InvRow[]) {
   const byId = new Map(rows.map(r => [r.id, r]))
-  const m = pairCancelInvoices(rows.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount ?? 0, group: groupKey(r) })), PAIR_WINDOW_DAYS)
+  const m = pairCancelInvoices(rows.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount ?? 0, group: groupKey(r), item: r.item_name })), PAIR_WINDOW_DAYS)
   const pairs = Array.from(m, ([negId, posId]) => {
     const pos = byId.get(posId)!, neg = byId.get(negId)!
     return { pos, neg, gap_days: Math.round(dayDiff(pos.issue_date, neg.issue_date)) }
