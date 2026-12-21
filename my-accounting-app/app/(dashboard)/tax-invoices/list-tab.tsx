@@ -639,6 +639,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   // 취소쌍 · 수동 확인 표기 (2026-12-16 — 시안 docs/mockups/계산서내역_취소쌍_표기_시안.html). 근거는 서버가 메모 · 주문 연결 · 수동 확인 칸으로 판단
   const [pairMarks, setPairMarks] = useState<Record<string, PairMark>>({})
   const [manualIds, setManualIds] = useState<Set<string>>(new Set())
+  const [memoPaidIds, setMemoPaidIds] = useState<Set<string>>(new Set())   // 상계 메모가 있는데 입금이 붙은 + 계산서(재발행분에 잘못 붙은 메모)
   const [markFilter, setMarkFilter] = useState<'' | 'pair' | 'manual'>('')
   const [accounts, setAccounts]       = useState<{ id: string; name: string }[]>([])
   const [loading, setLoading]         = useState(true)
@@ -710,6 +711,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     setPriorAmt(json.prior ?? {})
     setPairMarks(json.pairs ?? {})
     setManualIds(new Set((json.manual ?? []) as string[]))
+    setMemoPaidIds(new Set((json.memo_paid ?? []) as string[]))
     setCanLinkOrder(!!json.can_link_order)
     setLoading(false)
   }, [valid, direction, taxType, statusFilter, dateFrom, dateTo, vendorIdFilter])
@@ -1278,6 +1280,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                         <span className="inline-flex flex-wrap items-center gap-1">
                           <span className="px-2 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-800 cursor-help"
                             title={`취소쌍 상계 — ${PAIR_VIA_LABEL[pm.via]}. 원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.`}>상계 · 취소쌍</span>
+                          {pm.paid_original && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
+                              title="취소된 원 계산서에 입금이 붙어 있습니다 — 그 입금이 재발행 계산서 대금이면 이 계산서에서 풀고 재발행 계산서에 붙이세요.">원 계산서에 입금 있음</span>
+                          )}
                           {pm.partner && (
                             <button onClick={() => jumpTo(pm.partner!)} className="text-xs text-slate-700 underline whitespace-nowrap" title="짝이 되는 계산서로 이동합니다">
                               {pm.partner.amount < 0 ? '상대' : '원 계산서'} {pm.partner.date.slice(5, 10)} <span className={pm.partner.amount < 0 ? 'text-red-700' : ''}>{won(pm.partner.amount)}</span>
@@ -1305,6 +1311,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     >
                       {inv.payment_status === 'matched' ? (manualIds.has(inv.id) ? '확인됨(수동)' : '✓ 확인됨') : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
                     </button>
+                    )}
+                    {memoPaidIds.has(inv.id) && (
+                      <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
+                        title={`메모에 '${inv.payment_memo ?? ''}'가 있지만 입금이 붙어 있습니다 — 취소된 계산서가 아니라 재발행분일 가능성이 큽니다. 메모를 지우거나 고쳐 주세요(상계 · 취소쌍으로 보지 않습니다).`}>상계 메모 확인</span>
                     )}
                     {inv.payment_status !== 'matched' && cancelPairIds.has(inv.id) && (() => {
                       const pt = pairOf.get(inv.id)
