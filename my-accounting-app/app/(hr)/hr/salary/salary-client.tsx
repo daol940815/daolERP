@@ -12,7 +12,7 @@ export default function SalaryClient({ tab, year, canEdit }: { tab: SalaryTab; y
     <Page>
       <PageHeader title="급여 · 퇴직연금"
         desc={<>직원별 월급(세전) 이력으로 해마다 DC 퇴직연금에 넣을 부담금(그 해 임금총액 ÷ 12)을 계산합니다. 회사 급여 표를 그대로 올릴 수 있습니다.
-          {!canEdit && ' 조회 권한으로 보고 있습니다 — 입력은 인사 · 총무 수정 권한이 필요합니다.'}</>} />
+          {' '}마스터 계정만 볼 수 있습니다.</>} />
       <PageTabs className="mb-4" active={tab} tabs={[
         { key: 'history', label: '급여 이력', href: '/hr/salary' },
         { key: 'dc', label: 'DC 부담금', href: '/hr/salary?tab=dc' },

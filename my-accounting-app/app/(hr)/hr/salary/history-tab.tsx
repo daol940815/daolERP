@@ -144,7 +144,7 @@ export default function HistoryTab({ canEdit }: { canEdit: boolean }) {
   )
 }
 
-// 급여 표 양식 내려받기 — 연도 범위 · 퇴사자 포함을 고르고 받는다. 금액이 들어간 파일(서버가 급여 열람 권한을 본다)
+// 급여 표 양식 내려받기 — 연도 범위 · 퇴사자 포함을 고르고 받는다. 금액이 들어간 파일(서버가 마스터 계정만 내준다)
 function TemplateDialog({ emps, onClose }: { emps: Emp[]; onClose: () => void }) {
   const thisYear = new Date().getFullYear()
   const firstTerm = emps.flatMap(e => e.terms).reduce((m, t) => Math.min(m, Number(t.effective_from.slice(0, 4))), thisYear)

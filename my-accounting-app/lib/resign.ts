@@ -118,7 +118,7 @@ export function checklistItems(r: { resign_date: string; last_work_date: string 
     { key: 'letter', label: `사직서 접수${r.letter_date ? ` (${r.letter_date})` : ''}`, due: null, dueText: r.letter_date ? '완료' : '접수일 입력', auto: true },
     { key: 'return', label: '장비 · 법인카드 · 출입증 회수, 퇴직 비밀유지 확인서 받기', due: r.last_work_date ?? r.resign_date, dueText: `마지막 근무일 ${(r.last_work_date ?? r.resign_date).slice(5).replace('-', '/')}` },
     { key: 'settle', label: '금품 청산 — 마지막 급여 · 퇴직금 · 연차 수당 지급 (근로기준법 36조, 연장은 본인 합의)', due: settleDue(r.resign_date), dueText: `${settleDue(r.resign_date)}까지` },
-    { key: 'dc', label: 'DC 퇴직연금 미납 부담금 납입 — 퇴직연금 사업자 계좌로 (근로자퇴직급여 보장법, 늦으면 지연이자). 금액은 연차 정산 단계의 DC 정산', due: settleDue(r.resign_date), dueText: `${settleDue(r.resign_date)}까지` },
+    { key: 'dc', label: 'DC 퇴직연금 미납 부담금 납입 — 퇴직연금 사업자 계좌로 (근로자퇴직급여 보장법, 늦으면 지연이자). 금액은 마스터 계정이 퇴사 처리 창(연차 정산 단계)에서 확인', due: settleDue(r.resign_date), dueText: `${settleDue(r.resign_date)}까지` },
     { key: 'tax', label: '중도 퇴사 연말정산 · 퇴직소득세 원천징수 · 원천징수영수증 발급 (세무사)', due: null, dueText: '퇴사 달 급여 때' },
     { key: 'insurance', label: `4대보험 자격 상실 신고 (상실일 ${loss})`, due: insuranceDue(r.resign_date), dueText: `${insuranceDue(r.resign_date)}까지` },
     { key: 'separation', label: '이직확인서 (실업급여 신청 시 요청받으면)', due: null, dueText: '요청 후 10일 안' },
