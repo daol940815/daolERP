@@ -27,6 +27,8 @@ import { STATUS_LABEL, describeFilter, highlightTerms, matchAll, parseQuery, ser
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
+import { VendorBulkDialog, VendorPickDialog, type LinkReq } from '@/components/transactions/vendor-link-dialogs'
+import { SKIP_LABEL, type SuggestGroup, type SuggestResult } from '@/lib/tx-vendor-suggest-types'
 ModuleRegistry.registerModules([AllCommunityModule])
 
 // 적요 셀 — 검색어와 일치한 부분을 노란 표시 (통합 검색 2026-11-10)
@@ -266,12 +268,16 @@ function TransactionsContent() {
   const [transferTab, setTransferTab] = useState<'cand' | 'done' | null>(null)
   const [pairSel, setPairSel] = useState<Set<number>>(new Set())
   const [transferCandCount, setTransferCandCount] = useState<number | null>(null)
-  // 거래처 자동 연결 미리보기 — 확인 후 저장
-  const [vendorPreview, setVendorPreview] = useState<{
-    total: number; checked: number
-    matches: { tx: { id: string; description: string | null; counterparty_name: string | null; amount_in: number | null; amount_out: number | null; tx_date: string; account_alias: string | null }; vendor: { id: string; name: string }; reason: string }[]
-  } | null>(null)
-  const [vendorSel, setVendorSel] = useState<Set<string>>(new Set())
+  // 거래처 추천 (2026-12-21 — 방식 A): 거래처 없는 거래를 표기별로 묶은 추천(저장 없음). 목록의 거래처 칸 · 칩 · 연결 창이 함께 쓴다
+  const [sug, setSug] = useState<SuggestResult | null>(null)
+  const sugByTx = useMemo(() => { const m = new Map<string, SuggestGroup>(); for (const g of sug?.groups ?? []) for (const id of g.tx_ids) m.set(id, g); return m }, [sug])
+  const sugRef = useRef(sugByTx)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [pickOne, setPickOne] = useState<{ group: SuggestGroup; txId: string | null } | null>(null)   // 거래처 칸에서 연 작은 창
+  const [pickQueue, setPickQueue] = useState<{ list: SuggestGroup[]; index: number } | null>(null)      // 고르기 이어서
+  const [linkBusy, setLinkBusy] = useState(false)
+  const [vendorChip, setVendorChip] = useState<'' | 'todo' | 'skip'>('')
+  const vendorChipRef = useRef(vendorChip)
   const [confirmProgress, setConfirmProgress] = useState<string | null>(null)
   const [autoFetchFlag, setAutoFetchFlag] = useState(0)
   // 마지막으로 실제 불러온 조회 조건 — 기간을 바꾸고 조회를 안 누른 상태를 알려주기 위해
@@ -422,9 +428,16 @@ function TransactionsContent() {
   const filterCtx = useMemo(() => ({ accountMap, vendorMap }), [accountMap, vendorMap])
   const filterCtxRef = useRef(filterCtx)
   useEffect(() => { filterCtxRef.current = filterCtx; gridRef.current?.api?.onFilterChanged() }, [filterCtx])
-  const isExternalFilterPresent = useCallback(() => txFiltersRef.current.length > 0, [])
-  const doesExternalFilterPass = useCallback((node: { data?: Transaction }) =>
-    !node.data || matchAll(node.data, txFiltersRef.current, filterCtxRef.current), [])
+  const isExternalFilterPresent = useCallback(() => txFiltersRef.current.length > 0 || vendorChipRef.current !== '', [])
+  const doesExternalFilterPass = useCallback((node: { data?: Transaction }) => {
+    if (!node.data) return true
+    if (vendorChipRef.current) {   // 거래처 연결 대상 / 연결 불필요 칩 (2026-12-21)
+      const g = sugRef.current.get(node.data.id)
+      if (!g || node.data.vendor_id) return false
+      if (vendorChipRef.current === 'skip' ? g.status !== 'skip' : g.status === 'skip') return false
+    }
+    return matchAll(node.data, txFiltersRef.current, filterCtxRef.current)
+  }, [])
   const terms = useMemo(() => highlightTerms(txFilters), [txFilters])
   useEffect(() => {
     if (!focusTxId || !rowData.length) return
@@ -683,42 +696,48 @@ function TransactionsContent() {
     }
   }, [filters.bankAccountId, fetchTransactions, showToast])
 
-  // 거래처 자동 매칭 (적요/입금자명 ↔ 거래처명·별칭·사업자번호)
+  // 거래처 추천 불러오기 — 무거운 계산이라 화면을 막지 않고 뒤에서
+  const loadSuggest = useCallback(async (): Promise<SuggestResult | null> => {
+    try {
+      const res = await fetch('/api/transactions/match-vendors', { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) return null
+      setSug(json as SuggestResult)
+      return json as SuggestResult
+    } catch { return null }
+  }, [])
+  // 업로드 결과의 '거래처 추천' 링크(?vendorLink=1)로 오면 추천을 불러온 뒤 연결 창을 바로 연다
+  useEffect(() => {
+    loadSuggest().then(r => { if (r && searchParams.get('vendorLink') === '1' && (r.counts.sure || r.counts.pick)) setBulkOpen(true) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadSuggest])
+  useEffect(() => { sugRef.current = sugByTx; gridRef.current?.api?.refreshCells({ columns: ['vendor'], force: true }); gridRef.current?.api?.onFilterChanged() }, [sugByTx])
+  useEffect(() => { vendorChipRef.current = vendorChip; gridRef.current?.api?.onFilterChanged() }, [vendorChip])
+
+  // [거래처 자동 연결] — 최신 추천을 다시 계산해 확실한 것만 담은 목록 창을 연다
   const handleMatchVendors = useCallback(async () => {
     setMatchingVendors(true)
-    try {
-      const res  = await fetch('/api/transactions/match-vendors')
-      const json = await res.json()
-      if (!res.ok) { showToast(json.error ?? '거래처 연결 후보 조회 실패', 'err'); return }
-      if (!json.matches?.length) { showToast(`연결할 수 있는 거래가 없습니다 (거래처 없는 거래 ${json.checked ?? 0}건 확인)`); return }
-      setVendorPreview(json)
-      setVendorSel(new Set((json.matches as { tx: { id: string } }[]).map(m => m.tx.id)))
-    } catch {
-      showToast('거래처 연결 후보 조회 실패', 'err')
-    } finally {
-      setMatchingVendors(false)
-    }
-  }, [showToast])
+    const r = await loadSuggest()
+    setMatchingVendors(false)
+    if (!r) { showToast('거래처 추천을 불러오지 못했습니다', 'err'); return }
+    if (!r.counts.sure && !r.counts.pick) { showToast(`연결할 수 있는 거래가 없습니다 (못 찾음 ${r.counts.none} · 연결 불필요 ${r.counts.skip})`); return }
+    setBulkOpen(true)
+  }, [loadSuggest, showToast])
 
-  const applyVendorMatches = useCallback(async () => {
-    if (!vendorPreview || !vendorSel.size) return
-    setMatchingVendors(true)
+  // 체크 · 고른 것만 연결
+  const linkVendors = useCallback(async (links: LinkReq[]): Promise<boolean> => {
+    if (!links.length) return false
+    setLinkBusy(true)
     try {
-      const res  = await fetch('/api/transactions/match-vendors', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: Array.from(vendorSel) }),
-      })
-      const json = await res.json()
-      if (!res.ok) { showToast(json.error ?? '거래처 연결 실패', 'err'); return }
-      showToast(`${json.matched}건에 거래처를 연결했습니다`)
-      setVendorPreview(null)
-      fetchTransactions()
-    } catch {
-      showToast('거래처 연결 실패', 'err')
-    } finally {
-      setMatchingVendors(false)
-    }
-  }, [vendorPreview, vendorSel, fetchTransactions, showToast])
+      const res = await fetch('/api/transactions/match-vendors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ links }) })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { showToast(json.error ?? '거래처 연결 실패', 'err'); return false }
+      showToast(`${json.matched}건에 거래처를 연결했습니다${json.skipped ? ` (이미 바뀐 ${json.skipped}건 제외)` : ''}`)
+      fetchTransactions(); loadSuggest()
+      return true
+    } catch { showToast('거래처 연결 실패', 'err'); return false }
+    finally { setLinkBusy(false) }
+  }, [fetchTransactions, loadSuggest, showToast])
 
   // 미분류 거래 엑셀 다운로드
   const handleExport = useCallback(() => {
@@ -890,6 +909,17 @@ function TransactionsContent() {
     return { totalIn, totalOut, pending, unclassified, total: rows.length }
   }, [visibleRows, rowData])
 
+  // 거래처 칩 건수 — 불러온 기간의 거래처 없는 거래 기준
+  const vendorCounts = useMemo(() => {
+    const c = { todo: 0, skip: 0, expense: 0, finance: 0, self: 0 }
+    for (const r of rowData) {
+      if (r.vendor_id) continue
+      const g = sugByTx.get(r.id); if (!g) continue
+      if (g.status === 'skip') { c.skip++; if (g.skip) c[g.skip]++ } else c.todo++
+    }
+    return c
+  }, [rowData, sugByTx])
+
   // 상태 칩 (2026-11-16): 전체 · 미검토 · 검토완료 · 확정 — 건수는 상태 조건만 뺀 나머지 통합 필터 기준
   const statusCounts = useMemo(() => {
     const rest = txFilters.filter(f => f.kind !== 'status')
@@ -1045,6 +1075,26 @@ function TransactionsContent() {
         return true
       },
       cellClass: (p) => p.data?.vendor_id ? 'text-slate-900' : 'text-slate-400',
+      // 거래처가 비어 있으면 추천을 보여 준다 (2026-12-21) — 확실: 추천 + [연결] / 후보 여럿: [고르기] / 연결 불필요: 구분. 누르면 작은 창
+      cellRenderer: (p: ICellRendererParams<Transaction>) => {
+        if (!p.data) return null
+        if (p.data.vendor_id) return <span>{p.value}</span>
+        const g = sugRef.current.get(p.data.id)
+        if (!g) return <span>{p.value}</span>
+        const open = (e: React.MouseEvent) => { e.stopPropagation(); setPickOne({ group: g, txId: p.data!.id }) }
+        if (g.status === 'skip') return <span className="text-xs text-slate-500" title="계정과목으로 판단 — 거래처가 필요 없는 거래입니다. 필요하면 칸을 두 번 눌러 직접 지정하세요.">연결 불필요 · {g.skip ? SKIP_LABEL[g.skip] : ''}</span>
+        if (g.status === 'sure') return (
+          <button onClick={open} className="text-xs text-left text-emerald-800 hover:underline" title={`추천: ${g.candidates[0].name} — 눌러서 연결`}>
+            <span className="px-1 rounded bg-emerald-100 font-semibold mr-1">추천</span>{g.candidates[0].name}
+          </button>
+        )
+        if (g.status === 'pick') return (
+          <button onClick={open} className="text-xs text-amber-800 hover:underline" title="후보가 여럿입니다 — 눌러서 고르기">
+            <span className="px-1 rounded bg-amber-100 font-semibold mr-1">후보 {g.candidates.length}곳</span>고르기
+          </button>
+        )
+        return <button onClick={open} className="text-xs text-slate-500 hover:underline" title="단서를 찾지 못했습니다 — 눌러서 거래처를 검색해 연결">(미지정) 찾기</button>
+      },
     },
     {
       field: 'memo',
@@ -1246,6 +1296,19 @@ function TransactionsContent() {
               {label} <span className="tabular-nums">{statusCounts[k].toLocaleString('ko-KR')}</span>
             </button>
           ))}
+          {/* 거래처 칩 (2026-12-21) — 거래처 없는 거래를 연결 대상 / 연결 불필요(경비 · 금융 · 자사)로 나눠 본다. 숫자는 불러온 기간 안 */}
+          {sug && (<>
+            <button onClick={() => setVendorChip(v => v === 'todo' ? '' : 'todo')}
+              title="거래처가 비어 있고 연결해야 하는 거래 — 추천이 있으면 거래처 칸에 보입니다 (다시 누르면 해제)"
+              className={chipCls(vendorChip === 'todo')}>
+              거래처 연결 대상 <span className="tabular-nums">{vendorCounts.todo.toLocaleString('ko-KR')}</span>
+            </button>
+            <button onClick={() => setVendorChip(v => v === 'skip' ? '' : 'skip')}
+              title={`거래처가 필요 없는 거래 — 계정과목으로 판단 (경비 ${vendorCounts.expense} · 금융 ${vendorCounts.finance} · 자사 ${vendorCounts.self})`}
+              className={chipCls(vendorChip === 'skip')}>
+              연결 불필요 <span className="tabular-nums">{vendorCounts.skip.toLocaleString('ko-KR')}</span>
+            </button>
+          </>)}
         </div>
         <div className="flex flex-wrap gap-3 text-sm">
           <span className="text-slate-600">보이는 <strong className="text-slate-900">{stats.total.toLocaleString()}건</strong></span>
@@ -1679,67 +1742,31 @@ function TransactionsContent() {
         </div>
       )}
 
-      {/* 거래처 자동 연결 미리보기 — 확인 후 저장 (2026-11-16) */}
-      {vendorPreview && (
-        <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col">
-            <div className="px-6 py-4 border-b">
-              <h2 className="text-lg font-semibold text-slate-900">거래처 자동 연결</h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                거래처 없는 거래 {vendorPreview.checked.toLocaleString()}건 중 적요 · 입금자명이 한 거래처에만 일치하는 {vendorPreview.total.toLocaleString()}건입니다. 체크한 것만 연결합니다(아직 저장 전).
-                {vendorPreview.total > vendorPreview.matches.length && ` 목록은 앞 ${vendorPreview.matches.length.toLocaleString()}건만 보입니다 — 연결 후 다시 누르면 나머지가 나옵니다.`}
-              </p>
-            </div>
-            <div className="overflow-auto flex-1 px-6 py-3">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="text-left text-slate-600 border-b">
-                    <th className="pb-2 pr-2 w-6">
-                      <input type="checkbox" checked={vendorSel.size === vendorPreview.matches.length}
-                        onChange={e => setVendorSel(e.target.checked ? new Set(vendorPreview.matches.map(m => m.tx.id)) : new Set())} />
-                    </th>
-                    <th className="pb-2 pr-3 font-medium">거래일</th>
-                    <th className="pb-2 pr-3 font-medium">계좌</th>
-                    <th className="pb-2 pr-3 font-medium">적요 / 보낸분</th>
-                    <th className="pb-2 pr-3 font-medium text-right">금액</th>
-                    <th className="pb-2 pr-3 font-medium">연결될 거래처</th>
-                    <th className="pb-2 font-medium">근거</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {vendorPreview.matches.map(m => (
-                    <tr key={m.tx.id} className="border-b border-slate-200 hover:bg-slate-50">
-                      <td className="py-1.5 pr-2">
-                        <input type="checkbox" checked={vendorSel.has(m.tx.id)}
-                          onChange={e => setVendorSel(prev => { const n = new Set(prev); if (e.target.checked) n.add(m.tx.id); else n.delete(m.tx.id); return n })} />
-                      </td>
-                      <td className="py-1.5 pr-3 text-slate-600 whitespace-nowrap tabular-nums">{m.tx.tx_date.slice(0, 10)}</td>
-                      <td className="py-1.5 pr-3 text-slate-600 whitespace-nowrap">{m.tx.account_alias ?? '—'}</td>
-                      <td className="py-1.5 pr-3 text-slate-800 max-w-[16rem] truncate" title={`${m.tx.description ?? ''} ${m.tx.counterparty_name ?? ''}`}>
-                        {m.tx.description ?? ''}{m.tx.counterparty_name ? <span className="text-slate-500"> · {m.tx.counterparty_name}</span> : null}
-                      </td>
-                      <td className={`py-1.5 pr-3 text-right whitespace-nowrap tabular-nums ${(m.tx.amount_in ?? 0) > 0 ? 'text-blue-600' : 'text-red-600'}`}>
-                        {(m.tx.amount_in ?? 0) > 0 ? `입금 ${(m.tx.amount_in ?? 0).toLocaleString('ko-KR')}` : `출금 ${(m.tx.amount_out ?? 0).toLocaleString('ko-KR')}`}
-                      </td>
-                      <td className="py-1.5 pr-3 font-medium text-slate-900">{m.vendor.name}</td>
-                      <td className="py-1.5 text-slate-600 whitespace-nowrap">{m.reason} 일치</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="px-6 py-4 border-t flex items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">화면의 기간 · 계좌와 무관하게 전체 거래가 대상입니다. 잘못된 것은 체크를 풀고 연결하세요.</p>
-              <div className="flex gap-2">
-                <button onClick={() => setVendorPreview(null)} className={btnCls('secondary', 'md')}>닫기</button>
-                <button onClick={applyVendorMatches} disabled={matchingVendors || vendorSel.size === 0}
-                  className={btnCls('primary', 'md')}>
-                  {matchingVendors ? '연결 중...' : `체크한 ${vendorSel.size}건 연결`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 거래처 연결 창 (2026-12-21 — 방식 A): 확실한 것은 목록 창에서 한 번에, 고르기는 작은 창에서 하나씩 */}
+      {bulkOpen && sug && (
+        <VendorBulkDialog
+          groups={sug.groups.filter(g => g.status === 'sure')}
+          pickCount={sug.counts.pick} noneCount={sug.counts.none} skipCount={sug.counts.skip}
+          busy={linkBusy} onLink={linkVendors}
+          onClose={() => setBulkOpen(false)}
+          onPick={() => { setBulkOpen(false); const list = sug.groups.filter(g => g.status === 'pick'); if (list.length) setPickQueue({ list, index: 0 }) }}
+        />
+      )}
+      {pickQueue && pickQueue.list[pickQueue.index] && (() => {
+        const next = () => setPickQueue(q => q && q.index + 1 < q.list.length ? { ...q, index: q.index + 1 } : null)
+        return (
+          <VendorPickDialog key={pickQueue.list[pickQueue.index].key}
+            group={pickQueue.list[pickQueue.index]} vendors={vendors} busy={linkBusy}
+            step={{ index: pickQueue.index + 1, total: pickQueue.list.length }}
+            onLink={async l => { const ok = await linkVendors([l]); if (ok) next(); return ok }}
+            onSkip={next} onClose={() => setPickQueue(null)} />
+        )
+      })()}
+      {pickOne && (
+        <VendorPickDialog key={`${pickOne.group.key}:${pickOne.txId ?? ''}`}
+          group={pickOne.group} onlyTxId={pickOne.txId} vendors={vendors} busy={linkBusy}
+          onLink={async l => { const ok = await linkVendors([l]); if (ok) setPickOne(null); return ok }}
+          onClose={() => setPickOne(null)} />
       )}
 
       {/* 키워드 학습 제안 */}

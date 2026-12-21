@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { lagDays, makeIdentityScorer } from '@/lib/matching-rules'
-import { loadCurrentBranches, branchKey, type BankBranch } from '@/lib/bank-branches'
+import { loadBranchResolver, type BranchHit, type BranchTx } from '@/lib/bank-branch-resolve'
 import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
 import { hasHandlingBranchColumn } from '@/lib/tx-kind'
 import { loadSettlements } from '@/lib/source-settle'
@@ -68,15 +68,6 @@ const shift = (d: string, n: number) => new Date(new Date(d.slice(0, 10)).getTim
 const inWin = (txDate: string, issue: string) => { const l = lagDays(txDate, issue); return l >= -PRE_DAYS && l <= POST_DAYS }
 const won = (n: number) => n.toLocaleString('ko-KR')
 const chunk = <T,>(a: T[], n = 150) => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o }
-
-// 은행 이름 핵심어 — 'KB국민은행' · '국민은행' · 'KB국민' → '국민'
-const bankCore = (s: string) => s.replace(/\s+/g, '').replace(/^(KB|NH|IBK|SC|Sh|BNK|DGB|iM)/i, '').replace(/은행$/, '')
-const PREFIX_CORE: [RegExp, string][] = [
-  [/^KB(국민)?(은행)?/i, '국민'], [/^국민(은행)?/, '국민'],
-  [/^NH(농협)?(은행)?/i, '농협'], [/^농협(은행)?/, '농협'],
-  [/^IBK(기업)?(은행)?/i, '기업'], [/^기업(은행)?/, '기업'],
-  [/^SC(제일)?(은행)?/i, '제일'], [/^하나(은행)?/, '하나'], [/^신한(은행)?/, '신한'], [/^우리(은행)?/, '우리'],
-]
 
 // 금액 조합 찾기 — 합이 target 인 2~MAX_COMBO 개 조합(최대 limit 개)
 function combos<T>(items: T[], val: (x: T) => number, target: number, limit = MAX_OPTIONS + 1): T[][] {
@@ -216,34 +207,12 @@ export async function buildMatchPreview(admin: SupabaseClient, q: {
   }
   const scorers = Array.from(groups.values()).map(g => ({ g, score: makeIdentityScorer(g.inv, g.vendorId ? kw.get(g.vendorId) ?? [] : []) }))
 
-  // 은행 점포 목록 (매출만 — 은행 지점 매출처)
-  let branches: BankBranch[] = []
-  const bankOfAccount = new Map<string, string>()
+  // 은행 점포 목록 (매출만 — 은행 지점 매출처). 찾는 규칙은 lib/bank-branch-resolve.ts 한 곳
+  let resolveBranch: (t: BranchTx) => BranchHit | null = () => null
   if (dir === 'sales') {
-    branches = ((await loadCurrentBranches(admin)) ?? []).filter(b => b.vendor_id)
-    const { data: accts } = await admin.from('bank_accounts').select('id, bank_name')
-    for (const a of accts ?? []) bankOfAccount.set(a.id as string, (a.bank_name as string) ?? '')
-    if (!branches.length) notes.push('은행 점포 목록(121)에 매출처가 연결된 점포가 없어 처리점 · 입금자 표기로 찾기는 쓰지 않았습니다.')
-  }
-  const findBranch = (core: string, name: string): BankBranch | null => {
-    const k = branchKey(name)
-    if (k.length < 2) return null
-    const hit = branches.filter(b => bankCore(b.group_name) === core && (branchKey(b.branch_name) === k || branchKey(b.display_name) === k))
-    const vs = new Set(hit.map(b => b.vendor_id))
-    return vs.size === 1 ? hit[0] : null
-  }
-  // 처리점이 한 계좌 입금의 대부분을 차지하면(우리 거래 지점 · 본부 처리) 보낸 지점 단서가 아니다
-  const branchFreq = new Map<string, number>(), acctCount = new Map<string, number>()
-  if (hasBranch) for (const t of allTx) {
-    if (!t.bank_account_id) continue
-    acctCount.set(t.bank_account_id, (acctCount.get(t.bank_account_id) ?? 0) + 1)
-    if (t.handling_branch) { const k = `${t.bank_account_id}|${branchKey(t.handling_branch)}`; branchFreq.set(k, (branchFreq.get(k) ?? 0) + 1) }
-  }
-  const branchSignal = (t: TxRow) => {
-    if (!t.handling_branch || !t.bank_account_id) return false
-    const n = branchFreq.get(`${t.bank_account_id}|${branchKey(t.handling_branch)}`) ?? 0
-    const all = acctCount.get(t.bank_account_id) ?? 0
-    return !(n >= 10 && n / Math.max(1, all) >= 0.2)
+    const br = await loadBranchResolver(admin, hasBranch ? allTx : [])
+    resolveBranch = br.resolve
+    if (!br.ready) notes.push('은행 점포 목록(121)에 매출처가 연결된 점포가 없어 처리점 · 입금자 표기로 찾기는 쓰지 않았습니다.')
   }
   const groupByVendor = new Map<string, string>()
   for (const g of Array.from(groups.values())) if (g.vendorId) groupByVendor.set(g.vendorId, g.key)
@@ -252,21 +221,9 @@ export async function buildMatchPreview(admin: SupabaseClient, q: {
   const identify = (t: TxRow): { key: string; why: string } | null => {
     if (t.vendor_id && groupByVendor.has(t.vendor_id)) return { key: groupByVendor.get(t.vendor_id)!, why: '통장에 붙은 거래처' }
     if (t.vendor_id) return null   // 다른 거래처로 이미 지정됨 — 그 거래처의 미확인 계산서가 없다
-    if (branches.length) {
-      const myBank = t.bank_account_id ? bankOfAccount.get(t.bank_account_id) ?? '' : ''
-      if (myBank && branchSignal(t)) {
-        const b = findBranch(bankCore(myBank), t.handling_branch!)
-        if (b?.vendor_id && groupByVendor.has(b.vendor_id)) return { key: groupByVendor.get(b.vendor_id)!, why: `처리점 "${t.handling_branch}" → 점포 목록 ${b.group_name} ${b.display_name}` }
-      }
-      const who = whoOf(t).replace(/\s+/g, '')
-      for (const [re, core] of PREFIX_CORE) {
-        const m = who.match(re)
-        if (!m) continue
-        const rest = who.slice(m[0].length)
-        const b = findBranch(core, rest) ?? (rest.endsWith('점') ? findBranch(core, rest.slice(0, -1)) : null)
-        if (b?.vendor_id && groupByVendor.has(b.vendor_id)) return { key: groupByVendor.get(b.vendor_id)!, why: `입금자 "${whoOf(t)}" → 점포 목록 ${b.group_name} ${b.display_name}` }
-        break
-      }
+    {
+      const b = resolveBranch(t)
+      if (b && groupByVendor.has(b.vendorId)) return { key: groupByVendor.get(b.vendorId)!, why: b.why }
     }
     let best = 0, hit: string[] = []
     for (const s of scorers) {
