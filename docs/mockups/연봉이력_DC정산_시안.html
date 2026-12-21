@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>시안 — 연봉 이력 · DC 퇴직연금 정산</title>
+<title>시안 — 급여 이력 · DC 퇴직연금 정산</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
@@ -79,15 +79,17 @@
 <div class="wrap">
 
 <div class="note">
-  <b>시안 — 연봉 이력 · DC 퇴직연금 정산 (2026-12-21)</b><br>
+  <b>시안 — 급여 이력 · DC 퇴직연금 정산 (2026-12-21)</b><br>
   배경: 퇴직급여 제도 = <b>DC형(확정기여형)</b>. 퇴사 때 회사가 할 일은 퇴직금 계산이 아니라 <b>재직 기간 부담금 중 미납분을 14일 안에 DC 계좌로 넣는 것</b>.
-  과거 급여 · 납입 기록이 없어 <b>직원별 연봉 이력</b>으로 해마다 넣어야 할 부담금을 계산한다.<br>
-  부담금 = 그 해 임금총액 ÷ 12. 임금총액 = 연봉 × 그 연봉이 적용된 기간(월 단위, 입사 · 퇴사 달은 일수 비례) + 연봉 외 지급(상여 · 연차수당).<br>
-  <b>이 시안의 연봉 · 납입 금액은 전부 가상 숫자입니다.</b> 노란 점선 = 새로 생기는 것.
+  과거 급여 · 납입 기록이 없어 <b>직원별 급여 이력</b>으로 해마다 넣어야 할 부담금을 계산한다.<br>
+  부담금 = 그 해 임금총액 ÷ 12. 임금총액 = 월급 × 그 월급이 적용된 개월(입사 · 퇴사 달은 일수 비례) + 연봉 외 지급(상여 · 연차수당).<br>
+  <b>이 시안의 급여 · 납입 금액은 전부 가상 숫자입니다.</b> 노란 점선 = 새로 생기는 것.<br>
+  <b>2026-12-21 고침 — 회사 급여 표(직급별_급여_TABLE_2026) 확인 결과 반영</b>: 표는 직급표가 아니라 <b>직원 1줄 × 연도별 월급(세전)</b>(2022 · 2023 · 2024 · 2025 · 2026, 연봉 = 월급 × 12, 연도 중간 변경은 '기타' 메모)이고,
+  2026년만 월급 구성(기본급 · 비과세 · 성과급)이 있다. 그래서 '연봉 이력' 대신 <b>월급 이력</b>(적용 시작일 · 월급 · 구성)으로 저장하고, 그 표를 모양 그대로 올리게 한다.
 </div>
 
-<!-- ───────────── 화면 1: 연봉 이력 ───────────── -->
-<h2>1. 인사 · 총무 › 연봉 · 퇴직연금 › 연봉 이력 <small>새 화면 /hr/salary — 급여 열람 권한자만 메뉴가 보임</small></h2>
+<!-- ───────────── 화면 1: 급여 이력 ───────────── -->
+<h2>1. 인사 · 총무 › 급여 · 퇴직연금 › 급여 이력 <small>새 화면 /hr/salary — 급여 열람 권한자만 메뉴가 보임</small></h2>
 <div class="shell">
   <div class="side">
     <div class="t">다올 ERP</div>
@@ -95,106 +97,121 @@
     <a>계정 관리</a>
     <a>연차 내역</a>
     <a>아르바이트 관리</a>
-    <a class="on new">연봉 · 퇴직연금</a>
+    <a class="on new">급여 · 퇴직연금</a>
     <a>스케줄</a>
   </div>
   <div class="main">
     <div class="head">
-      <h1>연봉 · 퇴직연금</h1>
+      <h1>급여 · 퇴직연금</h1>
       <span style="margin-left:auto"></span>
       <span class="btn">엑셀 양식 내려받기</span>
-      <span class="btn">엑셀 올리기</span>
-      <span class="btn p lg">+ 연봉 변경 등록</span>
+      <span class="btn">급여 표 올리기</span>
+      <span class="btn p lg">+ 급여 변경 등록</span>
     </div>
-    <p class="sub">직원별 계약 연봉과 적용 시작일을 기록합니다. 이 기록으로 해마다 DC 퇴직연금에 넣을 부담금과 퇴사 정산이 계산됩니다. 실제 지급액(연장 수당 등)과 다를 수 있으니 납입 전 세무사 급여 자료와 맞춰 보세요.</p>
-    <div class="tabs"><span class="on">연봉 이력</span><span>DC 부담금</span></div>
+    <p class="sub">직원별 월급(세전)과 적용 시작일을 기록합니다(연봉 = 월급 × 12). 이 기록으로 해마다 DC 퇴직연금에 넣을 부담금과 퇴사 정산이 계산됩니다. 실제 지급액(연장 수당 등)과 다를 수 있으니 납입 전 세무사 급여 자료와 맞춰 보세요.</p>
+    <div class="tabs"><span class="on">급여 이력</span><span>DC 부담금</span></div>
 
     <div class="kpis">
       <div class="kpi"><div class="l">재직 직원 (아르바이트 제외)</div><div class="v">14</div><div class="h">퇴사 예정 1명 포함</div></div>
-      <div class="kpi green"><div class="l">연봉 입력됨</div><div class="v">9</div><div class="h">입사일부터 빈틈 없이</div></div>
-      <div class="kpi amber"><div class="l">빈 기간 있음</div><div class="v">2</div><div class="h">입사일 ~ 첫 연봉 사이가 빔</div></div>
-      <div class="kpi red"><div class="l">연봉 없음</div><div class="v">3</div><div class="h">부담금 계산 불가</div></div>
+      <div class="kpi green"><div class="l">급여 입력됨</div><div class="v">9</div><div class="h">입사일부터 빈틈 없이</div></div>
+      <div class="kpi amber"><div class="l">빈 기간 있음</div><div class="v">2</div><div class="h">입사일 ~ 첫 급여 사이가 빔</div></div>
+      <div class="kpi red"><div class="l">급여 없음</div><div class="v">3</div><div class="h">부담금 계산 불가</div></div>
     </div>
     <div class="bar">
       <input class="inp" style="width:160px" placeholder="이름 검색">
-      <span class="chip on">전체</span><span class="chip">빈 기간 있음</span><span class="chip">연봉 없음</span><span class="chip">퇴사 예정</span>
+      <span class="chip on">전체</span><span class="chip">빈 기간 있음</span><span class="chip">급여 없음</span><span class="chip">퇴사 예정</span>
     </div>
 
     <table>
-      <thead><tr><th>직원</th><th>팀 · 직급</th><th>입사일</th><th class="num">현재 연봉</th><th>적용 시작</th><th class="num">이력</th><th>상태</th><th></th></tr></thead>
+      <thead><tr><th>직원</th><th>팀 · 직급</th><th>입사일</th><th class="num">현재 월급</th><th class="num">연봉 환산</th><th>적용 시작</th><th class="num">이력</th><th>상태</th><th></th></tr></thead>
       <tbody>
         <tr class="open">
           <td><b>김보현</b> <span class="badge b-amber">퇴사 12/31</span></td><td>영업지원팀 · 주임</td><td>2024-07-01</td>
-          <td class="num"><b>34,800,000</b></td><td>2026-03-01</td><td class="num">3건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">접기</span></td>
+          <td class="num"><b>2,900,000</b></td><td class="num">34,800,000</td><td>2026-01-01</td><td class="num">3건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">접기</span></td>
         </tr>
-        <tr class="open"><td colspan="8">
+        <tr class="open"><td colspan="9">
           <div class="hist">
-            <div><b>2026-03-01 ~</b><span class="amt">34,800,000</span>정기 인상 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
-            <div><b>2025-03-01 ~</b><span class="amt">32,400,000</span>정기 인상 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
-            <div><b>2024-07-01 ~</b><span class="amt">30,000,000</span>입사 계약 <span class="muted">· 오철준 12/21 입력</span> <span class="btn">수정</span></div>
-            <div class="muted">수정 · 삭제는 사유를 남기고 이력으로 보관합니다(덮어쓰지 않음). 월 환산 = 연봉 ÷ 12.</div>
+            <div><b>2026-01-01 ~</b><span class="amt">2,900,000</span>2026년 급여 표 <span class="muted">· 구성: 기본급 2,400,000 · 비과세 200,000 · 성과급 300,000 · 급여 표 올림 12/21</span> <span class="btn">수정</span></div>
+            <div><b>2025-01-01 ~</b><span class="amt">2,700,000</span>2025년 급여 표 <span class="muted">· 급여 표 올림 12/21</span> <span class="btn">수정</span></div>
+            <div><b>2024-07-01 ~</b><span class="amt">2,500,000</span>2024년 급여 표 (입사일부터) <span class="muted">· 급여 표 올림 12/21</span> <span class="btn">수정</span></div>
+            <div class="muted">수정 · 삭제는 사유를 남기고 이력으로 보관합니다(덮어쓰지 않음). 구성(기본급 · 비과세 · 기타)은 있으면 적고, 없으면 월급 합계만으로 계산합니다.</div>
           </div>
         </td></tr>
-        <tr><td><b>김주연</b></td><td>영업지원팀 · 대리</td><td>2022-09-01</td><td class="num">38,000,000</td><td>2026-03-01</td><td class="num">5건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">펼치기</span></td></tr>
-        <tr class="warn"><td><b>한정호</b></td><td>영업지원팀 · 사원</td><td>2026-08-03</td><td class="num">31,000,000</td><td>2026-09-01</td><td class="num">1건</td><td><span class="badge b-amber">빈 기간 08/03 ~ 08/31</span></td><td><span class="btn">펼치기</span></td></tr>
-        <tr><td><b>오철준</b></td><td>경영지원팀 · 과장</td><td>2023-12-19</td><td class="num"><span class="muted">-</span></td><td>-</td><td class="num">0건</td><td><span class="badge b-red">연봉 없음</span></td><td><span class="btn">+ 입력</span></td></tr>
+        <tr><td><b>김주연</b></td><td>영업지원팀 · 대리</td><td>2022-09-01</td><td class="num">3,200,000</td><td class="num">38,400,000</td><td>2026-01-01</td><td class="num">5건</td><td><span class="badge b-ok">입력됨</span></td><td><span class="btn">펼치기</span></td></tr>
+        <tr class="warn"><td><b>한정호</b></td><td>영업지원팀 · 사원</td><td>2026-08-03</td><td class="num">2,600,000</td><td class="num">31,200,000</td><td>2026-09-01</td><td class="num">1건</td><td><span class="badge b-amber">빈 기간 08/03 ~ 08/31</span></td><td><span class="btn">펼치기</span></td></tr>
+        <tr><td><b>오철준</b></td><td>경영지원팀 · 과장</td><td>2023-12-19</td><td class="num"><span class="muted">-</span></td><td class="num"><span class="muted">-</span></td><td>-</td><td class="num">0건</td><td><span class="badge b-red">급여 없음</span></td><td><span class="btn">+ 입력</span></td></tr>
       </tbody>
     </table>
   </div>
 </div>
 
-<h2>1-1. 엑셀 올리기 미리보기 <small>연봉 테이블을 한 번에 — 1줄 = 1번의 연봉 변경</small></h2>
+<h2>1-1. 급여 표 올리기 <small>지금 쓰는 연도별 급여 표(직원 1줄 × 연도별 월급)를 모양 그대로</small></h2>
 <div class="modal-bg"><div class="modal">
-  <h3>연봉 이력 엑셀 올리기</h3>
-  <p class="desc">양식 칸: 이름 · 입사일(확인용) · 적용 시작일 · 연봉 · 메모 · 관리 키(숨김). 올리기 전에 아래처럼 바뀌는 것만 보여 줍니다. 이미 같은 날짜 · 금액이 있으면 건너뜁니다.</p>
-  <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
-    <div class="kpi green"><div class="l">새로 추가</div><div class="v">27</div></div>
-    <div class="kpi"><div class="l">이미 있음 (건너뜀)</div><div class="v">3</div></div>
-    <div class="kpi amber"><div class="l">같은 날짜 다른 금액</div><div class="v">1</div><div class="h">고르면 이력으로 바뀜</div></div>
-    <div class="kpi red"><div class="l">확인 필요</div><div class="v">2</div><div class="h">이름 없음 · 입사일 전 날짜</div></div>
+  <h3>급여 표 올리기</h3>
+  <p class="desc">시트를 고르면 머리줄(&ldquo;2024년 · 월급&rdquo; 같은 칸)을 읽어 연도별 월급 칸을 찾습니다. 맞는지 확인하고 고칠 수 있습니다. 1칸 = 그 해 1월 1일부터 적용(입사한 해는 입사일부터). 이름 · 입사일로 직원을 찾습니다.</p>
+  <div class="sec" style="margin-bottom:10px">
+    <h4>칸 맞추기 <span class="muted">시트 &ldquo;2026년 급여&rdquo; · 직원 줄 14 · 합계 · 평균 · 최저시급 줄은 자동 제외</span></h4>
+    <table>
+      <thead><tr><th>연도</th><th>월급 칸</th><th>구성 칸</th><th>메모 칸</th><th>적용 시작</th></tr></thead>
+      <tbody>
+        <tr><td>2022</td><td><select class="inp"><option>E 월급</option></select></td><td>-</td><td>-</td><td>2022-01-01</td></tr>
+        <tr class="warn"><td>2023</td><td><select class="inp"><option>N 월급 (&ldquo;2023년&rdquo;)</option><option>L 월급 (&ldquo;2023년 직원 급여&rdquo;)</option></select></td><td>-</td><td>-</td><td>2023-01-01</td></tr>
+        <tr><td>2024</td><td><select class="inp"><option>Q 월급</option></select></td><td>-</td><td><select class="inp"><option>T 기타</option></select></td><td>2024-01-01</td></tr>
+        <tr><td>2025</td><td><select class="inp"><option>U 월급</option></select></td><td>-</td><td><select class="inp"><option>Y 기타</option></select></td><td>2025-01-01</td></tr>
+        <tr><td>2026</td><td><select class="inp"><option>AC 월급</option></select></td><td>Z 기본급 · AA 비과세 · AB 성과급</td><td><select class="inp"><option>AH 기타</option></select></td><td>2026-01-01</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:6px">2023년은 월급 칸이 둘(직원 급여 / 2023년)이라 어느 쪽이 실제 지급인지 골라야 합니다. 인상 적용 달이 1월이 아니면 &ldquo;적용 시작&rdquo;을 바꿉니다(예: 매년 3월).</p>
+  </div>
+  <div class="kpis">
+    <div class="kpi green"><div class="l">새로 추가</div><div class="v">52</div><div class="h">직원 × 연도</div></div>
+    <div class="kpi"><div class="l">입사 전 연도 (건너뜀)</div><div class="v">4</div><div class="h">입사일보다 앞선 연도 칸</div></div>
+    <div class="kpi amber"><div class="l">메모 확인</div><div class="v">3</div><div class="h">&ldquo;기타&rdquo;에 연도 중간 변경 · 제외 금액</div></div>
+    <div class="kpi red"><div class="l">직원 못 찾음</div><div class="v">3</div><div class="h">ERP에 없는 이름 · &ldquo;신입&rdquo; 줄</div></div>
   </div>
   <table>
-    <thead><tr><th>줄</th><th>이름</th><th>적용 시작일</th><th class="num">연봉</th><th>결과</th></tr></thead>
+    <thead><tr><th>이름</th><th>입사일</th><th class="num">2024</th><th class="num">2025</th><th class="num">2026</th><th>결과</th></tr></thead>
     <tbody>
-      <tr><td>4</td><td>김보현</td><td>2024-07-01</td><td class="num">30,000,000</td><td><span class="badge b-ok">추가</span></td></tr>
-      <tr class="warn"><td>11</td><td>김주연</td><td>2025-03-01</td><td class="num">36,500,000</td><td><span class="badge b-amber">기존 36,000,000 → 바꿈?</span> <span class="btn">바꾸기</span> <span class="btn">기존 유지</span></td></tr>
-      <tr><td>19</td><td>김보현J</td><td>2025-01-01</td><td class="num">29,000,000</td><td><span class="badge b-red">직원 없음</span></td></tr>
+      <tr><td>김보현</td><td>2024-07-01</td><td class="num">2,500,000<div class="muted">07/01부터</div></td><td class="num">2,700,000</td><td class="num">2,900,000</td><td><span class="badge b-ok">3건 추가</span> <span class="muted">2022 · 2023 칸은 입사 전이라 건너뜀</span></td></tr>
+      <tr class="warn"><td>직원 가</td><td>2017-09-01</td><td class="num">6,000,000</td><td class="num">6,500,000</td><td class="num">4,500,000</td><td><span class="badge b-amber">메모 &ldquo;2025-08-01 ○,○○○,○○○원&rdquo;</span> <span class="btn">2025-08-01 변경 줄 추가</span> <span class="btn">무시</span></td></tr>
+      <tr class="warn"><td>직원 나</td><td>2020-07-03</td><td class="num">2,600,000</td><td class="num">2,900,000</td><td class="num">3,100,000</td><td><span class="badge b-amber">메모 &ldquo;… (내일채움 제외)&rdquo;</span> <span class="muted">DC 임금총액 포함 여부 확인</span></td></tr>
+      <tr><td>직원 다</td><td>2025-03-12</td><td class="num">-</td><td class="num">2,300,000</td><td class="num">2,600,000</td><td><span class="badge b-red">ERP 직원 없음</span> <span class="btn">직원 고르기</span> <span class="btn">건너뛰기</span></td></tr>
     </tbody>
   </table>
-  <div class="foot"><span class="btn lg">취소</span><span class="btn p lg">27건 추가 · 1건 바꾸기</span></div>
+  <div class="foot"><span class="btn lg">취소</span><span class="btn p lg">52건 추가</span></div>
 </div></div>
 
 <!-- ───────────── 화면 2: DC 부담금 ───────────── -->
-<h2>2. 연봉 · 퇴직연금 › DC 부담금 <small>해마다 넣을 부담금 = 그 해 임금총액 ÷ 12 · 실제 납입과 대조</small></h2>
+<h2>2. 급여 · 퇴직연금 › DC 부담금 <small>해마다 넣을 부담금 = 그 해 임금총액 ÷ 12 · 실제 납입과 대조</small></h2>
 <div class="shell">
   <div class="side">
     <div class="t">다올 ERP</div>
     <div class="g">인사 · 총무</div>
-    <a>계정 관리</a><a>연차 내역</a><a>아르바이트 관리</a><a class="on new">연봉 · 퇴직연금</a><a>스케줄</a>
+    <a>계정 관리</a><a>연차 내역</a><a>아르바이트 관리</a><a class="on new">급여 · 퇴직연금</a><a>스케줄</a>
   </div>
   <div class="main">
-    <div class="head"><h1>연봉 · 퇴직연금</h1><span style="margin-left:auto"></span><span class="btn">엑셀 내려받기 (퇴직연금 사업자 제출용)</span></div>
-    <div class="tabs"><span>연봉 이력</span><span class="on">DC 부담금</span></div>
+    <div class="head"><h1>급여 · 퇴직연금</h1><span style="margin-left:auto"></span><span class="btn">엑셀 내려받기 (퇴직연금 사업자 제출용)</span></div>
+    <div class="tabs"><span>급여 이력</span><span class="on">DC 부담금</span></div>
     <div class="bar">
       <b style="font-size:12.5px">귀속 연도</b>
       <span class="chip">2024</span><span class="chip">2025</span><span class="chip on">2026</span>
-      <span class="muted" style="margin-left:8px">연도별 연봉 외 지급 · 실제 납입은 손 입력 (퇴직연금 사업자 납입 내역 기준)</span>
+      <span class="muted" style="margin-left:8px">연도별 월급 외 지급 · 실제 납입은 손 입력 (퇴직연금 사업자 납입 내역 기준)</span>
     </div>
     <div class="kpis">
       <div class="kpi"><div class="l">2026 넣어야 할 부담금</div><div class="v">38,412,500</div><div class="h">계산 가능 11명</div></div>
       <div class="kpi green"><div class="l">납입 입력됨</div><div class="v">0</div><div class="h">0명</div></div>
       <div class="kpi amber"><div class="l">미납 (계산상)</div><div class="v">38,412,500</div><div class="h">규약상 납입일 확인 필요</div></div>
-      <div class="kpi red"><div class="l">계산 불가</div><div class="v">3명</div><div class="h">연봉 없음 · 빈 기간</div></div>
+      <div class="kpi red"><div class="l">계산 불가</div><div class="v">3명</div><div class="h">급여 없음 · 빈 기간</div></div>
     </div>
     <table>
-      <thead><tr><th>직원</th><th>그 해 재직</th><th class="num">연봉 환산 임금</th><th class="num">연봉 외 지급</th><th class="num">임금총액</th><th class="num">부담금 (÷12)</th><th class="num">실제 납입</th><th class="num">미납</th><th>상태</th></tr></thead>
+      <thead><tr><th>직원</th><th>그 해 재직</th><th class="num">월급 환산 임금</th><th class="num">월급 외 지급</th><th class="num">임금총액</th><th class="num">부담금 (÷12)</th><th class="num">실제 납입</th><th class="num">미납</th><th>상태</th></tr></thead>
       <tbody>
-        <tr><td><b>김보현</b> <span class="badge b-amber">퇴사</span></td><td>01/01 ~ 12/31</td><td class="num">34,400,000</td><td class="num"><input class="inp" style="width:96px;text-align:right" value="444,032"><div class="muted">퇴사 연차수당 4일</div></td><td class="num">34,844,032</td><td class="num"><b>2,903,670</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>2,903,670</b></td><td><span class="badge b-amber">미납</span></td></tr>
-        <tr><td><b>김주연</b></td><td>01/01 ~ 12/31</td><td class="num">37,666,667</td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num">37,666,667</td><td class="num"><b>3,138,889</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>3,138,889</b></td><td><span class="badge b-amber">미납</span></td></tr>
-        <tr class="warn"><td><b>한정호</b></td><td>08/03 ~ 12/31</td><td class="num"><span class="muted">08/03 ~ 08/31 연봉 없음</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td><span class="badge b-red">계산 불가</span></td></tr>
+        <tr><td><b>김보현</b> <span class="badge b-amber">퇴사</span></td><td>01/01 ~ 12/31</td><td class="num">34,800,000</td><td class="num"><input class="inp" style="width:96px;text-align:right" value="444,032"><div class="muted">퇴사 연차수당 4일</div></td><td class="num">35,244,032</td><td class="num"><b>2,937,003</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>2,937,003</b></td><td><span class="badge b-amber">미납</span></td></tr>
+        <tr><td><b>김주연</b></td><td>01/01 ~ 12/31</td><td class="num">38,400,000</td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num">38,400,000</td><td class="num"><b>3,200,000</b></td><td class="num"><input class="inp" style="width:96px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626"><b>3,200,000</b></td><td><span class="badge b-amber">미납</span></td></tr>
+        <tr class="warn"><td><b>한정호</b></td><td>08/03 ~ 12/31</td><td class="num"><span class="muted">08/03 ~ 08/31 급여 없음</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td><span class="badge b-red">계산 불가</span></td></tr>
       </tbody>
     </table>
-    <p class="muted" style="margin-top:8px">한 줄을 누르면 계산 근거가 펼쳐집니다 — 예) 김보현 2026: 32,400,000 × 2/12 (01~02월) + 34,800,000 × 10/12 (03~12월) = 34,400,000 · 원 미만 올림.</p>
+    <p class="muted" style="margin-top:8px">한 줄을 누르면 계산 근거가 펼쳐집니다 — 예) 김보현 2026: 월급 2,900,000 × 12개월 = 34,800,000 + 퇴사 연차수당 444,032 → ÷ 12 = 2,937,003 (원 미만 올림).</p>
   </div>
 </div>
 
@@ -211,19 +228,19 @@
   <div class="sec new">
     <h4>DC 퇴직연금 정산 <span class="badge b-gray">확정기여형</span> <span class="muted">입사 ~ 퇴사 부담금 − 실제 납입 = 퇴사 후 14일 안에 DC 계좌로 넣을 금액</span></h4>
     <table>
-      <thead><tr><th>귀속 연도</th><th>재직</th><th>적용 연봉</th><th class="num">임금총액</th><th class="num">부담금</th><th class="num">실제 납입</th><th class="num">미납</th></tr></thead>
+      <thead><tr><th>귀속 연도</th><th>재직</th><th>적용 월급</th><th class="num">임금총액</th><th class="num">부담금</th><th class="num">실제 납입</th><th class="num">미납</th></tr></thead>
       <tbody>
-        <tr><td>2024</td><td>07/01 ~ 12/31</td><td>30,000,000 × 6/12</td><td class="num">15,000,000</td><td class="num">1,250,000</td><td class="num">1,250,000</td><td class="num">0</td></tr>
-        <tr><td>2025</td><td>01/01 ~ 12/31</td><td>30,000,000 × 2/12 + 32,400,000 × 10/12</td><td class="num">32,000,000</td><td class="num">2,666,667</td><td class="num">2,600,000</td><td class="num" style="color:#dc2626">66,667</td></tr>
-        <tr><td>2026</td><td>01/01 ~ 12/31</td><td>32,400,000 × 2/12 + 34,800,000 × 10/12<br><span class="muted">+ 퇴사 연차수당 4일 444,032 (통상시급 13,876 × 8시간 × 4일)</span></td><td class="num">34,844,032</td><td class="num">2,903,670</td><td class="num"><input class="inp" style="width:90px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626">2,903,670</td></tr>
-        <tr class="sum"><td colspan="3">합계</td><td class="num">81,844,032</td><td class="num">6,820,337</td><td class="num">3,850,000</td><td class="num" style="color:#dc2626">2,970,337</td></tr>
+        <tr><td>2024</td><td>07/01 ~ 12/31</td><td>2,500,000 × 6개월</td><td class="num">15,000,000</td><td class="num">1,250,000</td><td class="num">1,250,000</td><td class="num">0</td></tr>
+        <tr><td>2025</td><td>01/01 ~ 12/31</td><td>2,700,000 × 12개월</td><td class="num">32,400,000</td><td class="num">2,700,000</td><td class="num">2,600,000</td><td class="num" style="color:#dc2626">100,000</td></tr>
+        <tr><td>2026</td><td>01/01 ~ 12/31</td><td>2,900,000 × 12개월<br><span class="muted">+ 퇴사 연차수당 4일 444,032 (통상시급 = 월급 ÷ 209 = 13,876 × 8시간 × 4일)</span></td><td class="num">35,244,032</td><td class="num">2,937,003</td><td class="num"><input class="inp" style="width:90px;text-align:right" placeholder="0"></td><td class="num" style="color:#dc2626">2,937,003</td></tr>
+        <tr class="sum"><td colspan="3">합계</td><td class="num">82,644,032</td><td class="num">6,887,003</td><td class="num">3,850,000</td><td class="num" style="color:#dc2626">3,037,003</td></tr>
       </tbody>
     </table>
     <div class="total">
-      <span>DC 계좌에 넣을 금액 <b class="big">2,970,337원</b> · 기한 <b>2027-01-14</b> (퇴사 후 14일, 늦으면 지연이자)</span>
+      <span>DC 계좌에 넣을 금액 <b class="big">3,037,003원</b> · 기한 <b>2027-01-14</b> (퇴사 후 14일, 늦으면 지연이자)</span>
       <span class="btn" style="margin-left:auto">정산표 내려받기 (CSV)</span>
     </div>
-    <p class="muted" style="margin-top:6px">연봉 · 납입은 연봉 · 퇴직연금 화면 기록에서 가져옵니다(여기서 고친 납입액도 그 화면에 반영). 연봉 기록에 빈 기간이 있으면 계산하지 않고 &ldquo;연봉 이력 보완 필요&rdquo;로 표시합니다. 확정하면 이 숫자가 퇴사 기록에 그대로 남습니다.</p>
+    <p class="muted" style="margin-top:6px">월급 · 납입은 급여 · 퇴직연금 화면 기록에서 가져옵니다(여기서 고친 납입액도 그 화면에 반영). 급여 기록에 빈 기간이 있으면 계산하지 않고 &ldquo;급여 이력 보완 필요&rdquo;로 표시합니다. 확정하면 이 숫자가 퇴사 기록에 그대로 남습니다.</p>
   </div>
   <div class="foot"><span class="btn lg">닫기</span><span class="btn lg">이전</span><span class="btn p lg">저장하고 다음</span></div>
 </div></div>
@@ -233,14 +250,14 @@
     <b>4 노무 체크에 바뀌는 줄</b>
     <ul class="dots">
       <li>금품 청산 — 마지막 급여 · 연차 수당 (기존)</li>
-      <li><b>DC 미납 부담금 2,970,337원 납입 — 2027-01-14까지</b> (새 줄, 체크 기록)</li>
+      <li><b>DC 미납 부담금 3,037,003원 납입 — 2027-01-14까지</b> (새 줄, 체크 기록)</li>
       <li>퇴직금 항목은 DC형이라 없음 — 퇴직연금 사업자에 퇴직 통지 · 급여 지급 신청은 본인 · 회사가 사업자 절차로</li>
     </ul>
   </div>
   <div class="note" style="margin:0">
     <b>저장 (마이그레이션 212 — 안)</b>
     <ul class="dots">
-      <li><code>employee_pay_terms</code> — 직원 · 적용 시작일 · 연봉 · 메모 · 입력자 · 수정 이력(지우지 않고 취소 상태)</li>
+      <li><code>employee_pay_terms</code> — 직원 · 적용 시작일 · 월급(세전) · 구성(기본급 · 비과세 · 기타, 선택) · 메모 · 입력자 · 출처(급여 표 올림 / 직접) · 수정 이력(지우지 않고 취소 상태)</li>
       <li><code>dc_contributions</code> — 직원 · 귀속 연도 · 연봉 외 지급 · 실제 납입 · 납입일 · 메모 (계산값은 저장하지 않고 그때 계산)</li>
       <li>퇴사 기록 <code>employee_resignations</code> 에 DC 정산 결과 칸 1개(확정 때 고정)</li>
       <li>권한: 보기 = 급여 열람 + 인사 · 총무 조회 / 입력 = 급여 열람 + 인사 · 총무 수정</li>
@@ -249,15 +266,15 @@
 </div>
 
 <div class="note ask" style="margin-top:16px">
-  <b>확인할 것 (권장안 먼저)</b>
+  <b>확인할 것 (권장안 먼저) — 급여 표를 보고 새로 생긴 질문 포함</b>
   <ol>
-    <li><b>위치</b>: 인사 · 총무에 새 화면 &ldquo;연봉 · 퇴직연금&rdquo;(탭: 연봉 이력 | DC 부담금) — 권장. / 계정 관리 직원 줄 안에 넣기.</li>
-    <li><b>권한</b>: 급여 열람(can_view_salary) 권한자만 메뉴 · 금액이 보임. 직원 본인에게는 보이지 않음(내 정보에 노출하지 않음) — 권장.</li>
-    <li><b>입사 · 퇴사 달</b>: 그 달 일수 비례(예: 15일 입사 → 그 달 17/31) — 권장. / 한 달 전체로 계산.</li>
-    <li><b>원 단위</b>: 부담금 원 미만 올림(덜 넣지 않게) — 권장.</li>
-    <li><b>연봉 외 지급</b>: 연도별 합계 한 칸 손 입력(상여 · 연차수당 · 기타 수당) — 권장. 퇴사로 생긴 연차수당은 통상시급(연봉 ÷ 12 ÷ 209)으로 자동 채움 — <b>DC 임금총액에 넣는지는 노무사 확인 항목</b>.</li>
-    <li><b>실제 납입</b>: 연도별 합계 손 입력(퇴직연금 사업자 납입 내역서 기준) — 1단계. 사업자 내역 엑셀 업로드 · 통장 출금 연결은 이후.</li>
-    <li><b>연봉 테이블 양식</b>: 지금 가지고 계신 연봉 테이블이 &ldquo;직원 × 연도&rdquo; 표라면 그 모양 그대로 올리는 양식도 만들 수 있습니다(연도 칸 = 그 해 1/1 적용으로 읽음). 연봉이 해 중간(예: 3/1)에 바뀌면 적용 시작일이 필요합니다.</li>
+    <li><b>인상 적용 달</b>: 연도별 월급이 <b>그 해 1월 1일</b>부터 적용됐는지(입사한 해는 입사일부터). 3월 등 다른 달이면 알려 주세요 — 부담금이 달라집니다.</li>
+    <li><b>2023년 칸 두 개</b>: &ldquo;2023년 직원 급여&rdquo;(L)와 &ldquo;2023년&rdquo;(N) 중 실제 지급은 어느 쪽인지. 한 명은 두 값이 다르고 2024년이 L과 같습니다.</li>
+    <li><b>DC 대상</b>: 대표 두 분 · 부사장 등 임원도 DC 퇴직연금 가입 대상인지(등기 임원은 보통 근로자퇴직급여법 대상이 아님 — 규약 확인).</li>
+    <li><b>비과세 · 내일채움</b>: 2026년 구성의 비과세(20만 · 40만 — 식대 · 차량유지비 등)와 &ldquo;내일채움 제외&rdquo; 메모 금액을 DC 임금총액에 넣는지 — 권장: 정기 · 일률 지급이면 포함, 노무사 확인 항목으로 표시.</li>
+    <li><b>표와 ERP 직원이 다른 곳</b>: 표에만 있는 이름 2명 · &ldquo;신입&rdquo; 줄, ERP에만 있는 2026 입사자 3명 — 올릴 때 직원 고르기 · 건너뛰기, 입사자는 화면에서 입력.</li>
+    <li><b>입사 전 연도 칸</b>: 입사일보다 앞선 연도에 금액이 있는 줄(김보현 2022 · 2023) — 권장: 건너뜀.</li>
+    <li><b>위치 · 권한</b>: 인사 · 총무 &ldquo;급여 · 퇴직연금&rdquo;, 급여 열람 권한자만, 본인에게 안 보임 — 권장. 입사 · 퇴사 달 일할 · 원 미만 올림 · 실제 납입은 연도별 합계 손 입력 — 권장(앞 시안과 같음).</li>
   </ol>
 </div>
 
