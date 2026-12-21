@@ -92,10 +92,12 @@ function MatchPickerModal({
   // 남은 금액 처리(2026-12-21) — 붙인 통장 거래의 금액이 계산서에 붙인 합보다 크면 이 창 안에서 처리한다(다른 계산서 · 환불 · 그 밖).
   //   남은 금액이 있으면 계산서가 확인됨이 돼도 창을 닫지 않는다. 계정을 따로 묻는 창(1319)은 이 화면에서 띄우지 않는다.
   const [restItems, setRestItems] = useState<RestItem[]>([])
+  const [restError, setRestError] = useState<string | null>(null)
   const loadRest = useCallback(async (): Promise<RestItem[]> => {
     const j = await fetch(`/api/tax-invoices/${invoice.id}/rest`, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
     const items = Array.isArray(j?.items) ? j.items as RestItem[] : []
     setRestItems(items)
+    setRestError(Array.isArray(j?.items) ? null : (j?.error ?? '응답 없음'))
     return items
   }, [invoice.id])
   useEffect(() => { loadRest() }, [loadRest])
@@ -201,7 +203,7 @@ function MatchPickerModal({
     setConfirmAmount('')
 
     if (updated.payment_status === 'matched') {
-      if (rest.some(r => !r.confirmed)) return   // 남은 금액 처리 묶음을 보여 준다 — 창을 닫지 않는다
+      if (rest.some(r => r.needs)) return   // 남은 금액 처리 묶음을 보여 준다 — 창을 닫지 않는다
       if (updated.vendor_id && suggestion) {
         // 제안된 표현이 이미 별칭에 있거나 거래처명과 같으면 물어볼 필요가 없다
         // (없을 때만 프롬프트 — "이미 저장된 별칭도 계속 확인" 반복 제거)
@@ -349,6 +351,7 @@ function MatchPickerModal({
           {invoice.counterparty_name ?? '거래처 미상'} · {won(currentInvoice.total_amount)} · {invoice.issue_date}
         </p>
 
+        {restError && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">남은 금액을 확인하지 못했습니다: {restError}</div>}
         <InvoiceRestPanel invoiceId={invoice.id} items={restItems} onItems={setRestItems} onOtherInvoicesChanged={onOtherChanged} />
 
         {payments.length > 0 && (

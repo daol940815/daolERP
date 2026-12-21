@@ -28,6 +28,9 @@ export interface RestItem {
   rest: number                   // 남은 금액
   account: { id: string; code: string; name: string } | null   // 그 거래의 지금 계정
   confirmed: boolean
+  // 처리가 필요한가 — 계정이 없거나, 거래 전액이 계산서 몫 계정(외상매출금 · 미지급금)으로 잡혀 남은 금액까지 그 계정에 들어가 있는 경우.
+  //   사람이 남은 금액용 계정을 따로 정해 둔 거래만 false(한 줄로 접어 보여 준다)
+  needs: boolean
   invoice_classified: boolean    // 이 계산서가 계정 분류됨 — 아니면 ② · ③ 은 분류 뒤에
   invoices: RestInvoice[]        // ① 후보
   preselect: string[]            // 남은 금액과 딱 맞는 한 장 · 합이 딱 맞는 조합(하나뿐일 때)
@@ -116,6 +119,7 @@ export async function loadInvoiceRestItems(admin: SupabaseClient, invoiceId: str
       tx_id: x.t.id as string, tx_date: d, who: whoOf(x.t as { counterparty_name: string | null; description: string | null }), sales,
       amount: x.amount, linked: x.linked, rest,
       account: x.t.confirmed_account_id ? acct.get(x.t.confirmed_account_id as string) ?? null : null, confirmed: x.t.status === 'confirmed',
+      needs: !x.t.confirmed_account_id || acct.get(x.t.confirmed_account_id as string)?.code === (sales ? '1101' : '2001'),
       invoice_classified: !!inv.confirmed_account_id,
       invoices, preselect, refunds,
     })
