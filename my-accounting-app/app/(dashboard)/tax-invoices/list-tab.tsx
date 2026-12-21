@@ -806,6 +806,18 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     if (res.ok && json.data) setInvoices(prev => prev.map(x => x.id === inv.id ? json.data : x))
   }
 
+  // 취소쌍 상계 해제 (2026-12-21) — 원 · 취소 두 장을 함께 푼다. 결제 확인 취소 확정으로 만든 쌍은 서버가 막는다
+  const handleUnpair = async (inv: TaxInvoice, pm: PairMark) => {
+    const other = pm.partner
+    const line = (d: string, a: number) => `${d.slice(0, 10)} ${a.toLocaleString('ko-KR')}원`
+    if (!(await confirmDialog(`취소쌍 상계를 해제합니다.\n\n${line(inv.issue_date, inv.total_amount)}${other ? `\n${line(other.date, other.amount)}` : '\n(상대 계산서를 찾지 못해 이 계산서만 풉니다)'}\n\n상계 메모를 지우고 상태를 붙은 입금 기준으로 다시 계산합니다(입금 없으면 미확인). 맞는 짝을 골라 다시 상계할 수 있습니다.`))) return
+    const res = await fetch('/api/tax-invoices/unpair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [inv.id, ...(other ? [other.id] : [])] }) })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { showMsg(j.error ?? '상계 해제에 실패했습니다.'); return }
+    showMsg(`상계를 해제했습니다 (${j.count ?? 0}건).`)
+    load(); loadCancelPairs()
+  }
+
   const handleManualNetting = async () => {
     if (netting) return
     const targets = invoices.filter(i => selected.has(i.id) && i.payment_status !== 'matched')
@@ -1280,6 +1292,9 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                         <span className="inline-flex flex-wrap items-center gap-1">
                           <span className="px-2 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-800 cursor-help"
                             title={`취소쌍 상계 — ${PAIR_VIA_LABEL[pm.via]}. 원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.`}>상계 · 취소쌍</span>
+                          {pm.via === 'order'
+                            ? <span className="text-xs text-slate-500 cursor-help" title="결제 확인의 취소 확정으로 주문에 연결된 쌍이라 여기서 풀 수 없습니다. ERP 담당에게 요청해 주세요.">해제 불가</span>
+                            : <button onClick={() => handleUnpair(inv, pm)} className="text-xs text-slate-600 underline hover:text-red-700" title="두 계산서의 상계를 함께 풉니다 — 상계 메모를 지우고 상태를 입금 기준으로 다시 계산합니다">상계 해제</button>}
                           {pm.paid_original && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
                               title="취소된 원 계산서에 입금이 붙어 있습니다 — 그 입금이 재발행 계산서 대금이면 이 계산서에서 풀고 재발행 계산서에 붙이세요.">원 계산서에 입금 있음</span>
