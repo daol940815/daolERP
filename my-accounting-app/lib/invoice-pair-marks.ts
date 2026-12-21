@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { pairCancelInvoices } from '@/lib/cancel-pair-rule'
 
 // 계산서 내역 — 취소쌍 · 수동 확인 표기 (2026-12-16 사용자 승인 — 시안 docs/mockups/계산서내역_취소쌍_표기_시안.html)
 //  DB 변경 없이 남아 있는 근거로 판단한다:
@@ -15,17 +16,15 @@ export const PAIR_VIA_LABEL: Record<PairVia, string> = {
   direct: '계산서 내역에서 두 장을 직접 골라 상계',
 }
 const MEMO = '취소발행 상계'
-const WINDOW = 90
 type Inv = { id: string; issue_date: string; total_amount: number; vendor_id: string | null; counterparty_name: string | null; counterparty_biz_number: string | null; tax_type: string | null; payment_memo: string | null }
 const viaOf = (memo: string | null): PairVia => (memo ?? '').includes('주문 취소 기록') ? 'order' : (memo ?? '').includes('직접 선택') ? 'direct' : 'tool'
 const keyOf = (r: Inv) => r.vendor_id ?? (r.counterparty_biz_number ? `b:${r.counterparty_biz_number}` : `n:${(r.counterparty_name ?? '').trim()}`)
-const days = (a: string, b: string) => Math.abs(new Date(a.slice(0, 10)).getTime() - new Date(b.slice(0, 10)).getTime()) / 86_400_000
 const chunk = <T,>(a: T[], n = 150) => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o }
 
 export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; direction: string; payment_status: string; payment_memo?: string | null; payments?: unknown[] | null }[]):
-  Promise<{ pairs: Record<string, PairMark>; manual: string[] }> {
+  Promise<{ pairs: Record<string, PairMark>; manual: string[]; memo_paid: string[] }> {
   const pairs: Record<string, PairMark> = {}
-  if (!rows.length) return { pairs, manual: [] }
+  if (!rows.length) return { pairs, manual: [], memo_paid: [] }
   const ids = rows.map(r => r.id)
   const INV_COLS = 'id, issue_date, total_amount, vendor_id, counterparty_name, counterparty_biz_number, tax_type, payment_memo'
   const invById = new Map<string, Inv>()
@@ -53,6 +52,7 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
   }
 
   // ② 상계 메모가 있는 계산서 — 같은 방향의 메모 계산서끼리 다시 짝짓는다(상대가 다른 달 · 다른 과세 탭이어도)
+  const suspect = new Set<string>()   // 상계 메모가 있는데 입금이 붙은 + 계산서
   const memoRows = rows.filter(r => (r.payment_memo ?? '').startsWith(MEMO) && !pairs[r.id])
   if (memoRows.length) {
     const dirs = Array.from(new Set(memoRows.map(r => r.direction)))
@@ -60,22 +60,23 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
       const all = await fetchAllRows<Inv>((f, t) => admin.from('tax_invoices').select(INV_COLS).eq('direction', dir).like('payment_memo', `${MEMO}%`).order('id').range(f, t))
       if ('error' in all) continue
       const pool = all.data.map(toInv).filter(v => !pairs[v.id])
-      const byKey = new Map<string, Inv[]>()
-      for (const v of pool) byKey.set(keyOf(v), [...(byKey.get(keyOf(v)) ?? []), v])
-      for (const group of Array.from(byKey.values())) {
-        const used = new Set<string>()
-        for (const neg of group.filter(v => v.total_amount < 0).sort((a, b) => a.issue_date.localeCompare(b.issue_date))) {
-          const pos = group.filter(p => !used.has(p.id) && p.total_amount === -neg.total_amount && days(p.issue_date, neg.issue_date) <= WINDOW)
-            .sort((a, b) => days(a.issue_date, neg.issue_date) - days(b.issue_date, neg.issue_date))[0]
-          if (!pos) continue
-          used.add(pos.id)
-          pairs[pos.id] = { partner: brief(neg), via: viaOf(pos.payment_memo) }
-          pairs[neg.id] = { partner: brief(pos), via: viaOf(neg.payment_memo) }
-        }
+      // 입금이 붙은 + 계산서는 원 계산서 후보에서 뺀다(재발행분) — 짝짓기 규칙은 lib/cancel-pair-rule.ts
+      const paid = new Set<string>()
+      for (const ch of chunk(pool.filter(v => v.total_amount > 0).map(v => v.id))) {
+        const { data } = await admin.from('tax_invoice_payments').select('tax_invoice_id, amount').in('tax_invoice_id', ch).gt('amount', 0)
+        for (const x of data ?? []) paid.add(x.tax_invoice_id as string)
       }
+      const byId = new Map(pool.map(v => [v.id, v]))
+      for (const [negId, posId] of Array.from(pairCancelInvoices(pool.map(v => ({ id: v.id, issue_date: v.issue_date, total_amount: v.total_amount, group: keyOf(v), paid: paid.has(v.id) }))))) {
+        const neg = byId.get(negId)!, pos = byId.get(posId)!
+        pairs[pos.id] = { partner: brief(neg), via: viaOf(pos.payment_memo) }
+        pairs[neg.id] = { partner: brief(pos), via: viaOf(neg.payment_memo) }
+      }
+      // 상계 메모가 있지만 입금이 붙은 + 계산서 — 상계가 아니다(잘못 붙은 메모). 표시에서 빼고 따로 알린다
+      for (const v of pool) if (v.total_amount > 0 && paid.has(v.id)) suspect.add(v.id)
     }
     // 짝을 못 찾은 메모 계산서도 상계로는 표시(상대 비움)
-    for (const r of memoRows) if (!pairs[r.id]) pairs[r.id] = { partner: null, via: viaOf(r.payment_memo ?? null) }
+    for (const r of memoRows) if (!pairs[r.id] && !suspect.has(r.id)) pairs[r.id] = { partner: null, via: viaOf(r.payment_memo ?? null) }
   }
 
   // 수동 확인 — 확인됨 + payment_manual + 붙은 입금 없음 + 상계 아님 (1302 미적용이면 없음)
@@ -88,5 +89,5 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
   }
   // 응답 크기를 줄이려고 목록에 있는 계산서만 돌려준다
   const inList = new Set(ids)
-  return { pairs: Object.fromEntries(Object.entries(pairs).filter(([id]) => inList.has(id))), manual }
+  return { pairs: Object.fromEntries(Object.entries(pairs).filter(([id]) => inList.has(id))), manual, memo_paid: Array.from(suspect).filter(id => inList.has(id)) }
 }
