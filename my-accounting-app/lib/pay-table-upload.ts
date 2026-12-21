@@ -2,13 +2,17 @@
 // 표 모양(직급별_급여_TABLE_2026 확인): 머리줄 '이름 · 직위 · 입사일 · 월급 · 연봉 · 기타 …', 바로 위 줄에 '2024년' 같은 연도(병합 칸).
 // 같은 해 월급 칸이 둘이면 고르게 한다(2023 — 사용자 결정 2026-12-21: '2023년 직원 급여' 칸이 실제). 구성(기본급 · 비과세 · 성과급)은 연도 표시가 없으면 마지막 해.
 // 입사 전 연도 칸은 건너뛴다. 기존 줄과 같은 날 · 같은 금액은 건너뛰고, 금액이 다르면 '바꾸기'를 골라야 바꾼다(기확정 값 덮어쓰기 금지).
+// 2026-12-21 ERP 양식(급여 표 양식 내려받기, /api/hr/salary/template): 같은 모양 + 숨은 '관리 키'(직원 id) 칸 — 있으면 이름 대신 그 칸으로 직원을 찾는다.
+//   양식은 해마다 그 해 1월 1일(입사한 해는 입사일)에 적용되던 월급을 채워 내려주므로, 그 날 이미 적용 중인 월급과 같으면 '변경 없음'으로 건너뛴다.
+
+export const PAY_KEY_HEADER = '관리 키'
 
 export type Cell = string | number | boolean | Date | null | undefined
 export interface Merge { s: { r: number; c: number }; e: { r: number; c: number } }
 
 export interface PayCol { col: number; letter: string; year: number; label: string }
 export interface SheetLayout {
-  headerRow: number; nameCol: number; hireCol: number
+  headerRow: number; nameCol: number; hireCol: number; keyCol: number | null
   years: number[]
   payCols: Record<number, PayCol[]>     // 연도 → 월급 칸 후보
   memoCols: Record<number, PayCol>      // 연도 → 기타(메모) 칸
@@ -38,6 +42,8 @@ export function detectLayout(rows: Cell[][]): SheetLayout | { error: string } {
   const h = rows[headerRow]
   const nameCol = h.findIndex(v => str(v) === '이름')
   const hireCol = h.findIndex(v => str(v).includes('입사일'))
+  const kc = h.findIndex(v => str(v) === PAY_KEY_HEADER)
+  const keyCol = kc >= 0 ? kc : null
   const yr = rows[headerRow - 1] ?? []
   const payCols: Record<number, PayCol[]> = {}
   const memoCols: Record<number, PayCol> = {}
@@ -55,7 +61,7 @@ export function detectLayout(rows: Cell[][]): SheetLayout | { error: string } {
   const years = Object.keys(payCols).map(Number).sort((a, b) => a - b)
   if (!years.length) return { error: "연도별 '월급' 칸을 찾지 못했습니다. 머리줄 바로 위 줄에 '2024년' 같은 연도가 있어야 합니다." }
   const comp = base != null || nontax != null || other != null ? { year: compYear ?? years[years.length - 1], base, nontax, other } : null
-  return { headerRow, nameCol, hireCol, years, payCols, memoCols, comp }
+  return { headerRow, nameCol, hireCol, keyCol, years, payCols, memoCols, comp }
 }
 
 /** 같은 해 월급 칸이 둘 이상일 때 기본 선택 — '직원 급여'가 붙은 칸(2023 사용자 결정), 없으면 첫 칸 */
@@ -85,7 +91,7 @@ export interface PlanTerm {
   year: number; effective_from: string; monthly_pay: number
   base_pay: number | null; nontax_pay: number | null; other_pay: number | null
   memo: string | null
-  kind: 'add' | 'same' | 'conflict' | 'before'
+  kind: 'add' | 'same' | 'conflict' | 'before' | 'nochange'   // nochange = 그 날 이미 같은 월급이 적용 중(앞선 줄이 이어짐)
   replace_id?: string; old_pay?: number
 }
 export interface PlanRow {
@@ -110,7 +116,10 @@ export function planRows(rows: Cell[][], lay: SheetLayout, opt: PlanOptions, emp
     let emp: PlanEmp | null = null
     let matchNote: string | null = null
     if (r in manual) { emp = emps.find(e => e.id === manual[r]) ?? null; matchNote = emp ? '직접 고름' : null }
-    else {
+    else if (lay.keyCol != null && str(row[lay.keyCol]) && emps.some(e => e.id === str(row[lay.keyCol!]))) {
+      emp = emps.find(e => e.id === str(row[lay.keyCol!]))!
+      matchNote = key(emp.name) !== key(name) ? `표 이름과 다름 (ERP ${emp.name})` : null
+    } else {
       const same = emps.filter(e => key(e.name) === key(name))
       emp = same.length === 1 ? same[0] : same.find(e => e.hire_date && e.hire_date === sheetHire) ?? null
       matchNote = emp ? (emp.hire_date && sheetHire && emp.hire_date !== sheetHire ? `입사일 다름 (ERP ${emp.hire_date})` : null) : null
@@ -135,10 +144,14 @@ export function planRows(rows: Cell[][], lay: SheetLayout, opt: PlanOptions, emp
       }
       if (hire && hireYear != null && y < hireYear) { t.kind = 'before'; terms.push(t); return }
       if (hire && eff < hire) eff = t.effective_from = hire   // 입사한 해는 입사일부터
-      const ex = emp ? (existing[emp.id] ?? []).find(x => x.effective_from === eff) : null
+      const list = emp ? [...(existing[emp.id] ?? [])].sort((a, b) => a.effective_from.localeCompare(b.effective_from)) : []
+      const ex = list.find(x => x.effective_from === eff)
       if (ex) {
         if (ex.monthly_pay === p) t.kind = 'same'
         else { t.kind = 'conflict'; t.replace_id = ex.id; t.old_pay = ex.monthly_pay }
+      } else {
+        const applying = list.filter(x => x.effective_from <= eff).pop()
+        if (applying && applying.monthly_pay === p) t.kind = 'nochange'
       }
       terms.push(t)
     })

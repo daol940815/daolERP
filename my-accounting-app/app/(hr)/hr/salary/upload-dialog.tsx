@@ -62,10 +62,10 @@ export default function UploadDialog({ emps, onClose, onDone }: { emps: Emp[]; o
     for (const r of plan) for (const t of r.terms) {
       if (!r.employee_id) continue
       if (t.kind === 'add') add++
-      else if (t.kind === 'same') same++
+      else if (t.kind === 'same' || t.kind === 'nochange') same++
       else if (t.kind === 'before') before++
       else conflict++
-      if (t.memo && t.kind !== 'before') memo++
+      if (t.memo && (t.kind === 'add' || t.kind === 'conflict')) memo++
     }
     return { add, same, before, conflict, memo, nomatch: plan.filter(r => !r.employee_id && manual[r.line - 1] !== '').length }
   }, [plan, manual])
@@ -86,11 +86,11 @@ export default function UploadDialog({ emps, onClose, onDone }: { emps: Emp[]; o
     onDone(`급여 표 올림 — 추가 ${json.added}건 · 바꿈 ${json.replaced}건 · 건너뜀 ${json.skipped}건${json.errors?.length ? ` · 실패 ${json.errors.length}건(${json.errors[0]})` : ''}`)
   }
 
-  const kindBadge = (kind: string) => kind === 'add' ? <Badge tone="green">추가</Badge> : kind === 'same' ? <Badge tone="gray">이미 있음</Badge> : kind === 'before' ? <Badge tone="gray">입사 전</Badge> : <Badge tone="amber">금액 다름</Badge>
+  const kindBadge = (kind: string) => kind === 'add' ? <Badge tone="green">추가</Badge> : kind === 'same' ? <Badge tone="gray">이미 있음</Badge> : kind === 'nochange' ? <Badge tone="gray">변경 없음</Badge> : kind === 'before' ? <Badge tone="gray">입사 전</Badge> : <Badge tone="amber">금액 다름</Badge>
 
   return (
     <Modal size="xl" onClose={busy ? undefined : onClose} title="급여 표 올리기"
-      desc="지금 쓰는 연도별 급여 표(직원 1줄 × 연도별 월급)를 그대로 고르세요. 머리줄을 읽어 연도별 월급 칸을 찾고, 이름 · 입사일로 직원을 맞춥니다. 파일은 서버로 보내지 않습니다."
+      desc="[양식 내려받기]로 받은 ERP 급여 표, 또는 같은 모양(직원 1줄 × 연도별 월급)의 표를 고르세요. 머리줄을 읽어 연도별 월급 칸을 찾고, 관리 키(ERP 양식) 또는 이름 · 입사일로 직원을 맞춥니다. 파일은 서버로 보내지 않습니다."
       footer={<>
         <Button onClick={onClose} disabled={busy}>취소</Button>
         <Button variant="primary" onClick={submit} disabled={busy || !items.length}>{items.length ? `${items.length - nReplace}건 추가${nReplace ? ` · ${nReplace}건 바꾸기` : ''}` : '올릴 것 없음'}</Button>
@@ -137,7 +137,7 @@ export default function UploadDialog({ emps, onClose, onDone }: { emps: Emp[]; o
 
           <KpiGrid cols={5}>
             <KpiCard label="새로 추가" value={k.add} tone="green" />
-            <KpiCard label="이미 있음 (건너뜀)" value={k.same} />
+            <KpiCard label="이미 있음 · 변경 없음" value={k.same} sub="건너뜀" />
             <KpiCard label="입사 전 연도 (건너뜀)" value={k.before} tone="gray" />
             <KpiCard label="금액 다름" value={k.conflict} tone="amber" sub="바꾸기를 골라야 바뀜" />
             <KpiCard label="직원 못 찾음" value={k.nomatch} tone="red" sub="직원 고르기 · 건너뛰기" />
@@ -171,7 +171,7 @@ export default function UploadDialog({ emps, onClose, onDone }: { emps: Emp[]; o
                         const rk = `${r.line}:${y}`
                         return (
                           <td key={y} className={tbl.tdNum}>
-                            <div className={t.kind === 'before' || t.kind === 'same' ? 'text-slate-500' : ''}>{won(t.monthly_pay)}</div>
+                            <div className={t.kind === 'before' || t.kind === 'same' || t.kind === 'nochange' ? 'text-slate-500' : ''}>{won(t.monthly_pay)}</div>
                             {r.employee_id && <div>{kindBadge(t.kind)}</div>}
                             {t.effective_from.slice(5) !== '01-01' && t.kind !== 'before' && <div className="text-xs text-slate-600">{t.effective_from.slice(5).replace('-', '/')}부터</div>}
                             {t.kind === 'conflict' && (
@@ -180,7 +180,7 @@ export default function UploadDialog({ emps, onClose, onDone }: { emps: Emp[]; o
                                 기존 {won(t.old_pay)} → 바꾸기
                               </label>
                             )}
-                            {t.memo && t.kind !== 'before' && <div className="text-xs text-amber-800 max-w-[10rem] ml-auto truncate" title={t.memo}>메모: {t.memo}</div>}
+                            {t.memo && (t.kind === 'add' || t.kind === 'conflict') && <div className="text-xs text-amber-800 max-w-[10rem] ml-auto truncate" title={t.memo}>메모: {t.memo}</div>}
                           </td>
                         )
                       })}
