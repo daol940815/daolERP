@@ -1,7 +1,8 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
-import { useInvoiceRestDialog, type InvoiceRest } from '@/components/payments/invoice-rest-dialog'
+import { InvoiceRestPanel } from '@/components/tax-invoices/rest-panel'
+import type { RestItem } from '@/lib/invoice-rest'
 import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
 import { PAIR_VIA_LABEL, type PairMark } from '@/lib/invoice-pair-marks'
 import Link from 'next/link'
@@ -81,21 +82,23 @@ function PreIssueBadge({ txDate, issueDate }: { txDate: string; issueDate: strin
 
 // ── 매칭 후보 선택 모달 ────────────────────────────────────────────
 function MatchPickerModal({
-  invoice, onClose, onMatched, onNeedRest,
+  invoice, onClose, onMatched, onOtherChanged,
 }: {
   invoice: TaxInvoice
   onClose: () => void
   onMatched: (inv: TaxInvoice) => void
-  // 나머지 금액의 계정을 묻는 창(1319)은 목록 화면이 띄운다 — 이 창은 계산서가 확인됨이 되면 바로 닫히므로, 창을 여기 두면 함께 사라진다(2026-12-21 수정)
-  onNeedRest: (list: InvoiceRest[] | null | undefined) => void
+  onOtherChanged: () => void
 }) {
-  // 이미 붙어 있는 거래 중 나머지 계정이 아직 없는 것 — '나머지 금액 계정 지정' 버튼으로 다시 연다
-  const [restList, setRestList] = useState<InvoiceRest[]>([])
-  useEffect(() => {
-    let off = false
-    fetch(`/api/tax-invoices/${invoice.id}/payments`, { cache: 'no-store' }).then(r => r.json()).then(j => { if (!off) setRestList(Array.isArray(j.need_rest) ? j.need_rest : []) }).catch(() => null)
-    return () => { off = true }
+  // 남은 금액 처리(2026-12-21) — 붙인 통장 거래의 금액이 계산서에 붙인 합보다 크면 이 창 안에서 처리한다(다른 계산서 · 환불 · 그 밖).
+  //   남은 금액이 있으면 계산서가 확인됨이 돼도 창을 닫지 않는다. 계정을 따로 묻는 창(1319)은 이 화면에서 띄우지 않는다.
+  const [restItems, setRestItems] = useState<RestItem[]>([])
+  const loadRest = useCallback(async (): Promise<RestItem[]> => {
+    const j = await fetch(`/api/tax-invoices/${invoice.id}/rest`, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+    const items = Array.isArray(j?.items) ? j.items as RestItem[] : []
+    setRestItems(items)
+    return items
   }, [invoice.id])
+  useEffect(() => { loadRest() }, [loadRest])
   const [currentInvoice, setCurrentInvoice] = useState<TaxInvoice>(invoice)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [prepayVendor, setPrepayVendor] = useState(false)
@@ -187,7 +190,7 @@ function MatchPickerModal({
     const json = await res.json()
     setLinking(false)
     if (!res.ok || !json.data) { setLinkError(json.error ?? '연결에 실패했습니다.'); return }
-    onNeedRest(json.need_rest)   // 계산서 대금이 거래의 일부면 나머지 금액의 계정을 묻는다(창은 목록 화면이 띄움)
+    const rest = await loadRest()   // 붙인 거래에 금액이 남으면 이 창에서 이어서 처리한다
 
     const updated: TaxInvoice = json.data
     setCurrentInvoice(updated)
@@ -198,6 +201,7 @@ function MatchPickerModal({
     setConfirmAmount('')
 
     if (updated.payment_status === 'matched') {
+      if (rest.some(r => !r.confirmed)) return   // 남은 금액 처리 묶음을 보여 준다 — 창을 닫지 않는다
       if (updated.vendor_id && suggestion) {
         // 제안된 표현이 이미 별칭에 있거나 거래처명과 같으면 물어볼 필요가 없다
         // (없을 때만 프롬프트 — "이미 저장된 별칭도 계속 확인" 반복 제거)
@@ -236,6 +240,7 @@ function MatchPickerModal({
     if (json.data) {
       setCurrentInvoice(json.data)
       onMatched(json.data)
+      loadRest()
     }
     if (!res.ok && json.error) await alertDialog(json.error)
   }
@@ -344,17 +349,13 @@ function MatchPickerModal({
           {invoice.counterparty_name ?? '거래처 미상'} · {won(currentInvoice.total_amount)} · {invoice.issue_date}
         </p>
 
+        <InvoiceRestPanel invoiceId={invoice.id} items={restItems} onItems={setRestItems} onOtherInvoicesChanged={onOtherChanged} />
+
         {payments.length > 0 && (
           <div className="mb-4 border border-slate-300 rounded-lg p-3 bg-slate-50">
             <p className="text-xs text-slate-600 mb-2">
               연결된 결제 내역 · {won(paidTotal)} / {won(currentInvoice.total_amount)}
             </p>
-            {restList.length > 0 && (
-              <div className="mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
-                <span>붙인 거래 금액이 계산서 대금보다 큽니다 — 나머지 {won(restList.reduce((x, r) => x + r.rest, 0))}의 계정이 아직 없습니다.</span>
-                <button onClick={() => { onNeedRest(restList); onClose() }} className="underline font-semibold">나머지 금액 계정 지정</button>
-              </div>
-            )}
             <div className="space-y-1">
               {payments.map(p => (
                 <div key={p.id} className="flex items-center justify-between text-xs bg-white border border-slate-300 rounded px-2 py-1.5 gap-2">
@@ -683,7 +684,6 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   // 계산서 · 통장 매칭 미리보기 창 (2026-12-14 — 옛 [자동 매칭]을 대신한다. ids = 고른 계산서, null = 조회 기간 전체)
   const [matchPreview, setMatchPreview] = useState<{ ids: string[] | null } | null>(null)
   // 나머지 금액의 계정을 묻는 창(1319) — 매칭 창이 닫혀도 남도록 목록 화면에 둔다
-  const restDlg = useInvoiceRestDialog()
   const [showCancelPairs, setShowCancelPairs] = useState(false)
   const [cancelPairIds, setCancelPairIds] = useState<Set<string>>(new Set())
   // 취소쌍 상대 계산서 (2026-12-04) — 상대가 다른 달 · 다른 과세 탭이면 목록에 안 보여 배지에 날짜 · 금액을 적고, 누르면 그 계산서로 이동
@@ -1436,7 +1436,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
       {matchingInvoice && (
         <MatchPickerModal
           invoice={matchingInvoice}
-          onNeedRest={restDlg.ask}
+          onOtherChanged={load}
           onClose={() => setMatchingInvoice(null)}
           onMatched={inv => {
             setInvoices(prev => prev.map(x => x.id === inv.id ? inv : x))
@@ -1472,7 +1472,6 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
         />
       )}
 
-      {restDlg.node}
 
       {matchPreview && (
         <BankMatchPreview
