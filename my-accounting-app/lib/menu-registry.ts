@@ -26,8 +26,8 @@ export interface MenuItem {
   // 전 직원 휴가를 보는 권한자에게만 보이는 항목 (2026-12-07, lib/leave-visibility.ts isLeaveViewer — 연차 내역).
   // 숨기기만 한다 — 화면(/hr/leaves)이 권한 없는 직원을 내 대시보드 › 내 연차 탭으로 보내고, API 가 따로 막는다.
   leaveViewer?: boolean
-  // 급여 정보 열람(can_view_salary) 권한자 · 마스터에게만 보이는 항목 (2026-12-21, 212 급여 · 퇴직연금). 숨기기만 — 화면 · API가 따로 막는다.
-  salaryViewer?: boolean
+  // 마스터 계정에게만 보이는 항목 (2026-12-21, 212 급여 · 퇴직연금 — 사용자 결정: 마스터 외 접근 불가). 숨기기만 — 화면 · API가 salaryAccess 로 따로 막는다.
+  masterOnly?: boolean
 }
 
 // 그룹 소속 영역. 'all' = 모든 영역 사이드바에 나오는 공통 그룹(내 업무 — 2026-10-01: 회계·재무·인사·총무만 보는
@@ -142,8 +142,8 @@ export const MENU: MenuGroup[] = [
     { label: '연차 내역', href: '/hr/leaves', noParttime: true, leaveViewer: true },   // 휴가 목록 + 연차 관리(207) 탭 통합 (2026-11-30)
     // 아르바이트 관리(211, 2026-12-17) — 모집 · 면접 / 근무자 / 근무 기록 / 정산 · 지급 / 설정. 담당 직원의 근무 확인은 /me/parttime(내 업무)
     { label: '아르바이트 관리', href: '/hr/parttime', noParttime: true },
-    // 급여 · 퇴직연금(212, 2026-12-21) — 월급 이력 · DC 퇴직연금 부담금. 급여 열람 권한자만
-    { label: '급여 · 퇴직연금', href: '/hr/salary', noParttime: true, salaryViewer: true },
+    // 급여 · 퇴직연금(212, 2026-12-21) — 월급 이력 · DC 퇴직연금 부담금. 마스터 계정만
+    { label: '급여 · 퇴직연금', href: '/hr/salary', noParttime: true, masterOnly: true },
     { label: '스케줄', href: '/hr/schedule' },
   ]},
 
@@ -259,7 +259,7 @@ export const API_OWNERS: { prefix: string; group: MenuGroupKey | MenuGroupKey[] 
   // 공휴일은 전사 설정 — 조회·편집 모두 인사·총무 권한 (더 긴 접두가 우선 적용됨)
   { prefix: '/api/attendance/holidays', group: 'hr' },
   { prefix: '/api/hr/parttime', group: 'hr' },
-  { prefix: '/api/hr/salary', group: 'hr' },   // 급여 · 퇴직연금 (212) — 급여 열람 권한은 라우트 안에서 본다   // 아르바이트 관리 (211) — 정산 · 지급은 라우트 안에서 급여 열람까지 본다
+  { prefix: '/api/hr/salary', group: 'hr' },   // 급여 · 퇴직연금 (212) — 라우트 안에서 마스터 계정만 통과(salaryAccess)   // 아르바이트 관리 (211) — 정산 · 지급은 라우트 안에서 급여 열람까지 본다
   { prefix: '/api/attendance/balance', group: 'hr' },   // 연차 내역 › 연차 관리 탭 (207) — 내 잔여는 /api/attendance/my-balance (my)
   // 스케줄 — 인사·총무 + 경영 현황(any-of). mgmt는 viewOnly라 GET만 통과하고 관리 탭 POST는 hr 수정 권한 필요.
   // 자금 항목(대출·세무)은 라우트에서 회계 조회 권한으로 한 번 더 거른다

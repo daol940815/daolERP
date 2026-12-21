@@ -2,20 +2,19 @@
 // 쓰는 곳: /api/hr/salary(급여 · 퇴직연금 화면) · lib/resign.server.ts(퇴사 처리 DC 정산).
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from '@/lib/user-role'
-import { can, isHrAdmin } from '@/lib/permissions'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { sortTerms, type DcYearInput, type PayTerm } from '@/lib/dc-pension'
 
 export const MIGRATION_HINT_212 = '급여 · 퇴직연금은 212_employee_pay_dc.sql 실행 후 사용할 수 있습니다. 인사 · 총무 담당(ERP 총괄)에게 실행을 요청하세요.'
 export const isMissing212 = (msg: string) => /employee_pay_terms|dc_contributions|dc_settlement|relation .* does not exist|schema cache/i.test(msg)
 
-/** 급여 · 퇴직연금 권한 — 보기 = 급여 열람 + 인사 · 총무 조회, 입력 = 급여 열람 + 인사 · 총무 수정 (마스터는 통과) */
+/** 급여 · 퇴직연금 권한 — **마스터 계정만** 보고 입력한다(2026-12-21 사용자 결정: 어떤 경로로도 마스터 외 접근 불가).
+ *  급여 열람(can_view_salary) · 인사 · 총무 권한으로는 열리지 않는다. 화면 · API · 양식 · 퇴사 처리 DC 정산이 모두 이 함수 하나로 판정한다. */
 export function salaryAccess(me: CurrentUser): { view: boolean; edit: boolean } {
-  const salary = me.isMaster || me.canViewSalary
-  const hrEdit = isHrAdmin(me)
-  return { view: salary && (hrEdit || can(me, 'hr', 'view')), edit: salary && hrEdit }
+  const ok = me.isMaster === true && me.employmentType !== 'parttime'
+  return { view: ok, edit: ok }
 }
-export const SALARY_DENIED = '급여 · 퇴직연금은 급여 정보 열람 권한과 인사 · 총무 권한이 모두 있어야 볼 수 있습니다. 권한은 마스터 계정에 요청하세요.'
+export const SALARY_DENIED = '급여 · 퇴직연금은 마스터 계정만 볼 수 있습니다.'
 
 export interface PayEmp { id: string; name: string; team: string | null; position: string | null; hire_date: string | null; resign_date: string | null; is_active: boolean; employment_type: string | null }
 

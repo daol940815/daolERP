@@ -10,7 +10,7 @@ import {
 export const dynamic = 'force-dynamic'
 
 // 급여 · 퇴직연금 (212, 2026-12-21 — 시안 docs/mockups/연봉이력_DC정산_시안.html). API_OWNERS: /api/hr/salary → 인사 · 총무.
-// 급여 열람(can_view_salary) 권한이 함께 있어야 한다 — 미들웨어는 인사 · 총무만 보므로 여기서 다시 막는다.
+// 마스터 계정만(2026-12-21 사용자 결정) — 미들웨어는 인사 · 총무만 보므로 여기서 salaryAccess 로 다시 막는다.
 // GET  ?view=history                  — 직원별 월급 이력 · 빈 기간
 //      ?view=dc&year=YYYY             — 그 해 직원별 DC 부담금 · 납입 · 미납
 // POST add_term    { employee_id, effective_from, monthly_pay, base_pay?, nontax_pay?, other_pay?, memo? }
@@ -32,7 +32,7 @@ async function guard(level: 'view' | 'edit') {
   if (!me) return { error: '로그인이 필요합니다.', status: 401 } as const
   const a = salaryAccess(me)
   if (level === 'view' ? !a.view : !a.edit) {
-    return { error: level === 'view' ? SALARY_DENIED : '급여 입력은 급여 정보 열람 권한과 인사 · 총무 수정 권한이 모두 필요합니다. 권한은 마스터 계정에 요청하세요.', status: 403 } as const
+    return { error: SALARY_DENIED, status: 403 } as const
   }
   return { me, access: a } as const
 }

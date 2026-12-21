@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 // 모양은 회사 급여 표를 따른다: 위 줄 연도(병합) · 머리줄 '이름 · 직위 · 입사일 · 월급 · 기타' + 마지막 해 구성(기본급 · 비과세 · 성과급) + 숨은 관리 키.
 // 칸마다 그 해 1월 1일(입사한 해는 입사일)에 적용되던 월급을 미리 채운다. 해 중간 변경은 '기타'에 글로 보여 준다(양식은 연도당 1칸).
 // 같은 파일을 급여 이력 탭 [급여 표 올리기]로 올리면 바뀐 칸만 추가 · 금액 다름으로 잡힌다(lib/pay-table-upload.ts).
-// GET ?from=YYYY&to=YYYY&gone=1 — 급여 열람 + 인사 · 총무 조회 권한자만(금액이 들어간 파일).
+// GET ?from=YYYY&to=YYYY&gone=1 — 마스터 계정만(금액이 들어간 파일, salaryAccess).
 
 export async function GET(req: NextRequest) {
   const me = await getCurrentUser()

@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   const sal = salaryAccess(g.me)
   const ctx = await loadResignContext(admin, id, isDate(rd) ? rd : null, { withDc: sal.view })
   if ('error' in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status })
-  // 급여 열람 권한이 없으면 확정본의 DC 정산 금액도 내려보내지 않는다
+  // 마스터 계정이 아니면 확정본의 DC 정산 금액도 내려보내지 않는다 (2026-12-21 — 급여는 마스터만)
   if (!sal.view && ctx.record) ctx.record = { ...ctx.record, dc_settlement: null }
   const { data: emps } = await admin.from('employees').select('id, name, team, position')
     .eq('is_active', true).neq('id', id).not('auth_user_id', 'is', null).order('name')

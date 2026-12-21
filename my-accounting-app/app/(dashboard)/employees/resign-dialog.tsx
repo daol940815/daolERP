@@ -28,7 +28,7 @@ interface Ctx {
   targets: { id: string; name: string; team: string | null; position: string | null }[]
   today: string
   can_edit: boolean
-  dc?: DcSettlement | null          // 212 — 급여 열람 권한자에게만
+  dc?: DcSettlement | null          // 212 — 마스터 계정에게만 (2026-12-21)
   dcError?: string | null
   dc_view?: boolean
   dc_edit?: boolean
