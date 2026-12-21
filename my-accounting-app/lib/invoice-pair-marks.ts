@@ -9,7 +9,7 @@ import { pairCancelInvoices } from '@/lib/cancel-pair-rule'
 //     상대 계산서: 주문 연결의 짝이 있으면 그대로, 없으면 상계 메모가 있는 계산서끼리 같은 거래처 · 반대 금액 · 90일 이내 · 가장 가까운 것
 //   · 확인됨(수동) = 확인됨 + 수동 확인(payment_manual) + 붙은 입금 없음 + 상계 아님
 export type PairVia = 'order' | 'tool' | 'direct'
-export interface PairMark { partner: { id: string; date: string; amount: number; tax: string | null } | null; via: PairVia }
+export interface PairMark { partner: { id: string; date: string; amount: number; tax: string | null } | null; via: PairVia; paid_original?: boolean }   // paid_original = 원 계산서에 입금이 붙어 있음(확인 필요)
 export const PAIR_VIA_LABEL: Record<PairVia, string> = {
   order: '결제 확인에서 취소 확정 — 주문의 결제 기록 취소와 연결',
   tool: '계산서 내역 [취소쌍 상계]에서 처리',
@@ -69,11 +69,12 @@ export async function loadPairMarks(admin: SupabaseClient, rows: { id: string; d
       const byId = new Map(pool.map(v => [v.id, v]))
       for (const [negId, posId] of Array.from(pairCancelInvoices(pool.map(v => ({ id: v.id, issue_date: v.issue_date, total_amount: v.total_amount, group: keyOf(v), paid: paid.has(v.id) }))))) {
         const neg = byId.get(negId)!, pos = byId.get(posId)!
-        pairs[pos.id] = { partner: brief(neg), via: viaOf(pos.payment_memo) }
-        pairs[neg.id] = { partner: brief(pos), via: viaOf(neg.payment_memo) }
+        const po = paid.has(pos.id)
+        pairs[pos.id] = { partner: brief(neg), via: viaOf(pos.payment_memo), paid_original: po }
+        pairs[neg.id] = { partner: brief(pos), via: viaOf(neg.payment_memo), paid_original: po }
       }
-      // 상계 메모가 있지만 입금이 붙은 + 계산서 — 상계가 아니다(잘못 붙은 메모). 표시에서 빼고 따로 알린다
-      for (const v of pool) if (v.total_amount > 0 && paid.has(v.id)) suspect.add(v.id)
+      // 상계 메모가 있지만 입금이 붙고 원 계산서로도 짝지어지지 않은 + 계산서 — 재발행분에 잘못 붙은 메모. 따로 알린다
+      for (const v of pool) if (v.total_amount > 0 && paid.has(v.id) && !pairs[v.id]) suspect.add(v.id)
     }
     // 짝을 못 찾은 메모 계산서도 상계로는 표시(상대 비움)
     for (const r of memoRows) if (!pairs[r.id] && !suspect.has(r.id)) pairs[r.id] = { partner: null, via: viaOf(r.payment_memo ?? null) }

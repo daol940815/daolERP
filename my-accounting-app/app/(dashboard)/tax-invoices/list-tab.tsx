@@ -1280,6 +1280,10 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                         <span className="inline-flex flex-wrap items-center gap-1">
                           <span className="px-2 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-800 cursor-help"
                             title={`취소쌍 상계 — ${PAIR_VIA_LABEL[pm.via]}. 원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.`}>상계 · 취소쌍</span>
+                          {pm.paid_original && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
+                              title="취소된 원 계산서에 입금이 붙어 있습니다 — 그 입금이 재발행 계산서 대금이면 이 계산서에서 풀고 재발행 계산서에 붙이세요.">원 계산서에 입금 있음</span>
+                          )}
                           {pm.partner && (
                             <button onClick={() => jumpTo(pm.partner!)} className="text-xs text-slate-700 underline whitespace-nowrap" title="짝이 되는 계산서로 이동합니다">
                               {pm.partner.amount < 0 ? '상대' : '원 계산서'} {pm.partner.date.slice(5, 10)} <span className={pm.partner.amount < 0 ? 'text-red-700' : ''}>{won(pm.partner.amount)}</span>
