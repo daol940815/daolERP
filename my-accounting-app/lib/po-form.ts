@@ -12,10 +12,11 @@
 import { SHIP_KINDS, hasShip, type ShipInput } from './ship-address'
 import { shipBoxes } from './ship-boxes'
 import { ROSTER_PO_HEADERS, rosterAddr, rosterSender, rosterSenderTel, type RosterRowInput } from './delivery-roster'
+import { ROSTER_COMPANY_TEL } from './roster-sender'
 
 export const COMPANY_NAME = '다올커머스'
 export const COMPANY_PHONE = '070-7007-4582'   // 직원 연락처 미등록 시 대체
-export const COMPANY_TEL = '031-922-4582'      // 양식 고정값 (사용자 확정)
+export const COMPANY_TEL = ROSTER_COMPANY_TEL     // 양식 고정값 '031-922-4582' (사용자 확정) — 값은 lib/roster-sender.ts 한 곳
 export const COMPANY_FAX = '031-624-4584'      // 양식 고정값 (사용자 확정)
 
 // 양식 색상 (개정 양식 원본에서 셀 단위 추출 — 테마 색은 RGB로 환산)
@@ -296,7 +297,7 @@ export function poRosterRows(po: PoExcelData): (string | number)[][] {
     if (fromRoster.length) {
       for (const r of fromRoster) {
         const sender = rosterSender(r, po.sender_name, it.order_season)
-        out.push([out.length + 1, sender, rosterSenderTel(sender, COMPANY_TEL), r.recipient_name ?? '', rosterAddr(r), r.phone ?? '',
+        out.push([out.length + 1, sender, rosterSenderTel(sender, COMPANY_TEL, r.sender_phone), r.recipient_name ?? '', rosterAddr(r), r.phone ?? '',
           label, r.quantity ?? 0, r.memo ?? firstNote()])
       }
       continue

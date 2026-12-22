@@ -1758,3 +1758,9 @@
 - 제안: 714(700번대) `erp_delivery_roster_rows.sender_phone` + 올리기 때 읽어 저장(대표번호와 같으면 저장 안 함) + 명단 창 칸 + 출력 = 명단 줄 번호 → 없으면 지금 규칙.
   적용: 기본 발주서 배송명단 · 명단 시트 받기 · 상담일지 출력 시트2 · 대경사과 자체 양식 '연락처1'. 업체 양식 연락처는 현상 유지(12-14 결정). 이미 올린 명단은 다시 올리거나 창에서 입력.
 - 시안: docs/mockups/배송명단_발송인연락처_시안.html (이미지 전달).
+- 2026-12-22 사용자 "시안대로 진행" → **구현 · 배포, 714 실행 대기**(`714_roster_sender_phone.sql` — `erp_delivery_roster_rows.sender_phone`, 기존 데이터 변경 없음).
+  - 규칙 한 곳: `rosterSenderTel(sender, tel, rowPhone)` = 명단 줄 번호 → 발송인이 있으면 대표번호 → 빈칸. 대표번호 상수는 `lib/roster-sender.ts` `ROSTER_COMPANY_TEL`(po-form `COMPANY_TEL` 이 이것을 씀).
+  - 올리기: `parseRosterWorkbook` 발주서 양식 3번째 열을 `keepSenderPhone`(대표번호와 같으면 저장 안 함)으로 저장. 저장 경로 3곳(품목 줄 교체 `replaceLineRows` · 여러 품목 한 번에 · 명단 창 PATCH) 모두 **714 미적용이면 칸 없이 다시 저장**.
+  - 출력: 기본 발주서 배송명단(`poRosterRows`) · 명단 시트 받기(`buildRosterExcel`) · 상담일지 출력 시트2(같은 poRosterRows) · 대경사과 자체 양식 '연락처1'. 업체 양식 연락처는 현상 유지.
+  - 화면: 명단 창 '발송인' 옆 '발송인 연락처' 칸(비면 대표번호 안내 글자).
+  - 검증(가상 데이터): 파일 4줄 — 02-123-4567 · 010-3333-3333 저장, 빈칸 · 대표번호와 같은 줄은 저장 안 함 → 발주서 시트 그 번호 · 대표번호 / 명절 품목 명단 시트는 번호 없는 줄 빈칸. 빌드 통과. 운영 화면은 직접 못 봄.

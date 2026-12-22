@@ -758,3 +758,6 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 합치기 창의 선택 칸 또는 병합 이력 › 표기 맞추기를 쓰면, 그 병합으로 옮겨 온 상담일지(삭제 안 된 것)의 `bank_name` · `branch_name` · `vendor_group_id`가 남는 매출처 것으로 바뀐다(124 `vendor_merge_relabel`). 품목 · 결제 정보 · 요청 상태는 그대로.
 상담 상세 업체 칸 아래 "합치기 전 표기"(`merged_label`)가 보이고, 목록 검색(`lib/consult-search-fields.ts` bank · branch)은 옛 표기로도 찾는다. 병합을 취소하면 옛 표기로 돌아간다. 상세: docs/customer-management-track.md.
+
+## 다른 트랙 변경 알림 — 배송명단 발송인 연락처 (2026-12-22, 주문시스템 트랙 · 714 실행 대기)
+- `erp_delivery_roster_rows.sender_phone`(714) — 명단 줄의 발송인 연락처. 발주서 발송인 연락처 = 명단 줄 번호 → 발송인이 있으면 회사 대표번호 → 빈칸(`rosterSenderTel`). 명단 줄을 새로 만드는 코드는 이 칸도 함께 옮길 것. 상세 docs/order-system-track.md.
