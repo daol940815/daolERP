@@ -81,6 +81,8 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const [last4, setLast4] = useState('')
   const [cardId, setCardId] = useState<string | null>(null)        // 등록 카드(122) — 고르면 뒤 4자리는 그 카드 것
   const [cardTail, setCardTail] = useState<string | null>(null)   // 고른 카드의 뒤 4자리(번호 비공개 계정은 null — 서버가 채운다)
+  const [cardTemp, setCardTemp] = useState(false)                  // 고른 카드가 이번 결제용 임시 카드인가(1318)
+  const [keepCard, setKeepCard] = useState(false)                  // 이 카드로 다른 주문도 결제 — 저장해도 번호를 지우지 않는다(2026-12-22)
   const [cardHasNumber, setCardHasNumber] = useState(true)         // 고른 카드에 전체 번호가 등록돼 있는가
   const [cardUnknown, setCardUnknown] = useState(false)            // 단말기 결제 — 카드번호를 모름(전표의 뒤 4자리만)
   const [entry, setEntry] = useState<CardEntry | null>(null)
@@ -131,7 +133,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     setMethod(rec?.method ?? (pre ? payReqRecordMethod(pre.payload.method).method : 'card')); setPayDate(rec?.pay_date ?? today())
     // 승인번호는 숫자만(2026-12-08) — 예전에 글자가 섞여 저장된 기록을 열면 숫자만 남겨 보여 준다
     setApproval(rec?.method === 'invoice' ? fmtInvoiceApproval(rec.approval_number ?? '') : (rec?.approval_number ?? '').replace(/\D/g, '')); setLast4(rec?.card_last4 ?? '')
-    setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false)
+    setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false); setCardTemp(false); setKeepCard(false)
     setEntry(rec?.card_entry ?? (pre ? payReqRecordMethod(pre.payload.method).entry : null)); setVat(rec?.vat_kind ?? pre?.payload.vat_kind ?? null)
     setDepositor(rec?.depositor_name ?? ''); setDueDate(rec?.due_date ?? ''); setMemo(rec?.memo ?? '')
     setOpen(true)
@@ -231,7 +233,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
       ...(majorChanged ? { reason } : {}),
       method, pay_date: payDate, amount: total,
       card_entry: method === 'card' ? entry : null, vat_kind: method === 'transfer' ? null : vat,
-      approval_number: approval, card_last4: last4, card_id: method === 'card' ? cardId : null, card_unknown: method === 'card' && !cardId && cardUnknown, depositor_name: depositor, due_date: dueDate || null, memo,
+      approval_number: approval, card_last4: last4, card_id: method === 'card' ? cardId : null, card_unknown: method === 'card' && !cardId && cardUnknown, keep_card: method === 'card' && !!cardId && cardTemp && keepCard, depositor_name: depositor, due_date: dueDate || null, memo,
       allocations: Object.entries(alloc).map(([order_id, v]) => ({ order_id, amount: num(v) })).filter(a => a.amount > 0),
     }
     const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records${editId ? `?record_id=${editId}` : ''}`, {
@@ -395,12 +397,18 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                 <label className={labelCls}>결제 카드{!editId && <span className="text-red-600"> *</span>} <span className="font-normal text-slate-500">등록된 카드를 고르거나 &quot;새 카드 입력 …&quot;으로 카드번호 전체 · 유효기간을 입력합니다(고객 카드 목록에 암호화 저장 — 결제 기록에는 연결만). 고르면 뒤 4자리가 자동으로 들어갑니다</span></label>
                 {canPickCard
                   ? <CardPicker vendorId={vendorId ?? null} contactId={contactId ?? null} value={cardId} onChange={setCardId} from="payrecord" autoReveal
-                      onPicked={c => { setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null); setCardHasNumber(c ? c.has_number : true) }} />
+                      onPicked={c => { setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null); setCardHasNumber(c ? c.has_number : true); setCardTemp(c?.keep === 'temp'); if (c?.keep !== 'temp') setKeepCard(false) }} />
                   : <div className="text-xs text-amber-700">이 주문에 매출처 · 고객이 연결돼 있지 않아 카드를 등록할 수 없습니다 — 주문에 매출처를 먼저 연결하세요.</div>}
                 {!cardId && !editId && (
                   <label className={`mt-1.5 flex items-center gap-1.5 text-xs ${entry === 'terminal' ? 'text-slate-800' : 'text-slate-500'}`}>
                     <input type="checkbox" checked={cardUnknown && entry === 'terminal'} disabled={entry !== 'terminal'} onChange={e => setCardUnknown(e.target.checked)} />
                     카드번호를 모름 — 단말기 결제(전표의 뒤 4자리만 입력){entry !== 'terminal' && ' · 결제 방식이 단말기일 때만'}
+                  </label>
+                )}
+                {cardId && cardTemp && (
+                  <label className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-800">
+                    <input type="checkbox" className="mt-0.5" checked={keepCard} onChange={e => setKeepCard(e.target.checked)} />
+                    <span>이 카드로 다른 주문도 결제합니다 — 저장해도 카드번호를 지우지 않음 <span className="text-slate-500">(임시 기한이 되면 자동으로 지워집니다. 마지막 주문을 결제할 때는 체크하지 마세요)</span></span>
                   </label>
                 )}
                 {cardNeedText && <div className="mt-1 text-xs text-red-700">{cardNeedText}</div>}
