@@ -251,6 +251,11 @@ export async function loadFilteredOrders(
     return ids
   }))
 
+  // 합치기로 표기가 바뀐 주문(124)은 옛 표기로도 찾는다 — 검색어가 있을 때만 읽는다 (lib/vendor-merge-relabel.ts)
+  const oldLabels = tokens.length
+    ? await (await import('./vendor-merge-relabel')).loadOldLabels(admin, 'order').catch(() => new Map<string, { bank: string | null; branch: string | null }>())
+    : new Map<string, { bank: string | null; branch: string | null }>()
+
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
@@ -300,12 +305,13 @@ export async function loadFilteredOrders(
   // 조건 1개가 주문에 걸리는지: 주문 필드 매칭 또는 품목 매칭
   const tokenMatches = (o: OrderListRow, tk: SearchToken, itemIds: Set<string> | null): boolean => {
     const has = (v: string | null) => (v ?? '').toLowerCase().includes(tk.value)
+    const old = oldLabels.get(o.id) ?? null   // 합치기 전 표기 (124)
     const orderMatch = (() => {
       switch (tk.field) {
-        case null: return [o.order_no, o.bank_name, o.branch_name, o.manager_name, o.phone ?? null, o.contact ?? null, o.staff_name].some(has)
-        case 'bank': return has(o.bank_name)
-        case 'branch': return has(o.branch_name)
-        case 'customer': return has([o.bank_name, o.branch_name].filter(Boolean).join(' '))
+        case null: return [o.order_no, o.bank_name, o.branch_name, o.manager_name, o.phone ?? null, o.contact ?? null, o.staff_name, old?.bank ?? null, old?.branch ?? null].some(has)
+        case 'bank': return has(o.bank_name) || has(old?.bank ?? null)
+        case 'branch': return has(o.branch_name) || has(old?.branch ?? null)
+        case 'customer': return has([o.bank_name, o.branch_name].filter(Boolean).join(' ')) || (!!old && has([old.bank, old.branch].filter(Boolean).join(' ')))
         case 'manager': return has(o.manager_name) || has(o.phone ?? null) || has(o.contact ?? null)
         case 'staff': return has(o.staff_name)
         case 'order_no': return has(o.order_no)

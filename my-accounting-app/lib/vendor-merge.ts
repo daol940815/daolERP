@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { applyRelabel, previewRelabelBeforeMerge, relabelAvailable, relabelCounts, type RelabelPreview, type RelabelResult } from './vendor-merge-relabel'
 
 // ─────────────────────────────────────────────────────────
 // 매출처 합치기 (전체 병합) — 2026-11-16 사용자 승인 (시안 docs/mockups/매출처_합치기_시안.html)
@@ -18,6 +19,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 //   - 119 미적용이면 기록 없이 합친다(전과 같음 — 그 병합은 취소할 수 없다).
 //   - 합치기가 도중에 실패하면 그때까지 옮긴 것을 같은 함수로 되돌린다.
 //   - 119 이전 병합 · 합치면서 같이 한 담당자(인물) 병합은 취소 대상이 아니다.
+//
+// 주문 · 상담일지 표기 바꾸기 (124, 2026-12-22 사용자 결정): 합치기는 주문에 저장된 업체 · 지점 글자를 그대로 두므로
+// 선택하면 흡수되는 쪽 건의 글자를 남는 쪽으로 바꾼다(lib/vendor-merge-relabel.ts — 옛 표기 보존 · 병합 취소 때 복원).
 // ─────────────────────────────────────────────────────────
 
 export interface MergeCount { key: string; label: string; from: number; into: number }
@@ -28,6 +32,7 @@ export interface MergePreview {
   warnings: string[]
   blockers: string[]
   same_name: { name: string; contacts: { contact_id: string; code: string | null; vendor_side: 'from' | 'into' }[] }[]
+  relabel?: RelabelPreview   // 주문 · 상담일지 표기 바꾸기 미리보기 (124)
 }
 
 // 매출처를 가리키는 표 — 미리보기 건수 (없는 표는 0)
@@ -147,11 +152,18 @@ export async function previewVendorMerge(admin: SupabaseClient, fromId: string, 
     from: strip(from), into: strip(into),
     counts: REF_TABLES.map(t => ({ key: t.key, label: t.label, from: cf.get(t.key) ?? 0, into: ci.get(t.key) ?? 0 })),
     warnings, blockers, same_name,
+    relabel: blockers.length ? undefined : await previewRelabelBeforeMerge(admin, fromId, intoId),
   }
 }
 
 // 전체 병합 실행. 미리보기의 blockers가 있으면 거절한다.
-export async function executeVendorMerge(admin: SupabaseClient, fromId: string, intoId: string, actor: string | null): Promise<{ ok: true; moved: Record<string, unknown>; undoable: boolean } | { error: string }> {
+// opts.relabel: 흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 남는 쪽으로 바꾼다(124). 합치기가 끝난 뒤에 하고,
+//   표기 바꾸기만 실패하면 합치기는 그대로 둔 채 사유를 돌려준다(병합 이력 › 표기 맞추기로 다시 할 수 있다).
+export type MergeRelabelOutcome = { ok: true; result: RelabelResult } | { error: string }
+export async function executeVendorMerge(
+  admin: SupabaseClient, fromId: string, intoId: string, actor: string | null,
+  opts?: { relabel?: boolean; employeeId?: string | null },
+): Promise<{ ok: true; moved: Record<string, unknown>; undoable: boolean; relabel?: MergeRelabelOutcome } | { error: string }> {
   const pv = await previewVendorMerge(admin, fromId, intoId)
   if ('error' in pv) return pv
   if (pv.blockers.length) return { error: pv.blockers.join(' ') }
@@ -238,7 +250,14 @@ export async function executeVendorMerge(admin: SupabaseClient, fromId: string, 
     const kept = al.filter(a => normName(a) !== normName(pv.into.group_name!))
     if (kept.length !== al.length) await admin.from('vendors').update({ match_aliases: kept }).eq('id', intoId)
   }
-  return { ok: true, undoable: !!snapId, moved: { ...moved, ...((x.data as Record<string, unknown>) ?? {}), ...((m.data as Record<string, unknown>) ?? {}) } }
+  // 6) 주문 · 상담일지 표기 바꾸기 (선택, 124)
+  let relabel: MergeRelabelOutcome | undefined
+  if (opts?.relabel) {
+    relabel = snapId
+      ? await applyRelabel(admin, snapId, { name: actor, employeeId: opts.employeeId ?? null })
+      : { error: '건별 기록(119)이 없는 병합이라 표기를 바꾸지 못했습니다.' }
+  }
+  return { ok: true, undoable: !!snapId, relabel, moved: { ...moved, ...((x.data as Record<string, unknown>) ?? {}), ...((m.data as Record<string, unknown>) ?? {}) } }
 }
 
 // ── 병합 이력 · 병합 취소 (119) ─────────────────────────
@@ -258,6 +277,8 @@ export interface MergeHistoryRow {
   undone_by: string | null
   can_undo: boolean
   why_not: string | null
+  relabeled: { orders: number; consultations: number } | null   // 합치면서(또는 그 뒤에) 표기를 바꿔 둔 건수 (124)
+  can_relabel: boolean                                           // 표기 맞추기를 할 수 있는 병합
 }
 
 // 이 매출처로 합쳐진 병합 목록 (최근 것부터)
@@ -279,6 +300,8 @@ export async function listMergeHistory(admin: SupabaseClient, vendorId: string):
     const { data } = await admin.from('vendors').select('id, status, merged_into_id').in('id', fromIds.slice(k, k + 100))
     for (const v of data ?? []) cur.set(v.id as string, { status: v.status as string, merged_into_id: (v.merged_into_id as string | null) ?? null })
   }
+  const snapIds = Array.from(byLog.values()).map(v => v.id)
+  const [relabeled, relabelOn] = await Promise.all([relabelCounts(admin, snapIds), relabelAvailable(admin)])
   return logs.map(l => {
     const sn = byLog.get(l.id as string) ?? null
     const c = cur.get(l.from_id as string)
@@ -293,6 +316,8 @@ export async function listMergeHistory(admin: SupabaseClient, vendorId: string):
       from_id: l.from_id as string, from_name: l.from_name as string, moved_total,
       snapshot_id: sn?.id ?? null, undone_at: sn?.undone_at ?? null, undone_by: sn?.undone_by ?? null,
       can_undo: !why, why_not: why,
+      relabeled: sn ? relabeled.get(sn.id) ?? null : null,
+      can_relabel: !why && relabelOn,
     }
   })
 }
@@ -317,6 +342,7 @@ export interface UnmergePreview {
   opening_from: number | null
   purchase_opening_from: number | null
   billing_children: number
+  relabel_restore: { orders: number; consultations: number } | null   // 합치기 때 바꾼 표기 — 취소하면 옛 표기로 (124)
 }
 
 export async function previewVendorUnmerge(admin: SupabaseClient, snapshotId: string): Promise<UnmergePreview | { error: string }> {
@@ -341,13 +367,18 @@ export async function previewVendorUnmerge(admin: SupabaseClient, snapshotId: st
     opening_from: d.opening_from == null ? null : Number(d.opening_from),
     purchase_opening_from: d.purchase_opening_from == null ? null : Number(d.purchase_opening_from),
     billing_children: Number(d.billing_children ?? 0),
+    relabel_restore: (await relabelCounts(admin, [snapshotId])).get(snapshotId) ?? null,
   }
 }
 
 // 병합 취소 실행 — DB 함수 한 번(한 트랜잭션). 막는 이유가 있으면 함수가 거절한다.
-export async function executeVendorUnmerge(admin: SupabaseClient, snapshotId: string, actor: string | null): Promise<{ ok: true; result: Record<string, unknown> } | { error: string }> {
+// 124 적용이면 표기 되돌리기까지 한 함수(unmerge_vendor_relabel)로 — 병합 취소만 되고 표기 복원이 빠지는 일이 없게.
+export async function executeVendorUnmerge(admin: SupabaseClient, snapshotId: string, actor: string | null, employeeId?: string | null): Promise<{ ok: true; result: Record<string, unknown> } | { error: string }> {
   if (!/^[0-9a-f-]{36}$/i.test(snapshotId)) return { error: '병합 기록을 찾을 수 없습니다.' }
-  const { data, error } = await admin.rpc('unmerge_vendor', { p_snapshot: snapshotId, p_actor: actor })
+  let { data, error } = await admin.rpc('unmerge_vendor_relabel', { p_snapshot: snapshotId, p_actor: actor, p_employee: employeeId ?? null })
+  if (error && (error.code === 'PGRST202' || /unmerge_vendor_relabel/.test(error.message ?? ''))) {
+    ({ data, error } = await admin.rpc('unmerge_vendor', { p_snapshot: snapshotId, p_actor: actor }))   // 124 미적용
+  }
   if (error) return { error: isMissing119(error) && !/취소|병합|매출처/.test(error.message) ? '병합 취소 기능이 아직 적용되지 않았습니다(마이그레이션 119).' : `병합 취소 실패: ${error.message}` }
   return { ok: true, result: (data ?? {}) as Record<string, unknown> }
 }

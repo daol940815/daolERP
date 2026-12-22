@@ -39,7 +39,8 @@
   - 직원: `employees` (로그인 계정·권한 포함) — 화면: 직원·계정 관리
   - 거래처: `vendors` + 별칭 `erp_vendor_aliases` — 화면: 매출처 허브 / 매입처 관리
     (매출처 이름 = '업체명 지점명' · 소속 업체 `vendors.group_id`. 이름이 다른 업체명으로 시작하는 '업체 불일치' 판정은 `lib/vendor-group-mismatch.ts` 한 곳(2026-12-17) —
-    같은 이름 매출처를 다시 쓰는 등록 코드를 새로 만들면 `reuseMismatch`(`lib/vendor-name-check.ts`)를 거칠 것. 소속 업체는 매출처 상세 › 소속 업체 변경(`lib/vendor-group-change.ts`)으로만 바꾼다.)
+    같은 이름 매출처를 다시 쓰는 등록 코드를 새로 만들면 `reuseMismatch`(`lib/vendor-name-check.ts`)를 거칠 것. 소속 업체는 매출처 상세 › 소속 업체 변경(`lib/vendor-group-change.ts`)으로만 바꾼다.
+    **매출처 합치기는 주문 · 상담일지에 적힌 업체 · 지점 글자를 바꿀 수 있다**(2026-12-22 사용자 결정 — 합치기 창 선택 칸 · 병합 이력 › 표기 맞추기, `lib/vendor-merge-relabel.ts`, 124 — 배포 2026-12-22 · 실행 대기). '저장된 주문 표기는 그대로'의 유일한 예외이고, 옛 표기는 `vendor_merge_relabels`에 남아 병합 취소 때 되돌아간다. 주문 · 상담일지를 업체 · 지점 글자로 검색하는 새 코드는 옛 표기(`loadOldLabels`)도 함께 볼 것.)
   - 거래처 담당자(고객사 인물): `contacts` + `contact_assignments` (A안: 인물 마스터 단일화.
     CRM 트랙의 crm_contacts는 사용하지 않기로 확정)
   - 계정과목: `accounts`
