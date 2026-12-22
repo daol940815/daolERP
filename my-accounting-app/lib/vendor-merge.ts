@@ -91,6 +91,16 @@ export async function previewVendorMerge(admin: SupabaseClient, fromId: string, 
   if (from.individual_contact_id && into.individual_contact_id && from.individual_contact_id !== into.individual_contact_id) {
     blockers.push('서로 다른 개인 고객의 매출처입니다 — 같은 분이면 담당자 관리에서 인물을 먼저 합치세요(매출처는 자동으로 따라옵니다).')
   }
+  // 개인 고객 매출처(115)와 일반 지점을 합치는 경우 (2026-12-22 — '개인 ○○○'을 지점에 합쳤더니 남은 지점이 '개인 고객'으로 표시된 건)
+  //   개인 → 지점: 허용. 개인 고객 표시는 남는 지점으로 옮기지 않는다(executeVendorMerge 가 내려놓는다) — 지점이 한 사람의 전용 매출처가 되면 안 된다.
+  //   지점 → 개인: 막는다. 지점의 주문 · 담당자가 한 사람의 전용 매출처로 들어가는 것은 말이 되지 않는다.
+  if (from.individual_contact_id && !into.individual_contact_id) {
+    const n = cf.get('orders') ?? 0
+    warnings.push(`'${from.name}'은(는) 개인 고객 전용 매출처입니다 — 합치면 이 고객의 개인 주문${n ? ` ${n}건` : ''} · 선결제가 모두 '${into.name}'의 것이 됩니다. '${into.name}'은(는) 지점 그대로 남고(개인 고객 표시는 옮기지 않음), 이후 업체 '개인'으로 이 고객의 주문을 넣으면 개인 매출처가 새로 만들어집니다.`)
+  }
+  if (!from.individual_contact_id && into.individual_contact_id) {
+    blockers.push(`남길 매출처 '${into.name}'이(가) 개인 고객 전용 매출처입니다 — 지점을 개인 고객 매출처로 합칠 수 없습니다. 반대쪽('${from.name}')을 남기세요.`)
+  }
   if (from.group_id !== into.group_id) {
     warnings.push(`업체가 다릅니다: '${from.group_name ?? '없음'}' / '${into.group_name ?? '없음'}' — 남는 쪽 업체 '${into.group_name ?? '없음'}'로 정리됩니다.`)
   }
@@ -145,6 +155,8 @@ export async function executeVendorMerge(admin: SupabaseClient, fromId: string, 
   const pv = await previewVendorMerge(admin, fromId, intoId)
   if ('error' in pv) return pv
   if (pv.blockers.length) return { error: pv.blockers.join(' ') }
+  // 합치기 전의 개인 고객 연결 — 개인 매출처를 지점에 합칠 때 DB 트리거(115)가 남는 쪽으로 넘긴 표시를 아래 4-b 에서 내려놓는다
+  const [fromV, intoV] = await Promise.all([loadVendor(admin, fromId), loadVendor(admin, intoId)])
 
   // 0) 병합 취소용 기록 (119). 지난번에 도중 실패해 남은 기록이 있으면 먼저 되돌려 놓고 새로 찍는다.
   let snapId: string | null = null
@@ -206,6 +218,13 @@ export async function executeVendorMerge(admin: SupabaseClient, fromId: string, 
   if (x.error) return fail(`병합 실패(고객 연결): ${x.error.message}`)
   const m = await admin.rpc('merge_vendor', { p_from: fromId, p_into: intoId, p_actor: actor })
   if (m.error) return fail(`병합 실패: ${m.error.message}`)
+  // 4-b) 개인 고객 매출처를 일반 지점에 합친 경우: 남는 지점이 '개인 고객 전용 매출처'가 되지 않게 표시를 내려놓는다(2026-12-22).
+  //   115 트리거는 같은 고객의 개인 매출처끼리 합칠 때를 위한 것인데, 남는 쪽이 지점이어도 표시를 넘겨 그 지점이 개인 고객으로 보이고
+  //   주문서 · 상담일지의 지점 목록에서 빠졌다. 병합 취소(119)는 표시를 흡수됐던 쪽으로 되돌리므로 그대로 동작한다.
+  if (fromV?.individual_contact_id && !intoV?.individual_contact_id) {
+    await admin.from('vendors').update({ individual_contact_id: null }).eq('id', intoId).eq('individual_contact_id', fromV.individual_contact_id)
+    moved.individual_mark_dropped = true
+  }
   if (snapId) {
     const { data: lg } = await admin.from('vendor_merge_logs').select('id')
       .eq('kind', 'vendor').eq('from_id', fromId).eq('into_id', intoId).order('merged_at', { ascending: false }).limit(1)
