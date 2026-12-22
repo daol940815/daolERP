@@ -467,7 +467,8 @@ function DcBox({ dc, error, fixed, canEdit, busy, onSave }: { dc: DcSettlement |
                     <td className="py-1.5 px-2 text-right tabular-nums">{won(r.gross)}</td>
                     <td className="py-1.5 px-2 text-right tabular-nums">{won(r.due)}</td>
                     <td className="py-1.5 px-2 text-right">
-                      {canEdit ? <input value={v} inputMode="numeric" placeholder="모름" disabled={busy}
+                      {dc.ledger ? <span className="tabular-nums">{r.paid == null ? '납입 없음' : won(r.paid)}</span>
+                        : canEdit ? <input value={v} inputMode="numeric" placeholder="모름" disabled={busy}
                         onChange={ev => { const d = ev.target.value.replace(/[^\d]/g, ''); setDraft(x => ({ ...x, [r.year]: d ? Number(d).toLocaleString('ko-KR') : '' })) }}
                         onBlur={() => { if (r.year in draft) { onSave(r.year, draft[r.year]); setDraft(x => { const n = { ...x }; delete n[r.year]; return n }) } }}
                         className={fieldBox({ size: 'sm', noWidth: true, extra: 'w-28 text-right tabular-nums' })} />
@@ -483,7 +484,9 @@ function DcBox({ dc, error, fixed, canEdit, busy, onSave }: { dc: DcSettlement |
           </table>
           <div className="mt-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-sm">
             DC 계좌에 넣을 금액 <b className="text-base">{won(dc.unpaid)}원</b> · 기한 <b>{dc.due}</b> (퇴사 후 14일, 늦으면 지연이자)
-            {dc.unknownYears.length > 0 && <span className="block text-xs text-amber-800">실제 납입을 모르는 해({dc.unknownYears.join(' · ')})는 부담금 전액을 넣을 금액으로 봤습니다 — 퇴직연금 사업자 납입 내역으로 채우세요.</span>}
+            {dc.unknownYears.length > 0 && <span className="block text-xs text-amber-800">납입이 없는 해({dc.unknownYears.join(' · ')})는 부담금 전액을 넣을 금액으로 봤습니다 — {dc.ledger
+              ? <>인사 · 총무 › 급여 · 퇴직연금 › <a href="/hr/salary?tab=payments" className="underline">납입 내역</a>에 퇴직연금 사업자 납입 명세를 적으세요.</>
+              : '퇴직연금 사업자 납입 내역으로 채우세요.'}</span>}
             {dc.blocked && <span className="block text-xs text-red-700">급여 기록이 빈 해가 있어 금액이 모자랄 수 있습니다 — 인사 · 총무 › 급여 · 퇴직연금에서 보완하세요.</span>}
           </div>
           <p className="text-xs text-slate-600 mt-1">월급은 급여 · 퇴직연금 화면의 급여 이력, 퇴사 해에는 위 연차 정산의 수당 대상 일수를 연차수당(통상시급 = 월급 ÷ 209 × 8시간)으로 더합니다. 실제 납입은 그 화면의 DC 부담금 탭과 같은 기록입니다.</p>

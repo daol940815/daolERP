@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic'
 //   deactivate / reactivate { id }  — 재직 상태 + 로그인 차단/해제
 //   delete       { id }             — 직원·계정 완전 삭제. 업무 기록(근태 · 휴가 · 연차 · 업무일지 · 담당 · 상담 · 퇴사)이 있으면 막는다(210, 2026-12-03)
 //   set_permissions { id, team, employment_type, work_start, work_end, is_master, permissions,
-//                     can_approve, can_view_salary, can_view_payment_info, note }
+//                     can_approve, can_view_salary, can_view_payment_info, salary_manager?(214), note }
 //                     leave_approve_level? (1|2|3|null — 휴가 결재 단계, 204)
 //                — 마스터만. 변경 전·후를 employee_permission_logs에 남긴다.
 //                  자기 자신의 마스터 해제 불가.
@@ -86,6 +86,16 @@ export async function GET() {
     else {
       const m = new Map((cv ?? []).map(r => [r.id as string, r.card_view as string | null]))
       data = data.map(e => ({ ...e, card_view: m.get(e.id as string) ?? null }))
+    }
+  }
+  // 급여 담당(214) — 별도 조회. 미적용이면 salaryManagerReady=false 로 화면이 칸을 끈다
+  let salaryManagerReady = true
+  if (data?.length) {
+    const { data: sm, error: smErr } = await admin.from('employees').select('id, salary_manager')
+    if (smErr) salaryManagerReady = false
+    else {
+      const m = new Map((sm ?? []).map(r => [r.id as string, r.salary_manager === true]))
+      data = data.map(e => ({ ...e, salary_manager: m.get(e.id as string) ?? false }))
     }
   }
   let leaveLevelReady = true
@@ -162,7 +172,7 @@ export async function GET() {
   }
   return NextResponse.json({
     employees: data ?? [],
-    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady, companyReady,
+    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady, companyReady, salaryManagerReady,
     me: { employeeId: g.me.employeeId, isMaster: g.me.isMaster, canEdit: g.me.isMaster || can(g.me, 'hr', 'edit') },
   })
 }
@@ -240,13 +250,28 @@ export async function POST(req: NextRequest) {
         cardViewChange = { before: cvBefore, after: cvAfter }
       }
     }
+    // 급여 담당(214) — 따로 저장해 214 미적용이어도 나머지 권한 저장은 된다
+    let salaryManagerChange: { before: boolean; after: boolean } | null = null
+    if ('salary_manager' in raw) {
+      const smAfter = raw.salary_manager === true
+      const { data: cur, error: cErr } = await admin.from('employees').select('salary_manager').eq('id', id).maybeSingle()
+      if (cErr) {
+        return NextResponse.json({ error: '권한은 저장했지만 급여 담당은 저장하지 못했습니다 — 214 마이그레이션을 먼저 실행해주세요.' }, { status: 500 })
+      }
+      const smBefore = cur?.salary_manager === true
+      if (smBefore !== smAfter) {
+        const { error: sErr } = await admin.from('employees').update({ salary_manager: smAfter }).eq('id', id)
+        if (sErr) return NextResponse.json({ error: sErr.message }, { status: 500 })
+        salaryManagerChange = { before: smBefore, after: smAfter }
+      }
+    }
     const beforeState: Record<string, unknown> = { ...(before as Record<string, unknown>) }
     delete beforeState.id
     delete beforeState.name
     await admin.from('employee_permission_logs').insert({
       employee_id: id, changed_by: g.me.employeeId,
-      before_state: { ...beforeState, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.before } : {}), ...(cardViewChange ? { card_view: cardViewChange.before } : {}) },
-      after_state: { ...after, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.after } : {}), ...(cardViewChange ? { card_view: cardViewChange.after } : {}) },
+      before_state: { ...beforeState, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.before } : {}), ...(cardViewChange ? { card_view: cardViewChange.before } : {}), ...(salaryManagerChange ? { salary_manager: salaryManagerChange.before } : {}) },
+      after_state: { ...after, ...(leaveLevelChange ? { leave_approve_level: leaveLevelChange.after } : {}), ...(cardViewChange ? { card_view: cardViewChange.after } : {}), ...(salaryManagerChange ? { salary_manager: salaryManagerChange.after } : {}) },
       note: typeof raw.note === 'string' ? raw.note : null,
     })
     return NextResponse.json({ ok: true })

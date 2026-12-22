@@ -4,7 +4,7 @@ import { computeBalance } from '@/lib/leave-balance'
 import { loadPeriodBalances } from '@/lib/leave-balance.server'
 import { settle, type ResignRecord, type ResignSettlement } from '@/lib/resign'
 import { dcSettlement, type DcSettlement } from '@/lib/dc-pension'
-import { isMissing212, loadDcInputs, loadTerms, MIGRATION_HINT_212 } from '@/lib/dc-pension.server'
+import { isMissing212, loadDcInputsWithPayments, loadPayroll, loadTerms, MIGRATION_HINT_212, payrollMaps } from '@/lib/dc-pension.server'
 
 // 퇴사 처리 서버 조회 (210). 규칙은 lib/resign.ts. 210 미적용이면 ready=false.
 
@@ -104,12 +104,14 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
   let dc: DcSettlement | null = null
   let dcError: string | null = null
   if (opts?.withDc && resignDate && emp.hire_date) {
-    const [t, inp] = await Promise.all([loadTerms(admin, [employeeId]), loadDcInputs(admin, { employeeId })])
-    const err = t.error ?? inp.error
+    // 214: 급여대장(실지급) · 납입 내역 합계를 함께 — 미적용이면 월급 이력 추정 · 212 연도 칸 그대로
+    const [t, inp, pr] = await Promise.all([loadTerms(admin, [employeeId]), loadDcInputsWithPayments(admin, { employeeId }), loadPayroll(admin, { employeeIds: [employeeId] })])
+    const err = t.error ?? inp.error ?? pr.error
     if (err) dcError = isMissing212(err) ? MIGRATION_HINT_212 : err
     else {
       const fixed = record?.status === 'done' ? record.settlement : null
-      dc = dcSettlement({ hireDate: emp.hire_date, resignDate, terms: t.map.get(employeeId) ?? [], inputs: inp.map.get(employeeId) ?? {}, leavePayDays: (fixed ?? settlement)?.payDays ?? 0 })
+      dc = dcSettlement({ hireDate: emp.hire_date, resignDate, terms: t.map.get(employeeId) ?? [], inputs: inp.map.get(employeeId) ?? {}, leavePayDays: (fixed ?? settlement)?.payDays ?? 0,
+        payroll: payrollMaps(pr.rows).get(employeeId) ?? null, ledger: inp.ledger })
     }
   }
 
