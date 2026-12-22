@@ -72,6 +72,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [bankText, setBankText] = useState('')
   const [vendorId, setVendorId] = useState<string | null>(null)
   const [branchText, setBranchText] = useState('')
+  const [mergedLabel, setMergedLabel] = useState<string | null>(null)   // 매출처 합치기로 바뀌기 전 표기 (124)
   const [contactId, setContactId] = useState<string | null>(null)
   const [managerText, setManagerText] = useState('')
   const [phone, setPhone] = useState('')
@@ -246,6 +247,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           setContactId(v.contact_id)
           setBankText(v.bank_name ?? '')
           setBranchText(v.branch_name ?? '')
+          setMergedLabel(c.merged_label ?? null)
           setManagerText(v.manager_name ?? '')
           setPhone(v.phone ?? '')
           setTel(v.tel ?? '')
@@ -1131,6 +1133,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   ) : null
                 }}
                 placeholder="마스터 검색 · 신규명 자유 입력" />
+            )}
+            {mergedLabel && (
+              <div className="mt-1 text-xs text-slate-600" title="매출처를 합치면서 업체 · 지점 표기를 남은 매출처로 바꿨습니다. 이 표기로도 검색됩니다.">
+                합치기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
+              </div>
             )}
             {/* 비슷한 업체 안내 (2026-11-18 — 오타 업체 방지, 막지 않음) */}
             {!locked && !groupId && bankStd && (

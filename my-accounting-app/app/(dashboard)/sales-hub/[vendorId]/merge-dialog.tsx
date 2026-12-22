@@ -8,6 +8,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 상세 › 다른 매출처와 합치기 (2026-11-16 사용자 승인, 시안 docs/mockups/매출처_합치기_시안.html)
 // 1) 대상 검색 · 남길 쪽 선택 → 2) 미리보기(건수 · 경고 · 막는 이유) → 3) 실행 → 같은 이름 담당자 합치기 안내
 // 취소는 남은 매출처 상세 › 병합 이력(merge-history.tsx, 119).
+// 2026-12-22 (124): 미리보기에 "흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 바꾸기" 선택 칸(기본 꺼짐) — lib/vendor-merge-relabel.ts
 interface Target { id: string; name: string; is_active: boolean; created_at: string; group_name: string | null }
 interface Preview {
   from: { id: string; name: string }
@@ -16,6 +17,34 @@ interface Preview {
   warnings: string[]
   blockers: string[]
   same_name: { name: string; contacts: { contact_id: string; code: string | null; vendor_side: 'from' | 'into' }[] }[]
+  relabel?: RelabelPreview
+}
+export interface RelabelPreview {
+  available: boolean; why_not: string | null; to_label: string
+  orders: number; consultations: number
+  labels: { label: string; orders: number; consultations: number }[]
+}
+type RelabelOutcome = { ok: true; result: { orders: number; consultations: number; to_label: string } } | { error: string }
+
+const countText = (o: number, c: number) => [o ? `주문 ${o}건` : '', c ? `상담일지 ${c}건` : ''].filter(Boolean).join(' · ')
+
+// 표기 바꾸기 안내 — 합치기 창 · 병합 이력(표기 맞추기) 공용
+export function RelabelNotes({ pv }: { pv: RelabelPreview }) {
+  return (
+    <>
+      {pv.labels.length > 0 && (
+        <div className="text-xs text-slate-700 mt-1.5">
+          지금 표기: {pv.labels.map(l => `'${l.label}' ${countText(l.orders, l.consultations)}`).join(', ')}
+          {' '}<span className="text-slate-500">→</span> <b className="text-slate-900">&lsquo;{pv.to_label}&rsquo;</b>
+        </div>
+      )}
+      <ul className="mt-1.5 text-xs text-slate-600 space-y-0.5 list-disc pl-4">
+        <li>업체 · 지점 글자만 바뀝니다. 담당자 · 금액 · 품목 · 결제 · 선결제는 그대로이고, 취소된 주문 · 삭제된 상담일지는 건드리지 않습니다.</li>
+        <li>옛 표기는 주문 상세의 변경 이력에 남고, 주문내역 · 상담일지 검색은 옛 표기로도 찾습니다. 병합을 취소하면 옛 표기로 돌아갑니다.</li>
+        <li>이미 보낸 발주서 · 거래명세서의 표기와 달라지고, 지난 기간 보고서 · 엑셀을 다시 뽑으면 새 표기로 나옵니다.</li>
+      </ul>
+    </>
+  )
 }
 
 export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorId: string; vendorName: string; onClose: () => void }) {
@@ -31,6 +60,8 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
   const [keepers, setKeepers] = useState<Record<string, string>>({})   // 같은 이름 → 남길 인물
   const [personDone, setPersonDone] = useState<Record<string, boolean>>({})
   const [undoable, setUndoable] = useState(false)   // 119 적용 = 병합 취소 가능
+  const [relabel, setRelabel] = useState(false)     // 주문 · 상담일지 표기도 바꾸기 (124, 기본 꺼짐)
+  const [relabelOut, setRelabelOut] = useState<RelabelOutcome | null>(null)
 
   useEffect(() => {
     if (step !== 'pick' || !q.trim()) { setList([]); return }
@@ -51,7 +82,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setMsg(json.error ?? '미리보기 실패'); return }
-    setPv(json); setStep('preview')
+    setPv(json); setStep('preview'); setRelabel(false)
     setKeepers(Object.fromEntries((json.same_name ?? []).map((g: Preview['same_name'][number]) =>
       [g.name, (g.contacts.find(c => c.vendor_side === 'into') ?? g.contacts[0]).contact_id])))
   }
@@ -61,12 +92,13 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
     setBusy(true); setMsg(null)
     const res = await fetch('/api/vendor-hub/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from_id: pv.from.id, into_id: pv.into.id }),
+      body: JSON.stringify({ from_id: pv.from.id, into_id: pv.into.id, relabel: relabel && !!pv.relabel?.available }),
     })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setMsg(json.error ?? '합치기 실패'); return }
     setUndoable(!!json.undoable)
+    setRelabelOut((json.relabel as RelabelOutcome | undefined) ?? null)
     setStep('done')
   }
   const mergePeople = async (name: string, ids: string[]) => {
@@ -150,6 +182,21 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
                 <tr><td className="py-1.5" colSpan={3}><span className="text-xs text-slate-600">이름 &lsquo;{pv.from.name}&rsquo;은(는) 옛 이름으로 남아 이 이름으로 들어와도 남는 쪽으로 잡힙니다.</span></td></tr>
               </tbody>
             </table>
+            {pv.relabel && !pv.blockers.length && (pv.relabel.orders + pv.relabel.consultations > 0) && (
+              <div className="mt-3 border border-slate-300 rounded-lg px-3 py-2.5">
+                <label className={`flex items-start gap-2 text-sm ${pv.relabel.available ? 'cursor-pointer' : ''}`}>
+                  <input type="checkbox" className="mt-1" disabled={!pv.relabel.available || busy} checked={relabel} onChange={e => setRelabel(e.target.checked)} />
+                  <span>
+                    <b className="text-slate-900">흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 &lsquo;{pv.relabel.to_label}&rsquo;(으)로 바꾸기</b>
+                    <span className="text-slate-700"> — {countText(pv.relabel.orders, pv.relabel.consultations)}</span>
+                    <span className="block text-xs text-slate-600 mt-0.5">끄면 전과 같이 매출처 연결만 옮기고, 주문에 적힌 글자는 입력 당시 그대로 둡니다. 나중에 남은 매출처 상세 › 병합 이력 › 표기 맞추기로도 할 수 있습니다.</span>
+                  </span>
+                </label>
+                {pv.relabel.available
+                  ? <RelabelNotes pv={pv.relabel} />
+                  : <div className="mt-1.5 text-xs text-orange-700">{pv.relabel.why_not}</div>}
+              </div>
+            )}
             {pv.same_name.length > 0 && (
               <div className="mt-3 px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
                 같은 이름 담당자가 있습니다: {pv.same_name.map(g => `${g.name} 님(${g.contacts.map(c => c.code ?? '코드 없음').join(' · ')})`).join(', ')} —
@@ -175,6 +222,15 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
               {pv.counts.filter(c => c.from > 0).map(c => `${c.label} ${c.from}`).join(' · ') || '옮길 연결 없음'}. 병합 이력에 남았습니다.
               {undoable && ' 잘못 합쳤으면 남은 매출처 상세의 "병합 이력"에서 취소할 수 있습니다.'}
             </div>
+            {relabelOut && ('error' in relabelOut
+              ? <div className="mt-2 px-3 py-2 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-800">
+                  합치기는 끝났지만 주문 · 상담일지 표기는 바꾸지 못했습니다: {relabelOut.error} — 남은 매출처 상세 › 병합 이력 › 표기 맞추기로 다시 할 수 있습니다.
+                </div>
+              : <div className="mt-2 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-800">
+                  {relabelOut.result.orders + relabelOut.result.consultations > 0
+                    ? <>표기를 &lsquo;{relabelOut.result.to_label}&rsquo;(으)로 바꿨습니다 — {countText(relabelOut.result.orders, relabelOut.result.consultations)}. 옛 표기는 주문 상세의 변경 이력에 남았습니다.</>
+                    : <>표기를 바꿀 주문 · 상담일지가 없었습니다.</>}
+                </div>)}
             {pv.same_name.length > 0 && (
               <div className="mt-3 border border-slate-300 rounded-lg p-3">
                 <div className="text-sm font-bold text-slate-900">같은 이름 담당자 — 같은 분이면 합쳐 주세요</div>

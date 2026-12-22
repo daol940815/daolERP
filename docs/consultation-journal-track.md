@@ -753,3 +753,8 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 소속 업체와 이름이 어긋난 매출처(이름이 다른 등록 업체명으로 시작 — `lib/vendor-group-mismatch.ts`)로는 상담 · 주문 저장 API가 409 를 돌려준다(`MISMATCH_SAVE_BLOCK = true`, `lib/vendor-mismatch-policy.ts`).
 저장이 이 사유로 막혔다는 문의가 오면: 매출처 상세 › 소속 업체 변경으로 고치는 것이 맞는 길이고, 정상인 매출처가 걸린 것이면 매출처 고객관리 트랙에 알릴 것.
+
+## 다른 트랙 알림 — 매출처 합치기가 상담일지의 업체 · 지점 글자를 바꿀 수 있다 (2026-12-22, 매출처 고객관리 트랙 · main 배포 · 124 실행 대기)
+
+합치기 창의 선택 칸 또는 병합 이력 › 표기 맞추기를 쓰면, 그 병합으로 옮겨 온 상담일지(삭제 안 된 것)의 `bank_name` · `branch_name` · `vendor_group_id`가 남는 매출처 것으로 바뀐다(124 `vendor_merge_relabel`). 품목 · 결제 정보 · 요청 상태는 그대로.
+상담 상세 업체 칸 아래 "합치기 전 표기"(`merged_label`)가 보이고, 목록 검색(`lib/consult-search-fields.ts` bank · branch)은 옛 표기로도 찾는다. 병합을 취소하면 옛 표기로 돌아간다. 상세: docs/customer-management-track.md.

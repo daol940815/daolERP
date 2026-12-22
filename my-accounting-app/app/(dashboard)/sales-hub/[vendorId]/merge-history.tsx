@@ -4,16 +4,23 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { btnCls } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { RelabelNotes, type RelabelPreview } from './merge-dialog'
 // 매출처 상세 › 병합 이력 · 병합 취소 (119, 2026-11-18 사용자 승인)
 // 이 매출처로 합쳐진 병합 목록을 보여 주고, 건별 기록이 있는 병합은 취소할 수 있다.
 //  - 취소 = 병합 때 옮겨 온 건만 원래 매출처로 돌려보냄. 합친 뒤 새로 들어온 건은 이 매출처에 남는다.
 //  - 건별 기록이 없는 예전 병합(119 이전)은 목록에만 보이고 취소할 수 없다.
+// 표기 맞추기 (124, 2026-12-22): 이미 합친 병합에서 옮겨 온 주문 · 상담일지의 업체 · 지점 표기를 이 매출처로 맞춘다.
+//  - 합칠 때 선택 칸을 끄고 합쳤거나 124 이전에 합친 건의 소급용. 병합을 취소하면 옛 표기로 돌아간다.
 interface HistoryRow {
   log_id: string; merged_at: string; actor: string | null
   from_id: string; from_name: string; moved_total: number
   snapshot_id: string | null; undone_at: string | null; undone_by: string | null
   can_undo: boolean; why_not: string | null
+  relabeled: { orders: number; consultations: number } | null
+  can_relabel: boolean
 }
+type RelabelView = RelabelPreview & { snapshot_id: string; from_name: string; into_name: string }
+const countText = (o: number, c: number) => [o ? `주문 ${o}건` : '', c ? `상담일지 ${c}건` : ''].filter(Boolean).join(' · ')
 interface UndoPreview {
   snapshot_id: string
   from_id: string; from_name: string; into_name: string
@@ -24,6 +31,7 @@ interface UndoPreview {
   opening_from: number | null
   purchase_opening_from: number | null
   billing_children: number
+  relabel_restore: { orders: number; consultations: number } | null
 }
 
 const day = (s: string) => s.slice(0, 10)
@@ -36,6 +44,8 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
   const [done, setDone] = useState<UndoPreview | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [rl, setRl] = useState<RelabelView | null>(null)          // 표기 맞추기 미리보기
+  const [rlDone, setRlDone] = useState<string | null>(null)
 
   const load = useCallback(() => {
     fetch(`/api/vendor-hub/merge?history=${vendorId}`).then(r => r.json()).then(j => setRows(j.history ?? [])).catch(() => setRows([]))
@@ -64,11 +74,61 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
     setDone(pv); setPv(null); load(); onChanged()
   }
 
+  const openRelabel = async (snapshotId: string) => {
+    setBusy(true); setMsg(null); setRlDone(null)
+    const res = await fetch(`/api/vendor-hub/merge?relabel_preview=${snapshotId}`)
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { setMsg(json.error ?? '미리보기 실패'); return }
+    setRl(json)
+  }
+  const runRelabel = async () => {
+    if (!rl) return
+    if (!(await confirmDialog(`'${rl.from_name}'에서 옮겨 온 ${countText(rl.orders, rl.consultations)}의 업체 · 지점 표기를 '${rl.to_label}'(으)로 바꿉니다. 진행할까요?`))) return
+    setBusy(true); setMsg(null)
+    const res = await fetch('/api/vendor-hub/merge', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'relabel', snapshot_id: rl.snapshot_id }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { setMsg(json.error ?? '표기 맞추기 실패'); return }
+    const r = (json.result ?? {}) as { orders?: number; consultations?: number; to_label?: string }
+    setRlDone(`표기를 '${r.to_label ?? rl.to_label}'(으)로 바꿨습니다 — ${countText(r.orders ?? 0, r.consultations ?? 0) || '바뀐 건 없음'}. 옛 표기는 주문 상세의 변경 이력에 남았습니다.`)
+    setRl(null); load(); onChanged()
+  }
+
   const stay = pv ? pv.counts.reduce((a, c) => a + (c.total - c.back), 0) : 0
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4" onClick={() => !busy && onClose()}>
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5" onClick={e => e.stopPropagation()}>
-        {!pv && (
+        {!pv && rl && (
+          <>
+            <h3 className="text-base font-bold text-slate-900">표기 맞추기</h3>
+            <p className="text-sm text-slate-700 mt-1">
+              &lsquo;{rl.from_name}&rsquo;에서 옮겨 온 주문 · 상담일지의 업체 · 지점 표기를 <b>&lsquo;{rl.to_label}&rsquo;</b>(으)로 바꿉니다.
+            </p>
+            {!rl.available
+              ? <div className="mt-3 px-3 py-2 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-800">{rl.why_not}</div>
+              : rl.orders + rl.consultations === 0
+                ? <div className="mt-3 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-700">
+                    바꿀 건이 없습니다 — 옮겨 온 주문 · 상담일지가 이미 모두 &lsquo;{rl.to_label}&rsquo;(으)로 적혀 있습니다(취소된 주문 · 삭제된 상담일지는 대상이 아닙니다).
+                  </div>
+                : <div className="mt-3 border border-slate-300 rounded-lg px-3 py-2.5">
+                    <div className="text-sm font-bold text-slate-900">바뀌는 것 — {countText(rl.orders, rl.consultations)}</div>
+                    <RelabelNotes pv={rl} />
+                  </div>}
+            {msg && <p className="text-xs text-red-600 mt-3">{msg}</p>}
+            <div className="flex justify-end gap-2 mt-5">
+              <button disabled={busy} onClick={() => { setRl(null); setMsg(null) }} className={btnCls('secondary', 'md')}>뒤로</button>
+              <button disabled={busy || !rl.available || rl.orders + rl.consultations === 0} onClick={runRelabel} className={btnCls('primary', 'md')}>
+                {busy ? '바꾸는 중...' : '표기 바꾸기'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {!pv && !rl && (
           <>
             <h3 className="text-base font-bold text-slate-900">병합 이력</h3>
             <p className="text-xs text-slate-600 mt-0.5">
@@ -81,13 +141,14 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
                 <a href={`/sales-hub/${done.from_id}`} className="underline font-semibold">되살아난 매출처 보기</a>
               </div>
             )}
+            {rlDone && <div className="mt-3 px-3 py-2 bg-green-50 border border-green-200 rounded-lg text-sm text-green-800">{rlDone}</div>}
             {rows === null && <p className="text-sm text-slate-500 mt-4">불러오는 중...</p>}
             {rows !== null && rows.length === 0 && <p className="text-sm text-slate-500 mt-4">이 매출처로 합쳐진 기록이 없습니다.</p>}
             {rows !== null && rows.length > 0 && (
               <table className="w-full text-sm mt-3">
                 <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-300">
                   <th className="py-1.5 font-medium">합친 날</th><th className="py-1.5 font-medium">흡수된 매출처</th>
-                  <th className="py-1.5 font-medium text-right">옮긴 건</th><th className="py-1.5 font-medium">한 사람</th><th className="py-1.5" />
+                  <th className="py-1.5 font-medium text-right whitespace-nowrap">옮긴 건</th><th className="py-1.5 font-medium">한 사람</th><th className="py-1.5" />
                 </tr></thead>
                 <tbody>
                   {rows.map(r => (
@@ -97,10 +158,16 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
                         <span className={r.undone_at ? 'text-slate-500 line-through' : 'text-slate-900 font-medium'}>{r.from_name}</span>
                         {r.undone_at && <div className="text-xs text-slate-600">{day(r.undone_at)} 취소됨{r.undone_by ? ` · ${r.undone_by}` : ''}</div>}
                         {!r.can_undo && !r.undone_at && <div className="text-xs text-slate-500">{r.why_not}</div>}
+                        {r.relabeled && !r.undone_at && <div className="text-xs text-slate-600">표기 바꿈 — {countText(r.relabeled.orders, r.relabeled.consultations)}</div>}
                       </td>
                       <td className="py-1.5 text-right tabular-nums text-slate-700">{r.moved_total.toLocaleString()}</td>
                       <td className="py-1.5 text-xs text-slate-600">{r.actor ?? '-'}</td>
                       <td className="py-1.5 text-right whitespace-nowrap">
+                        {r.can_relabel && r.snapshot_id && (
+                          <button disabled={busy} onClick={() => openRelabel(r.snapshot_id!)}
+                            title="옮겨 온 주문 · 상담일지의 업체 · 지점 표기를 이 매출처로 맞춥니다"
+                            className={`${btnCls('secondary', 'sm')} mr-1.5`}>표기 맞추기</button>
+                        )}
                         {r.can_undo && r.snapshot_id && (
                           <button disabled={busy} onClick={() => openPreview(r.snapshot_id!)}
                             className={btnCls('danger', 'sm')}>병합 취소</button>
@@ -145,6 +212,7 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
               {pv.staff_restore > 0 && <li>같은 직원이 양쪽 담당이어서 병합 때 정리된 지점 담당 {pv.staff_restore}줄을 되살립니다.</li>}
               {(pv.opening_from ?? 0) !== 0 && <li>합산했던 기초잔액 {Number(pv.opening_from).toLocaleString()}원을 되살아난 매출처로 돌려놓습니다.</li>}
               {(pv.purchase_opening_from ?? 0) !== 0 && <li>합산했던 매입 기초잔액 {Number(pv.purchase_opening_from).toLocaleString()}원을 돌려놓습니다.</li>}
+              {pv.relabel_restore && <li>합치면서 바꾼 업체 · 지점 표기({countText(pv.relabel_restore.orders, pv.relabel_restore.consultations)})를 옛 표기로 되돌립니다 — 그 뒤에 사람이 다시 고친 건의 글자는 그대로 둡니다.</li>}
               {pv.billing_children > 0 && <li>되살아난 매출처를 청구처로 두던 소속 부서 {pv.billing_children}곳이 다시 그쪽을 가리킵니다.</li>}
               <li>합친 뒤 이 매출처에 새로 들어온 주문 · 상담 · 입금 등은 이 매출처에 그대로 남습니다.</li>
             </ul>
