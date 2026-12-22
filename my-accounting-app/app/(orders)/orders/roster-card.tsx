@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RosterRowInput } from '@/lib/delivery-roster'
-import { rosterFallbackSender } from '@/lib/roster-sender'
+import { ROSTER_COMPANY_TEL, rosterFallbackSender } from '@/lib/roster-sender'
 import { SHIP_KINDS } from '@/lib/ship-address'
 import { badgeCls, btnCls, type Tone } from '@/components/ui/kit'
 import { alertDialog, confirmDialog } from '@/components/ui/confirm-dialog'
@@ -47,7 +47,7 @@ const fmtTime = (iso: string) => {
 }
 const blankRow = (): RRow => ({
   _key: nextKey(), id: null, seq: 0, recipient_name: null, phone: null, zip: null, addr1: null, addr2: null,
-  item_name_raw: null, product_id: null, item_code: null, item_name: null, quantity: 1, memo: null, sender_name: null,
+  item_name_raw: null, product_id: null, item_code: null, item_name: null, quantity: 1, memo: null, sender_name: null, sender_phone: null,
 })
 
 // ── 훅: 명단 상태 (문서 한 건) ─────────────────────────────
@@ -133,7 +133,7 @@ export function useRoster(opts: {
   }
   const rowsPayload = (rs: RRow[]) => JSON.stringify(rs.map(r => ({
     recipient_name: r.recipient_name, phone: r.phone, zip: r.zip, addr1: r.addr1, addr2: r.addr2, quantity: r.quantity,
-    memo: r.memo, sender_name: r.sender_name, item_name_raw: r.item_name_raw,
+    memo: r.memo, sender_name: r.sender_name, sender_phone: r.sender_phone ?? null, item_name_raw: r.item_name_raw,
   })))
 
   // 품목 줄 명단 저장 — 저장된 문서는 바로, 저장 전 문서는 화면에 잡아 둔다
@@ -398,7 +398,7 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
   const filtered = useMemo(() => {
     const q = normName(search)
     return rows.filter(r => (!noPhoneOnly || !r.phone)
-      && (!q || normName([r.recipient_name, r.phone, r.addr1, r.addr2, r.memo, r.sender_name].join(' ')).includes(q)))
+      && (!q || normName([r.recipient_name, r.phone, r.addr1, r.addr2, r.memo, r.sender_name, r.sender_phone].join(' ')).includes(q)))
   }, [rows, search, noPhoneOnly])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE))
   const pageRows = filtered.slice(page * PAGE, page * PAGE + PAGE)
@@ -527,6 +527,7 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
               <tr>
                 <th className="px-1.5 py-1.5 text-center w-10">NO.</th>
                 <th className="px-1.5 py-1.5 text-left w-36" title="비우면 보내는분 명의 — 그것도 없으면 주문시기 상시 = 다올커머스, 명절 = 빈칸">발송인</th>
+                <th className="px-1.5 py-1.5 text-left w-32" title="비우면 발송인이 있을 때 회사 대표번호(031-922-4582), 발송인이 없으면 빈칸">발송인 연락처</th>
                 <th className="px-1.5 py-1.5 text-left w-40">수령인</th>
                 <th className="px-1.5 py-1.5 text-left">주소</th>
                 <th className="px-1.5 py-1.5 text-left w-40">상세주소</th>
@@ -545,6 +546,12 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
                     <td className="px-1.5 py-1">
                       <input className={cell} disabled={disabled} value={r.sender_name ?? ''} placeholder={senderDefault}
                         onChange={e => patch(r._key, { sender_name: t(e.target.value) })} />
+                    </td>
+                    {/* 발송인 연락처 (714, 2026-12-22) — 비우면 발송인이 있을 때 회사 대표번호 */}
+                    <td className="px-1.5 py-1">
+                      <input className={cell} disabled={disabled} value={r.sender_phone ?? ''}
+                        placeholder={(r.sender_name ?? senderDefault) ? ROSTER_COMPANY_TEL : ''}
+                        onChange={e => patch(r._key, { sender_phone: t(e.target.value) })} />
                     </td>
                     <td className="px-1.5 py-1"><input className={cell} disabled={disabled} value={r.recipient_name ?? ''} onChange={e => patch(r._key, { recipient_name: t(e.target.value) })} /></td>
                     <td className="px-1.5 py-1">
@@ -565,7 +572,7 @@ function LinePanel({ roster, line, subject, onClose }: { roster: RosterState; li
                 )
               })}
               {!pageRows.length && (
-                <tr><td colSpan={9} className="px-3 py-8 text-center text-xs text-slate-600">
+                <tr><td colSpan={10} className="px-3 py-8 text-center text-xs text-slate-600">
                   {search || noPhoneOnly ? '조건에 맞는 줄이 없습니다.'
                     : disabled ? '명단이 없습니다.'
                     : <>명단이 없습니다. <b>양식 받기</b>로 받은 파일에 적어 <b>파일 올리기</b> 하거나, 주소가 몇 곳뿐이면 <b>+ 직접 추가</b>로 적으세요.</>}
@@ -612,7 +619,7 @@ function UnlinkedPanel({ roster, onClose }: { roster: RosterState; onClose: () =
         return {
           id: r.id, seq: r.seq, recipient_name: r.recipient_name, phone: r.phone, zip: r.zip, addr1: r.addr1, addr2: r.addr2,
           item_name_raw: r.item_name_raw, line_key: l.line_key, item_name: l.item_name, product_id: l.product_id, item_code: l.item_code,
-          quantity: r.quantity, memo: r.memo, sender_name: r.sender_name ?? null,
+          quantity: r.quantity, memo: r.memo, sender_name: r.sender_name ?? null, sender_phone: r.sender_phone ?? null,
         }
       })
       const res = await fetch(`/api/orders-portal/rosters/${roster.roster.id}`, {

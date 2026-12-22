@@ -1,7 +1,7 @@
 // 배송명단 서버 공용 (707 → 712 품목 줄 단위) — route 파일은 핸들러만 export 해야 하므로 여기에 둔다
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { RosterItemCandidate, RosterRowInput } from './delivery-roster'
-import { ROSTER_BUCKET, is712Missing, isRosterMissing, normName } from './delivery-roster'
+import { ROSTER_BUCKET, is712Missing, is714Missing, isRosterMissing, normName, without714 } from './delivery-roster'
 
 type Row = Record<string, unknown>
 export interface RosterKey { consultationId?: string | null; orderId?: string | null }
@@ -84,9 +84,12 @@ export async function replaceLineRows(admin: SupabaseClient, p: {
     seq: i + 1, recipient_name: r.recipient_name, phone: r.phone, zip: r.zip ?? null, addr1: r.addr1, addr2: r.addr2 ?? null,
     item_name_raw: r.item_name_raw ?? null, product_id: r.product_id ?? null, item_code: r.item_code ?? null, item_name: r.item_name ?? null,
     quantity: r.quantity > 0 ? Math.round(r.quantity) : 1, memo: r.memo ?? null, sender_name: r.sender_name ?? null,
+    ...(r.sender_phone ? { sender_phone: r.sender_phone } : {}),   // 발송인 연락처 (714) — 적은 줄만 보낸다
   }))
   for (let i = 0; i < payload.length; i += 500) {
-    const { error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500))
+    let { error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500))
+    // 714 미적용 — 발송인 연락처 없이 다시
+    if (error && is714Missing(error.message)) ({ error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500).map(x => without714(x))))
     if (error) return error.message
   }
   return null
