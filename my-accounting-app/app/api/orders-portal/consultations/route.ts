@@ -21,6 +21,7 @@ import { combinePayStages, type PayStage } from '@/lib/pay-state'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { decodeConsultCond, matchConsultConds, parseConsultFreeText, type ConsultSearchCond } from '@/lib/consult-search-fields'
 import { CONSULT_713_HINT, is713Missing } from '@/lib/consult-groups'
+import { loadOldLabels } from '@/lib/vendor-merge-relabel'
 import { buildPayGroupsForSave, consultLines } from '@/lib/consult-groups-server'
 
 export const dynamic = 'force-dynamic'
@@ -208,8 +209,11 @@ export async function GET(req: NextRequest) {
   })
   if (conds.length) {
     // 항목별 검색 (2026-12-02) — 작성자 · 주문진행 · 주문번호 포함. 품목은 그 줄의 상품명, 나머지는 상담 단위
+    // 매출처 합치기로 표기가 바뀐 상담(124)은 옛 표기로도 찾는다
+    const oldLabels = await loadOldLabels(admin, 'consultation').catch(() => new Map<string, { bank: string | null; branch: string | null }>())
     rows = rows.filter(r => matchConsultConds({
       ...(r as unknown as Record<string, string | null | undefined>),
+      old_bank_name: oldLabels.get(r.id)?.bank ?? null, old_branch_name: oldLabels.get(r.id)?.branch ?? null,
       order_nos: r.status_info?.order_nos ?? [],
     }, conds))
   }

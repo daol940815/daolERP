@@ -99,6 +99,13 @@ async function individualVendorName(admin: SupabaseClient, groupId: string, grou
   const base = `${groupName} ${name}`
   const { data } = await admin.from('vendors').select('id, name').eq('group_id', groupId).neq('status', 'merged')
   const taken = new Set((data ?? []).map(v => norm(v.name as string)))
+  // 같은 글자의 주문 표기가 이미 다른 매출처에 붙어 있으면 그 이름도 쓴 것으로 본다(2026-12-22).
+  //   개인 매출처를 지점에 합치면 '개인 ○○○' 표기가 그 지점에 남는다 — 같은 이름으로 새 개인 매출처를 만들면
+  //   새 주문이 그 표기를 다시 써서 매출 · 미수가 합쳐진 지점에 잡힌다(주문처 ≠ 표기 매출처).
+  {
+    const { data: al } = await admin.from('erp_vendor_aliases').select('erp_name, vendor_id').eq('alias_type', 'customer').ilike('erp_name', `${base}%`).not('vendor_id', 'is', null).limit(50)
+    for (const a of al ?? []) taken.add(norm(a.erp_name as string))
+  }
   if (!taken.has(norm(base))) return base
   const tail = digits(phone).slice(-4)
   if (tail) {

@@ -32,6 +32,7 @@ export interface CurrentUser extends PermSubject {
   workEnd: string | null
   canViewSalary: boolean
   canViewPaymentInfo: boolean
+  salaryManager?: boolean     // 급여 담당(214) — 급여 · 퇴직연금 화면(lib/salary-access.ts)
   cardView: CardView          // 고객 카드 정보 보기 단계 (122) — none · masked · full
 }
 
@@ -92,6 +93,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       canApprove: emp.can_approve === true,
       canViewSalary: emp.can_view_salary === true,
       canViewPaymentInfo: emp.can_view_payment_info === true,
+      salaryManager: emp.salary_manager === true && !expired,
       // 고객 카드 정보 보기(122): 계정에 지정한 값이 있으면 그 값, 없으면 기본 규칙 —
       // 마스터 · 결제정보 열람 권한 = 전체, 아르바이트 = 비공개, 그 외 = 가려진 번호
       cardView: defaultCardView(emp.card_view, { master: emp.is_master === true && !expired, payment: emp.can_view_payment_info === true, parttime: emp.employment_type === 'parttime' }),

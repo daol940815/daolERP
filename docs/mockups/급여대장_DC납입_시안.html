@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 월별 급여대장 · DC 납입 내역</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1400px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  .ask ol { margin-left: 18px; }
+  .ask li { margin-bottom: 4px; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 190px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 11px; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .main { padding: 16px 18px; min-width: 0; }
+  h1 { font-size: 18px; font-weight: 700; margin-bottom: 2px; }
+  .sub { font-size: 12.5px; color: #475569; margin-bottom: 10px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin-bottom: 12px; }
+  .tabs span { padding: 7px 14px; font-size: 13px; font-weight: 600; color: #64748b; border-bottom: 2px solid transparent; }
+  .tabs span.on { color: #0f172a; border-color: #0f172a; }
+  .tabs span.new { outline: 1px dashed #f59e0b; outline-offset: -3px; border-radius: 6px 6px 0 0; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi .l { font-size: 12px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .h { font-size: 12px; color: #64748b; margin-top: 1px; }
+  .kpi.amber .v { color: #d97706; } .kpi.red .v { color: #dc2626; } .kpi.green .v { color: #15803d; }
+  .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; }
+  .bar .sp { flex: 1; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 600; color: #334155; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .scroll { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 12px; color: #334155; font-weight: 700; padding: 6px 8px; border-bottom: 1px solid #cbd5e1; background: #f1f5f9; white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; white-space: nowrap; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  .band th { font-size: 12px; text-align: center; border-bottom: 0; }
+  .b-item { background: #e2e8f0; } .b-wage { background: #dbeafe; color: #1e3a8a; } .b-non { background: #ffedd5; color: #9a3412; } .b-res { background: #dcfce7; color: #166534; }
+  .cell { display: inline-block; min-width: 78px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; background: #fff; text-align: right; font-variant-numeric: tabular-nums; }
+  .cell.empty { color: #cbd5e1; }
+  .cell.diff { border-color: #f59e0b; background: #fffbeb; }
+  .calc { font-weight: 700; background: #f0fdf4; }
+  tr.warn td { background: #fffbeb; }
+  tr.none td { background: #fef2f2; }
+  tr.sum td { font-weight: 800; background: #f1f5f9; border-top: 1px solid #cbd5e1; }
+  .muted { color: #64748b; font-size: 12px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .b-ok { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-gray { background: #f1f5f9; color: #64748b; } .b-red { background: #fee2e2; color: #dc2626; } .b-blue { background: #dbeafe; color: #1d4ed8; }
+  .modal-bg { background: rgba(15,23,42,.35); border-radius: 12px; padding: 28px; display: flex; justify-content: center; }
+  .modal { background: #fff; border-radius: 12px; width: 940px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(15,23,42,.25); }
+  .modal h3 { font-size: 16px; font-weight: 700; }
+  .modal .desc { font-size: 12.5px; color: #475569; margin: 2px 0 12px; line-height: 1.6; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+  .box h4 { font-size: 13px; margin-bottom: 6px; }
+  .foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+  .data td, .data th { white-space: normal; vertical-align: top; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 — 급여 · 퇴직연금 개선 (월별 급여대장 · DC 납입 내역)</b> · 2026-12-22 · 숫자와 이름은 모두 가상입니다.<br>
+  <b>배경</b>: 지금 DC 부담금은 '월급 이력(이 날부터 월급 얼마)'으로 추정합니다. 연장근로수당처럼 달마다 다른 지급, 입사한 달의 실제 지급액은 빠지거나 해마다 한 칸에 손으로 더해야 합니다.
+  법에서 말하는 임금총액은 <b>실제로 지급한 임금</b>이라, 매달 실제 지급액을 적는 <b>급여대장</b>을 원천으로 바꿉니다.<br>
+  <b>확정된 것(2026-12-22 사용자)</b>: ① 월별 실지급은 담당자가 넣는다 — 화면 입력 · 엑셀 올리기 둘 다 ② 모든 직원은 입사일부터 DC ③ 납입 주기는 모름 → 몇 번에 나눠 넣든 받을 수 있게 건별로 기록한다.
+</div>
+
+<div class="note ask">
+  <b>확인할 것 (답을 주시면 구현합니다 — 마이그레이션 214)</b>
+  <ol>
+    <li><b>입력하는 담당자의 권한</b> — 2026-12-21 결정은 "급여는 마스터 계정만"입니다. 담당자가 마스터 계정이 아니면 이 결정을 바꿔야 합니다.
+      권장: 마스터가 계정 관리에서 <b>'급여 담당'</b>으로 지정한 직원만 급여 · 퇴직연금 화면 전체(급여대장 · DC 부담금 · 납입)를 보고 입력. 그 외 경로(권한 그룹 · 급여 열람 칸)로는 지금처럼 못 봄.</li>
+    <li><b>급여대장 항목</b> — 보내 주신 엑셀과 같게 임금 9개(기본급 · 연장 · 야간 · 휴일 · 직책수당 · 정기상여 · 연차수당 · 식대 · 기타임금) + 비임금(참고, 합계 제외) + 휴직 표시. 이대로 할까요?</li>
+    <li><b>휴직한 달</b> — 권장: 휴직 중에 실제로 지급한 임금만 넣고 나누는 수는 12 그대로(법 문구 그대로). 엑셀처럼 '12 − 휴직개월'로 나누면 휴직해도 한 해 치 부담금이 나옵니다. 퇴직연금 규약에 다른 정함이 있으면 그걸 따릅니다(규약 확인 필요). 지금은 휴직자가 없으면 표시만 해 두고 넘어가도 됩니다.</li>
+    <li><b>대장이 없는 달</b> — 권장: 월급 이력으로 추정해 채우고 '추정'으로 표시(급여대장을 다 채우기 전에도 부담금이 나옴). 과거 몇 년치를 한 번에 다 넣기 어렵기 때문입니다.</li>
+    <li><b>DC 부담금의 '월급 외 지급' 칸</b> — 대장이 있는 달은 상여 · 수당이 이미 들어 있어 이중이 됩니다. 권장: 그 해 재직 달이 전부 대장이면 칸을 잠그고, 일부만 대장이면 "대장 없는 달의 지급만 적으세요"로 안내.</li>
+    <li><b>통장 출금 연결</b> — DC 납입은 보통 회사 통장에서 퇴직연금 사업자로 한 번에(여러 직원 합계) 나갑니다. 권장: 납입 내역에 통장 출금을 고르면 직원별로 나눠 적게 하고, 그 출금은 통장 내역에서 '퇴직급여'(또는 세무사가 쓰는 계정)로 분류 추천. 계정은 세무사 확인 필요.</li>
+  </ol>
+</div>
+
+<!-- ───────────────────────── 1. 급여대장 탭 ───────────────────────── -->
+<h2>① 급여 · 퇴직연금 › 급여대장 (새 탭) <small>달마다 직원 × 지급 항목. 칸에서 바로 입력하거나 엑셀로 한 번에 올림</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">인사 · 총무</div>
+    <div class="g">인사</div><a>계정 관리</a><a>연차 내역</a><a>아르바이트 관리</a><a class="on">급여 · 퇴직연금</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <h1>급여 · 퇴직연금</h1>
+    <div class="sub">매달 실제 지급한 급여로 DC 퇴직연금 부담금(그 해 임금총액 ÷ 12)을 계산하고, 실제 납입과 맞춰 봅니다.</div>
+    <div class="tabs"><span>급여 이력</span><span class="on new">급여대장</span><span>DC 부담금</span><span class="new">납입 내역</span></div>
+
+    <div class="bar">
+      <b style="font-size:13px">지급 월</b>
+      <span class="chip">2026-09</span><span class="chip">2026-10</span><span class="chip on">2026-11</span><span class="chip">2026-12</span>
+      <span class="btn">다른 달 고르기</span>
+      <span class="sp"></span>
+      <span class="btn">월급 이력으로 빈 칸 채우기</span>
+      <span class="btn">지난달 복사</span>
+      <span class="btn">엑셀 양식 내려받기</span>
+      <span class="btn p">엑셀 올리기</span>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi green"><div class="l">입력 완료</div><div class="v">5 / 6명</div><div class="h">2026-11 재직자 기준</div></div>
+      <div class="kpi"><div class="l">임금총액 합계</div><div class="v">17,240,000</div><div class="h">비임금 제외</div></div>
+      <div class="kpi amber"><div class="l">월급 이력과 다름</div><div class="v">2명</div><div class="h">연장근로 · 입사 달 등 — 확인용</div></div>
+      <div class="kpi red"><div class="l">미입력</div><div class="v">1명</div><div class="h">DC 계산에서는 월급 이력으로 추정</div></div>
+    </div>
+
+    <div class="scroll">
+    <table>
+      <thead>
+        <tr class="band">
+          <th class="b-item" colspan="2">직원</th>
+          <th class="b-wage" colspan="9">임금 (임금총액에 들어감)</th>
+          <th class="b-non">비임금</th>
+          <th class="b-item" colspan="2">기타</th>
+          <th class="b-res" colspan="2">결과</th>
+        </tr>
+        <tr>
+          <th>직원</th><th>월급 이력</th>
+          <th class="num">기본급</th><th class="num">연장</th><th class="num">야간</th><th class="num">휴일</th><th class="num">직책수당</th><th class="num">정기상여</th><th class="num">연차수당</th><th class="num">식대</th><th class="num">기타임금</th>
+          <th class="num">참고</th>
+          <th>휴직</th><th>지급일</th>
+          <th class="num">임금총액</th><th>상태</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>김가나</b><div class="muted">경영지원 · 과장</div></td><td class="num muted">3,200,000</td>
+          <td><span class="cell">3,000,000</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell">200,000</span></td><td><span class="cell empty">0</span></td>
+          <td><span class="cell empty">0</span></td><td><input type="checkbox"></td><td class="muted">11-28</td>
+          <td class="num calc">3,200,000</td><td><span class="badge b-ok">입력</span></td>
+        </tr>
+        <tr class="warn">
+          <td><b>이다라</b><div class="muted">영업지원 · 대리</div></td><td class="num muted">2,900,000</td>
+          <td><span class="cell">2,700,000</span></td><td><span class="cell diff">350,000</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell">200,000</span></td><td><span class="cell empty">0</span></td>
+          <td><span class="cell">50,000</span></td><td><input type="checkbox"></td><td class="muted">11-28</td>
+          <td class="num calc">3,250,000</td><td><span class="badge b-amber">월급 이력 +350,000</span></td>
+        </tr>
+        <tr class="warn">
+          <td><b>박마바</b><div class="muted">영업지원 · 사원 · 11-17 입사</div></td><td class="num muted">2,600,000</td>
+          <td><span class="cell">1,170,000</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell">90,000</span></td><td><span class="cell empty">0</span></td>
+          <td><span class="cell empty">0</span></td><td><input type="checkbox"></td><td class="muted">11-28</td>
+          <td class="num calc">1,260,000</td><td><span class="badge b-amber">일할 추정 1,213,333과 다름</span></td>
+        </tr>
+        <tr>
+          <td><b>최사아</b><div class="muted">영업 · 대표</div></td><td class="num muted">5,000,000</td>
+          <td><span class="cell">4,800,000</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell">200,000</span></td><td><span class="cell empty">0</span></td>
+          <td><span class="cell empty">0</span></td><td><input type="checkbox"></td><td class="muted">11-28</td>
+          <td class="num calc">5,000,000</td><td><span class="badge b-ok">입력</span></td>
+        </tr>
+        <tr>
+          <td><b>정자차</b><div class="muted">영업지원 · 주임</div></td><td class="num muted">2,800,000</td>
+          <td><span class="cell">2,600,000</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell empty">0</span></td><td><span class="cell">1,730,000</span></td><td><span class="cell">200,000</span></td><td><span class="cell empty">0</span></td>
+          <td><span class="cell empty">0</span></td><td><input type="checkbox"></td><td class="muted">11-28</td>
+          <td class="num calc">4,530,000</td><td><span class="badge b-ok">입력</span> <span class="muted">퇴사 정산 연차수당</span></td>
+        </tr>
+        <tr class="none">
+          <td><b>한카타</b><div class="muted">영업지원 · 사원</div></td><td class="num muted">2,500,000</td>
+          <td colspan="12" class="muted">아직 입력하지 않았습니다 — [월급 이력으로 빈 칸 채우기]를 누르면 기본급 · 식대가 월급 이력 구성대로 들어갑니다(저장 전 확인).</td>
+          <td class="num muted">(추정 2,500,000)</td><td><span class="badge b-red">미입력</span></td>
+        </tr>
+        <tr class="sum"><td colspan="14">합계 (입력된 5명)</td><td class="num">17,240,000</td><td></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="muted" style="margin-top:8px;line-height:1.7">
+      칸을 벗어나면 저장됩니다. 고친 값은 이전 값 · 고친 사람 · 시각이 이력으로 남습니다. 비임금(실비 · 경조사비 · 순수 복리후생)은 참고로만 적고 임금총액에 넣지 않습니다.
+      '월급 이력과 다름'은 잘못이 아니라 확인용 표시입니다(연장근로 · 입사 달 실지급 등). 휴직 표시는 기록만 하고 계산식은 바꾸지 않습니다(확인할 것 3).
+    </p>
+  </div>
+</div>
+
+<!-- ───────────────────────── 2. 엑셀 올리기 ───────────────────────── -->
+<h2>② 엑셀 올리기 미리보기 <small>양식 = 직원 1줄 × 달 1줄(보내 주신 엑셀의 '월별급여' 시트와 같은 모양). 여러 달을 한 파일에 담아도 됨</small></h2>
+<div class="modal-bg"><div class="modal">
+  <h3>급여대장 엑셀 올리기</h3>
+  <div class="desc">파일: 급여대장_2026.xlsx · 읽은 줄 66 · 직원은 <b>로그인 아이디(사번 칸)</b> 또는 이름으로 찾습니다. 저장 전 아래를 확인하세요.
+    이미 있는 달과 금액이 다르면 '바꾸기'를 체크한 줄만 바뀝니다(바꾼 기록은 이력으로 남음).</div>
+  <div class="kpis">
+    <div class="kpi green"><div class="l">새로 넣음</div><div class="v">48줄</div><div class="h">2026-01 ~ 2026-08</div></div>
+    <div class="kpi"><div class="l">같음 · 건너뜀</div><div class="v">12줄</div><div class="h">이미 같은 금액</div></div>
+    <div class="kpi amber"><div class="l">기존과 다름</div><div class="v">4줄</div><div class="h">바꾸기 체크해야 반영</div></div>
+    <div class="kpi red"><div class="l">못 넣음</div><div class="v">2줄</div><div class="h">직원 못 찾음 · 입사 전 달</div></div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>줄</th><th>직원</th><th>달</th><th class="num">임금총액(파일)</th><th class="num">지금 대장</th><th>판정</th><th>바꾸기</th></tr></thead>
+    <tbody>
+      <tr><td>14</td><td>이다라</td><td>2026-09</td><td class="num">3,250,000</td><td class="num">2,900,000</td><td><span class="badge b-amber">다름 +350,000 (연장)</span></td><td><input type="checkbox" checked></td></tr>
+      <tr><td>31</td><td>김가나</td><td>2026-04</td><td class="num">3,200,000</td><td class="num">3,200,000</td><td><span class="badge b-gray">같음</span></td><td></td></tr>
+      <tr><td>58</td><td>홍길동</td><td>2026-03</td><td class="num">2,500,000</td><td class="num">-</td><td><span class="badge b-red">직원 못 찾음 — 예시 줄?</span></td><td></td></tr>
+      <tr><td>60</td><td>박마바</td><td>2026-10</td><td class="num">2,600,000</td><td class="num">-</td><td><span class="badge b-red">입사(11-17) 전 달</span></td><td></td></tr>
+    </tbody>
+  </table></div>
+  <div class="foot"><span class="btn">취소</span><span class="btn p">52줄 저장</span></div>
+</div></div>
+
+<!-- ───────────────────────── 3. DC 부담금 탭 (바뀌는 부분) ───────────────────────── -->
+<h2>③ DC 부담금 탭 — 바뀌는 부분 <small>임금총액 = 대장 있는 달(실지급) + 대장 없는 달(월급 이력 추정). 실제 납입 = 납입 내역 합계</small></h2>
+<div class="shell" style="grid-template-columns:1fr">
+  <div class="main">
+    <div class="tabs"><span>급여 이력</span><span>급여대장</span><span class="on">DC 부담금</span><span>납입 내역</span></div>
+    <div class="bar"><b style="font-size:13px">귀속 연도</b><span class="chip">2024</span><span class="chip">2025</span><span class="chip on">2026</span>
+      <span class="sp"></span><span class="chip on">누계 (오늘까지)</span><span class="chip">연말 예상</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">2026 부담금 (누계)</div><div class="v">18,920,000</div><div class="h">연말 예상 21,400,000</div></div>
+      <div class="kpi green"><div class="l">실제 납입</div><div class="v">9,600,000</div><div class="h">납입 내역 3건</div></div>
+      <div class="kpi amber"><div class="l">아직 안 넣은 금액</div><div class="v">9,320,000</div><div class="h">기한 = 규약상 납입일 (확인 필요)</div></div>
+      <div class="kpi red"><div class="l">추정 포함</div><div class="v">2명</div><div class="h">대장 없는 달을 월급 이력으로 계산</div></div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>직원</th><th>그 해 재직</th><th class="num">임금총액</th><th>근거</th><th class="num">월급 외 지급</th><th class="num">부담금 (÷12)</th><th class="num">실제 납입</th><th class="num">남은 금액</th><th>상태</th></tr></thead>
+      <tbody>
+        <tr><td><b>이다라</b></td><td>01/01 ~ 12/22</td><td class="num">35,600,000</td><td><span class="badge b-blue">대장 11개월</span></td><td class="num muted">잠김 (대장에 포함)</td><td class="num"><b>2,966,667</b></td><td class="num"><u>1,500,000</u><div class="muted">2건</div></td><td class="num" style="color:#dc2626">1,466,667</td><td><span class="badge b-amber">미납</span></td></tr>
+        <tr class="warn"><td><b>한카타</b></td><td>01/01 ~ 12/22</td><td class="num">29,000,000</td><td><span class="badge b-blue">대장 8개월</span> <span class="badge b-amber">추정 3개월</span></td><td class="num"><span class="cell">0</span><div class="muted">대장 없는 달만</div></td><td class="num"><b>2,416,667</b></td><td class="num">1,000,000</td><td class="num" style="color:#dc2626">1,416,667</td><td><span class="badge b-amber">미납 · 추정</span></td></tr>
+        <tr><td><b>박마바</b></td><td>11/17 ~ 12/22</td><td class="num">1,260,000</td><td><span class="badge b-blue">대장 1개월</span></td><td class="num muted">잠김</td><td class="num"><b>105,000</b></td><td class="num muted">-</td><td class="num" style="color:#dc2626">105,000</td><td><span class="badge b-gray">납입 없음</span></td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted" style="margin-top:8px;line-height:1.7">
+      '실제 납입'은 이제 손으로 합계를 적지 않고 <b>납입 내역의 그 해 합계</b>입니다(숫자를 누르면 내역). 지금까지 연도 칸에 적은 납입 합계는 214 실행 때 1건씩 납입 내역으로 옮깁니다.
+      '연말 예상' = 누계 + 남은 달을 현재 월급 이력으로 채운 값. 진행 중인 해를 '미납'으로만 보이지 않게 누계와 나눠 봅니다.
+    </p>
+  </div>
+</div>
+
+<!-- ───────────────────────── 4. 납입 내역 탭 ───────────────────────── -->
+<h2>④ 납입 내역 탭 (새 탭) <small>퇴직연금 사업자에 넣은 돈을 건별로. 주기와 상관없이 몇 번이든 적음</small></h2>
+<div class="shell" style="grid-template-columns:1fr">
+  <div class="main">
+    <div class="tabs"><span>급여 이력</span><span>급여대장</span><span>DC 부담금</span><span class="on">납입 내역</span></div>
+    <div class="bar"><b style="font-size:13px">귀속 연도</b><span class="chip on">2026</span><span class="chip">2025</span><span class="chip">전체</span>
+      <span class="sp"></span><span class="btn">통장 출금에서 가져오기</span><span class="btn p">+ 납입 적기</span></div>
+    <div class="scroll"><table>
+      <thead><tr><th>납입일</th><th>귀속 연도</th><th>직원</th><th class="num">금액</th><th>금융기관</th><th>통장 출금</th><th>메모</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>2026-07-10</td><td>2026</td><td>이다라</td><td class="num">1,000,000</td><td>OO은행</td><td><span class="badge b-ok">연결 07-10 퇴직연금 4,000,000 중</span></td><td class="muted">상반기분</td><td><span class="btn">수정</span></td></tr>
+        <tr><td>2026-07-10</td><td>2026</td><td>한카타</td><td class="num">1,000,000</td><td>OO은행</td><td><span class="badge b-ok">연결 07-10 퇴직연금 4,000,000 중</span></td><td class="muted">상반기분</td><td><span class="btn">수정</span></td></tr>
+        <tr><td>2026-12-10</td><td>2026</td><td>이다라</td><td class="num">500,000</td><td>OO은행</td><td><span class="badge b-gray">연결 안 함</span></td><td class="muted"></td><td><span class="btn">수정</span></td></tr>
+        <tr><td>2026-01-15</td><td>2025</td><td>김가나</td><td class="num">3,055,760</td><td>OO은행</td><td><span class="badge b-gray">옮겨 온 기록 (연도 합계)</span></td><td class="muted">212 연도 칸에서 옮김</td><td><span class="btn">수정</span></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</div>
+
+<h2>⑤ 통장 출금에서 가져오기 — 한 번 나간 돈을 직원별로 나누기</h2>
+<div class="modal-bg"><div class="modal">
+  <h3>통장 출금으로 납입 적기</h3>
+  <div class="desc">회사 통장에서 퇴직연금 사업자로 나간 출금을 고르고, 직원별 금액으로 나눕니다. 합계가 출금액과 같아야 저장됩니다.
+    후보는 적요 · 받는 분에 '퇴직연금 · DC · IRP · 금융기관 이름'이 들어간 출금입니다. 출금은 통장 내역에서 퇴직급여 계정으로 분류 추천됩니다(계정은 세무사 확인 후 확정).</div>
+  <div class="grid2">
+    <div class="box"><h4>출금 고르기</h4>
+      <table><thead><tr><th></th><th>날짜</th><th>적요</th><th class="num">출금액</th><th>상태</th></tr></thead><tbody>
+        <tr><td><input type="radio" checked></td><td>2026-07-10</td><td>OO은행 퇴직연금</td><td class="num">4,000,000</td><td><span class="badge b-gray">나눌 것 4,000,000</span></td></tr>
+        <tr><td><input type="radio"></td><td>2026-12-10</td><td>OO은행 DC부담금</td><td class="num">2,500,000</td><td><span class="badge b-amber">500,000만 나눔</span></td></tr>
+      </tbody></table></div>
+    <div class="box"><h4>직원별 금액 · 귀속 연도</h4>
+      <table><thead><tr><th>직원</th><th>귀속</th><th class="num">2026 남은 금액</th><th class="num">이번 납입</th></tr></thead><tbody>
+        <tr><td>이다라</td><td>2026</td><td class="num muted">2,466,667</td><td class="num"><span class="cell">1,000,000</span></td></tr>
+        <tr><td>한카타</td><td>2026</td><td class="num muted">2,416,667</td><td class="num"><span class="cell">1,000,000</span></td></tr>
+        <tr><td>김가나</td><td>2026</td><td class="num muted">2,450,000</td><td class="num"><span class="cell">1,000,000</span></td></tr>
+        <tr><td>최사아</td><td>2026</td><td class="num muted">4,100,000</td><td class="num"><span class="cell">1,000,000</span></td></tr>
+        <tr class="sum"><td colspan="3">합계 / 출금액</td><td class="num">4,000,000 / 4,000,000</td></tr>
+      </tbody></table>
+      <p class="muted" style="margin-top:6px">[남은 금액만큼 채우기]로 직원별 미납을 자동으로 넣고 고칠 수 있습니다. 퇴직연금 사업자의 납입 명세(직원별)를 보고 맞추세요.</p></div>
+  </div>
+  <div class="foot"><span class="btn">취소</span><span class="btn p">납입 4건 저장</span></div>
+</div></div>
+
+<!-- ───────────────────────── 6. 저장 안 ───────────────────────── -->
+<h2>⑥ 저장 안 (마이그레이션 214)</h2>
+<div class="shell" style="grid-template-columns:1fr"><div class="main">
+<table class="data">
+  <thead><tr><th style="width:200px">표</th><th>칸</th><th style="width:320px">비고</th></tr></thead>
+  <tbody>
+    <tr><td><b>payroll_months</b><br><span class="muted">급여대장 (직원 × 달)</span></td>
+      <td>employee_id · pay_month(그 달 1일) · base · overtime · night · holiday · position_pay · bonus · leave_pay · meal · other_wage · non_wage(참고) · on_leave · paid_on · memo · source(manual | upload) · 작성 · 수정자 · 시각 · status(active | canceled) + 이력 표(고친 전 값 · 사유)</td>
+      <td>유효 줄 = 직원 · 달 1개. 임금총액 = 9개 합(계산). RLS 켜고 정책 없음(서버만 읽음) — 212와 같음.</td></tr>
+    <tr><td><b>dc_payments</b><br><span class="muted">납입 내역 (건별)</span></td>
+      <td>employee_id · year(귀속) · paid_on · amount · institution · transaction_id(통장 출금, 선택) · memo · status · 작성자</td>
+      <td>한 출금을 여러 직원에 나눠 연결(출금 1 : 납입 N). 기존 dc_contributions.paid_amount 는 1건씩 옮기고 칸은 남겨 둠(되돌리기용).</td></tr>
+    <tr><td><b>employees.salary_manager</b><br><span class="muted">급여 담당 (확인할 것 1)</span></td>
+      <td>BOOLEAN — 마스터가 계정 관리에서 지정</td>
+      <td>판정은 `salaryAccess` 한 곳만 바꿈(마스터 또는 급여 담당). 지정 · 해제 기록은 권한 이력.</td></tr>
+    <tr><td>계산</td><td colspan="2">`lib/dc-pension.ts` — 달마다: 대장 있으면 실지급 임금총액, 없으면 월급 이력 일할 추정(표시). 퇴사 연차수당은 대장에 있으면 대장 금액, 없으면 지금처럼 자동. 부담금 = 올림(임금총액 ÷ 12). 퇴사 정산(14일)도 같은 계산.</td></tr>
+  </tbody>
+</table>
+</div></div>
+
+</div>
+</body>
+</html>

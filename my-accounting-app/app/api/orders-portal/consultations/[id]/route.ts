@@ -1,3 +1,4 @@
+import { loadOldLabels } from '@/lib/vendor-merge-relabel'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { applyIndividualToConsultFields } from '@/lib/individual-customer'
@@ -138,8 +139,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     for (const e of emps ?? []) payNames[e.id as string] = e.name as string
   }
 
+  // 매출처 합치기로 업체 · 지점 표기가 바뀐 상담이면 옛 표기를 알려 준다 (124)
+  const oldLabel = (await loadOldLabels(admin, 'consultation', [params.id]).catch(() => null))?.get(params.id) ?? null
+
   return NextResponse.json({
     consult: rest,
+    merged_label: oldLabel ? [oldLabel.bank, oldLabel.branch].filter(Boolean).join(' ') || null : null,
     items: snap.items,
     group_state: groupState,
     pay_names: payNames,

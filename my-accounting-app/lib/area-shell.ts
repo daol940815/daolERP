@@ -3,6 +3,7 @@ import type { CurrentUser } from '@/lib/user-role'
 import { AREAS, areaByKey, areasFor, can, canApprove, type AreaKey } from '@/lib/permissions'
 import { isLeaveViewer } from '@/lib/leave-visibility'
 import { MENU, ownersOfPath, parttimeBlockedPath, type MenuGroup, type MenuGroupKey } from '@/lib/menu-registry'
+import { canSeeSalary } from '@/lib/salary-access'
 
 export const AREA_COOKIE = 'daol-area'
 
@@ -46,7 +47,7 @@ export function pickArea(me: CurrentUser, pathname: string, cookieArea: string |
 export function groupsFor(me: CurrentUser, area: AreaKey): MenuGroup[] {
   return MENU
     .filter(g => (g.area === area || g.area === 'all') && groupAccessible(me, g.key))
-    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me)) && !(it.masterOnly && !me.isMaster)) }))
+    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me)) && !(it.masterOnly && !me.isMaster) && !(it.salaryOnly && !canSeeSalary(me))) }))
     .filter(g => g.items.length > 0)
 }
 
