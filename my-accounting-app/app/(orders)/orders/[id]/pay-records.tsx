@@ -280,8 +280,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   if (!data.available) return null   // 1300 미적용 — 기존 화면 그대로
 
   const kinds = !!data.kinds
-  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다.
-  const kindNeeded = kinds && !editId && (method === 'card' ? !entry || !vat : method === 'invoice' ? !vat : false)
+  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다 — 판정은 아래 blockList
   // 카드 결제 기록은 결제 카드(카드번호 전체 · 유효기간 등록) 필수 (2026-12-04 사용자 결정) — 번호는 고객 카드 목록에 암호화 저장, 기록에는 연결만.
   // 예외: 단말기 결제인데 카드번호를 모르면 체크하고 전표의 뒤 4자리만. 이전 기록 수정은 그대로 저장된다.
   const canPickCard = !!(vendorId || contactId)
