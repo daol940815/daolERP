@@ -280,8 +280,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   if (!data.available) return null   // 1300 미적용 — 기존 화면 그대로
 
   const kinds = !!data.kinds
-  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다.
-  const kindNeeded = kinds && !editId && (method === 'card' ? !entry || !vat : method === 'invoice' ? !vat : false)
+  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다 — 판정은 아래 blockList
   // 카드 결제 기록은 결제 카드(카드번호 전체 · 유효기간 등록) 필수 (2026-12-04 사용자 결정) — 번호는 고객 카드 목록에 암호화 저장, 기록에는 연결만.
   // 예외: 단말기 결제인데 카드번호를 모르면 체크하고 전표의 뒤 4자리만. 이전 기록 수정은 그대로 저장된다.
   const canPickCard = !!(vendorId || contactId)
@@ -291,6 +290,15 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const cardNeedText = !cardNeeded ? undefined
     : cardUnknown && entry === 'terminal' ? '전표의 카드 뒤 4자리를 입력하세요'
         : '결제 카드를 고르거나 새 카드 입력으로 카드번호 전체 · 유효기간을 입력하세요'
+  // 지금 저장할 수 없는 이유 — 없으면 저장 가능
+  const blockList = [
+    kinds && !editId && method === 'card' && !entry ? '카드 결제 방식(단말기 · 수기)' : null,
+    kinds && !editId && method !== 'transfer' && !vat ? '과세 구분(과세 · 면세)' : null,
+    cardNeeded ? (cardUnknown && entry === 'terminal' ? '전표의 카드 뒤 4자리' : '결제 카드') : null,
+    total <= 0 ? '주문별 금액' : null,
+    majorChanged && !reasonReady(reason) ? '수정 사유' : null,
+  ].filter(Boolean)
+  const blockText = blockList.length ? `저장하려면 ${blockList.join(' · ')}을(를) 입력하세요` : null
   const pick = <T extends string>(cur: T | null, list: T[], label: Record<T, string>, set: (v: T) => void) => (
     <div className="flex gap-1">
       {list.map(v => (
@@ -492,10 +500,12 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             </div>
           )}
           {err && <div className="mt-1.5 text-xs text-red-600">{err}</div>}
+          {/* 저장 버튼이 꺼져 있는 이유를 항상 글로 보여 준다(2026-12-22 — 마우스를 올려야만 보여 원인을 알 수 없다는 피드백) */}
+          {blockText && <div className="mt-2 text-right text-xs font-semibold text-red-700">{blockText}</div>}
           <div className="flex justify-end gap-2 mt-2.5">
             <button onClick={() => setOpen(false)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">취소</button>
-            <button onClick={submit} disabled={busy || total <= 0 || kindNeeded || cardNeeded || (majorChanged && !reasonReady(reason))}
-              title={kindNeeded ? (method === 'card' ? '카드 결제 방식과 과세 구분을 고르세요' : '과세 구분을 고르세요') : cardNeedText}
+            <button onClick={submit} disabled={busy || !!blockText}
+              title={blockText ?? undefined}
               className="px-3 py-1.5 rounded-lg text-sm bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">
               {busy ? '저장 중...' : editId ? '기록 수정' : '기록 저장'}
             </button>
