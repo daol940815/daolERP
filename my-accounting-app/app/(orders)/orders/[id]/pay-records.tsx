@@ -120,7 +120,10 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const canceledOf = (r: PayRecord, oid: string) => (r.cancels ?? []).reduce((s, c) => s + (c.orders.find(o => o.order_id === oid)?.amount ?? 0), 0)
   const pendingHere = data.records.filter(r => !r.confirmed_at)
     .reduce((s, r) => s + Math.max(0, (r.orders.find(o => o.order_id === orderId)?.amount ?? 0) - canceledOf(r, orderId)), 0)
-  const unpaidHere = Math.max(0, outstanding - pendingHere)
+  // 취소 대기(2026-12-23) — 확정된 카드 · 계산서 기록의 미확정 취소 줄. 취소 확정 전에는 미수가 0원이라, 다시 결제한 기록을 남길 수 있게 그만큼 더한다(서버 unpaidOfOrders 와 같은 규칙)
+  const cancelWaitHere = data.records.filter(r => r.confirmed_at && r.method !== 'transfer')
+    .reduce((s, r) => s + (r.cancels ?? []).filter(c => !c.confirmed_at).reduce((x, c) => x + (c.orders.find(o => o.order_id === orderId)?.amount ?? 0), 0), 0)
+  const unpaidHere = Math.max(0, outstanding + cancelWaitHere - pendingHere)
 
   // 결제 진행 요청에서 넘어온 값 (906) — pre 가 있으면 새 기록 칸을 그 값으로 채운다
   const [fromReq, setFromReq] = useState<{ id: string; title: string } | null>(null)
@@ -349,6 +352,11 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
           {fromReq && !editId && (
             <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
               결제 진행 요청에서 미리 채웠습니다 — <Link href={`/me/requests/${fromReq.id}`} className="underline">{fromReq.title}</Link>. 승인번호 등 나머지를 적고 저장하면 요청에 연결됩니다.
+            </div>
+          )}
+          {cancelWaitHere > 0 && !editId && (
+            <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+              취소 대기 <b className="tabular-nums">{won(cancelWaitHere)}원</b>이 있습니다 — 그만큼 다시 결제한 기록을 남길 수 있습니다. 미수는 회계가 취소를 확정하면 되살아나고, 이 기록은 그 뒤에 매칭됩니다.
             </div>
           )}
           <div className="flex gap-1 flex-wrap mb-3">
