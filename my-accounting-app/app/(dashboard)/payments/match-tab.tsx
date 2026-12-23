@@ -663,7 +663,7 @@ export default function MatchTab() {
             </thead>
             <tbody>
               {cancels.map(c => (
-                <tr key={c.id} className="border-b border-slate-200 align-top">
+                <tr key={c.id} className="border-b border-slate-200 align-middle">
                   <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{c.cancel_date}</td>
                   <td className="py-2.5 px-3"><span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-orange-100 text-orange-800">{c.method === 'transfer' ? '이체 환불' : `${SHORT[c.method]} 취소`}</span></td>
                   <td className="py-2.5 px-3">
@@ -776,7 +776,7 @@ export default function MatchTab() {
             <tbody>
               {filtered.slice(0, shown).map(r => (
                 <Fragment key={r.id}>
-                  <tr className={`border-b border-slate-200 align-top ${(r.bulk && bulkSel.has(r.bulk.source_id)) || linkSel.has(r.id) ? 'bg-indigo-50' : r.bulk && r.bulk.record_ids.length > 1 ? 'bg-violet-50' : ''}`}>
+                  <tr className={`border-b border-slate-200 align-middle ${(r.bulk && bulkSel.has(r.bulk.source_id)) || linkSel.has(r.id) ? 'bg-indigo-50' : r.bulk && r.bulk.record_ids.length > 1 ? 'bg-violet-50' : ''}`}>
                     {tab === 'pending' && canEdit && (
                       <td className="py-2.5 pl-3 pr-1">
                         {r.method === 'invoice' && (() => {

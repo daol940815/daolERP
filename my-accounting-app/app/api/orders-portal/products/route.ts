@@ -42,7 +42,17 @@ export async function GET() {
     const missing = /relation|erp_products|does not exist/i.test(result.error)
     return NextResponse.json({ error: missing ? MIGRATION_HINT : result.error }, { status: 500 })
   }
-  return NextResponse.json({ products: result.data, can_edit: can(me, 'orders', 'edit') })
+  // 판매가 발주 매입처(요아럽 등, 509 po_use_sale_price)의 매입처 이름 — 상담일지 · 주문서가 비용 품목 줄 판매가 0원 안내에 쓴다 (2026-12-23)
+  // 읽기 실패(미적용 환경 등)면 빈 목록 — 안내만 안 뜬다
+  const salePoVendors: string[] = []
+  const { data: sv } = await admin.from('vendors').select('id').eq('po_use_sale_price', true)
+  const svIds = ((sv ?? []) as { id: string }[]).map(v => v.id)
+  if (svIds.length) {
+    const { data: al } = await admin.from('erp_vendor_aliases').select('erp_name')
+      .eq('alias_type', 'purchase').in('vendor_id', svIds)
+    for (const a of (al ?? []) as { erp_name: string | null }[]) if (a.erp_name) salePoVendors.push(a.erp_name)
+  }
+  return NextResponse.json({ products: result.data, sale_po_vendors: salePoVendors, can_edit: can(me, 'orders', 'edit') })
 }
 
 export async function POST(req: NextRequest) {

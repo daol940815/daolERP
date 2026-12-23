@@ -82,6 +82,17 @@ export function UnregisteredTag({ canRegister, onRegister, name }: { canRegister
   )
 }
 
+/** 판매가 발주 매입처(요아럽)의 비용 품목 줄이 판매가 0원일 때 — 발주서는 판매가를 적으므로 0원으로 찍힌다.
+ *  금액은 채우지 않는다(2026-12-23 사용자 결정 — 기본 0원, 직원이 직접 적는다). 적은 금액은 고객 청구 금액에도 더해진다. */
+export function SalePoFeeHint() {
+  return (
+    <div className="mt-0.5 px-1.5 pb-1 text-xs text-amber-800"
+      title="이 매입처는 발주서에 매입가 대신 판매가를 적습니다. 택배비 줄 판매가를 적어야 발주서에 금액이 찍히고, 적은 금액은 고객 청구 금액(판매 합계 · 미수 · 계산서)에도 더해집니다.">
+      판매가 발주 매입처 — 판매가를 적지 않으면 발주서에 0원으로 찍힙니다
+    </div>
+  )
+}
+
 export default function ProductRegisterDialog({ seed, products, onClose, onDone }: {
   seed: RegisterSeed
   products: Product[]                                   // 비슷한 품목 찾기용

@@ -908,7 +908,7 @@ export default function ProductsPage() {
               {(unreg ?? []).map(u => {
                 const k = `${u.item_name}|${u.purchase_vendor_name}`
                 return (
-                  <tr key={k} className="border-b border-slate-200 align-top">
+                  <tr key={k} className="border-b border-slate-200 align-middle">
                     <td className="py-2 px-3 font-medium">
                       {u.item_name}
                       {unregOpen === k && (

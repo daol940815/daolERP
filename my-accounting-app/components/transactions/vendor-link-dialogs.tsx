@@ -72,7 +72,7 @@ export function VendorBulkDialog({ groups, pickCount, noneCount, skipCount, busy
               {groups.map(g => {
                 const c = g.candidates[0]
                 return (
-                  <tr key={g.key} className="border-t border-slate-200 align-top">
+                  <tr key={g.key} className="border-t border-slate-200 align-middle">
                     <td className="px-2 py-1.5"><input type="checkbox" className="h-4 w-4" checked={sel.has(g.key)}
                       onChange={e => setSel(p => { const n = new Set(p); if (e.target.checked) n.add(g.key); else n.delete(g.key); return n })} /></td>
                     <td className="px-2 py-1.5 text-slate-900">{g.who}<div className="text-xs text-slate-600">{g.side === 'in' ? '입금' : g.side === 'out' ? '출금' : '입금 · 출금'} · {g.first_date === g.last_date ? g.first_date : `${g.first_date} ~ ${g.last_date}`}</div></td>

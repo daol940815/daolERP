@@ -470,7 +470,7 @@ export default function SalesTab() {
               {visible.map(row => {
                 const meta = TYPE_META[row.transaction_type]
                 return (
-                  <tr key={row.id} className="border-b border-slate-200 hover:bg-slate-50 align-top">
+                  <tr key={row.id} className="border-b border-slate-200 hover:bg-slate-50 align-middle">
                     <td className="py-2.5 px-3">
                       <input
                         type="checkbox"
