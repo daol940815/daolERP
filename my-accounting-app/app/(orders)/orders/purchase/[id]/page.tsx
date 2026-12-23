@@ -253,7 +253,7 @@ export default function PoSendPage() {
         {fromOrder
           ? <Link href={`/orders/${po.order_id}`} className="text-sm text-slate-500 hover:text-slate-700">← 주문 상세{order?.order_no ? ` (${order.order_no})` : ''}</Link>
           : <Link href="/orders/purchase" className="text-sm text-slate-500 hover:text-slate-700">← 발주서 이력</Link>}
-        <h1 className="text-2xl font-bold text-slate-900">발주서 {po.po_no}</h1>
+        <h1 className="text-2xl font-bold text-slate-900">{po.is_request ? '구매 요청서' : '발주서'} {po.po_no}</h1>
         <span className="text-slate-700 text-sm">{po.vendor_name}</span>
         {output?.kind === 'vendor' && output.vendor_form
           ? badge('bg-violet-100 text-violet-700', `업체 양식 v${output.vendor_form.version}`, `매입처 상세 › 발주서 양식에서 사용 중인 업체 양식(${output.vendor_form.file_name})으로 다운로드 · 메일 첨부됩니다`)
@@ -403,8 +403,8 @@ export default function PoSendPage() {
       {/* 구매 요청(온라인 구매 품목) 안내 — 업체에 보내지 않고 엑셀을 사내 서버에 올린 뒤 '보고 올림 기록' (2026-12-03 사용자 결정) */}
       {po.is_request && (
         <div className="mt-3 px-4 py-3 bg-violet-50 border border-violet-200 rounded-xl text-sm text-violet-800">
-          <b>구매 요청 발주서</b>입니다 — 매입처에 보내지 않고 <b>자사 메일({REQUEST_PO_EMAIL})</b>로 발송합니다(받는 메일 · 제목이 채워져 있음).
-          자사 메일로 온 발주서를 공용 네트워크 폴더에 올려 구매 요청하세요. 발송해야 주문이 발주완료가 됩니다.
+          <b>구매 요청서</b>입니다(온라인 구매 · 발주서 없이 주문 품목) — 매입처에 보내지 않고 <b>자사 메일({REQUEST_PO_EMAIL})</b>로 발송합니다(받는 메일 · 제목이 채워져 있음).
+          카톡 · 전화로 직접 주문하는 매입처는 주문한 뒤 그대로 발송하면 되고, 구매를 맡길 때는 자사 메일로 온 요청서를 공용 네트워크 폴더에 올리세요. 발송해야 주문이 발주완료가 됩니다.
         </div>
       )}
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { ROSTER_BUCKET, is712Missing, without712 } from '@/lib/delivery-roster'
+import { is714Missing, without714 } from '@/lib/delivery-roster'
+import { keepSenderPhone } from '@/lib/roster-sender'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,13 +45,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       product_id: lineKey ? uuid(r.product_id) : null, item_code: lineKey ? t(r.item_code) : null,
       item_name: lineKey ? t(r.item_name) : null,
       quantity: Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 1,
-      memo: t(r.memo), sender_name: t(r.sender_name),
+      memo: t(r.memo), sender_name: t(r.sender_name), sender_phone: keepSenderPhone(r.sender_phone),
       // 새 줄의 주문 연결: 주문 명단이면 그 주문, 상담 명단이면 화면이 보낸 order_id(주문 화면에서 추가 시)
       ...(t(r.id) ? {} : { order_id: (roster.order_id as string | null) ?? uuid(body.order_id) }),
     }
   })
   if (upserts.length) {
     let { error } = await admin.from('erp_delivery_roster_rows').upsert(upserts, { onConflict: 'id' })
+    // 714 미적용 — 발송인 연락처 없이 다시
+    if (error && is714Missing(error.message)) {
+      ;({ error } = await admin.from('erp_delivery_roster_rows').upsert(upserts.map(r => without714(r)), { onConflict: 'id' }))
+    }
     if (error && is712Missing(error.message)) {
       ;({ error } = await admin.from('erp_delivery_roster_rows').upsert(
         upserts.map(r => without712(r)), { onConflict: 'id' }))
