@@ -227,7 +227,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
       if (await confirmDialog(json.error)) return createPo(g, true)
       return
     }
-    if (!res.ok) { setError(json.error ?? '발주서 생성 실패'); return }
+    if (!res.ok) { setError(json.error ?? '발주서 만들기 실패'); return }
     // 생성 즉시 발송 페이지로 — 다운로드 확인 → 첨부 → 메일 작성 → 발송 (시안 v3)
     router.push(`/orders/purchase/${json.po_id}?from=order`)
   }
@@ -530,6 +530,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                       선택 {selected.length}건 · {g.po_use_sale_price ? '판매가 합계(발주서 기재액)' : '매입 합계'}{' '}
                       <b className="tabular-nums">{won(sum)}원</b>
                     </span>
+                    {/* 구매 요청 묶음 — '발주서 없이 주문'인데 버튼이 '발주서 생성'이라 헷갈린다는 지적(2026-12-23 사용자) → 버튼은 모든 묶음 공통 '발주 진행'(사용자 제안), 구매 요청 묶음엔 안내 한 줄 */}
+                    {g.request && (
+                      <span className="text-violet-700">매입처에는 보내지 않습니다 — 카톡 · 전화 · 온라인으로 주문한 뒤 [발주 진행]으로 구매 요청서를 자사 메일로 보내면 발주완료</span>
+                    )}
                     <label className="ml-auto flex items-center gap-1.5 text-slate-800 cursor-pointer"
                       title="입금해야 매입처가 출고하는 발주입니다. 발주서에 표시되고, 매입처가 월정산이면 일정산으로 저장할지 묻습니다.">
                       <input type="checkbox" checked={!!advance[g.key]} onChange={e => setAdvance(prev => ({ ...prev, [g.key]: e.target.checked }))} />
@@ -537,7 +541,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     </label>
                     <button onClick={() => createPo(g)} disabled={busy || !selected.length}
                       className={btnCls('primary', 'sm')}>
-                      발주서 생성
+                      발주 진행
                     </button>
                   </div>
                 </div>
