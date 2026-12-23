@@ -1552,7 +1552,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !locked && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">

@@ -1242,9 +1242,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           </thead>
           <tbody>
             {items.map((it, i) => {
-              // 옵션 추가 후보: 같은 매입처의 부가상품 (본 상품 행에만 노출)
+              // 옵션 추가 후보: 같은 매입처의 부가상품 + 비용 품목(703) — 본 상품 행에만 노출.
+              // 상담일지와 같은 기준 (2026-12-23 점검 — 주문서엔 비용 품목 칩이 빠져 있었음)
               const addonCands = !it.parent_uid && it.purchase_vendor_name
-                ? products.filter(p => p.is_addon && p.purchase_vendor_name === it.purchase_vendor_name)
+                ? products.filter(p => (p.is_addon || p.is_shipping) && p.purchase_vendor_name === it.purchase_vendor_name)
                 : []
               return (
               <Fragment key={it.uid}>
@@ -1288,7 +1289,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !(isEdit && !canEdit) && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">
@@ -1471,8 +1472,13 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                       <span className="text-xs text-slate-500">옵션 추가 ({it.purchase_vendor_name})</span>
                       {addonCands.map(p => (
                         <button key={p.id} type="button" onClick={() => addAddon(i, p)}
-                          className="px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100">
-                          + {p.item_name}{p.sale_price > 0 ? ` (${won(p.sale_price)})` : ''}
+                          className={p.is_shipping
+                            ? 'px-2 py-0.5 border border-amber-300 bg-amber-50 text-amber-800 rounded-full text-xs hover:bg-amber-100'
+                            : 'px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100'}>
+                          + {p.item_name}
+                          {p.is_shipping
+                            ? (p.purchase_price > 0 ? ` (매입 ${won(p.purchase_price)})` : '')
+                            : (p.sale_price > 0 ? ` (${won(p.sale_price)})` : '')}
                         </button>
                       ))}
                     </div>
