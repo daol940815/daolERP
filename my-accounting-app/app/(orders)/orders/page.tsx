@@ -619,8 +619,8 @@ function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding:
   const rate = (sale: number, margin: number) => (sale > 0 ? `${((margin / sale) * 100).toFixed(1)}%` : '-')
   const th = 'px-2 py-1.5 text-left text-xs whitespace-nowrap'
   const thR = 'px-2 py-1.5 text-right text-xs whitespace-nowrap'
-  const td = 'px-2 py-1.5 align-top whitespace-nowrap'
-  const tdR = 'px-2 py-1.5 align-top text-right tabular-nums whitespace-nowrap'
+  const td = 'px-2 py-1.5 align-middle whitespace-nowrap'
+  const tdR = 'px-2 py-1.5 align-middle text-right tabular-nums whitespace-nowrap'
   const dash = <span className="text-slate-400">-</span>
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
@@ -641,7 +641,7 @@ function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding:
             const strike = it.is_canceled ? 'line-through text-slate-500' : ''
             return (
               <tr key={it.id} className={`border-t border-slate-200 ${strike}`}>
-                <td className={`px-2 py-1.5 align-top min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
+                <td className={`px-2 py-1.5 align-middle min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
                   {it.parent_line_no && <span className="text-slate-500 mr-1 no-underline">└</span>}
                   {it.item_name ?? '-'}
                   {it.order_kind && <span className="ml-1.5 inline-block px-1 rounded bg-slate-100 text-slate-600 no-underline">{it.order_kind}</span>}

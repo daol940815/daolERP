@@ -1095,7 +1095,7 @@ export default function SalesHubDetailPage() {
                         </thead>
                         <tbody>
                           {rows.map(({ e, bal }, i) => (
-                            <tr key={i} className="border-b border-slate-200 align-top">
+                            <tr key={i} className="border-b border-slate-200 align-middle">
                               <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
                               <td className="py-1.5 pr-3">
                                 <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : e.legacy ? 'bg-amber-100 text-amber-800' : e.cross ? 'bg-rose-100 text-rose-800' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : e.legacy ? '기존 ERP 미수 차감' : e.cross ? '다른 부서 사용' : '사용'}</span>

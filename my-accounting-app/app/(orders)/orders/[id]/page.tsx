@@ -768,7 +768,7 @@ export default function OrderDetailPage() {
               </thead>
               <tbody>
                 {editLogs.map(l => (
-                  <tr key={l.id} className="border-b border-slate-200 align-top">
+                  <tr key={l.id} className="border-b border-slate-200 align-middle">
                     <td className="py-1.5 pr-3 tabular-nums text-slate-500 whitespace-nowrap">
                       {l.created_at.slice(0, 16).replace('T', ' ')}
                     </td>

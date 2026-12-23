@@ -1248,7 +1248,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             </thead>
             <tbody>
               {filtered.map(inv => (
-                <tr key={inv.id} className="border-b border-slate-200 hover:bg-slate-50 align-top">
+                <tr key={inv.id} className="border-b border-slate-200 hover:bg-slate-50 align-middle">
                   <td className="py-2.5 px-3">
                     {!inv.matched_transaction_id && (
                       <input

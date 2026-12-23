@@ -259,7 +259,7 @@
   회색은 **slate 한 계열만**(gray 쓰지 말 것 — 테마를 안 따라간다). 글자 진하기: 본문 `text-slate-900` · 보조(라벨 · 설명) `text-slate-700`/`600` ·
   가장 옅은 글자 `text-slate-500`(이보다 옅은 글자 금지, 자리 표시 `-` 만 400). 테두리: 입력 칸 · 버튼 `border-slate-400`, 카드 · 줄 구분 `border-slate-300`/`200`.
   글자 크기는 `text-xs`(12px) 아래로 내리지 않는다. **표 머리줄은 `globals.css` 의 `thead th` 공통 규칙**(회색 바탕 + 진한 굵은 글자)이 그린다 —
-  화면에서 머리줄 색을 따로 주지 말 것. 화면 순서: 제목 줄(주 버튼 오른쪽 위) → 탭 → 기간 → 요약 카드 → 검색 · 칩 → 표. 상단 흰 띠(Header)는 제거됨.
+  화면에서 머리줄 색을 따로 주지 말 것. 조회 표 칸은 세로 가운데 정렬(`tbl.td`, 2026-12-23 — 줄에 `align-top` 을 새로 주지 말 것, 입력 표만 예외). 화면 순서: 제목 줄(주 버튼 오른쪽 위) → 탭 → 기간 → 요약 카드 → 검색 · 칩 → 표. 상단 흰 띠(Header)는 제거됨.
   **공용 부품(2단계, 2026-11-25)**: `components/ui/kit.tsx`(Page · PageHeader · SectionTitle · Card · FilterRow · Button/`btnCls` · Input · Select · Textarea · Field/`fieldCls` ·
   Badge · Chip · KpiGrid · KpiCard · TableCard · `tbl` 표 클래스) · `components/ui/modal.tsx`(Modal) · `components/ui/cell-grid.tsx`(엑셀형 입력 표 — CellBand · CellHead ·
   CellInput · CellSelect · CellCalc · SummaryPill, 묶음 색 품목 회색 · 판매 파랑 · 매입 주황 · 결과 초록). 견본 화면 `/me/ui-kit`(메뉴 없음).

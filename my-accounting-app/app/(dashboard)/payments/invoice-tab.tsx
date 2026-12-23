@@ -183,7 +183,7 @@ export default function InvoiceTab() {
               {doneShown.length === 0 ? (
                 <tr><td colSpan={8} className="py-10 text-center text-slate-500">증빙 없이 처리된 주문이 없습니다.</td></tr>
               ) : doneShown.map(d => (
-                <tr key={d.order_id} className="border-b border-slate-200 align-top">
+                <tr key={d.order_id} className="border-b border-slate-200 align-middle">
                   <td className="py-2.5 px-3 tabular-nums whitespace-nowrap">{d.paid_date}</td>
                   <td className="py-2.5 px-3 whitespace-nowrap"><OrderNoLink id={d.order_id} no={d.order_no} /></td>
                   <td className="py-2.5 px-3">{d.customer_name}
@@ -217,7 +217,7 @@ export default function InvoiceTab() {
               </thead>
               <tbody>
                 {filtered.map(r => (
-                  <tr key={`${r.issue}:${r.order_id}`} className="border-b border-slate-200 align-top hover:bg-slate-50">
+                  <tr key={`${r.issue}:${r.order_id}`} className="border-b border-slate-200 align-middle hover:bg-slate-50">
                     <td className="py-2.5 px-3"><span className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-semibold ${ISSUE[r.issue].cls}`}>{ISSUE[r.issue].label}</span></td>
                     <td className="py-2.5 px-3 whitespace-nowrap tabular-nums">
                       {r.order_date}

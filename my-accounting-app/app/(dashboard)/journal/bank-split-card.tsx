@@ -69,7 +69,7 @@ export default function BankSplitCard({ onDone }: { onDone?: () => void }) {
               </tr></thead>
               <tbody>
                 {targets.map(t => (
-                  <tr key={t.id} className="border-t border-slate-200 align-top text-slate-900">
+                  <tr key={t.id} className="border-t border-slate-200 align-middle text-slate-900">
                     <td className="py-1.5 px-2">{canEdit && <input type="checkbox" checked={sel.has(t.id)} onChange={e => setSel(prev => { const n = new Set(prev); if (e.target.checked) n.add(t.id); else n.delete(t.id); return n })} />}</td>
                     <td className="py-1.5 px-2 whitespace-nowrap">{t.tx_date}</td>
                     <td className="py-1.5 px-2">{t.counterparty_name ?? '-'}</td>

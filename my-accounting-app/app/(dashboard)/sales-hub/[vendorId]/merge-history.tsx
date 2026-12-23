@@ -152,7 +152,7 @@ export default function MergeHistoryDialog({ vendorId, vendorName, onClose, onCh
                 </tr></thead>
                 <tbody>
                   {rows.map(r => (
-                    <tr key={r.log_id} className="border-b border-slate-200 align-top">
+                    <tr key={r.log_id} className="border-b border-slate-200 align-middle">
                       <td className="py-1.5 tabular-nums whitespace-nowrap">{day(r.merged_at)}</td>
                       <td className="py-1.5">
                         <span className={r.undone_at ? 'text-slate-500 line-through' : 'text-slate-900 font-medium'}>{r.from_name}</span>

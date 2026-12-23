@@ -174,8 +174,8 @@ export const tbl = {
   th: 'px-3 py-2 text-left text-xs whitespace-nowrap',
   thNum: 'px-3 py-2 text-right text-xs whitespace-nowrap',
   tr: 'border-b border-slate-200 hover:bg-slate-50',
-  td: 'px-3 py-2 align-top',
-  tdNum: 'px-3 py-2 align-top text-right tabular-nums whitespace-nowrap',
+  td: 'px-3 py-2 align-middle',   // 세로 가운데(2026-12-23) — 두 줄짜리 칸 옆 글자가 위에 붙지 않게
+  tdNum: 'px-3 py-2 align-middle text-right tabular-nums whitespace-nowrap',
   /** 줄의 첫 이름(거래처 · 품목) */
   name: 'font-semibold text-slate-900',
   /** 이름 아래 작은 부가 정보 한 줄 */

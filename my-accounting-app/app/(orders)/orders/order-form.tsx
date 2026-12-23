@@ -21,7 +21,7 @@ import type { ContactOpt, Employee, IndividualCustomerOpt, ItemDraft, Product, V
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldCls, labelCls } from '@/components/ui/kit'
 import { isMoimVendor, orgSubLabel } from './form-shared'
-import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from './product-register-dialog'
+import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from './product-register-dialog'
 import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from './vendor-register-dialog'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from './inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from './bank-branch-hits'
@@ -81,6 +81,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const [groups, setGroups] = useState<VendorGroup[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [meName, setMeName] = useState('')
   const [isParttime, setIsParttime] = useState(false)   // 아르바이트 — 신규 담당자 인라인 등록 숨김 ((b) 정책)
   const [contacts, setContacts] = useState<ContactOpt[]>([])
@@ -192,6 +193,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         setCanEditCustomers(m.me?.can_edit_customers === true)
         const p = await pRes.json()
         if (pRes.ok) setProducts((p.products ?? []).filter((x: Product) => x.is_active))
+        if (pRes.ok) setSalePoVendors(new Set((p.sale_po_vendors ?? []) as string[]))
         setCanRegisterProduct(p.can_edit === true)   // 품목 등록 권한(영업 · 주문 수정) — '품목 등록' 버튼 노출용
 
         if (orderId || reissueId) {
@@ -1242,9 +1244,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           </thead>
           <tbody>
             {items.map((it, i) => {
-              // 옵션 추가 후보: 같은 매입처의 부가상품 (본 상품 행에만 노출)
+              // 옵션 추가 후보: 같은 매입처의 부가상품 + 비용 품목(703) — 본 상품 행에만 노출.
+              // 상담일지와 같은 기준 (2026-12-23 점검 — 주문서엔 비용 품목 칩이 빠져 있었음)
               const addonCands = !it.parent_uid && it.purchase_vendor_name
-                ? products.filter(p => p.is_addon && p.purchase_vendor_name === it.purchase_vendor_name)
+                ? products.filter(p => (p.is_addon || p.is_shipping) && p.purchase_vendor_name === it.purchase_vendor_name)
                 : []
               return (
               <Fragment key={it.uid}>
@@ -1288,8 +1291,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !(isEdit && !canEdit) && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
+                  {!(isEdit && !canEdit) && it.purchase_vendor_name && salePoVendors.has(it.purchase_vendor_name) && !(it.sale_price > 0) && it.stock_role !== 'in'
+                    && (it.is_shipping || products.find(x => x.id === it.product_id)?.is_shipping) && <SalePoFeeHint />}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">
                       → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
@@ -1471,8 +1476,13 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                       <span className="text-xs text-slate-500">옵션 추가 ({it.purchase_vendor_name})</span>
                       {addonCands.map(p => (
                         <button key={p.id} type="button" onClick={() => addAddon(i, p)}
-                          className="px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100">
-                          + {p.item_name}{p.sale_price > 0 ? ` (${won(p.sale_price)})` : ''}
+                          className={p.is_shipping
+                            ? 'px-2 py-0.5 border border-amber-300 bg-amber-50 text-amber-800 rounded-full text-xs hover:bg-amber-100'
+                            : 'px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100'}>
+                          + {p.item_name}
+                          {p.is_shipping
+                            ? (p.purchase_price > 0 ? ` (매입 ${won(p.purchase_price)})` : '')
+                            : (p.sale_price > 0 ? ` (${won(p.sale_price)})` : '')}
                         </button>
                       ))}
                     </div>
