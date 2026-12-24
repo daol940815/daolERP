@@ -5,6 +5,7 @@ import { NumInput, toInt, type ItemDraft, type Product } from './form-shared'
 import { fmtPurchasePrice, toPurchasePrice } from '@/lib/purchase-price'
 import { ORDER_METHODS, ORDER_METHOD_LABEL, type OrderMethod } from '@/lib/order-method'
 
+import { useVendorInfo } from './products/vendor-info-panel'
 import { btnCls, labelCls } from '@/components/ui/kit'
 // 미등록 상품 → 품목 관리 등록 (2026-11-19 사용자 승인 "제안대로", 시안 docs/mockups/미등록품목_등록_시안.html)
 // 품목관리 트랙(docs/product-master-track.md) 소유 부품 — 상담일지 · 주문서 품목 행과 품목 관리 '미등록 품목' 목록이 같이 쓴다.
@@ -107,9 +108,9 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
     individual_sale_price: indiv ? seed.sale_price : 0,
     purchase_price: seed.purchase_price,
     carton_unit: 0, carton_shipping_fee: 0, loose_shipping_fee: 0, memo: '',
-    // 주문 방법 (1000) — 매입처가 '온라인'이면 온라인 구매를 미리 고름(바꿀 수 있음)
-    order_method: (seed.purchase_vendor_name.replace(/\s+/g, '') === '온라인' ? 'online' : 'po') as OrderMethod,
+    order_method: '' as OrderMethod | '',   // '' = 매입처 기본값 (1005) — 매입처 관리의 주문 방법을 따름
   })
+  const { info: vendorInfo } = useVendorInfo(f.purchase_vendor_name, true)   // 매입처 기본값이 무엇인지 보여 주기
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (patch: Partial<typeof f>) => setF(prev => ({ ...prev, ...patch }))
@@ -172,8 +173,9 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
             <NumInput value={f.loose_shipping_fee ? f.loose_shipping_fee.toLocaleString('ko-KR') : ''} onChange={e => set({ loose_shipping_fee: toInt(e.target.value) })} placeholder="0" className={`${cls} ${num} ${pre(false)}`} /></div>
           <div><label className={label}>메모</label>
             <input value={f.memo} onChange={e => set({ memo: e.target.value })} className={`${cls} ${pre(false)}`} /></div>
-          <div><label className={label} title="발주서 = 매입처에 발주서 발송 · 온라인 구매(스마트스토어 · 쿠팡) · 발주서 없이 주문(전화 · 문자) = 구매 요청 발주서를 자사 메일로 발송 · 발주 없음 = 서비스 · 조정">주문 방법</label>
-            <select value={f.order_method} onChange={e => set({ order_method: e.target.value as OrderMethod })} className={`${cls} ${pre(false)}`}>
+          <div><label className={label} title="발주서 = 매입처에 발주서 발송 · 온라인 구매(스마트스토어 · 쿠팡) · 발주서 없이 주문(전화 · 문자) = 구매 요청 발주서를 자사 메일로 발송 · 발주 없음 = 서비스 · 조정 · 매입처 기본값 = 매입처 관리의 주문 방법을 따름">주문 방법</label>
+            <select value={f.order_method} onChange={e => set({ order_method: e.target.value as OrderMethod | '' })} className={`${cls} ${pre(false)}`}>
+              <option value="">매입처 기본값{vendorInfo?.default_method ? ` (${ORDER_METHOD_LABEL[vendorInfo.default_method]})` : ''}</option>
               {ORDER_METHODS.map(m => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
             </select></div>
         </div>

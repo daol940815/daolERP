@@ -13,7 +13,8 @@ export interface FilterableProduct {
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
   is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
   status_note?: string | null; memo: string | null
-  order_method?: string | null   // 주문 방법 (1000)
+  order_method?: string | null   // 주문 방법 (1000 — NULL = 매입처 기본값)
+  method_effective?: string | null   // 매입처 기본값까지 따른 실제 주문 방법 (1005, attachProductMethods)
 }
 
 export type FieldKind = 'text' | 'num' | 'rate' | 'bool' | 'choice'
@@ -141,7 +142,7 @@ function fieldValue(p: FilterableProduct, k: FilterFieldKey, phones?: Record<str
     case 'soldout': return !!p.is_soldout
     case 'addon': return !!p.is_addon
     case 'cost': return !!p.is_shipping
-    case 'order_method': return p.order_method || 'po'
+    case 'order_method': return p.method_effective || p.order_method || 'po'
   }
 }
 

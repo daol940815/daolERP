@@ -7,6 +7,7 @@ import { ensureAlias } from '@/lib/orders-portal'
 import { toPurchasePrice } from '@/lib/purchase-price'
 import { normalizeItemCode } from '@/lib/product-list-params'
 import { isOrderMethod } from '@/lib/order-method'
+import { attachProductMethods } from '@/lib/order-method-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,7 +26,7 @@ export async function GET() {
   const me = await getCurrentUser()
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const admin = createAdminClient()
-  const BASE_COLS = 'id, item_code, item_name, option_name, purchase_vendor_name, category, sale_price, individual_sale_price, purchase_price, carton_unit, carton_shipping_fee, loose_shipping_fee, is_addon, is_active, memo, updated_at'
+  const BASE_COLS = 'id, item_code, item_name, option_name, purchase_vendor_name, purchase_alias_id, category, sale_price, individual_sale_price, purchase_price, carton_unit, carton_shipping_fee, loose_shipping_fee, is_addon, is_active, memo, updated_at'
   const load = (extra: string[]) => fetchAllRows<Record<string, unknown>>((from, to) =>
     admin.from('erp_products')
       .select([BASE_COLS, ...extra].join(', '))
@@ -42,6 +43,7 @@ export async function GET() {
     const missing = /relation|erp_products|does not exist/i.test(result.error)
     return NextResponse.json({ error: missing ? MIGRATION_HINT : result.error }, { status: 500 })
   }
+  const methods = attachProductMethods(admin, result.data)   // 매입처 기본값까지 따른 주문 방법 (1005)
   // 판매가 발주 매입처(요아럽 등, 509 po_use_sale_price)의 매입처 이름 — 상담일지 · 주문서가 비용 품목 줄 판매가 0원 안내에 쓴다 (2026-12-23)
   // 읽기 실패(미적용 환경 등)면 빈 목록 — 안내만 안 뜬다
   const salePoVendors: string[] = []
@@ -52,6 +54,7 @@ export async function GET() {
       .eq('alias_type', 'purchase').in('vendor_id', svIds)
     for (const a of (al ?? []) as { erp_name: string | null }[]) if (a.erp_name) salePoVendors.push(a.erp_name)
   }
+  await methods
   return NextResponse.json({ products: result.data, sale_po_vendors: salePoVendors, can_edit: can(me, 'orders', 'edit') })
 }
 
@@ -92,7 +95,9 @@ export async function POST(req: NextRequest) {
       // 배송비 품목 (703) — 미적용 환경 호환: 켤 때만 전송
       ...(body.is_shipping !== undefined ? { is_shipping: body.is_shipping === true } : {}),
       // 주문 방법 (1000) — 보낸 경우만(미적용 환경 · 원가표 업로드와 무관)
-      ...(isOrderMethod(body.order_method) ? { order_method: body.order_method } : {}),
+      // null · 빈칸 = '매입처 기본값' (1005)
+      ...(isOrderMethod(body.order_method) ? { order_method: body.order_method }
+        : body.order_method === null || body.order_method === '' ? { order_method: null } : {}),
       category: String(body.category ?? '').trim() || null,
       option_name: String(body.option_name ?? '').trim() || null,
       memo: String(body.memo ?? '').trim() || null,
@@ -107,8 +112,8 @@ export async function POST(req: NextRequest) {
     if (action === 'create') {
       // 만든 품목을 돌려준다(2026-11-19) — 상담일지 · 주문서의 '품목 등록'이 그 행을 새 품목에 바로 연결
       let { data: created, error } = await admin.from('erp_products').insert(fields).select('*').single()
-      // 1000 미적용 DB: 기본값(발주서)이면 주문 방법 없이 다시 — 다른 값이면 아래에서 1000 안내
-      if (error && /order_method/i.test(error.message) && fields.order_method === 'po') {
+      // 1005 · 1000 미적용 DB: '매입처 기본값'이면 주문 방법 칸 없이 다시(칸 기본값 = 발주서) — 다른 값이면 아래에서 1000 안내
+      if (error && /order_method/i.test(error.message) && fields.order_method === null) {
         delete fields.order_method
         ;({ data: created, error } = await admin.from('erp_products').insert(fields).select('*').single())
       }
@@ -118,7 +123,12 @@ export async function POST(req: NextRequest) {
     if (!body.id) return NextResponse.json({ error: 'id가 필요합니다.' }, { status: 400 })
     if (!itemName) delete fields.item_name
     let { error } = await admin.from('erp_products').update(fields).eq('id', body.id)
-    if (error && /order_method/i.test(error.message) && fields.order_method === 'po') {   // 1000 미적용 · 기본값이면 빼고 다시
+    // 1005 적용 전(NULL 불가)이면 'po'(그때의 '정하지 않음')로, 1000도 없으면 칸을 빼고 다시
+    if (error && /order_method/i.test(error.message) && fields.order_method === null) {
+      fields.order_method = 'po'
+      ;({ error } = await admin.from('erp_products').update(fields).eq('id', body.id))
+    }
+    if (error && /order_method/i.test(error.message) && fields.order_method === 'po') {
       delete fields.order_method
       ;({ error } = await admin.from('erp_products').update(fields).eq('id', body.id))
     }

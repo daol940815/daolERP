@@ -66,7 +66,7 @@ function RowMethodPicker({ orderId, it, onDone, onError }: {
     setSaving(false)
     if (!res.ok) { onError(json.error ?? '저장하지 못했습니다.'); return }
     setPick(''); setReason('')
-    onDone(method ? `이 줄을 '${ORDER_METHOD_LABEL[method]}'(으)로 바꿨습니다.` : '이 줄 지정을 풀었습니다 — 품목 설정대로 처리합니다.')
+    onDone(method ? `이 줄을 '${ORDER_METHOD_LABEL[method]}'(으)로 바꿨습니다.` : '이 줄 지정을 풀었습니다 — 품목 · 매입처 설정대로 처리합니다.')
   }
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap">

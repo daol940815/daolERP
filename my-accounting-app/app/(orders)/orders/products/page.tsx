@@ -28,7 +28,8 @@ interface Product {
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
   is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
   status_note?: string | null
-  order_method?: string | null   // 주문 방법 (1000)
+  order_method?: string | null   // 주문 방법 (1000 — NULL = 매입처 기본값, 1005)
+  method_effective?: string | null   // 매입처 기본값까지 따른 실제 주문 방법
   memo: string | null; updated_at: string
 }
 
@@ -40,7 +41,7 @@ const emptyDraft = {
   item_code: '', item_name: '', purchase_vendor_name: '', category: '',
   sale_price: 0, individual_sale_price: 0, purchase_price: 0,
   carton_unit: 0, carton_shipping_fee: 0, loose_shipping_fee: 0,
-  is_addon: false, is_shipping: false, memo: '', order_method: 'po' as OrderMethod,
+  is_addon: false, is_shipping: false, memo: '', order_method: '' as OrderMethod | ''   /* '' = 매입처 기본값 */,
 }
 
 // 검색 구분 (기존 ERP 방식 — 2026-11-03 실무자 요청)
@@ -198,11 +199,11 @@ const ProductTable = memo(function ProductTable({ rows, total, sort, phones, can
               {p.is_soldout && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600">품절</span>
               )}
-              {/* 주문 방법 (1000) — 발주서(기본)가 아닐 때만 */}
-              {isOrderMethod(p.order_method) && p.order_method !== 'po' && (
+              {/* 주문 방법 (1000 · 1005) — 매입처 기본값까지 따른 결과. 발주서면 표시 안 함(품목에서 직접 고른 발주서만 표시) */}
+              {isOrderMethod(p.method_effective) && (p.method_effective !== 'po' || p.order_method === 'po') && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-700"
-                  title="주문 방법 — 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 발주 판정에서 빠짐">
-                  {ORDER_METHOD_LABEL[p.order_method]}
+                  title={`주문 방법(${p.order_method ? '이 품목에서 직접 고름' : '매입처를 따름'}) — 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 발주 판정에서 빠짐`}>
+                  {ORDER_METHOD_LABEL[p.method_effective]}
                 </span>
               )}
               {/* 원가표 상태 메모 (512) — 원문 그대로 표시 */}
@@ -523,7 +524,7 @@ export default function ProductsPage() {
       loose_shipping_fee: p.loose_shipping_fee ?? 0,
       is_addon: p.is_addon ?? false,
       is_shipping: p.is_shipping ?? false,
-      order_method: isOrderMethod(p.order_method) ? p.order_method : 'po',
+      order_method: isOrderMethod(p.order_method) ? p.order_method : '',
       memo: p.memo ?? '',
     })
   }
@@ -871,9 +872,10 @@ export default function ProductsPage() {
           {/* 주문 방법 (1000, 2026-12-02) — 발주서 / 온라인 구매 / 발주서 없이 주문 / 발주 없음 */}
           <div>
             <label className="block text-xs text-slate-600 mb-0.5"
-              title="주문 상세 발주 칸에서 이 품목이 어떻게 끝나는지: 발주서 = 매입처에 발주서 발송, 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 자동">주문 방법</label>
-            <select value={draft.order_method} onChange={e => setDraft(d => ({ ...d, order_method: e.target.value as OrderMethod }))}
-              className={`${inputCls} w-36`}>
+              title="주문 상세 발주 칸에서 이 품목이 어떻게 끝나는지: 발주서 = 매입처에 발주서 발송, 온라인 · 발주서 없이 = 구매 요청 발주서를 자사 메일로 발송, 발주 없음 = 자동. '매입처 기본값' = 매입처 관리의 주문 방법을 따름">주문 방법</label>
+            <select value={draft.order_method} onChange={e => setDraft(d => ({ ...d, order_method: e.target.value as OrderMethod | '' }))}
+              className={`${inputCls} w-60`}>
+              <option value="">매입처 기본값{vinfo.info?.default_method ? ` (${ORDER_METHOD_LABEL[vinfo.info.default_method]})` : ''}</option>
               {ORDER_METHODS.map(m => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}
             </select>
           </div>
