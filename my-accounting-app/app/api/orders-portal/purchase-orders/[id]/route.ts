@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isRequestPo } from '@/lib/order-method-server'
+import { REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -259,8 +260,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     })
 
     // 매입처 마스터에 이메일이 비어 있으면 채워둔다 (기확정 값은 덮어쓰지 않음 —
-    // 기존 이메일 변경은 매입처 허브에서)
-    if (po.vendor_id) {
+    // 기존 이메일 변경은 매입처 허브에서). 구매 요청 발주서 · 자사 메일로 보낸 경우는 채우지 않는다
+    // (2026-12-24 — 매입처 6곳 이메일이 자사 메일로 저장된 사고, 1003 정리)
+    const toCompany = to.toLowerCase() === REQUEST_PO_EMAIL.toLowerCase()
+    const reqPo = !toCompany && po.vendor_id
+      ? await isRequestPo(admin, data.items.map(it => it.order_item_id as string | null))
+      : false
+    if (po.vendor_id && !toCompany && !reqPo) {
       const { data: v } = await admin.from('vendors').select('email').eq('id', po.vendor_id).maybeSingle()
       if (v && !v.email) await admin.from('vendors').update({ email: to }).eq('id', po.vendor_id)
     }

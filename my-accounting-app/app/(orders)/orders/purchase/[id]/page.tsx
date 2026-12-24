@@ -278,19 +278,23 @@ export default function PoSendPage() {
         <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-lg">
           수정 내용을 반영했습니다({new Date(revisions[0].revised_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}{revisions[0].reviser_name ? ` · ${revisions[0].reviser_name}` : ''}) — {revisions[0].summary}
           {revisions[0].total_before !== revisions[0].total_after ? ` · 합계 ${revisions[0].total_before.toLocaleString('ko-KR')} → ${revisions[0].total_after.toLocaleString('ko-KR')}원` : ''}.
-          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.
+          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> {po.is_request
+            ? <>구매 요청 발주서라 자사 메일({REQUEST_PO_EMAIL})로 다시 발송하세요.</>
+            : <>메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.</>}
         </div>
       )}
       {active && brokenCount > 0 && (
         <div className="mt-3 flex items-center gap-2 flex-wrap px-4 py-2.5 bg-red-50 rounded-lg">
           <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {brokenCount}건 바뀜</span>
-          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 업체에 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
+          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 {po.is_request ? '자사 메일로' : '업체에'} 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
           <button onClick={() => setRevising(true)} className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-sm font-semibold">수정 내용 반영</button>
         </div>
       )}
       {!smtpReady && active && (
         <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">
-          메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.
+          {po.is_request
+            ? '메일 발송 미설정(SMTP 환경변수) — 구매 요청 발주서는 수동 기록이 안 되니 관리자에게 메일 설정을 요청하세요.'
+            : '메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.'}
         </div>
       )}
 
