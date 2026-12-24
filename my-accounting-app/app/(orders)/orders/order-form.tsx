@@ -29,7 +29,7 @@ import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupSearchKeywords } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
-import { cartonShipping } from './form-shared'
+import { autoShipPatch } from './form-shared'
 
 import { alertDialog } from '@/components/ui/confirm-dialog'
 import PayRequestBox from '@/components/orders/pay-request-box'
@@ -649,7 +649,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     if (role) { setItem(i, { stock_role: role, stock_dismissed: false }); return }
     const restore: Partial<ItemDraft> = it.product_id ? {
       ...priceRule(it, it.quantity),
-      ...(it.carton_unit > 0 ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, it.quantity) } : {}),
+      ...autoShipPatch(it),
     } : {}
     setItem(i, { stock_role: null, ...restore })
   }
@@ -767,7 +767,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
       })(),
     }
     if (!payload.vendor_id) { setError('주문처를 선택해주세요.'); return }
-    if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (없으면 "+ 신규 담당자"로 등록)'); return }
+    if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (목록에 없으면 담당자 칸 목록 아래 "+ 담당자 추가 · 교체" 또는 위의 "매출처 등록 · 변경"으로 등록)'); return }
     if (!payload.counselor_employee_id) { setError('다올담당을 선택해주세요.'); return }
     if (projectMode && !projectId) { setError('프로젝트를 고르거나 주문 구분을 일반 주문으로 바꿔주세요.'); return }
     if (!payload.items.length) { setError('품목을 1개 이상 입력해주세요.'); return }
@@ -1050,7 +1050,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                       heading={vendorId
                         ? (localNameMatch ? '다른 지점에서 찾은 담당자' : `이 지점에 "${nameKey}" 없음 — 다른 지점에서 찾은 결과`)
                         : `"${nameKey}" 담당자 — 고르면 업체 · 지점 · 핸드폰 · 다올담당이 함께 채워집니다`}
-                      emptyText="마스터에 없는 담당자입니다 — 지점을 고른 뒤 신규 담당자로 등록하세요"
+                      emptyText={isParttime ? '목록에 없는 담당자입니다 — 담당 직원에게 등록을 요청해주세요' : "목록에 없는 담당자입니다 — 지점을 고른 뒤 '+ 담당자 추가 · 교체'로 등록하세요"}
                       onPick={(h, a) => { applyCustomer(h, a); close() }} />
                   ))}
                   {vendorId && !isParttime && (
@@ -1172,7 +1172,14 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           </div>
         )}
         <VendorMismatchNote vendor={selVendor} ownGroup={selGroup?.name ?? groups.find(g => g.id === selVendor?.group_id)?.name} />
-        {regDlg && (
+        {/* 아르바이트는 매출처 · 담당자를 등록할 수 없다(미들웨어 차단) — 상담 전환 등에서 자동으로 열리던 등록 창 대신 안내 (2026-12-24 교육 트랙 점검 7번) */}
+        {regDlg && isParttime && (
+          <div className="mt-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg flex items-center gap-3">
+            <span>목록에 없는 지점 · 담당자입니다{[regDlg.groupName, regDlg.branchName, regDlg.contactName].filter(Boolean).length ? ` (${[regDlg.groupName, regDlg.branchName, regDlg.contactName].filter(Boolean).join(' ')})` : ''}. 아르바이트 계정은 등록할 수 없으니 담당 직원에게 등록을 요청해주세요.</span>
+            <button type="button" onClick={() => setRegDlg(null)} className={btnCls('secondary', 'sm', 'ml-auto')}>닫기</button>
+          </div>
+        )}
+        {regDlg && !isParttime && (
           <VendorRegisterDialog source="주문서" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
             initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
@@ -1306,7 +1313,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 </td>
                 <td className="p-0">
                   <select value={it.order_kind} onChange={e => setKind(i, e.target.value)}
-                    title="지점: 지점판매가+카톤 배송비 자동 / 개별: 개별판매가(배송비 포함) / 샘플: 판매가·배송비 0, 매입가만 발생"
+                    title="지점: 지점판매가 (택배비(판매)는 기본 0원 — 받을 때 직접 입력, 매입배송비는 카톤 기준 자동) / 개별: 개별판매가(배송비 포함) / 샘플: 판매가·배송비 0, 매입가만 발생"
                     className={cellCls('item', { tight: true })}>
                     <option>지점</option><option>개별</option><option>샘플</option>
                   </select>
