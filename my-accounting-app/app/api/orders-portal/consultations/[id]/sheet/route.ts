@@ -16,7 +16,7 @@ import type { RosterRowInput } from '@/lib/delivery-roster'
 export const dynamic = 'force-dynamic'
 
 // 상담일지 출력 양식 엑셀 다운로드 (2026-11-16 사용자 승인 — 시안 docs/mockups/상담일지_출력양식_시안.html)
-//  GET ?payment=plain  → 결제정보 평문 포함 (열람 권한자만: 본인 작성분 · can_view_payment_info). 그 외는 마스킹.
+//  결제정보 · 카드번호는 항상 마스킹 (2026-12-07 평문 옵션 폐지 — ?payment=plain 은 무시한다)
 //  열람 범위는 상담 상세 GET과 동일(작성자 · 관리자급 · 주문 진행 요청받은 직원, 아르바이트 미연결 차단, 삭제분은 관리자급).
 //  다운로드는 erp_consultation_sheet_downloads에 기록 (710 — 미적용이면 기록 없이 진행).
 

@@ -11,7 +11,9 @@ import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
-import { isOrderAssignee, parseOrderRequest, saveOrderRequest, transferOrderRequest, loadRequestHistory } from '@/lib/order-request'
+import { isOrderAssignee, parseOrderRequest, saveOrderRequest, transferOrderRequest, loadRequestHistory, endRequestOnConsultEnd } from '@/lib/order-request'
+import { resolveContact } from '@/lib/contact-resolve'
+import { consultMasterLinked, PARTTIME_UNLINKED_SAVE_MSG } from '@/lib/consult-parttime'
 import { loadConsultStatusMap } from '@/lib/consult-status'
 import { loadConsultReqMap, CONSULT_REQ_LABEL } from '@/lib/order-reply'
 import { REASON_MAX } from '@/lib/cancel-reasons'
@@ -251,6 +253,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         status: '종결', closed_at: new Date().toISOString(), closed_by: me.employeeId, close_reason: reason,
       }).eq('id', params.id)
       if (error) return NextResponse.json({ error: is709Missing(error.message) ? CONSULT_709_HINT : error.message }, { status: 500 })
+      await endRequestOnConsultEnd(admin, c, 'close', reason, editor)   // 요청 이력에 '종결로 끝남' (2026-12-24)
       await recordWorkLog(admin, {
         employeeId: me.employeeId, action: '상담수정',   // 700 CHECK 범위 안에서 기재 — 내용으로 구분
         content: `${where(c) ? `${where(c)} ` : ''}상담 종결 (${reason})`,
@@ -259,14 +262,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ ok: true })
     }
     if (c.status !== '종결') return NextResponse.json({ error: '종결된 상담만 재개할 수 있습니다.' }, { status: 409 })
+    // 종결로 끝난 주문 진행 요청은 재개해도 되살리지 않는다 — 필요하면 다시 요청(2026-12-24 사용자 승인, 전에는 진행자 목록에 조용히 다시 올라갔다)
+    const hadRequest = !!(c.order_assignee_id || c.order_requested_by)
     const { error } = await admin.from('erp_consultations').update({
       status: '진행중', closed_at: null, closed_by: null, close_reason: null,
+      ...(hadRequest ? { order_assignee_id: null, order_request_memo: null, order_requested_by: null, order_requested_at: null, order_reminded_at: null } : {}),
     }).eq('id', params.id)
     if (error) return NextResponse.json({ error: is709Missing(error.message) ? CONSULT_709_HINT : error.message }, { status: 500 })
     const prev = (c.close_reason as string | null) ?? null
     await recordWorkLog(admin, {
       employeeId: me.employeeId, action: '상담수정',
-      content: `${where(c) ? `${where(c)} ` : ''}상담 재개${prev ? ` (이전 종결 사유: ${prev})` : ''}`,
+      content: `${where(c) ? `${where(c)} ` : ''}상담 재개${prev ? ` (이전 종결 사유: ${prev})` : ''}${hadRequest ? ' — 주문 진행 요청은 종결 때 끝남' : ''}`,
       refType: 'consultation', refId: params.id,
     })
     return NextResponse.json({ ok: true })
@@ -282,8 +288,21 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (liveOrders > 0) return NextResponse.json({ error: PARTIAL_MSG }, { status: 409 })
   const parsed = parseConsultBody(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
-  // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란)
-  await applyIndividualToConsultFields(admin, parsed.fields)
+  const parttime = me.employmentType === 'parttime'
+  // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란) — 아르바이트는 이미 있는 고객만
+  await applyIndividualToConsultFields(admin, parsed.fields, { allowCreate: !parttime })
+  // 담당자 자동 연결 — 새 상담 저장(POST)과 같게 (2026-12-24 사용자 승인: 전에는 수정 저장에 없어 이름만 고치면 미연결로 남았다)
+  if (!parsed.fields.contact_id && parsed.fields.vendor_id && parsed.fields.manager_name) {
+    const r = await resolveContact(admin, {
+      vendorId: parsed.fields.vendor_id, rawName: parsed.fields.manager_name,
+      phone: parsed.fields.phone, tel: parsed.fields.tel, source: 'consultation', eventDate: parsed.fields.consult_date,
+      findOnly: parttime,
+    })
+    if (r) parsed.fields.contact_id = r.contactId
+  }
+  if (parttime && !consultMasterLinked(parsed.fields)) {
+    return NextResponse.json({ error: PARTTIME_UNLINKED_SAVE_MSG }, { status: 400 })
+  }
   // 이름과 소속 업체가 어긋난 매출처로는 상담을 저장하지 않는다(2026-12-17 — 주문으로 넘기면 다른 업체로 찍힌다)
   if (parsed.fields.vendor_id) {
     const mm = await vendorGroupMismatch(admin, parsed.fields.vendor_id)
@@ -372,6 +391,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   }).eq('id', params.id)
   if (error) return NextResponse.json({ error: is709Missing(error.message) ? CONSULT_709_HINT : error.message }, { status: 500 })
   const c = snap.consult as Row
+  await endRequestOnConsultEnd(admin, c, 'delete', reason, { employeeId: me.employeeId, employeeName: me.employeeName })
   await recordWorkLog(admin, {
     employeeId: me.employeeId, action: '상담수정',
     content: `${where(c) ? `${where(c)} ` : ''}상담일지 삭제 (${reason})`,

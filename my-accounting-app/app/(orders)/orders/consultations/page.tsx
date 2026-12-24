@@ -103,6 +103,14 @@ export default function ConsultationsPage() {
   const [isParttime, setIsParttime] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 새 상담 저장 직후 상세 화면이 남긴 안내 (2026-12-24 — 전에는 띄우자마자 목록으로 넘어가 보이지 않았다)
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  useEffect(() => {
+    try {
+      const m = sessionStorage.getItem('daol:consult-saved-notice')
+      if (m) { setSavedNotice(m); sessionStorage.removeItem('daol:consult-saved-notice') }
+    } catch { /* 안내만 생략 */ }
+  }, [])
   // 검색 (2026-12-02 — 주문내역과 같은 방식): 항목 선택 + Enter → 조건 칩(모두 만족). 기간 = 상담일, 기본 당년
   const [qInput, setQInput] = useState('')
   const [field, setField] = useState<ConsultSearchField | 'all'>('all')
@@ -297,6 +305,12 @@ export default function ConsultationsPage() {
         </div>
       </div>
 
+      {savedNotice && (
+        <div className="mt-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center gap-3">
+          <span>{savedNotice}</span>
+          <button type="button" onClick={() => setSavedNotice(null)} className="ml-auto text-xs text-emerald-800 hover:underline">닫기</button>
+        </div>
+      )}
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg whitespace-pre-line">{error}</div>}
 
       <div className="bg-white border border-slate-300 rounded-xl mt-3 overflow-x-auto">

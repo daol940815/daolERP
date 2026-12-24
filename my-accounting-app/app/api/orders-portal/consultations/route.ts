@@ -11,6 +11,7 @@ import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFie
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
 import { resolveContact } from '@/lib/contact-resolve'
+import { consultMasterLinked, PARTTIME_UNLINKED_SAVE_MSG } from '@/lib/consult-parttime'
 import { parseOrderRequest, saveOrderRequest } from '@/lib/order-request'
 import { loadConsultReqMap, CONSULT_REQ_LABEL, type ConsultReqRow, type ConsultReqState } from '@/lib/order-reply'
 import { REQ_GROUP } from '@/lib/order-request-list'
@@ -253,8 +254,10 @@ export async function POST(req: NextRequest) {
   const parsed = parseConsultBody(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
+  const parttime = me.employmentType === 'parttime'
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란) — 일반 판별보다 먼저
-  await applyIndividualToConsultFields(admin, parsed.fields)
+  // 아르바이트는 이미 있는 고객만 연결(마스터 등록 불가 — 2026-12-24 교육 트랙 점검)
+  await applyIndividualToConsultFields(admin, parsed.fields, { allowCreate: !parttime })
   // 이름과 소속 업체가 어긋난 매출처로는 상담을 저장하지 않는다(2026-12-17 — 주문으로 넘기면 다른 업체로 찍힌다)
   if (parsed.fields.vendor_id) {
     const mm = await vendorGroupMismatch(admin, parsed.fields.vendor_id)
@@ -271,8 +274,13 @@ export async function POST(req: NextRequest) {
       tel: parsed.fields.tel,
       source: 'consultation',
       eventDate: parsed.fields.consult_date,
+      findOnly: parttime,
     })
     if (r) parsed.fields.contact_id = r.contactId
+  }
+  // 아르바이트는 마스터 미연결 상담을 열 수 없으므로 미연결로는 저장하지 않는다(2026-12-24 — 전에는 저장 뒤 본인도 못 열었다)
+  if (parttime && !consultMasterLinked(parsed.fields)) {
+    return NextResponse.json({ error: PARTTIME_UNLINKED_SAVE_MSG }, { status: 400 })
   }
 
   parsed.fields.card_id = await existingCardId(admin, parsed.fields.card_id)   // 결제 카드(122) — 실제 카드만 연결

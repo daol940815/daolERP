@@ -71,6 +71,7 @@ export interface ResolveInput {
   tel?: string | null             // 유선(보조 — 판별 키로는 쓰지 않음)
   source: 'consultation' | 'order_upload' | 'order_form'
   eventDate?: string | null       // 배정 시작일로 쓸 날짜 (주문일·상담일)
+  findOnly?: boolean              // 이미 그 거래처에 배정된 인물만 찾는다 — 새 인물 · 새 배정을 만들지 않음 (아르바이트, 2026-12-24)
 }
 
 export interface ResolveResult {
@@ -134,6 +135,10 @@ export async function resolveContact(admin: SupabaseClient, input: ResolveInput)
       if (actives.some(a => a.vendor_id === input.vendorId)) {
         return { contactId: person.id, action: 'matched' }
       }
+      if (input.findOnly) {
+        const same = nameCands.find(c => activeOf(c.id).some(a => a.vendor_id === input.vendorId))
+        return same ? { contactId: same.id, action: 'matched' } : null
+      }
       // 이동 감지: 새 소속 배정 자동 생성. 이전 배정 종료는 확인 대기에서 1클릭.
       await addAssignment(person.id)
       await logEvent(person.id, 'moved', {
@@ -145,6 +150,7 @@ export async function resolveContact(admin: SupabaseClient, input: ResolveInput)
     // 2) 같은 거래처 + 같은 이름 (현재 배정) → 기존 인물
     const sameVendor = nameCands.find(c => activeOf(c.id).some(a => a.vendor_id === input.vendorId))
     if (sameVendor) return { contactId: sameVendor.id, action: 'matched' }
+    if (input.findOnly) return null
 
     // 3)·4) 신규 생성 — 같은 이름이 다른 곳에 있으면 동명 충돌 이벤트로 기록
     const { data: created, error: cErr } = await admin.from('contacts')
