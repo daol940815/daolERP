@@ -12,7 +12,7 @@ import { getCurrentUser, type CurrentUser } from '@/lib/user-role'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import {
   validateOrderInput, applyOrderEdit, resolveDisplayNames, loadOrderSnapshot,
-  cancelOrder, canCancelReissue, kstToday, kstDateOf, lineTotal,
+  cancelOrder, canCancelReissue, writeEditLogs, kstToday, kstDateOf, lineTotal,
 } from '@/lib/orders-portal'
 import { stockCancelBlock, stockPrecheck, syncOrderStock } from '@/lib/stock'
 import { recordWorkLog, orderContent } from '@/lib/work-log'
@@ -29,17 +29,17 @@ import { cardBrief, cardLine } from '@/lib/customer-cards'
 export const dynamic = 'force-dynamic'
 
 // 주문 상세 / 당일 직접 수정 / 취소 (홈택스 방식 — 2026-08-25 확정)
-//  - 당일(KST, created_at 기준) 입력자 본인·manager/admin: 직접 수정 (변경 로그 기록)
+//  - 당일(KST, created_at 기준) 입력자 본인 · 마스터 계정: 직접 수정 (변경 로그 기록)
+//    (2026-12-24 사용자 결정 — 전에는 manager/admin 역할이면 며칠이 지나도 직접 수정이 열려 '취소 · 재등록'이 안 보였다. 역할(role) 판정 폐지)
 //  - 익일 이후: 직접 수정 불가 → 취소·재등록 (승인 없음, 이력 보존)
 //  - 삭제(DELETE)는 물리 삭제 폐지 → 취소 처리 (집계 제외로 상계)
 type OrderRow = Record<string, unknown>
 
 function editability(order: OrderRow, me: CurrentUser) {
   if (order.source !== 'direct' || order.canceled_at) return { canEdit: false }
-  if (me.role === 'manager' || me.role === 'admin') return { canEdit: true }
   const isOwner = !!me.employeeId && order.created_by_employee_id === me.employeeId
   const isToday = kstDateOf(String(order.created_at)) === kstToday()
-  return { canEdit: isOwner && isToday }
+  return { canEdit: isToday && (isOwner || me.isMaster) }
 }
 
 // 결제 내역 (2026-11-04 사용자 확정 — 1단계 표기만): 수금 매칭·계산서 연결을
@@ -465,5 +465,20 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       })
     }
   }
-  return NextResponse.json({ ok: true, consult_reopened: consultReopened })
+  // 발주서 정리 (2026-12-24 사용자 결정 — 교육 트랙 점검 1번): 주문만 취소되고 발주서는 유효로 남아 메일 발송까지 가능했다.
+  //  아직 안 보낸 발주서는 함께 취소, 이미 보낸 발주서는 이력으로 남기고(발송은 막힘) 매입처에 취소를 알리도록 안내한다.
+  //  재등록 취소는 이 경로가 아니다 — 발주서가 새 주문으로 넘어간다(inheritToReissued).
+  const { data: pos } = await admin.from('erp_purchase_orders').select('id, po_no, vendor_name, sent_at')
+    .eq('order_id', params.id).eq('status', 'active')
+  const unsentPos = (pos ?? []).filter(p => !p.sent_at)
+  const sentPos = (pos ?? []).filter(p => !!p.sent_at).map(p => ({ po_no: String(p.po_no ?? ''), vendor_name: String(p.vendor_name ?? '') }))
+  if (unsentPos.length) {
+    const { error: poErr } = await admin.from('erp_purchase_orders').update({ status: 'canceled' }).in('id', unsentPos.map(p => p.id as string))
+    if (!poErr) {
+      await writeEditLogs(admin, params.id, { employeeId: me.employeeId, employeeName: me.employeeName }, unsentPos.map(p => ({
+        field: '발주서 취소 (주문 취소)', before: `${p.po_no ?? ''} ${p.vendor_name ?? ''}`.trim(), after: '발송 전이라 함께 취소',
+      })))
+    }
+  }
+  return NextResponse.json({ ok: true, consult_reopened: consultReopened, canceled_pos: unsentPos.length, sent_pos: sentPos })
 }

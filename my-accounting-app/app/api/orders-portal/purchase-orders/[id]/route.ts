@@ -98,6 +98,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
       // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
       is_request: await isRequestPo(admin, linkedIds),
+      order_canceled: !!data.order?.canceled_at,   // 주문이 취소된 발주서 — 발송 막음 (2026-12-24)
       // 수정 반영 뒤 아직 안 보냄 — 발송 화면 '수정본 발송 전' 표시 · 발주 상태 '발송 전' (2026-12-10)
       revision_unsent: (await loadUnsentRevisions(admin, [data.po.id])).has(data.po.id),
     },
@@ -173,6 +174,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const data = await loadPo(admin, params.id)
   if (!data) return NextResponse.json({ error: '발주서를 찾을 수 없습니다.' }, { status: 404 })
   const { po } = data
+  // 주문이 취소된 발주서는 보내지 않는다 (2026-12-24 — 교육 트랙 점검 1번). 발주 취소 · 조회는 그대로
+  if ((body.action === 'manual_sent' || body.action === 'send_email') && data.order?.canceled_at) {
+    return NextResponse.json({ error: '주문이 취소된 발주서라 보낼 수 없습니다. 이미 보낸 발주서라면 매입처에 취소를 알리고 [발주 취소]로 정리하세요.' }, { status: 400 })
+  }
 
   if (body.action === 'cancel') {
     if (po.status !== 'active') return NextResponse.json({ error: '이미 취소된 발주서입니다.' }, { status: 400 })

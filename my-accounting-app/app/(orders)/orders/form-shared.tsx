@@ -145,10 +145,20 @@ function quantityPatchBase(it: ItemDraft, qty: number): Partial<ItemDraft> {
     quantity: qty,
     ...(it.discount_mode === '단가' ? { discount_amount: (it.discount_unit || 0) * qty } : {}),
     ...(it.purchase_discount_mode === '단가' ? { purchase_discount: (it.purchase_discount_unit || 0) * qty } : {}),
-    ...(it.carton_unit > 0
-      ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, qty) }
-      : {}),
+    ...autoShipPatch({ ...it, quantity: qty }),
   }
+}
+
+// 매입배송비 자동값 (2026-12-24 교육 트랙 점검 2번 — 개별 · 샘플 중복 수정)
+//  - 개별 · 샘플: 매입가에 카톤외택배비가 이미 들어 있으므로(지점매입가 + 카톤외택배비) 매입배송비는 0
+//  - 그 밖(지점): 원가표 카톤 정보가 있으면 카톤단위/카톤외 자동 구분, 없으면 손대지 않음
+//  칸은 언제든 직접 고칠 수 있고, 다음 수량 · 구분 · 품목 변경 때 다시 자동값으로 돌아간다
+export const isLooseKind = (kind: string) => kind === '개별' || kind === '샘플'
+export function autoShipPatch(it: Pick<ItemDraft, 'order_kind' | 'carton_unit' | 'carton_shipping_fee' | 'loose_shipping_fee' | 'quantity'>): Partial<ItemDraft> {
+  if (isLooseKind(it.order_kind)) return { purchase_shipping: 0 }
+  return it.carton_unit > 0
+    ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, it.quantity) }
+    : {}
 }
 
 // 매입배송비 자동 계산 내역 설명 (툴팁용)
@@ -402,6 +412,7 @@ export function priceRule(
         ? it.individual_sale_price
         : it.branch_sale_price + it.loose_shipping_fee,
       purchase_price: toPurchasePrice(it.branch_purchase_price + it.loose_shipping_fee),
+      purchase_shipping: 0,   // 매입가에 카톤외택배비 포함 — 매입배송비를 또 넣으면 두 번 잡힌다 (2026-12-24)
       shipping_fee: 0,
     }
   }
@@ -411,6 +422,7 @@ export function priceRule(
     return {
       sale_price: it.branch_sale_price,
       purchase_price: it.branch_purchase_price,
+      ...autoShipPatch({ ...it, quantity: qty }),   // 개별 → 지점으로 바꾸면 카톤 기준 매입배송비가 다시 들어간다
     }
   }
   if (it.order_kind === '샘플') {
@@ -418,6 +430,7 @@ export function priceRule(
       sale_price: 0,
       shipping_fee: 0,
       purchase_price: toPurchasePrice(it.branch_purchase_price + it.loose_shipping_fee),
+      purchase_shipping: 0,   // 개별과 같음 — 매입가에 카톤외택배비 포함
     }
   }
   return {}
@@ -447,10 +460,8 @@ export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft
     shipping_fee: 0, ship_unit: null, ship_total: false,   // 품목을 새로 고르면 고객 택배비는 기본 0원 (2026-11-12)
     ...master,
     ...priceRule({ ...base, ...master }, base.quantity || 1),
-    // 매입배송비 자동 (704 확정): 카톤 정보가 있으면 수량 기준 카톤단위/카톤외 자동 구분
-    ...(master.carton_unit > 0
-      ? { purchase_shipping: cartonShipping(master.carton_unit, master.carton_shipping_fee, master.loose_shipping_fee, base.quantity || 1) }
-      : {}),
+    // 매입배송비 자동 (704 확정): 카톤 정보가 있으면 수량 기준 카톤단위/카톤외 자동 구분 — 개별 · 샘플은 0 (2026-12-24)
+    ...autoShipPatch({ ...master, quantity: base.quantity || 1 }),
   }
   // 배송비 품목(703): 판매가 0 기본 — 배송비는 판매가에 녹이는 경우가 대부분 (수정 가능)
   if (p.is_shipping) draft.sale_price = 0
