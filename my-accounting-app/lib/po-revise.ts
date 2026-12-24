@@ -17,6 +17,7 @@ import { poLineValues, type OrderItemRow } from './purchase-orders'
 import { writeEditLogs } from './orders-portal'
 import { poClassOf, resolveMethod, type PoClass } from './order-method'
 import { loadMethodContext } from './order-method-server'
+import { resendChangeLines, resendNoteText, type RevisionRecord } from './po-resend-note'
 
 export const PO_REVISE_MIGRATION_HINT = '519 마이그레이션(발주서 수정 반영)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
 
@@ -44,7 +45,9 @@ export interface ReviseCandidate {
   diff: Record<string, string>         // 이 후보를 짝으로 고르면 바뀌는 칸 (po_item_id → '수량 30 → 10' …)
 }
 export interface RevisePlan {
-  po: { id: string; po_no: string; vendor_name: string; total_amount: number; status: string; order_id: string }
+  po: { id: string; po_no: string; vendor_name: string; total_amount: number; status: string; order_id: string; sent_at: string | null }
+  // 품목만 추가된 경우(바뀐 줄 없음, 2026-12-24): 후보 = 이 발주서를 만든 뒤 주문에 추가한 같은 매입처 품목만
+  add_only: boolean
   edited_at: string | null             // 주문 품목을 마지막으로 고친 시각
   basis: { id: string | null; sent_at: string; method: string; attachment_names: string[]; sender_name: string | null } | null
   lines: RevisePlanLine[]
@@ -56,7 +59,7 @@ const won = (n: number) => Math.round(n).toLocaleString('ko-KR')
 
 async function loadContext(admin: SupabaseClient, poId: string) {
   const { data: po, error } = await admin.from('erp_purchase_orders')
-    .select('id, po_no, order_id, vendor_id, vendor_name, purchase_alias_id, total_amount, status, sent_at, send_method')
+    .select('id, po_no, order_id, vendor_id, vendor_name, purchase_alias_id, total_amount, status, sent_at, send_method, created_at')
     .eq('id', poId).maybeSingle()
   if (error || !po) return { error: '발주서를 찾을 수 없습니다.', status: 404 }
 
@@ -163,7 +166,18 @@ export async function buildRevisePlan(admin: SupabaseClient, poId: string): Prom
   const ctx = await loadContext(admin, poId)
   if ('error' in ctx) return { error: ctx.error as string, status: ctx.status as number }
   const { po, lines, useSale } = ctx
-  const { byId, stale, candidates } = staleAndCandidates(ctx)
+  const sc = staleAndCandidates(ctx)
+  const { byId, stale } = sc
+  // 바뀐 줄 없이 품목만 추가된 발주서 (2026-12-24 사용자 승인 — 시안 발주서_품목추가_수정본): 발주서를 만든 뒤 추가한 품목만 후보.
+  //  발주서를 만들 때 일부러 빼 둔(발주서보다 먼저 있던) 줄은 지금처럼 미발주 묶음에 남긴다
+  //  재등록 주문은 품목이 주문과 함께 모두 새로 생기고 발주서는 원본에서 넘어온다 — 주문을 만들 때 함께 생긴 품목(주문 등록 뒤 1분 안)은 추가로 보지 않는다
+  const addOnly = stale.length === 0
+  let candidates = sc.candidates
+  if (addOnly) {
+    const { data: ord } = await admin.from('erp_orders').select('created_at').eq('id', po.order_id as string).maybeSingle()
+    const orderBorn = ord?.created_at ? new Date(String(ord.created_at)).getTime() + 60_000 : 0
+    candidates = sc.candidates.filter(c => !!c.created_at && c.created_at > String(po.created_at ?? '') && new Date(c.created_at).getTime() > orderBorn)
+  }
   const editedAt = await editedAtOf(admin, po.order_id as string, candidates)
   const basis = await basisOf(admin, po, editedAt)
 
@@ -188,7 +202,9 @@ export async function buildRevisePlan(admin: SupabaseClient, poId: string): Prom
     po: {
       id: po.id as string, po_no: po.po_no as string, vendor_name: po.vendor_name as string,
       total_amount: Number(po.total_amount ?? 0), status: po.status as string, order_id: po.order_id as string,
+      sent_at: (po.sent_at as string | null) ?? null,
     },
+    add_only: addOnly,
     edited_at: editedAt,
     basis,
     lines: lines.map(l => ({
@@ -312,15 +328,19 @@ export async function applyRevision(
 export interface ReviseWait { id: string; item_name: string | null; quantity: number; purchase_total: number; pair_line_no: number | null; diff: string | null }
 export async function loadReviseWaits(admin: SupabaseClient, orderId: string): Promise<Map<string, { po_no: string; waits: ReviseWait[] }>> {
   const out = new Map<string, { po_no: string; waits: ReviseWait[] }>()
-  const { data: pos } = await admin.from('erp_purchase_orders').select('id').eq('order_id', orderId).eq('status', 'active')
+  const { data: pos } = await admin.from('erp_purchase_orders').select('id').eq('order_id', orderId).eq('status', 'active').order('created_at')
+  const claimed = new Set<string>()   // 같은 매입처 발주서가 둘이면 추가 품목은 먼저 만든 발주서 한 곳에만
   for (const p of pos ?? []) {
     const plan = await buildRevisePlan(admin, p.id as string)
     if ('error' in plan) continue
     const staleLines = plan.lines.filter(l => l.stale)
-    if (!staleLines.length) continue
+    // 바뀐 줄이 없으면 발주서를 만든 뒤 추가한 품목만 '품목 추가됨'으로 (2026-12-24)
+    const cands = staleLines.length ? plan.candidates : plan.candidates.filter(c => !claimed.has(c.id))
+    if (!staleLines.length && !cands.length) continue
+    for (const c of cands) claimed.add(c.id)
     out.set(plan.po.id, {
       po_no: plan.po.po_no,
-      waits: plan.candidates.map(c => {
+      waits: cands.map(c => {
         const pl = staleLines.find(l => l.suggested === c.id)
         return { id: c.id, item_name: c.item_name, quantity: c.quantity, purchase_total: c.purchase_total, pair_line_no: pl?.line_no ?? null, diff: pl ? c.diff[pl.po_item_id] ?? null : null }
       }),
@@ -433,4 +453,17 @@ export async function loadRevisions(admin: SupabaseClient, poIds: string[]) {
     map.set(r.po_id as string, arr)
   }
   return map
+}
+
+/** 수정본 메일 자동 문구 (2026-12-24 — lib/po-resend-note.ts). 이미 보낸 발주서만: 마지막 성공 발송 뒤의 반영 기록으로 [변경 내용].
+ *  처음 보내는 발주서면 null. 510 · 519 미적용이면 발주서의 sent_at 으로 · 변경 목록 없이 */
+export async function loadResendNote(admin: SupabaseClient, po: { id: string; po_no: string; sent_at: string | null }): Promise<string | null> {
+  const { data: logs, error: lErr } = await admin.from('erp_po_send_logs')
+    .select('sent_at').eq('po_id', po.id).eq('ok', true).order('sent_at', { ascending: false }).limit(1)
+  const lastSent = (!lErr && logs?.[0]?.sent_at ? String(logs[0].sent_at) : null) ?? po.sent_at
+  if (!lastSent) return null
+  const { data: revs, error } = await admin.from('erp_po_revisions')
+    .select('revised_at, changes').eq('po_id', po.id).gt('revised_at', lastSent)
+  const lines = error ? [] : resendChangeLines((revs ?? []) as unknown as RevisionRecord[])
+  return resendNoteText(lastSent, po.po_no, lines)
 }

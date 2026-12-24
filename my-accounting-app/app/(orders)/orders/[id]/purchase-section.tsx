@@ -339,15 +339,24 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   </Link>
                 </span>
               </div>
-              {p.status === 'active' && p.broken_count > 0 && (
-                <div className="mt-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg">
+              {p.status === 'active' && (p.broken_count > 0 || (p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0) && (
+                <div className={`mt-2 px-3 py-2 rounded-lg border ${p.broken_count > 0 ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
                   {/* 수정 반영 대기 (2026-12-10 사용자 승인 — 시안 docs/mockups/발주서_수정반영_발송흐름_시안.html):
                       이 발주서와 짝이 될 줄은 '발주서 생성'에서 빼고 여기 모은다 → 반영하면 발송 화면으로 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
-                    {(p.revise_wait ?? []).length > 0 && <span className="text-xs text-red-700">· 수정 반영 대기 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}줄</span>}
+                    {p.broken_count > 0 ? (<>
+                      <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
+                      {(p.revise_wait ?? []).length > 0 && <span className="text-xs text-red-700">· 수정 반영 대기 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}줄</span>}
+                    </>) : (
+                      // 품목만 추가 (2026-12-24 사용자 승인 — 시안 발주서_품목추가_수정본): 발주서를 만든 뒤 추가한 같은 매입처 품목
+                      <span className="text-sm font-semibold text-amber-800">
+                        품목 추가됨 — 이 발주서를 {p.sent_at ? '보낸' : '만든'} 뒤 같은 매입처 품목 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}건 추가
+                      </span>
+                    )}
                     <button onClick={() => setRevisePo(p.id)}
-                      className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">수정 내용 반영</button>
+                      className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">
+                      {p.broken_count === 0 && !p.sent_at ? '이 발주서에 넣기' : '수정 내용 반영'}
+                    </button>
                   </div>
                   {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0 && (
                     <div className="mt-2 overflow-x-auto bg-white rounded-md border border-red-100">
@@ -379,7 +388,13 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                       </table>
                     </div>
                   )}
-                  <div className="mt-1.5 text-xs text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 이 발주서가 고친 내용으로 바뀌고 발송 화면으로 넘어갑니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</div>
+                  <div className="mt-1.5 text-xs text-slate-700">
+                    {p.broken_count === 0 && !p.sent_at
+                      ? <>아직 보내지 않은 발주서입니다 — &lsquo;이 발주서에 넣기&rsquo;로 추가 품목을 넣은 뒤 평소처럼 발송하세요. 따로 보내려면 &lsquo;별도 발주서로 만들기&rsquo;.</>
+                      : p.broken_count === 0
+                        ? <>&lsquo;수정 내용 반영&rsquo;을 누르면 추가 품목이 이 발주서(같은 번호)에 들어가고 발송 화면으로 넘어갑니다 — 이전 발주서 삭제를 요청하는 수정본으로 다시 보냅니다. 추가 품목을 따로 보내려면(추가 발주) &lsquo;별도 발주서로 만들기&rsquo;를 누르면 아래 미발주 묶음으로 내려갑니다.</>
+                        : <>&lsquo;수정 내용 반영&rsquo;을 누르면 이 발주서가 고친 내용으로 바뀌고 발송 화면으로 넘어갑니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</>}
+                  </div>
                 </div>
               )}
               {(p.revisions ?? []).map((r, i) => (
