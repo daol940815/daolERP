@@ -423,7 +423,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               })
             }))
           }
-          setNotice('이전 상담을 복사했습니다 — 내용 확인 후 저장해주세요. (결제정보는 복사되지 않습니다)')
+          setNotice('이전 상담을 복사했습니다 — 결제 카드 · 계산서 이메일도 함께 복사됐으니 내용 확인 후 저장해주세요.')
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : '조회 실패')
@@ -837,7 +837,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         router.push(multiGroup ? `/orders/consultations/${id}/split` : `/orders/new?consult=${id}`)
         return
       }
-      if (!isEdit && json.work_logged) setNotice('저장 완료 — 업무일지에 기재되었습니다.')
+      if (!isEdit && json.work_logged) {
+        try { sessionStorage.setItem('daol:consult-saved-notice', '상담일지를 저장했습니다 — 업무일지에 기재되었습니다.') } catch { /* 안내만 생략 */ }
+      }
       router.push('/orders/consultations')
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장 실패')
@@ -925,7 +927,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           <div className="text-sm font-bold text-slate-900">{endMode === 'close' ? '종결 사유' : '상담일지 삭제 사유'}</div>
           {orderRequest && (
             <div className="text-[0.8125rem] px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고, {orderRequest.assignee_name ?? '요청받은 직원'}에게 사유와 함께 알림이 갑니다.
+              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고(진행 이력에 사유가 남습니다), {orderRequest.assignee_name ?? '요청받은 직원'}의 알림 센터에 사유가 3일간 보입니다.{endMode === 'close' ? ' 나중에 재개해도 요청은 되살아나지 않으니 필요하면 다시 요청하세요.' : ''}
             </div>
           )}
           <ReasonPicker options={endMode === 'close' ? CONSULT_CLOSE_REASONS : CONSULT_DELETE_REASONS}
@@ -1926,7 +1928,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {ptBlock && (
                 <div className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
                   이 상담은 주문처 · 담당자가 마스터에 연결되지 않았습니다. 요청받은 직원은 상담을 고칠 수 없어 주문서로 전환하지 못합니다 —
-                  위에서 지점 · 담당자를 마스터에서 고르거나 &lsquo;매출처 마스터 등록&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
+                  위에서 지점 · 담당자를 목록에서 고르거나 &lsquo;매출처 등록 · 변경&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
                 </div>
               )}
               {reqAssignee && !ptBlock && (
@@ -1992,7 +1994,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {/* (b) 정책: 지점·담당자 마스터 연결이 끝난 상담만 주문 전환 */}
               <button disabled={saving || !vendorId || !contactId} onClick={() => save(true)}
                 title={!vendorId || !contactId
-                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위의 매출처 마스터 등록 또는 마스터 선택 후 전환해주세요'
+                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위에서 지점 · 담당자를 목록에서 고르거나 매출처 등록 · 변경으로 등록한 뒤 전환해주세요'
                   : undefined}
                 className="px-5 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                 {saving ? '저장 중...' : multiGroup ? `저장 후 주문서로 전환 (${sGroups.length}건)` : '저장 후 주문서로 전환'}
