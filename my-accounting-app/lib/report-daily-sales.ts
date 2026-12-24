@@ -75,6 +75,7 @@ export interface DailyLine {
   flag: LineFlag
   flag_note: string        // 제외 사유 자세히 — 주문 취소 · 품목 취소 / 선결제 받음 · 선결제 사용(마이너스)
   cost_pending: boolean    // 재고 출고인데 재고 원가가 아직 없음
+  group: GroupKey          // 상담자 묶음 — 화면 묶음 필터(요약 카드 · 집계 제외 내역)용
 }
 
 export interface PersonRow { name: string; day: Sum; mtd: Sum }
@@ -361,6 +362,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
       flag_note: drop === 'canceled' ? (o.canceled_at ? '주문 취소' : '품목 취소')
         : drop === 'prepay' ? (sales < 0 ? '선결제 사용(마이너스 줄) — 이 주문의 상품은 집계' : '선결제 받음 — 상품이 나갈 때 매출로 집계') : '',
       cost_pending: stockCostPending(it),
+      group: gk,
     }
     if (drop || kind === 'sample' || kind === 'stock_in') excluded.push(line)
     else {
