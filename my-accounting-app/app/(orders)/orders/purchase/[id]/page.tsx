@@ -24,6 +24,7 @@ interface Po {
   uses_custom_po?: boolean; po_use_sale_price?: boolean
   is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
   revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
+  order_canceled?: boolean    // 주문이 취소됨 — 발송 막음 (2026-12-24)
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -274,6 +275,11 @@ export default function PoSendPage() {
 
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+      {active && po.order_canceled && (
+        <div className="mt-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          이 발주서의 주문은 취소되었습니다 — 다시 보낼 수 없습니다. {po.sent_at ? '이미 보낸 발주서이니 매입처에 주문 취소를 알리고 [발주 취소]로 정리하세요.' : '[발주 취소]로 정리하세요.'}
+        </div>
+      )}
       {active && po.revision_unsent && revisions[0] && (
         <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-lg">
           수정 내용을 반영했습니다({new Date(revisions[0].revised_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}{revisions[0].reviser_name ? ` · ${revisions[0].reviser_name}` : ''}) — {revisions[0].summary}
@@ -462,7 +468,7 @@ export default function PoSendPage() {
       {/* 4. 발송 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className={secTitle}><span className={stepNo}>4</span>발송</div>
-        {active && (
+        {active && !po.order_canceled && (
           <div className="flex items-center gap-2 mt-3 flex-wrap">
             <button onClick={sendMail} disabled={busy || !smtpReady}
               title={smtpReady ? undefined : 'SMTP 환경변수 설정 후 사용 가능'}
