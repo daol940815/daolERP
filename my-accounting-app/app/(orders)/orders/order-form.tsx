@@ -989,11 +989,14 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     onPick={v => { close(); pickInactiveVendor(v) }} />
                   <BankBranchHits q={q} groupName={groups.find(g => g.id === groupId)?.name ?? null} parttime={isParttime}
                     onError={setError} onRegistered={r => { close(); pickRegisteredBranch(r) }} />
-                  <button type="button" onMouseDown={e => e.preventDefault()}
-                    onClick={() => { close(); openRegister('branch', { branchName: q.trim() }) }}
-                    className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
-                    + 매출처 등록 · 변경
-                  </button>
+                  {/* 아르바이트에게는 숨긴다((b) 정책 — 이 화면의 다른 등록 버튼과 같게, 2026-12-24 누락 보완) */}
+                  {!isParttime && (
+                    <button type="button" onMouseDown={e => e.preventDefault()}
+                      onClick={() => { close(); openRegister('branch', { branchName: q.trim() }) }}
+                      className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
+                      + 매출처 등록 · 변경
+                    </button>
+                  )}
                 </>
               )}
             />
