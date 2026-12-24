@@ -83,6 +83,21 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
   const [editingCardAlias, setEditingCardAlias] = useState('')
   const [showAddModal, setShowAddModal] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  // 메뉴 영역 아래에 내용이 더 있는지 — 스크롤 · 창 크기 · 그룹 접기에 따라 다시 잰다
+  const navRef = useRef<HTMLElement>(null)
+  const navInnerRef = useRef<HTMLDivElement>(null)
+  const [navMore, setNavMore] = useState(false)
+  useEffect(() => {
+    const n = navRef.current
+    if (!n) return
+    const measure = () => setNavMore(n.scrollTop + n.clientHeight < n.scrollHeight - 4)
+    measure()
+    n.addEventListener('scroll', measure, { passive: true })
+    const ro = new ResizeObserver(measure)
+    ro.observe(n)
+    if (navInnerRef.current) ro.observe(navInnerRef.current)
+    return () => { n.removeEventListener('scroll', measure); ro.disconnect() }
+  }, [])
   const cardInputRef = useRef<HTMLInputElement>(null)
   const activeBankId = searchParams.get('bankAccountId')
   // 통장 내역의 분류 작업 탭에서 계좌를 바꾸면 탭을 유지한 채 계좌만 바꾼다 (2026-09-30 통합 5)
@@ -334,7 +349,9 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
       <CheckWidget wrap="pt-3 border-b border-slate-800" />
       <div className="pt-2 border-b border-slate-800"><PushBanner /><NotificationBell data={notif.data} seenAt={notif.seenAt} onSeen={notif.markAllSeen} live={notif.live} /></div>
 
-      <nav className="flex-1 px-3 py-4 overflow-y-auto no-scrollbar">
+      <div className="relative flex-1 min-h-0">
+      <nav ref={navRef} className="h-full px-3 py-4 overflow-y-auto no-scrollbar">
+        <div ref={navInnerRef}>
         {groups.map(g => { const gk = g.id ?? g.key; return (
           <div key={gk} className="pt-2.5 pb-2 border-t border-slate-500 first:border-t-0 first:pt-0">
             <button onClick={() => toggle(gk)}
@@ -350,7 +367,16 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
             )}
           </div>
         ) })}
+        </div>
       </nav>
+      {/* 아래에 메뉴가 더 있다는 표시 — 스크롤 막대를 숨긴 대신(2026-12-24). 맨 아래에 닿으면 사라진다 */}
+      <div aria-hidden className={`pointer-events-none absolute inset-x-0 bottom-0 h-11 bg-gradient-to-b from-transparent to-slate-900 transition-opacity ${navMore ? 'opacity-100' : 'opacity-0'}`} />
+      <button type="button" tabIndex={navMore ? 0 : -1} title="아래에 메뉴가 더 있습니다" aria-label="메뉴 아래로 내리기"
+        onClick={() => { const n = navRef.current; if (n) n.scrollBy({ top: n.clientHeight * 0.8, behavior: 'smooth' }) }}
+        className={`absolute left-1/2 -translate-x-1/2 bottom-2 w-8 h-8 flex items-center justify-center rounded-full bg-slate-700 border border-slate-500 text-white shadow-lg hover:bg-slate-600 transition-opacity ${navMore ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+        <span className="rotate-90 flex"><Chevron open={false} /></span>
+      </button>
+      </div>
 
       {/* 하단 고정 — 업무 선택(영역 2개 이상)·로그아웃은 메뉴가 길어도 항상 보이도록 */}
       <div className="px-3 py-3 border-t border-slate-700">
