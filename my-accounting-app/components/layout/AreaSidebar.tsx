@@ -334,7 +334,7 @@ export default function AreaSidebar({ area, areaLabel, groups, userName, userSub
       <CheckWidget wrap="pt-3 border-b border-slate-800" />
       <div className="pt-2 border-b border-slate-800"><PushBanner /><NotificationBell data={notif.data} seenAt={notif.seenAt} onSeen={notif.markAllSeen} live={notif.live} /></div>
 
-      <nav className="flex-1 px-3 py-4 overflow-y-auto">
+      <nav className="flex-1 px-3 py-4 overflow-y-auto no-scrollbar">
         {groups.map(g => { const gk = g.id ?? g.key; return (
           <div key={gk} className="pt-2.5 pb-2 border-t border-slate-500 first:border-t-0 first:pt-0">
             <button onClick={() => toggle(gk)}
