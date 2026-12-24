@@ -443,6 +443,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     {!g.alias_id && (
                       <span className="text-xs text-red-500">매입처 미연결 — 발주서에 매입처 정보가 비어 나갑니다</span>
                     )}
+                    {/* 별칭은 있으나 매입처 관리에 연결 안 됨 — 이메일 · 매입처 정보 없음 (2026-12-24, 구매 요청은 자사 메일이라 제외) */}
+                    {g.alias_id && !g.vendor_id && !g.request && (
+                      <span className="text-xs text-red-500">매입처 관리에 연결되지 않음 — 이메일이 비어 있으니 받는 메일을 직접 적거나 매입처 관리에서 연결하세요</span>
+                    )}
                     <input value={emails[g.key] ?? ''} onChange={e => setEmails(prev => ({ ...prev, [g.key]: e.target.value }))}
                       placeholder="발주 이메일 (매입처 마스터에서 프리필)" type="email"
                       className="ml-auto w-64 border border-slate-400 rounded px-2.5 py-1 text-xs bg-white" />
