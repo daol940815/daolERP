@@ -11,7 +11,7 @@ export const maxDuration = 60
 // 결제 취소 확정 (1305, 2026-11-18) — 취소 줄을 원본과 매칭한다. 수금 · 정산 작업 수정 권한자.
 //   POST 카드   {}                                   → 카드 매출의 취소 행(같은 승인번호)을 확인하고 원 기록의 수금 매칭을 줄인다
 //   POST 계산서 { neg_invoice_id, pos_invoice_id }    → 취소 계산서를 주문에 연결하고 원 계산서의 입금을 푼다
-const DENY = '결제 취소 확정은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 취소 확정은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()

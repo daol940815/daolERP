@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 계정 관리 분류</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  .ask ol { margin-left: 18px; }
+  h2 { font-size: 15px; font-weight: 700; margin: 28px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 200px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 10.5px; letter-spacing: .05em; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; }
+  .main { padding: 16px 18px; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin-bottom: 12px; }
+  .tabs span { padding: 7px 14px; font-size: 13px; font-weight: 600; color: #64748b; border-bottom: 2px solid transparent; }
+  .tabs span.on { color: #0f172a; border-color: #0f172a; }
+  .tabs span i { font-style: normal; font-size: 11px; background: #e2e8f0; color: #334155; border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+  .tabs span.on i { background: #0f172a; color: #fff; }
+  .tabs.new { outline: 1px dashed #f59e0b; outline-offset: 3px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; }
+  .kpi.on { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+  .kpi .l { font-size: 11px; color: #64748b; font-weight: 600; }
+  .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .kpi .h { font-size: 11px; color: #64748b; margin-top: 1px; }
+  .kpi.amber .v { color: #d97706; } .kpi.red .v { color: #dc2626; }
+  .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; color: #334155; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .chip.warn { border-color: #fcd34d; color: #92400e; background: #fffbeb; }
+  .chip.new { outline: 1px dashed #f59e0b; outline-offset: 1px; }
+  .inp { border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 8px; font-size: 12px; background: #fff; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; background: #fff; white-space: nowrap; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.lg { padding: 6px 14px; font-size: 12.5px; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 11px; color: #334155; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  tr.grp td { background: #f8fafc; font-weight: 800; font-size: 12px; color: #334155; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #e2e8f0; padding: 6px 8px; }
+  tr.grp.new td { outline: 1px dashed #f59e0b; outline-offset: -2px; }
+  tr.grp td span { font-weight: 600; color: #64748b; margin-left: 6px; }
+  tr.leaving td { background: #fffbeb; }
+  .muted { color: #64748b; font-size: 11px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .b-ok { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-gray { background: #f1f5f9; color: #64748b; } .b-red { background: #fee2e2; color: #dc2626; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .mini { border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; padding: 12px 14px; }
+  .mini h3 { font-size: 13px; margin-bottom: 8px; }
+  .rule { width: 100%; font-size: 12.5px; }
+  .rule td, .rule th { border: 1px solid #e2e8f0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>요청 (2026-12-21)</b> — 계정 관리 목록을 분류해서 정리. 지금은 정규 직원 · 아르바이트 · 퇴사자 · 로그인 계정 없는 이름(거래처 엑셀 적재 때 들어온 상담자 등) · 마스터 계정이 입사일 순 한 목록에 섞여 있다.<br>
+  <b>기준 두 단계</b> — ① <b>어떤 사람인가</b>로 탭(한 사람은 한 탭에만, 데이터로 자동 판정) ② 직원 탭 안은 <b>팀별 묶음</b>(회사 조직 순서). 정리가 필요한 계정은 탭과 상관없는 <b>"확인 필요" 칩</b>.<br>
+  표 칸 · 행 버튼(권한 · 비밀번호 · 퇴사 처리 등)은 지금 그대로. 노란 점선 = 새로 생기는 것. <b>인원 수 · 로그인 ID · 권한 수 · 팀 배정(팀 미지정 묶음 포함)은 모양을 보여 주려는 예시</b>이고 실제 값이 아닙니다.
+</div>
+
+<h2>1. 판정 규칙 <small>위에서부터 먼저 걸리는 탭 하나에만 들어간다</small></h2>
+<div class="mini">
+  <table class="rule">
+    <thead><tr><th style="width:120px">탭</th><th>조건 (자동)</th><th>정렬</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr><td><b>퇴사</b></td><td>비활성(퇴사 확정 후 퇴사일 지남, 또는 예전 '비활성화')</td><td>퇴사일 최신순 (퇴사일 없으면 아래)</td><td>보기 전용 · [다시 활성화]만. 기록 보존 3년</td></tr>
+      <tr><td><b>아르바이트</b></td><td>고용 형태 = 아르바이트</td><td>근무 중 → 근무 예정 → 종료, 그 안에서 근무 시작일 순</td><td>근무 조건 · 정산은 아르바이트 관리 화면</td></tr>
+      <tr><td><b>계정 없음</b></td><td>로그인 계정 없음 (재직 표시이지만 로그인 ID가 없는 이름)</td><td>이름 순</td><td>상담자 · 담당자 기록용 — [로그인 계정 만들기]로 직원 탭으로 옮김</td></tr>
+      <tr><td><b>직원</b> (기본)</td><td>나머지 = 재직 + 로그인 계정 있음 (정규 · 계약직, 퇴사 예정자 포함)</td><td>팀 묶음 → 묶음 안 입사일 순</td><td>퇴사 예정은 노란 줄 + "퇴사 MM/DD"</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>2. 계정 관리 — 직원 탭 (기본) <small>팀별 묶음 · 마스터 계정은 맨 위 따로</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div>
+    <div class="g">인사 · 총무</div>
+    <a class="on">계정 관리</a><a>근태 현황</a><a>연차 내역</a><a>아르바이트 관리</a><a>급여 · 퇴직연금</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="head">
+      <h1>계정 관리</h1>
+      <span style="margin-left:auto"></span>
+      <span class="btn">휴가 결재 단계</span>
+      <span class="btn p lg">+ 직원 등록</span>
+    </div>
+    <div class="tabs new">
+      <span class="on">직원<i>14</i></span><span>아르바이트<i>3</i></span><span>계정 없음<i>21</i></span><span>퇴사<i>6</i></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi on"><div class="l">직원 (재직)</div><div class="v">14</div><div class="h">마스터 2 포함</div></div>
+      <div class="kpi amber"><div class="l">퇴사 예정</div><div class="v">1</div><div class="h">김보현 12/31</div></div>
+      <div class="kpi"><div class="l">아르바이트</div><div class="v">3</div><div class="h">근무 중 2 · 종료 1</div></div>
+      <div class="kpi"><div class="l">계정 없음</div><div class="v">21</div><div class="h">기록용 이름</div></div>
+      <div class="kpi red"><div class="l">확인 필요</div><div class="v">4</div><div class="h">입사일 · 팀 · 결재 단계</div></div>
+    </div>
+    <div class="bar">
+      <input class="inp" style="width:170px" placeholder="이름 · 로그인 ID 검색">
+      <span class="chip on">전체 팀</span><span class="chip">영업팀</span><span class="chip">영업지원팀</span><span class="chip">경영지원팀</span>
+      <span class="chip warn new">확인 필요 4</span>
+    </div>
+    <table>
+      <thead><tr><th style="width:24px"></th><th>이름</th><th>팀 / 직급</th><th>연락처</th><th>로그인 ID</th><th>권한</th><th>입사일</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+        <tr class="grp new"><td colspan="9">마스터 계정<span>2명 · 권한 편집 · 급여 열람 전체</span></td></tr>
+        <tr><td></td><td><b>사장님</b></td><td>-</td><td>-</td><td>master</td><td><span class="badge b-violet">마스터</span></td><td>-</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">비밀번호</span></td></tr>
+        <tr><td></td><td><b>ERP 총괄</b></td><td>-</td><td>-</td><td>daol825</td><td><span class="badge b-violet">마스터</span></td><td>-</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">비밀번호</span></td></tr>
+
+        <tr class="grp new"><td colspan="9">영업팀<span>2명</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>김재형</b></td><td>영업팀 · 대표</td><td class="muted">010-****</td><td>kjh</td><td>수정 6 · 조회 2</td><td>2017-09-01</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>옥광일</b></td><td>영업팀 · 대표</td><td class="muted">010-****</td><td>okk</td><td>수정 6 · 조회 2</td><td>2018-01-01</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+
+        <tr class="grp new"><td colspan="9">영업지원팀<span>5명 · 퇴사 예정 1</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>홍창의</b></td><td>영업지원팀 · 부장</td><td class="muted">010-****</td><td>hcu</td><td>수정 4 · 조회 3</td><td>2020-01-01</td><td><span class="badge b-ok">재직</span> <span class="badge b-blue">결재 1차</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>김주연</b></td><td>영업지원팀 · 대리</td><td class="muted">010-****</td><td>kjy</td><td>수정 3 · 조회 3</td><td>2022-09-01</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr class="leaving"><td><input type="checkbox"></td><td><b>김보현</b></td><td>영업지원팀 · 주임</td><td class="muted">010-****</td><td>kbh</td><td>수정 3 · 조회 3</td><td>2024-07-01</td><td><span class="badge b-amber">퇴사 12/31 · D-10</span></td><td><span class="btn">퇴사 처리 이어서</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>김승현</b></td><td>영업지원팀 · 사원</td><td class="muted">010-****</td><td>ksh</td><td>수정 2 · 조회 3</td><td>2026-06-08</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>한정호</b></td><td>영업지원팀 · 사원</td><td class="muted">010-****</td><td>hjh</td><td>수정 2 · 조회 3</td><td>2026-08-03</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+
+        <tr class="grp new"><td colspan="9">경영지원팀<span>2명</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>강시현</b></td><td>경영지원팀 · 부사장</td><td class="muted">010-****</td><td>ksh2</td><td>수정 7</td><td>2020-12-21</td><td><span class="badge b-ok">재직</span> <span class="badge b-blue">결재 3차</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>오철준</b></td><td>경영지원팀 · 과장</td><td class="muted">010-****</td><td>ocj</td><td>수정 5 · 조회 2</td><td>2023-12-19</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+
+        <tr class="grp new"><td colspan="9">팀 미지정<span>3명 — 권한 창에서 팀을 정하면 위 묶음으로 옮겨감</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>정이경</b></td><td><span class="badge b-amber">팀 없음</span> · 본부장</td><td class="muted">010-****</td><td>jik</td><td>수정 2</td><td>2018-11-26</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>주삼재</b></td><td><span class="badge b-amber">팀 없음</span> · 반장</td><td class="muted">010-****</td><td>jsj</td><td>조회 1</td><td>2022-04-01</td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span> <span class="btn">퇴사 처리</span></td></tr>
+        <tr><td><input type="checkbox"></td><td><b>(예시) 신입</b></td><td><span class="badge b-amber">팀 없음</span></td><td class="muted">-</td><td>new01</td><td>조회 1</td><td><span class="badge b-red">입사일 없음</span></td><td><span class="badge b-ok">재직</span></td><td><span class="btn">권한</span></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:8px">팀 칩으로 한 팀만 볼 수 있습니다. "확인 필요" 칩 = 입사일 없음 · 팀 없음 · 휴가 결재 단계 미지정 · 아르바이트 근무 종료일 지남(탭과 상관없이 모아 봄).</p>
+  </div>
+</div>
+
+<h2>3. 다른 탭 <small>표 칸은 탭 성격에 맞게 몇 개만 바뀜</small></h2>
+<div class="two">
+  <div class="mini">
+    <h3>아르바이트 탭 <span class="muted">근무 중 → 예정 → 종료</span></h3>
+    <table>
+      <thead><tr><th>이름</th><th>로그인 ID</th><th>근무 기간</th><th>담당 직원</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>(예시) 아르바이트 가</b></td><td>pt27001</td><td>01/05 ~ 02/13</td><td>김주연</td><td><span class="badge b-ok">근무 중</span></td><td><span class="btn">아르바이트 관리에서 보기</span></td></tr>
+        <tr><td><b>(예시) 아르바이트 나</b></td><td>pt27002</td><td>01/12 ~ 02/13</td><td>홍창의</td><td><span class="badge b-blue">근무 예정</span></td><td><span class="btn">아르바이트 관리에서 보기</span></td></tr>
+        <tr><td><b>(예시) 아르바이트 다</b></td><td>pt26004</td><td>09/01 ~ 10/10</td><td>김주연</td><td><span class="badge b-gray">종료 · 로그인 막힘</span></td><td><span class="btn">재고용</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="mini">
+    <h3>계정 없음 탭 <span class="muted">로그인 ID 없는 이름 — 이름 순</span></h3>
+    <table>
+      <thead><tr><th>이름</th><th>쓰인 곳</th><th>마지막 기록</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>(예시) 상담자 가</b></td><td>담당 지점 3 · 상담 기록</td><td>2026-10-28</td><td><span class="btn">로그인 계정 만들기</span> <span class="btn">퇴사로 정리</span></td></tr>
+        <tr><td><b>(예시) 상담자 나</b></td><td>담당 지점 0 · 기록 없음</td><td>-</td><td><span class="btn">로그인 계정 만들기</span> <span class="btn">삭제</span></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:6px">"쓰인 곳"으로 지금도 쓰이는 이름인지 판단합니다. 기록이 없는 이름만 삭제할 수 있습니다(기록 있으면 퇴사로 정리).</p>
+  </div>
+</div>
+<div class="mini" style="margin-top:14px">
+  <h3>퇴사 탭 <span class="muted">퇴사일 최신순 · 보기 전용</span></h3>
+  <table>
+    <thead><tr><th>이름</th><th>팀 / 직급</th><th>입사일</th><th>퇴사일</th><th>퇴사 처리</th><th>노무 체크</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><b>(예시) 퇴사자 가</b></td><td>영업지원팀 · 사원</td><td>2023-03-02</td><td>2026-11-30</td><td><span class="badge b-ok">확정</span></td><td><span class="badge b-amber">4대보험 신고 남음</span></td><td><span class="btn">퇴사 기록 보기</span></td></tr>
+      <tr><td><b>(예시) 퇴사자 나</b></td><td>-</td><td>-</td><td><span class="muted">기록 없음 (예전 비활성화)</span></td><td><span class="badge b-gray">-</span></td><td>-</td><td><span class="btn">다시 활성화</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="note ask" style="margin-top:18px">
+  <b>확인할 것 (권장안 먼저)</b>
+  <ol>
+    <li><b>"계정 없음" 21명이 누구인지</b> — 예전 직원이면 [퇴사로 정리]로 퇴사 탭에 보내고, 외부 상담자 · 기록용 이름이면 이 탭에 둡니다. 권장: 탭은 두고, 각 줄의 "쓰인 곳"을 보고 하나씩 정리.</li>
+    <li><b>팀 묶음 순서</b> — 마스터 → 영업팀 → 영업지원팀 → 경영지원팀 → 팀 미지정(권장, 회사 조직 순서). 팀을 더 만들면 그 뒤에 이름 순.</li>
+    <li><b>마스터 묶음</b> — 맨 위에 따로(권장). 마스터 계정이 실제 직원(예: 사장님)과 같은 사람이어도 계정은 따로 보입니다.</li>
+    <li><b>퇴사 예정자 위치</b> — 직원 탭의 원래 팀 안에 노란 줄로(권장). 퇴사 확정 + 퇴사일이 지나면 자동으로 퇴사 탭으로.</li>
+    <li><b>아르바이트 탭</b> — 계정 관리에도 두되 조작은 아르바이트 관리로 보냄(권장). 계정 관리에서 빼는 것도 가능.</li>
+  </ol>
+</div>
+
+</div>
+</body>
+</html>

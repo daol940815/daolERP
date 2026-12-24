@@ -454,7 +454,7 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
                       {colRows.map(r => {
                         const how = edited.has(`c:${r.col}`) ? 'edited' : r.how
                         return (
-                          <tr key={r.col} className={`border-b border-slate-200 align-top ${how === 'check' || how === 'none' ? 'bg-amber-50/40' : ''}`}>
+                          <tr key={r.col} className={`border-b border-slate-200 align-middle ${how === 'check' || how === 'none' ? 'bg-amber-50/40' : ''}`}>
                             <td className="py-1.5 px-2 font-mono text-xs text-slate-600">{r.col}</td>
                             <td className="py-1.5 px-2 text-sm">{r.header}</td>
                             <td className="py-1.5 px-2"><ValuePicker spec={sm.columns[r.col]} disabled={!editable} onChange={s => setCol(r.col, s)} /></td>
@@ -491,7 +491,7 @@ export default function PoFormTab({ vendorId, vendorName }: { vendorId: string; 
                       {cellRows.map(r => {
                         const how = edited.has(`a:${r.addr}`) ? 'edited' : r.how
                         return (
-                          <tr key={r.addr} className="border-b border-slate-200 align-top">
+                          <tr key={r.addr} className="border-b border-slate-200 align-middle">
                             <td className="py-1.5 px-2 font-mono text-xs text-slate-600 w-14">{r.addr}</td>
                             <td className="py-1.5 px-2 text-sm w-44">{r.label}</td>
                             <td className="py-1.5 px-2"><ValuePicker spec={sm.cells?.[r.addr]} disabled={!editable} onChange={s => setCellSpec(r.addr, s)} /></td>

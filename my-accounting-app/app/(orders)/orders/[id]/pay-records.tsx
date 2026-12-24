@@ -47,6 +47,10 @@ const BADGE: Record<PayMethod, string> = {
   card: 'bg-violet-50 text-violet-700', transfer: 'bg-blue-50 text-blue-700', invoice: 'bg-indigo-50 text-indigo-700',
 }
 const SHORT: Record<PayMethod, string> = { card: '카드', transfer: '계좌이체', invoice: '계산서 발행' }
+// 확인 해제 요청(907) — 무엇이 잘못됐나 (lib/work-request-release.ts RELEASE_ASK_REASONS 와 같게)
+const RELEASE_REASONS = ['다른 주문의 결제였습니다', '금액을 잘못 적었습니다', '날짜를 잘못 적었습니다', '중복으로 적었습니다', '결제 수단을 잘못 골랐습니다', '기타']
+// 결제 취소 저장 전 확인 체크 — 수단별 문구
+const DID_IT: Record<PayMethod, string> = { card: '카드사 승인 취소를 실제로 마쳤습니다.', invoice: '홈택스에서 취소(마이너스) 계산서 발행을 실제로 마쳤습니다.', transfer: '고객에게 돈을 실제로 돌려보냈습니다.' }
 const won = (n: number) => n.toLocaleString('ko-KR')
 const num = (s: string) => Number(s.replace(/[^\d]/g, '')) || 0
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
@@ -77,6 +81,8 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const [last4, setLast4] = useState('')
   const [cardId, setCardId] = useState<string | null>(null)        // 등록 카드(122) — 고르면 뒤 4자리는 그 카드 것
   const [cardTail, setCardTail] = useState<string | null>(null)   // 고른 카드의 뒤 4자리(번호 비공개 계정은 null — 서버가 채운다)
+  const [cardTemp, setCardTemp] = useState(false)                  // 고른 카드가 이번 결제용 임시 카드인가(1318)
+  const [keepCard, setKeepCard] = useState(false)                  // 이 카드로 다른 주문도 결제 — 저장해도 번호를 지우지 않는다(2026-12-22)
   const [cardHasNumber, setCardHasNumber] = useState(true)         // 고른 카드에 전체 번호가 등록돼 있는가
   const [cardUnknown, setCardUnknown] = useState(false)            // 단말기 결제 — 카드번호를 모름(전표의 뒤 4자리만)
   const [entry, setEntry] = useState<CardEntry | null>(null)
@@ -98,12 +104,26 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const [cancelAlloc, setCancelAlloc] = useState<Record<string, string>>({})
   const [actBusy, setActBusy] = useState(false)
   const [actErr, setActErr] = useState<string | null>(null)
+  // 결제 취소 오인 방지 (2026-12-16 사용자 결정 — 시안 docs/mockups/결제기록_취소_오인방지_시안.html)
+  //  [결제 취소] → 먼저 상황을 묻는다: (가) 실제로 되돌림 → 취소 양식(실제로 마쳤다는 체크 필수) / (나) 잘못 적음 → 확인 전이면 수정 · 삭제, 확인됐으면 확인 해제 요청
+  const [choose, setChoose] = useState<PayRecord | null>(null)
+  const [chooseWrong, setChooseWrong] = useState(false)   // (나)를 골랐고 확인 전 기록 — 수정 · 삭제 안내
+  const [didIt, setDidIt] = useState(false)
+  const [rel, setRel] = useState<{ rec: PayRecord; to: { name: string; fallback: boolean } | null; open: { id: string; created_at: string; assignee: string | null } | null; loaded: boolean } | null>(null)
+  const [relReason, setRelReason] = useState(RELEASE_REASONS[0])
+  const [relEtc, setRelEtc] = useState('')
+  const [relNote, setRelNote] = useState('')
+  const [relBusy, setRelBusy] = useState(false)
+  const [relMsg, setRelMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   // 이 주문 몫: 기록 금액 − 취소 줄 금액
   const canceledOf = (r: PayRecord, oid: string) => (r.cancels ?? []).reduce((s, c) => s + (c.orders.find(o => o.order_id === oid)?.amount ?? 0), 0)
   const pendingHere = data.records.filter(r => !r.confirmed_at)
     .reduce((s, r) => s + Math.max(0, (r.orders.find(o => o.order_id === orderId)?.amount ?? 0) - canceledOf(r, orderId)), 0)
-  const unpaidHere = Math.max(0, outstanding - pendingHere)
+  // 취소 대기(2026-12-23) — 확정된 카드 · 계산서 기록의 미확정 취소 줄. 취소 확정 전에는 미수가 0원이라, 다시 결제한 기록을 남길 수 있게 그만큼 더한다(서버 unpaidOfOrders 와 같은 규칙)
+  const cancelWaitHere = data.records.filter(r => r.confirmed_at && r.method !== 'transfer')
+    .reduce((s, r) => s + (r.cancels ?? []).filter(c => !c.confirmed_at).reduce((x, c) => x + (c.orders.find(o => o.order_id === orderId)?.amount ?? 0), 0), 0)
+  const unpaidHere = Math.max(0, outstanding + cancelWaitHere - pendingHere)
 
   // 결제 진행 요청에서 넘어온 값 (906) — pre 가 있으면 새 기록 칸을 그 값으로 채운다
   const [fromReq, setFromReq] = useState<{ id: string; title: string } | null>(null)
@@ -116,7 +136,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     setMethod(rec?.method ?? (pre ? payReqRecordMethod(pre.payload.method).method : 'card')); setPayDate(rec?.pay_date ?? today())
     // 승인번호는 숫자만(2026-12-08) — 예전에 글자가 섞여 저장된 기록을 열면 숫자만 남겨 보여 준다
     setApproval(rec?.method === 'invoice' ? fmtInvoiceApproval(rec.approval_number ?? '') : (rec?.approval_number ?? '').replace(/\D/g, '')); setLast4(rec?.card_last4 ?? '')
-    setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false)
+    setCardId(rec ? rec.card_id ?? null : pre?.cardId ?? orderCardId); setCardTail(null); setCardHasNumber(true); setCardUnknown(false); setCardTemp(false); setKeepCard(false)
     setEntry(rec?.card_entry ?? (pre ? payReqRecordMethod(pre.payload.method).entry : null)); setVat(rec?.vat_kind ?? pre?.payload.vat_kind ?? null)
     setDepositor(rec?.depositor_name ?? ''); setDueDate(rec?.due_date ?? ''); setMemo(rec?.memo ?? '')
     setOpen(true)
@@ -185,7 +205,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     || editing.orders.some(o => num(alloc[o.order_id] ?? '') !== o.amount))
 
   const openAct = (type: 'cancel' | 'delete', rec: PayRecord, lineId?: string) => {
-    setOpen(false); setAct({ type, rec, lineId }); setActReason(null); setActErr(null)
+    setOpen(false); setChoose(null); setRel(null); setAct({ type, rec, lineId }); setActReason(null); setActErr(null); setDidIt(false)
     setCancelDate(today()); setCancelFull(true)
     setCancelAlloc(Object.fromEntries(rec.orders.map(o => [o.order_id, String(Math.max(0, o.amount - canceledOf(rec, o.order_id)))])))
   }
@@ -216,7 +236,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
       ...(majorChanged ? { reason } : {}),
       method, pay_date: payDate, amount: total,
       card_entry: method === 'card' ? entry : null, vat_kind: method === 'transfer' ? null : vat,
-      approval_number: approval, card_last4: last4, card_id: method === 'card' ? cardId : null, card_unknown: method === 'card' && !cardId && cardUnknown, depositor_name: depositor, due_date: dueDate || null, memo,
+      approval_number: approval, card_last4: last4, card_id: method === 'card' ? cardId : null, card_unknown: method === 'card' && !cardId && cardUnknown, keep_card: method === 'card' && !!cardId && cardTemp && keepCard, depositor_name: depositor, due_date: dueDate || null, memo,
       allocations: Object.entries(alloc).map(([order_id, v]) => ({ order_id, amount: num(v) })).filter(a => a.amount > 0),
     }
     const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records${editId ? `?record_id=${editId}` : ''}`, {
@@ -226,6 +246,29 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
     setBusy(false)
     if (!res.ok) { setErr(json.error ?? '저장 실패'); return }
     setOpen(false); onChanged()
+  }
+
+  const openChoose = (r: PayRecord) => { setOpen(false); setAct(null); setRel(null); setRelMsg(null); setChooseWrong(false); setChoose(r) }
+  const openRelease = async (r: PayRecord) => {
+    setOpen(false); setAct(null); setChoose(null); setRelMsg(null); setRelReason(RELEASE_REASONS[0]); setRelEtc(''); setRelNote('')
+    setRel({ rec: r, to: null, open: null, loaded: false })
+    const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records?release_to=${r.id}`, { cache: 'no-store' })
+    const j = await res.json().catch(() => ({}))
+    setRel({ rec: r, to: j.assignee ?? null, open: j.open ?? null, loaded: true })
+  }
+  const sendRelease = async () => {
+    if (!rel) return
+    const reasonText = relReason === '기타' ? relEtc.trim() : relReason
+    if (!reasonText) return
+    setRelBusy(true); setRelMsg(null)
+    const res = await fetch(`/api/orders-portal/orders/${orderId}/pay-records?release_request=${rel.rec.id}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: reasonText, note: relNote.trim() || null }),
+    })
+    const j = await res.json().catch(() => ({}))
+    setRelBusy(false)
+    if (!res.ok) { setRelMsg({ ok: false, text: j.error ?? '요청을 보내지 못했습니다.' }); return }
+    setRelMsg({ ok: true, text: j.existing ? `이미 보낸 요청이 있습니다 — ${j.assignee || '담당자'}님이 처리하면 알림이 옵니다.` : `${j.assignee}님에게 확인 해제를 요청했습니다. 해제되면 알림이 오고, 그때 이 기록을 고치거나 지울 수 있습니다.` })
+    setRel(r => r ? { ...r, open: { id: j.id, created_at: new Date().toISOString(), assignee: j.assignee ?? null } } : r)
   }
 
   const remove = async (r: PayRecord) => {
@@ -240,8 +283,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   if (!data.available) return null   // 1300 미적용 — 기존 화면 그대로
 
   const kinds = !!data.kinds
-  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다.
-  const kindNeeded = kinds && !editId && (method === 'card' ? !entry || !vat : method === 'invoice' ? !vat : false)
+  // 새 기록은 구분 필수. 이전 기록(미기재) 수정은 비워 둬도 저장된다 — 판정은 아래 blockList
   // 카드 결제 기록은 결제 카드(카드번호 전체 · 유효기간 등록) 필수 (2026-12-04 사용자 결정) — 번호는 고객 카드 목록에 암호화 저장, 기록에는 연결만.
   // 예외: 단말기 결제인데 카드번호를 모르면 체크하고 전표의 뒤 4자리만. 이전 기록 수정은 그대로 저장된다.
   const canPickCard = !!(vendorId || contactId)
@@ -251,6 +293,15 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
   const cardNeedText = !cardNeeded ? undefined
     : cardUnknown && entry === 'terminal' ? '전표의 카드 뒤 4자리를 입력하세요'
         : '결제 카드를 고르거나 새 카드 입력으로 카드번호 전체 · 유효기간을 입력하세요'
+  // 지금 저장할 수 없는 이유 — 없으면 저장 가능
+  const blockList = [
+    kinds && !editId && method === 'card' && !entry ? '카드 결제 방식(단말기 · 수기)' : null,
+    kinds && !editId && method !== 'transfer' && !vat ? '과세 구분(과세 · 면세)' : null,
+    cardNeeded ? (cardUnknown && entry === 'terminal' ? '전표의 카드 뒤 4자리' : '결제 카드') : null,
+    total <= 0 ? '주문별 금액' : null,
+    majorChanged && !reasonReady(reason) ? '수정 사유' : null,
+  ].filter(Boolean)
+  const blockText = blockList.length ? `저장하려면 ${blockList.join(' · ')}을(를) 입력하세요` : null
   const pick = <T extends string>(cur: T | null, list: T[], label: Record<T, string>, set: (v: T) => void) => (
     <div className="flex gap-1">
       {list.map(v => (
@@ -301,6 +352,11 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
           {fromReq && !editId && (
             <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
               결제 진행 요청에서 미리 채웠습니다 — <Link href={`/me/requests/${fromReq.id}`} className="underline">{fromReq.title}</Link>. 승인번호 등 나머지를 적고 저장하면 요청에 연결됩니다.
+            </div>
+          )}
+          {cancelWaitHere > 0 && !editId && (
+            <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+              취소 대기 <b className="tabular-nums">{won(cancelWaitHere)}원</b>이 있습니다 — 그만큼 다시 결제한 기록을 남길 수 있습니다. 미수는 회계가 취소를 확정하면 되살아나고, 이 기록은 그 뒤에 매칭됩니다.
             </div>
           )}
           <div className="flex gap-1 flex-wrap mb-3">
@@ -357,12 +413,18 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                 <label className={labelCls}>결제 카드{!editId && <span className="text-red-600"> *</span>} <span className="font-normal text-slate-500">등록된 카드를 고르거나 &quot;새 카드 입력 …&quot;으로 카드번호 전체 · 유효기간을 입력합니다(고객 카드 목록에 암호화 저장 — 결제 기록에는 연결만). 고르면 뒤 4자리가 자동으로 들어갑니다</span></label>
                 {canPickCard
                   ? <CardPicker vendorId={vendorId ?? null} contactId={contactId ?? null} value={cardId} onChange={setCardId} from="payrecord" autoReveal
-                      onPicked={c => { setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null); setCardHasNumber(c ? c.has_number : true) }} />
+                      onPicked={c => { setCardTail(c?.masked ? c.masked.replace(/\D/g, '').slice(-4) : null); setCardHasNumber(c ? c.has_number : true); setCardTemp(c?.keep === 'temp'); if (c?.keep !== 'temp') setKeepCard(false) }} />
                   : <div className="text-xs text-amber-700">이 주문에 매출처 · 고객이 연결돼 있지 않아 카드를 등록할 수 없습니다 — 주문에 매출처를 먼저 연결하세요.</div>}
                 {!cardId && !editId && (
                   <label className={`mt-1.5 flex items-center gap-1.5 text-xs ${entry === 'terminal' ? 'text-slate-800' : 'text-slate-500'}`}>
                     <input type="checkbox" checked={cardUnknown && entry === 'terminal'} disabled={entry !== 'terminal'} onChange={e => setCardUnknown(e.target.checked)} />
                     카드번호를 모름 — 단말기 결제(전표의 뒤 4자리만 입력){entry !== 'terminal' && ' · 결제 방식이 단말기일 때만'}
+                  </label>
+                )}
+                {cardId && cardTemp && (
+                  <label className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-800">
+                    <input type="checkbox" className="mt-0.5" checked={keepCard} onChange={e => setKeepCard(e.target.checked)} />
+                    <span>이 카드로 다른 주문도 결제합니다 — 저장해도 카드번호를 지우지 않음 <span className="text-slate-500">(임시 기한이 되면 자동으로 지워집니다. 마지막 주문을 결제할 때는 체크하지 마세요)</span></span>
                   </label>
                 )}
                 {cardNeedText && <div className="mt-1 text-xs text-red-700">{cardNeedText}</div>}
@@ -446,13 +508,78 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             </div>
           )}
           {err && <div className="mt-1.5 text-xs text-red-600">{err}</div>}
+          {/* 저장 버튼이 꺼져 있는 이유를 항상 글로 보여 준다(2026-12-22 — 마우스를 올려야만 보여 원인을 알 수 없다는 피드백) */}
+          {blockText && <div className="mt-2 text-right text-xs font-semibold text-red-700">{blockText}</div>}
           <div className="flex justify-end gap-2 mt-2.5">
             <button onClick={() => setOpen(false)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">취소</button>
-            <button onClick={submit} disabled={busy || total <= 0 || kindNeeded || cardNeeded || (majorChanged && !reasonReady(reason))}
-              title={kindNeeded ? (method === 'card' ? '카드 결제 방식과 과세 구분을 고르세요' : '과세 구분을 고르세요') : cardNeedText}
+            <button onClick={submit} disabled={busy || !!blockText}
+              title={blockText ?? undefined}
               className="px-3 py-1.5 rounded-lg text-sm bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">
               {busy ? '저장 중...' : editId ? '기록 수정' : '기록 저장'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {choose && (
+        <div className="mb-3 p-3 rounded-xl border border-slate-400 bg-white">
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <b className="text-sm text-slate-900">결제 취소 — 어떤 상황인가요?</b>
+            <span className="text-xs text-slate-700">{SHORT[choose.method]} {choose.pay_date} · {clueOf(choose)} · {won(choose.amount)}원 · {choose.confirmed_at ? '매칭 완료' : '매칭 대기'}</span>
+          </div>
+          <button type="button" onClick={() => openAct('cancel', choose)}
+            className="block w-full text-left mb-2 px-3 py-2.5 rounded-xl border-2 border-orange-300 bg-orange-50 hover:border-orange-500">
+            <b className="block text-sm text-slate-900">(가) 고객 결제를 실제로 되돌렸습니다</b>
+            <span className="text-xs text-slate-700">카드사에 승인 취소를 했다 · 홈택스에서 취소(마이너스) 계산서를 발행했다 · 고객에게 돈을 돌려보냈다 → 결제 취소 기록을 남깁니다(기록은 지워지지 않고 취소 줄이 붙습니다).</span>
+          </button>
+          <button type="button" onClick={() => { if (choose.confirmed_at) openRelease(choose); else setChooseWrong(true) }}
+            className="block w-full text-left px-3 py-2.5 rounded-xl border-2 border-blue-300 bg-blue-50 hover:border-blue-500">
+            <b className="block text-sm text-slate-900">(나) 기록을 잘못 적었습니다 · 지우고 다시 쓰려고 합니다</b>
+            <span className="text-xs text-slate-700">금액 · 날짜 · 주문을 잘못 골랐다 · 다른 주문의 결제였다 · 중복으로 적었다 → 결제는 그대로입니다. 결제 취소가 아니라 수정 · 삭제입니다.</span>
+          </button>
+          {chooseWrong && (() => {
+            const orig = choose
+            return (
+              <div className="mt-2 px-3 py-2 rounded-lg border border-blue-300 bg-white text-sm text-slate-900 flex items-center gap-2 flex-wrap">
+                <span>이 기록은 아직 확인 전이라 바로 고치거나 지울 수 있습니다.</span>
+                <span className="flex-1" />
+                <button onClick={() => { setChoose(null); openForm(orig) }} className={btnCls('secondary', 'sm')}>수정</button>
+                <button onClick={() => { setChoose(null); remove(orig) }} className={btnCls('secondary', 'sm')}>삭제</button>
+              </div>
+            )
+          })()}
+          <div className="flex justify-end mt-2"><button onClick={() => setChoose(null)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">닫기</button></div>
+        </div>
+      )}
+
+      {rel && (
+        <div className="mb-3 p-3 rounded-xl border border-blue-300 bg-blue-50">
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <b className="text-sm text-slate-900">잘못 입력 — 확인 해제 요청</b>
+            <span className="text-xs text-slate-700">{SHORT[rel.rec.method]} {rel.rec.pay_date} · {clueOf(rel.rec)} · {won(rel.rec.amount)}원</span>
+          </div>
+          <div className="mb-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 leading-relaxed">
+            이 기록은 <b>{rel.rec.confirmed_by_name ?? '시스템'}</b>{rel.rec.confirmed_by_name ? ' 님이' : '이'} {rel.rec.confirmed_at ? rel.rec.confirmed_at.slice(5, 16).replace('T', ' ') : ''}에 확인(매칭 완료)해서 잠겨 있습니다. 확인을 풀어야 수정 · 삭제할 수 있습니다.
+            <div className="text-slate-700">받는 사람: {!rel.loaded ? '확인 중…' : rel.to ? <><b>{rel.to.name}</b>{rel.to.fallback ? ' (이 기록을 확인한 사람에게 보낼 수 없어 대신 받는 사람)' : ' (이 기록을 확인한 사람)'}</> : '찾지 못함 — ERP 담당에게 알려 주세요'}</div>
+          </div>
+          {rel.open ? (
+            <div className="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900">
+              이미 보낸 확인 해제 요청이 있습니다({rel.open.created_at.slice(5, 16).replace('T', ' ')} · {rel.open.assignee ?? ''}). <Link href={`/me/requests/${rel.open.id}`} className="underline">요청 보기</Link>
+            </div>
+          ) : (<>
+            <label className={labelCls}>무엇이 잘못됐나요? <span className="text-red-600">*</span></label>
+            <select value={relReason} onChange={e => setRelReason(e.target.value)} className={`${fieldBox({ kind: 'pick' })} mb-2`}>
+              {RELEASE_REASONS.map(x => <option key={x} value={x}>{x === '기타' ? '기타 (직접 입력)' : x}</option>)}
+            </select>
+            {relReason === '기타' && <input value={relEtc} onChange={e => setRelEtc(e.target.value)} placeholder="무엇이 잘못됐는지 적어 주세요" className={`${fieldBox()} mb-2`} />}
+            <label className={labelCls}>바르게는 (선택)</label>
+            <input value={relNote} onChange={e => setRelNote(e.target.value)} placeholder="예: D261123-007 주문 결제입니다 / 금액 110,000원" className={fieldBox()} />
+          </>)}
+          {relMsg && <div className={`mt-2 text-xs ${relMsg.ok ? 'text-emerald-800' : 'text-red-600'}`}>{relMsg.text}</div>}
+          <div className="flex justify-end gap-2 mt-2.5">
+            <button onClick={() => setRel(null)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">닫기</button>
+            {!rel.open && <button onClick={sendRelease} disabled={relBusy || !rel.loaded || !rel.to || (relReason === '기타' && !relEtc.trim())}
+              className="px-3 py-1.5 rounded-lg text-sm bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">{relBusy ? '보내는 중…' : '요청 보내기'}</button>}
           </div>
         </div>
       )}
@@ -465,7 +592,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
         return (
           <div className="mb-3 p-3 rounded-xl border border-orange-300 bg-orange-50">
             <div className="flex items-center gap-2 flex-wrap mb-2">
-              <b className="text-sm text-slate-900">{act.type === 'cancel' ? '결제 취소 기록' : line ? '취소 줄 삭제' : '결제 기록 삭제'}</b>
+              <b className="text-sm text-slate-900">{act.type === 'cancel' ? '결제 취소 기록 — 실제로 되돌린 결제' : line ? '취소 줄 삭제' : '결제 기록 삭제'}</b>
               <span className="text-xs text-slate-700">{SHORT[act.rec.method]} {act.rec.pay_date} · {clueOf(act.rec)} · {won(line ? line.amount : act.rec.amount)}원</span>
             </div>
             {act.type === 'cancel' ? (<>
@@ -499,8 +626,12 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                 </div>
               )}
               <ReasonPicker kind="cancel" value={actReason} onChange={setActReason} label="취소 사유" />
+              <label className="mt-2 flex items-start gap-2 px-3 py-2 rounded-lg border border-orange-300 bg-white text-sm text-slate-900 cursor-pointer">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={didIt} onChange={e => setDidIt(e.target.checked)} />
+                <span><b>{DID_IT[act.rec.method]}</b> <span className="text-xs text-slate-600">체크해야 저장됩니다.</span></span>
+              </label>
               <div className="mt-2 text-xs text-slate-600">
-                실제로 {act.rec.method === 'card' ? '카드 승인을 취소' : act.rec.method === 'invoice' ? '취소 계산서를 발행' : '돈을 돌려준'}한 경우에만 남깁니다. 기록을 잘못 적은 것이면 &quot;삭제&quot;를 쓰세요.
+                실제로 {act.rec.method === 'card' ? '카드 승인을 취소' : act.rec.method === 'invoice' ? '취소 계산서를 발행' : '돈을 돌려준'}한 경우에만 남깁니다. 아직 하지 않았다면 한 뒤에 남기세요. 기록을 잘못 적은 것이면 <button type="button" onClick={() => { const r = act.rec; setAct(null); if (r.confirmed_at) openRelease(r); else { setChoose(r); setChooseWrong(true) } }} className="underline text-blue-700">여기</button> — 결제 취소가 아닙니다.
                 취소만으로는 미수가 바뀌지 않고, 회계가 {act.rec.method === 'card' ? '카드 매출의 취소 내역' : act.rec.method === 'invoice' ? '홈택스 취소 계산서' : '통장 출금'}과 매칭하면 바뀝니다.
               </div>
             </>) : (<>
@@ -513,7 +644,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             {actErr && <div className="mt-1.5 text-xs text-red-600">{actErr}</div>}
             <div className="flex justify-end gap-2 mt-2.5">
               <button onClick={() => setAct(null)} className="px-3 py-1.5 border border-slate-400 rounded-lg text-sm bg-white">닫기</button>
-              <button onClick={submitAct} disabled={actBusy || !reasonReady(actReason) || (act.type === 'cancel' && cancelTotal <= 0)}
+              <button onClick={submitAct} disabled={actBusy || !reasonReady(actReason) || (act.type === 'cancel' && (cancelTotal <= 0 || !didIt))}
                 className="px-3 py-1.5 rounded-lg text-sm bg-slate-900 text-white font-semibold hover:bg-slate-700 disabled:opacity-40">
                 {actBusy ? '처리 중...' : act.type === 'cancel' ? '취소 기록 저장' : '삭제'}
               </button>
@@ -548,7 +679,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                 const cancelTip = (r.cancels ?? []).map(c => `취소 ${c.pay_date} −${won(c.amount)}원 · ${c.reason_text ?? '사유 없음'} · ${c.created_by_name ?? ''}`).join('\n')
                 return (
                   <Fragment key={r.id}>
-                  <tr className={`border-b border-slate-200 align-top ${dead ? 'text-slate-500' : ''}`}>
+                  <tr className={`border-b border-slate-200 align-middle ${dead ? 'text-slate-500' : ''}`}>
                     <td className="py-1.5 pr-2 tabular-nums whitespace-nowrap">{r.pay_date}</td>
                     <td className="py-1.5 pr-2">
                       <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${BADGE[r.method]}`}>{SHORT[r.method]}</span>
@@ -599,13 +730,15 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                     <td className="py-1.5 text-right whitespace-nowrap">
                       {data.can_record && !r.confirmed_at && canceled === 0 && (<>
                         <button onClick={() => openForm(r)} className={btnCls('secondary', 'sm', 'mr-1')}>수정</button>
+                        <button onClick={() => remove(r)} title="잘못 적은 기록을 없앱니다" className={btnCls('secondary', 'sm', 'mr-1')}>삭제</button>
                       </>)}
-                      {data.can_record && data.cancelable && !dead && (
-                        <button onClick={() => openAct('cancel', r)} title="실제로 결제를 되돌린 경우 — 기록은 지워지지 않고 취소 줄이 남습니다"
-                          className="text-xs px-2 py-0.5 border border-orange-300 rounded text-orange-700 hover:bg-orange-50 mr-1">취소</button>
+                      {data.can_record && r.confirmed_at && !dead && (
+                        <button onClick={() => openRelease(r)} title="확인된 기록을 잘못 적었을 때 — 확인한 사람에게 확인 해제를 요청합니다"
+                          className={btnCls('secondary', 'sm', 'mr-1')}>잘못 입력</button>
                       )}
-                      {data.can_record && !r.confirmed_at && canceled === 0 && (
-                        <button onClick={() => remove(r)} title="잘못 적은 기록을 없앱니다" className={btnCls('secondary', 'sm')}>삭제</button>
+                      {data.can_record && data.cancelable && !dead && (
+                        <button onClick={() => openChoose(r)} title="카드 승인 취소 · 취소 계산서 발행 · 환불한 경우 — 기록은 지워지지 않고 취소 줄이 남습니다"
+                          className="text-xs px-2 py-0.5 border border-orange-300 rounded text-orange-700 hover:bg-orange-50">결제 취소</button>
                       )}
                       {r.confirmed_at && !data.cancelable && <span className="text-xs text-slate-500">잠김</span>}
                     </td>
@@ -614,7 +747,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                     const cMine = c.orders.find(o => o.order_id === orderId)?.amount ?? 0
                     const tip = `취소 사유: ${c.reason_text ?? '없음'}\n기록: ${c.created_by_name ?? ''} ${stamp(c.created_at)}${c.confirmed_at ? `\n매칭: ${c.confirmed_by_name ?? ''} ${stamp(c.confirmed_at)}` : ''}`
                     return (
-                      <tr key={c.id} className="border-b border-slate-200 align-top bg-orange-50/60">
+                      <tr key={c.id} className="border-b border-slate-200 align-middle bg-orange-50/60">
                         <td className="py-1.5 pr-2 pl-3 tabular-nums whitespace-nowrap text-slate-700">└ {c.pay_date}</td>
                         <td className="py-1.5 pr-2"><span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-orange-100 text-orange-800">취소</span></td>
                         {kinds && <td className="py-1.5 pr-2"></td>}

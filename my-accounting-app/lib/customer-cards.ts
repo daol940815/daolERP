@@ -5,6 +5,7 @@ import { decryptPayment, encryptPayment, encryptionReady } from '@/lib/payment-c
 import { contactLabel } from '@/lib/contact-label'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { CARD_TEMP_DAYS, PURGE_REASON_LABEL, type CardKeep } from '@/lib/card-keep'
+import { pendingPayCardIds } from '@/lib/consult-pay-pending'
 export { CARD_TEMP_DAYS, PURGE_REASON_LABEL, type CardKeep }
 
 // ─────────────────────────────────────────────────────────
@@ -363,14 +364,27 @@ export async function purgeTempCard(admin: SupabaseClient, cardId: string | null
   const stillOpen = ((reqs ?? []) as unknown as { id: string; status: string; refs: { ref_type: string; ref_id: string }[] | null }[]).some(r =>
     r.id !== opts.skipRequestId && r.status !== 'completed' && r.status !== 'canceled' && !(r.refs ?? []).some(x => skip.has(x.ref_id)))
   if (stillOpen) return { purged: false }
+  // 상담에서 정해 둔 결제 진행 요청(주문 전환 전 대기)이 이 카드를 쓰면 지우지 않는다 (713, 2026-12-10 사용자 결정)
+  if ((await pendingPayCardIds(admin)).has(cardId)) return { purged: false }
   const { error: ue } = await admin.from('customer_cards').update({ number_enc: null, expiry_enc: null, temp_until: null, purged_at: new Date().toISOString(), purge_reason: reason }).eq('id', cardId)
   return { purged: !ue }
 }
 // 기한이 지난 임시 카드 — 아침 크론
+//   예외(713, 2026-12-10 사용자 결정): 상담에서 정해 둔 결제 진행 요청이 주문 전환을 기다리는 동안은 기한이 지나도 지우지 않는다
+//   — 상담이 전환 · 종결 · 삭제되면 다음 아침에 지워진다.
 async function purgeExpiredTemp(admin: SupabaseClient, now = new Date()): Promise<number> {
-  const { data, error } = await admin.from('customer_cards').update({ number_enc: null, expiry_enc: null, temp_until: null, purged_at: now.toISOString(), purge_reason: 'temp_expired' })
-    .lt('temp_until', now.toISOString()).is('consent_at', null).not('number_enc', 'is', null).select('id')
-  return error ? 0 : (data ?? []).length
+  const { data: due, error: dErr } = await admin.from('customer_cards').select('id')
+    .lt('temp_until', now.toISOString()).is('consent_at', null).not('number_enc', 'is', null).limit(1000)
+  if (dErr || !due?.length) return 0
+  const hold = await pendingPayCardIds(admin)
+  const ids = due.map(c => c.id as string).filter(id => !hold.has(id))
+  let n = 0
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await admin.from('customer_cards').update({ number_enc: null, expiry_enc: null, temp_until: null, purged_at: now.toISOString(), purge_reason: 'temp_expired' })
+      .in('id', ids.slice(i, i + 150)).lt('temp_until', now.toISOString()).is('consent_at', null).not('number_enc', 'is', null).select('id')
+    if (!error) n += (data ?? []).length
+  }
+  return n
 }
 
 // ── 자동 파기 (1315, 2026-12-07 사용자 결정) ─────────────────────────────

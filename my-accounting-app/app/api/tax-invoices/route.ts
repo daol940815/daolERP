@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { TAX_INVOICE_SELECT } from '@/lib/tax-invoice-payments.server'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
+import { loadPairMarks } from '@/lib/invoice-pair-marks'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -65,7 +66,9 @@ export async function GET(req: NextRequest) {
     const { loadInvoiceSettled } = await import('@/lib/source-settle')
     for (const [id, amt] of Array.from(await loadInvoiceSettled(admin, Object.keys(order_links)).catch(() => new Map<string, number>()))) prior[id] = amt
   }
-  return NextResponse.json({ data: result.data, order_links, prior, can_link_order: !!me && can(me, 'collections', 'edit') })
+  // 취소쌍 · 수동 확인 표기 (2026-12-16) — 실패해도 목록은 그대로
+  const marks = await loadPairMarks(admin, result.data as { id: string; direction: string; payment_status: string; payment_memo?: string | null; payments?: unknown[] | null }[]).catch(() => ({ pairs: {}, manual: [] as string[], memo_paid: [] as string[] }))
+  return NextResponse.json({ data: result.data, order_links, prior, pairs: marks.pairs, manual: marks.manual, memo_paid: marks.memo_paid, can_link_order: !!me && can(me, 'collections', 'edit') })
 }
 
 // DELETE /api/tax-invoices — body: { ids: string[] }

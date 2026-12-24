@@ -577,7 +577,7 @@ export default function ContactManagerPage() {
                 {(bundle.reviews ?? []).map(ev => {
                   const meta = REVIEW_META[ev.event_type]
                   return (
-                    <tr key={ev.id} className="border-b border-slate-200 hover:bg-slate-50 align-top">
+                    <tr key={ev.id} className="border-b border-slate-200 hover:bg-slate-50 align-middle">
                       <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-600">{ev.created_at.slice(0, 10)}</td>
                       <td className="py-2 px-3 whitespace-nowrap">
                         <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${meta.cls}`} title={meta.desc}>{meta.label}</span>

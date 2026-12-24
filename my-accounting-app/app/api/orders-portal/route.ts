@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
   // 취소 주문(511)은 금액·수금 KPI에서 제외 — 목록에는 취소 배지로 표시 (상계 효과)
   const active = filtered.filter(o => !o.canceled_at)
   const kpi = {
-    count: filtered.length,
+    count: active.length,   // 기간 주문 건수 — 취소 제외 (2026-12-23), 취소는 canceled_cnt 로 별도
+    rows_cnt: filtered.length,   // 목록 줄 수 (전체 목록에는 취소 주문이 줄 그은 채 남음) — 쪽 나눔 표시용
     total: active.reduce((s, o) => s + (o.total_amount ?? 0), 0),
     outstanding: active.reduce((s, o) => s + (o.outstanding_amount ?? 0), 0),
     // 결제 상태(lib/pay-state.ts) — 요약 카드 보조 문구용
@@ -44,6 +45,7 @@ export async function GET(req: NextRequest) {
     // 발주 상태 (direct 주문만 집계 — 업로드 주문은 대상 아님)
     po_none_cnt: filtered.filter(o => poStatus.get(o.id) === 'none').length,
     po_partial_cnt: filtered.filter(o => poStatus.get(o.id) === 'partial').length,
+    po_unsent_cnt: filtered.filter(o => poStatus.get(o.id) === 'unsent').length,   // '발송 전' 칩 숫자 (빠져 있어 늘 0이던 것, 2026-12-23)
     po_full_cnt: filtered.filter(o => poStatus.get(o.id) === 'full').length,
     // 완료 회신 (515) — 회신 필터 적용 전 숫자
     reply: replyCounts,

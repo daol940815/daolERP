@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { kstToday } from '@/lib/attendance'
 import { computeBalance } from '@/lib/leave-balance'
-import { loadBalanceData } from '@/lib/leave-balance.server'
+import { loadPeriodBalances } from '@/lib/leave-balance.server'
 import { settle, type ResignRecord, type ResignSettlement } from '@/lib/resign'
+import { dcSettlement, type DcSettlement } from '@/lib/dc-pension'
+import { isMissing212, loadDcInputsWithPayments, loadPayroll, loadTerms, MIGRATION_HINT_212, payrollMaps } from '@/lib/dc-pension.server'
 
 // 퇴사 처리 서버 조회 (210). 규칙은 lib/resign.ts. 210 미적용이면 ready=false.
 
@@ -14,6 +16,8 @@ export interface ResignEmp {
   leave_approve_level: number | null; auth_user_id: string | null
 }
 
+const BASE_GRANT_KINDS = ['base', 'adjust', 'transition', 'monthly']
+
 export interface ResignContext {
   ready: boolean
   employee: ResignEmp
@@ -22,13 +26,18 @@ export interface ResignContext {
   vendors: { assignment_id: string; vendor_id: string; vendor_name: string; is_primary: boolean; started_at: string | null }[]
   requests: { id: string; title: string; status: string; role: 'assignee' | 'requester' }[]
   futureLeaves: { id: string; leave_type: string; start_date: string; end_date: string; status: string }[]
+  /** 퇴사일 뒤에 생기는 연차 부여(예: 12/31 퇴사자의 2027-01-01 전환 비례 · 이월) — 정산에서 빼고, 퇴사 확정 때 취소 */
+  futureGrants: { id: string; kind: string; days: number; grant_date: string }[]
   consultations: { id: string; bank_name: string | null; branch_name: string | null; consult_date: string | null }[]
+  /** DC 퇴직연금 정산(212) — withDc(급여 열람 권한자)일 때만. 입사 해 ~ 퇴사 해 부담금 − 실제 납입 */
+  dc?: DcSettlement | null
+  dcError?: string | null
 }
 
 const OPEN_REQ = ['requested', 'accepted', 'in_progress', 'done_reported']
 const OPEN_ASSIGNEE = ['invited', 'accepted', 'in_progress']
 
-export async function loadResignContext(admin: SupabaseClient, employeeId: string, resignDateOverride?: string | null): Promise<ResignContext | { error: string; status: number }> {
+export async function loadResignContext(admin: SupabaseClient, employeeId: string, resignDateOverride?: string | null, opts?: { withDc?: boolean }): Promise<ResignContext | { error: string; status: number }> {
   const e = await admin.from('employees')
     .select('id, name, team, position, hire_date, resign_date, is_active, leave_approve_level, auth_user_id').eq('id', employeeId).maybeSingle()
   if (e.error) return { error: e.error.message.includes('resign_date') ? RESIGN_HINT : e.error.message, status: e.error.message.includes('resign_date') ? 409 : 500 }
@@ -55,8 +64,9 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
       : Promise.resolve({ data: [], error: null }),
     admin.from('erp_consultations').select('id, bank_name, branch_name, consult_date').eq('employee_id', employeeId)
       .eq('status', '진행중').is('deleted_at', null).order('consult_date', { ascending: false }).limit(200),
-    admin.from('attendance_leave_grants').select('days, kind, status').eq('employee_id', employeeId).eq('status', 'active').in('kind', ['base', 'adjust']),
-    loadBalanceData(admin, year, [employeeId]),
+    admin.from('attendance_leave_grants').select('id, days, kind, status, grant_date').eq('employee_id', employeeId).eq('status', 'active'),
+    // 퇴사일이 속한 산정 기간(2027-01-01부터 입사일 기준, 209) 잔여
+    loadPeriodBalances(admin, new Map([[employeeId, emp.hire_date]]), resignDate ?? kstToday()),
   ])
 
   type VS = { id: string; vendor_id: string; is_primary: boolean; started_at: string | null; vendor: { name: string } | { name: string }[] | null }
@@ -75,18 +85,41 @@ export async function loadResignContext(admin: SupabaseClient, employeeId: strin
     if (!requests.some(x => x.id === r.id)) requests.push({ ...r, role: 'requester' })
   }
 
+  type G = { id: string; days: number; kind: string; grant_date: string }
+  const activeGrants = (grants.data ?? []) as G[]
+  const futureGrants = resignDate ? activeGrants.filter(g => g.grant_date > resignDate).map(g => ({ id: g.id, kind: g.kind, days: Number(g.days), grant_date: g.grant_date })) : []
+
   // 연차 정산 — 퇴사일 이후 시작 휴가는 빼고 계산 (확정 시 승인 취소됨)
   let settlement: ResignSettlement | null = null
-  if (bd.ready && resignDate) {
-    const leaves = bd.leaves.filter(l => l.employee_id === employeeId && l.start_date <= resignDate)
-    const b = computeBalance({ year, grants: bd.grants.filter(g => g.employee_id === employeeId), leaves, holidays: bd.holidays })
-    const erpGrantTotal = ((grants.data ?? []) as { days: number }[]).reduce((s, g) => s + Number(g.days), 0)
+  const pb = bd.ready ? bd.map.get(employeeId) : null
+  if (pb && resignDate) {
+    const leaves = pb.leaves.filter(l => l.start_date <= resignDate)
+    const b = computeBalance({ start: pb.period.start, end: pb.period.end, grants: pb.grants, leaves, holidays: pb.holidays })
+    // 실제 부여 합계 = 퇴사일까지 생긴 기본 · 조정 · 전환 비례 · 월 발생만 (퇴사일 뒤 부여는 받지 못하는 연차 — 2026-12-16 수정)
+    const erpGrantTotal = activeGrants.filter(g => BASE_GRANT_KINDS.includes(g.kind) && g.grant_date <= resignDate).reduce((s, g) => s + Number(g.days), 0)
     settlement = settle({ year, balance: b, hireDate: emp.hire_date, resignDate, erpGrantTotal, pastGrantTotal: record?.past_grant_total ?? null })
   }
 
+  // DC 퇴직연금 정산 (212) — 퇴사 연차수당 일수는 확정본이 있으면 그 값, 없으면 지금 계산한 값
+  let dc: DcSettlement | null = null
+  let dcError: string | null = null
+  if (opts?.withDc && resignDate && emp.hire_date) {
+    // 214: 급여대장(실지급) · 납입 내역 합계를 함께 — 미적용이면 월급 이력 추정 · 212 연도 칸 그대로
+    const [t, inp, pr] = await Promise.all([loadTerms(admin, [employeeId]), loadDcInputsWithPayments(admin, { employeeId }), loadPayroll(admin, { employeeIds: [employeeId] })])
+    const err = t.error ?? inp.error ?? pr.error
+    if (err) dcError = isMissing212(err) ? MIGRATION_HINT_212 : err
+    else {
+      const fixed = record?.status === 'done' ? record.settlement : null
+      dc = dcSettlement({ hireDate: emp.hire_date, resignDate, terms: t.map.get(employeeId) ?? [], inputs: inp.map.get(employeeId) ?? {}, leavePayDays: (fixed ?? settlement)?.payDays ?? 0,
+        payroll: payrollMaps(pr.rows).get(employeeId) ?? null, ledger: inp.ledger })
+    }
+  }
+
   return {
+    dc, dcError,
     ready: true, employee: emp, record, settlement, vendors, requests,
     futureLeaves: (fl.data ?? []) as ResignContext['futureLeaves'],
+    futureGrants,
     consultations: (cs.data ?? []) as ResignContext['consultations'],
   }
 }

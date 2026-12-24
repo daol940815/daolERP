@@ -9,7 +9,7 @@ import { NOT_VOID_OR, isCardSaleVoided, CARD_SALE_VOID_NOTE } from '@/lib/card-s
 import { addBankKeyword, keywordHit, learnableKeyword, loadBankKeywords } from './vendor-keywords.server'
 import { insertMatches, logUnmatch } from './match-log'
 import { syncTransactionJournal } from './journal/bank-posting'
-import { hasCancelCols, loadCancelLines, loadCancelRowIds, netRecordLinks, type CancelLine } from './payment-cancel-meta'
+import { hasCancelCols, loadCancelLines, loadCancelRowIds, loadCancelWait, netRecordLinks, type CancelLine } from './payment-cancel-meta'
 import { kindDiff, kindLabel, kindMissing, kindOfCardSale, CARD_ENTRY_LABEL, REC_VAT_LABEL, type CardEntry, type PayKind, type RecVat } from './payment-kind'
 import { loadVendorStaff } from './payment-overview'
 import { addSettledPartials, loadInvoiceSettled, loadSettledKeys, settlePartial } from './source-settle'
@@ -363,8 +363,9 @@ export async function writeLog(admin: SupabaseClient, recordId: string, action: 
 const summaryOf = (i: { method: PayMethod; pay_date: string; amount: number; card_entry?: CardEntry | null; vat_kind?: RecVat | null }, orderCount: number) =>
   `${PAY_METHOD_LABEL[i.method]}${kindLabel(i) ? `(${kindLabel(i)})` : ''} ${i.pay_date} ${won(i.amount)}원${orderCount > 1 ? ` · 주문 ${orderCount}건` : ''}`
 
-// ── 주문별 미결제 금액 = 표준 미수 − 확인 대기 기록 합 ─────────────────────
-export interface UnpaidInfo { outstanding: number; pending: number; unpaid: number }
+// ── 주문별 미결제 금액 = 표준 미수 + 취소 대기 − 확인 대기 기록 합 ─────────────────────
+//   취소 대기(2026-12-23) = 확정된 카드 · 계산서 기록의 미확정 취소 줄. 취소 확정 전에는 미수가 0원이라, 취소 후 재결제 기록을 남길 수 있게 그만큼 더한다(loadCancelWait)
+export interface UnpaidInfo { outstanding: number; pending: number; unpaid: number; cancel_wait: number }
 
 export async function unpaidOfOrders(admin: SupabaseClient, orderIds: string[], excludeRecordId?: string | null): Promise<Map<string, UnpaidInfo> | { error: string }> {
   const out = new Map<string, UnpaidInfo>()
@@ -392,12 +393,19 @@ export async function unpaidOfOrders(admin: SupabaseClient, orderIds: string[], 
       pending.set(r.order_id as string, (pending.get(r.order_id as string) ?? 0) + Number(r.amount ?? 0))
     }
   }
+  const wait = await loadCancelWait(admin, orderIds)
   for (const id of orderIds) {
     const o = recv.get(id)?.outstanding ?? 0
-    const p = pending.get(id) ?? 0
-    out.set(id, { outstanding: o, pending: p, unpaid: Math.max(0, o - p) })
+    const p = pending.get(id) ?? 0, w = wait.get(id) ?? 0
+    out.set(id, { outstanding: o, pending: p, unpaid: Math.max(0, o + w - p), cancel_wait: w })
   }
   return out
+}
+
+// 확정할 금액이 미수보다 클 때의 안내 — 취소 대기가 있으면 취소를 먼저 확정해야 미수가 되살아난다(취소 후 재결제 기록)
+async function overHint(admin: SupabaseClient, orderId: string): Promise<string> {
+  const w = (await loadCancelWait(admin, [orderId])).get(orderId) ?? 0
+  return w > 0 ? `이 주문에 취소 대기 ${won(w)}원이 있습니다 — 원 결제의 취소를 먼저 확정하세요(매칭 대기 › 취소). 그러면 미수가 되살아나 이 기록을 확정할 수 있습니다.` : '이미 다른 결제로 수금된 주문입니다.'
 }
 
 type OrderLite = { id: string; order_no: string | null; order_date: string; bank_name: string | null; branch_name: string | null; source: string | null; canceled_at: string | null; vendor_id: string | null; customer_alias_id: string | null }
@@ -504,9 +512,12 @@ export async function deleteRecord(admin: SupabaseClient, recordId: string, edit
   // 지우면 주문 연결도 사라지므로 먼저 읽어 이력에 남긴다 (1311)
   const { data: links } = await admin.from('order_payment_record_orders').select('order_id').eq('record_id', recordId)
   const orderIds = Array.from(new Set((links ?? []).map(r => r.order_id as string)))
+  const cancelOf = (await loadCancelRowIds(admin, [recordId])).get(recordId) ?? null
   const { error } = await admin.from('order_payment_records').delete().eq('id', recordId).is('confirmed_at', null)
   if (error) return { error: errMsg(error.message) }
   await writeLog(admin, recordId, 'delete', editor, summaryOf(cur.rec, 0), reason, orderIds)
+  // 취소 줄을 지우면 원 기록을 다시 맞춘다(2026-12-16) — 원 기록이 원본에 덮여 있는지 다시 보고 확정 · 해제
+  if (cancelOf) await syncRecordsForOrders(admin, orderIds, editor, '취소 줄 삭제')
   return { ok: true }
 }
 
@@ -692,6 +703,10 @@ export interface QueueRow extends PayRecordView {
   weak_more?: number                 // 금액만 같은 입금 중 목록에 싣지 않은 건수(5건 넘는 분)
   excluded_other?: { n: number; names: string[] }   // 다른 거래처 입금으로 보여 후보에서 뺀 것(거래처 연결 · 이름 · 키워드) — 건수와 그 거래처 이름
   invoice_linked: number | null      // 계산서 발행 기록: 주문에 연결된 홈택스 계산서 금액 합 (없으면 0)
+  // 카드 일괄 확정 (2026-12-10 사용자 승인 — 시안 docs/mockups/매칭대기_카드_일괄확정_시안.html): 한 번 누르면 바로 확정되는 카드 기록만.
+  //   bulk = 묶음 단위(같은 카드 매출에 붙는 기록들 — 같은 승인번호 묶음이면 2건 이상). bulk_skip = 대상이 아닌 이유(카드 기록만).
+  bulk?: { source_id: string; record_ids: string[]; card_amount: number; tx_date: string } | null
+  bulk_skip?: string | null
   partial_paid?: number              // 통장 기록: 기록의 주문에 이미 직접 붙어 있는 통장 수금(기록 연결 없음) — 일부 입금 (2026-12-08)
   matched: { source_type: string; label: string; paid_date: string; amount: number }[]
   mine: boolean
@@ -793,9 +808,11 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
       for (const l of data ?? []) recs.find(r => r.id === l.record_id)?.orders.push({ order_id: l.order_id as string, amount: Number(l.amount ?? 0) })
     }
     // 취소한 만큼은 덮을 필요가 없다 — 주문별 금액에서 뺀다(전액 취소된 기록은 orders 가 비어 건너뛴다)
+    // 2026-12-16: **2차에서 확정된 취소 줄만** 뺀다. 확정 전 취소 줄(취소 대기)은 원본을 아직 아무것도 바꾸지 않았으므로 원 기록은 그대로 덮여 있어야 한다 —
+    //   전에는 대기 중인 취소 줄도 빼서, 취소를 남긴 뒤 원본 연결이 풀리면 원 기록이 '매칭 완료'로 남았다(덮는 원본 없이).
     const syncCancels = await loadCancelLines(admin, recs.map(r => r.id))
     for (const r of recs) {
-      const ls = syncCancels.get(r.id); if (!ls?.length || r.method === 'transfer') continue   // 계좌이체는 빼지 않는다(환불은 별도 마이너스 매칭)
+      const ls = syncCancels.get(r.id)?.filter(c => c.confirmed_at); if (!ls?.length || r.method === 'transfer') continue   // 계좌이체는 빼지 않는다(환불은 별도 마이너스 매칭)
       r.orders = r.orders.map(o => ({ ...o, amount: o.amount - ls.reduce((x, c) => x + (c.orders.find(y => y.order_id === o.order_id)?.amount ?? 0), 0) })).filter(o => o.amount > 0)
     }
     const rows = await matchRowsByOrder(admin, recs.flatMap(r => r.orders.map(o => o.order_id)))
@@ -839,6 +856,7 @@ export async function syncRecordsForOrders(admin: SupabaseClient, orderIds: stri
         if (error) continue
         out.released++
         await writeLog(admin, rec.id, 'release', editor, `${origin}에서 매칭 변경 — 기록을 덮는 원본이 없어 자동 확인 해제`)
+        { const { syncReleaseRequests } = await import('./work-request-release'); await syncReleaseRequests(admin, editor, [rec.id]) }   // 확인 해제 요청(907) 자동 처리 보고
       }
     }
   } catch { /* 동기화 실패는 매칭 저장에 영향 주지 않는다 */ }
@@ -1338,7 +1356,12 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
     if (r.method === 'card') {
       const hit = r.approval_number ? cardNet(r.approval_number) : null
       if (groupCand.has(r.id)) {
-        r.candidates.push(groupCand.get(r.id)!)
+        const g = groupCand.get(r.id)!
+        r.candidates.push(g)
+        // 일괄 확정: 묶음 합계 = 카드에 남은 금액이고 조건이 모두 맞을 때만(= [N건 함께 확정]이 바로 되는 묶음)
+        if (g.strength === 'strong' && !g.kind_diff) r.bulk = { source_id: g.source_id, record_ids: g.group!.record_ids, card_amount: g.amount, tx_date: String(g.tx_date).slice(0, 10) }
+        else r.bulk_skip = g.strength === 'over' ? `같은 승인번호 기록 합계가 카드보다 ${won(g.excess ?? 0)}원 적습니다 — 남는 금액이 무엇인지 골라야 합니다([확정…])`
+          : g.group?.problem ?? '같은 승인번호 묶음의 조건이 맞지 않습니다'
       } else if (hit) {
         const key = `card:${hit.appr.id}`
         const own = ownOf(r, key)
@@ -1365,7 +1388,17 @@ export async function loadConfirmQueue(admin: SupabaseClient, opts: { state: 'pe
           ...(strength === 'over' ? { excess: remaining - r.amount } : {}),
           fix: strength === 'mismatch' && remaining < r.amount ? blockNote(r, hit.appr.id) : null,
         })
+        // 일괄 확정: 승인번호 일치 · 금액 = 카드 금액 · 결제일 같음 · 연결 카드 · 구분이 어긋나지 않음
+        const sameDay = String(hit.appr.tx_date).slice(0, 10) === r.pay_date
+        if (strength === 'strong' && !dn.length && sameDay && fit !== 'diff' && fit !== 'other') r.bulk = { source_id: hit.appr.id, record_ids: [r.id], card_amount: hit.net, tx_date: String(hit.appr.tx_date).slice(0, 10) }
+        else r.bulk_skip = dn.length ? `기록한 구분이 카드 매출과 다릅니다(${dn.join(' · ')})`
+          : strength === 'over' ? `카드 금액이 기록보다 ${won(remaining - r.amount)}원 많습니다 — 남는 금액이 무엇인지 골라야 합니다([확정…])`
+          : strength === 'weak' ? '카드 금액이 기록보다 큽니다(나머지는 다른 주문에 배분됨) — 건별로 확인하세요'
+          : strength === 'mismatch' ? (hit.net === r.amount ? '카드에 남은 금액이 모자랍니다 — 이미 다른 주문에 쓰였습니다' : `카드 금액(${won(hit.net)}원)이 기록과 다릅니다`)
+          : !sameDay ? `기록의 결제일이 카드 결제일(${String(hit.appr.tx_date).slice(5, 10)})과 다릅니다`
+          : (fitText ?? '기록에 연결한 카드가 결제 카드와 다릅니다')
       } else {
+        r.bulk_skip = r.approval_number ? '승인번호가 같은 카드 매출이 없습니다(파일이 아직 안 올라왔거나 승인번호가 다르게 적힘)' : '승인번호 미기재'
         for (const c of csByAmount.get(r.amount) ?? []) {
           if (Math.abs(dayDiff(c.tx_date, r.pay_date)) > 3) continue
           const net = cardNet(c.approval_number)?.net ?? Math.abs(Number(c.amount ?? 0))
@@ -1608,6 +1641,52 @@ export async function confirmRecord(admin: SupabaseClient, recordId: string, raw
   return { ...r, keyword: await learnFromConfirm(admin, recordId, rawSources, opts.learnKeyword) }
 }
 
+// 카드 일괄 확정 (2026-12-10 사용자 승인) — 매칭 대기에서 체크한 묶음들을 차례로 확정한다. 새 판정은 없다:
+//   묶음 1건 = confirmRecord(승인번호 · 결제일 · 금액을 여기서 한 번 더 확인), 2건 이상 = confirmRecordGroup(같은 승인번호 묶음 — 남는 금액 없이).
+//   묶음끼리는 독립(하나가 실패해도 나머지는 진행), 묶음 안은 전부 되거나 전부 안 된다. 카드 금액이 기록보다 크면 확정 함수가 막는다(남는 금액 선택 필요).
+export interface BulkUnit { record_ids: string[]; source_id: string }
+export async function confirmCardBulk(admin: SupabaseClient, rawUnits: unknown, editor: Editor): Promise<{ error: string } | { ok: true; results: { record_ids: string[]; ok: boolean; error?: string }[]; confirmed: string[] }> {
+  const units = (Array.isArray(rawUnits) ? rawUnits : []).map(u => ({
+    record_ids: Array.from(new Set((Array.isArray((u as BulkUnit)?.record_ids) ? (u as BulkUnit).record_ids : []).filter(x => typeof x === 'string' && !!x))),
+    source_id: String((u as BulkUnit)?.source_id ?? ''),
+  })).filter(u => u.record_ids.length && u.source_id)
+  if (!units.length) return { error: '확정할 카드 결제를 고르세요.' }
+  if (units.length > 40) return { error: '한 번에 40묶음까지 확정할 수 있습니다.' }
+  const seen = new Set<string>()
+  for (const u of units) for (const id of u.record_ids) { if (seen.has(id)) return { error: '같은 기록이 두 번 들어 있습니다. 화면을 새로 고쳐 주세요.' }; seen.add(id) }
+  const results: { record_ids: string[]; ok: boolean; error?: string }[] = []
+  const confirmed: string[] = []
+  for (const u of units) {
+    try {
+      if (u.record_ids.length > 1) {
+        const r = await confirmRecordGroup(admin, u.record_ids, u.source_id, editor, null)
+        if ('error' in r) results.push({ record_ids: u.record_ids, ok: false, error: r.error })
+        else { results.push({ record_ids: u.record_ids, ok: true }); confirmed.push(...r.confirmed) }
+        continue
+      }
+      const id = u.record_ids[0]
+      const [{ data: rec }, { data: cs }] = await Promise.all([
+        admin.from('order_payment_records').select('id, method, pay_date, amount, approval_number, confirmed_at').eq('id', id).maybeSingle(),
+        admin.from('card_sales').select('id, tx_date, approval_number, transaction_type').eq('id', u.source_id).maybeSingle(),
+      ])
+      const fail = !rec ? '결제 기록을 찾을 수 없습니다.' : rec.method !== 'card' ? '카드결제 기록이 아닙니다.' : rec.confirmed_at ? '이미 확인된 기록입니다.'
+        : !cs || cs.transaction_type !== 'approval' ? '카드 매출 승인 내역을 찾을 수 없습니다.'
+        : normApproval(rec.approval_number as string | null) !== normApproval(cs.approval_number as string | null) || !normApproval(rec.approval_number as string | null) ? '기록의 승인번호가 카드 매출과 다릅니다. 건별로 확인하세요.'
+        : String(cs.tx_date).slice(0, 10) !== String(rec.pay_date).slice(0, 10) ? '기록의 결제일이 카드 결제일과 다릅니다. 건별로 확인하세요.' : null
+      if (fail) { results.push({ record_ids: u.record_ids, ok: false, error: fail }); continue }
+      // 금액은 기록의 대조 금액(취소 줄을 뺀 금액) — 확정 함수가 카드 잔액 · 주문 미수 · 구분을 다시 검사한다
+      const cancels = (await loadCancelLines(admin, [id])).get(id) ?? []
+      const amount = Number(rec!.amount) - cancels.reduce((x, c) => x + c.amount, 0)
+      const r = await confirmRecordInner(admin, id, [{ source_type: 'card', source_id: u.source_id, amount }], editor, null, '카드 일괄 확정')
+      if ('error' in r) results.push({ record_ids: u.record_ids, ok: false, error: r.error })
+      else { results.push({ record_ids: u.record_ids, ok: true }); confirmed.push(id) }
+    } catch (e) {
+      results.push({ record_ids: u.record_ids, ok: false, error: e instanceof Error ? e.message : '확정 실패' })
+    }
+  }
+  return { ok: true, results, confirmed }
+}
+
 // 같은 승인번호 결제 기록 함께 확정 (2026-12-08 사용자 결정 — 시안 docs/mockups/카드_같은승인번호_함께확정_시안.html)
 // 카드 1건으로 주문 여러 건(+ 신규 ERP 이전 주문분)을 계산하고 결제 기록을 주문마다 따로 남긴 경우. 기록마다 따로 확정하면 첫 건에서 고른 "남는 금액"이
 // 나머지 기록 몫까지 묶어 버린다 → 묶음을 한 번에 확정하고 남는 금액은 묶음 전체에 대해 한 번만 처리한다(excess: prior = 이전 처리분 일부, other = 카드 잔액).
@@ -1738,7 +1817,7 @@ export async function attachRecordDeposit(admin: SupabaseClient, recordId: strin
     if (!o || o.canceled_at) return { error: `취소되었거나 없는 주문(${o?.order_no ?? ''})이 들어 있습니다. 입력자에게 기록 수정을 요청하세요.` }
     const use = Math.min(room, a.amount)
     const out = recv.get(a.order_id)?.outstanding ?? 0
-    if (use > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 붙일 금액(${won(use)}원)보다 적습니다. 이미 다른 결제로 수금된 주문입니다.` }
+    if (use > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 붙일 금액(${won(use)}원)보다 적습니다. ${await overHint(admin, a.order_id)}` }
     rows.push({ order_id: a.order_id, source_type: 'bank', source_id: txId, amount: use, paid_date: String(tx.tx_date).slice(0, 10), matched_by: 'manual',
       memo: ['결제 확인 — 일부 입금', editor.employeeName].filter(Boolean).join(' · ') })
     room -= use
@@ -1945,7 +2024,7 @@ async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSo
     const o = orders.get(a.order_id)
     if (!o || o.canceled_at) return { error: `취소되었거나 없는 주문(${o?.order_no ?? ''})이 들어 있습니다. 입력자에게 기록 수정을 요청하세요.` }
     const out = recv.get(a.order_id)?.outstanding ?? 0
-    if (a.amount > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 기록 금액(${won(a.amount)}원)보다 적습니다. 이미 다른 결제로 수금된 주문입니다.` }
+    if (a.amount > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 기록 금액(${won(a.amount)}원)보다 적습니다. ${await overHint(admin, a.order_id)}` }
   }
 
   // 원본 → 주문으로 순서대로 채운다 (원본 1건이 보통. 여러 건이면 물 붓듯 배분)

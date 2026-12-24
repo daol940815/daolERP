@@ -60,14 +60,35 @@ export function linkPatch(p: Product): Partial<ItemDraft> {
 export const isUnregisteredRow = (it: Pick<ItemDraft, 'product_id' | 'item_name' | 'is_shipping'>) =>
   !it.product_id && !!it.item_name.trim() && !it.is_shipping
 
+/** 직접 입력한 품명이 배송비 · 택배비 · 퀵비처럼 보이는지 — 안내만 한다(자동으로 비용 품목 취급하지 않음).
+ *  이름으로 판정하던 추천은 오판이 많아 2026-11-05 폐지 — 여기서는 '목록에서 고르라'는 안내 문구만 띄운다 (2026-12-23 점검) */
+export const looksLikeFee = (name: string) => /택배|배송비|퀵/.test(name.replace(/\s+/g, ''))
+
 /** 품목 행 아래 표시: '미등록 품목' + 품목 등록 버튼(권한자) 또는 요청 안내 */
-export function UnregisteredTag({ canRegister, onRegister }: { canRegister: boolean; onRegister: () => void }) {
+export function UnregisteredTag({ canRegister, onRegister, name }: { canRegister: boolean; onRegister: () => void; name?: string }) {
   return (
     <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
       <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs border border-orange-200 bg-orange-50 text-orange-700">미등록 품목</span>
       {canRegister
         ? <button type="button" onClick={onRegister} className="text-xs text-blue-700 underline whitespace-nowrap">품목 등록</button>
         : <span className="text-xs text-slate-500 whitespace-nowrap">등록은 품목 관리 담당에게 요청</span>}
+      {name && looksLikeFee(name) && (
+        <span className="text-xs text-amber-800"
+          title="직접 입력한 줄은 일반 품목으로 처리됩니다 — 미발주로 남고 배송명단 후보에도 나옵니다. 품목 목록의 비용 품목(배송비 · 택배비 · 퀵비)을 고르면 발주 판정과 배송명단에서 빠집니다.">
+          배송비 · 택배비라면 품목 목록에서 비용 품목을 고르세요
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** 판매가 발주 매입처(요아럽)의 비용 품목 줄이 판매가 0원일 때 — 발주서는 판매가를 적으므로 0원으로 찍힌다.
+ *  금액은 채우지 않는다(2026-12-23 사용자 결정 — 기본 0원, 직원이 직접 적는다). 적은 금액은 고객 청구 금액에도 더해진다. */
+export function SalePoFeeHint() {
+  return (
+    <div className="mt-0.5 px-1.5 pb-1 text-xs text-amber-800"
+      title="이 매입처는 발주서에 매입가 대신 판매가를 적습니다. 택배비 줄 판매가를 적어야 발주서에 금액이 찍히고, 적은 금액은 고객 청구 금액(판매 합계 · 미수 · 계산서)에도 더해집니다.">
+      판매가 발주 매입처 — 판매가를 적지 않으면 발주서에 0원으로 찍힙니다
     </div>
   )
 }

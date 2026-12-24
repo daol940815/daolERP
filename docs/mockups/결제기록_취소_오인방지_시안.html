@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 결제 기록 취소 오인 방지</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #713f12; margin-bottom: 14px; line-height: 1.75; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 8px; } h3 { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; margin-right: 3px; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-amber { background: #fef3c7; color: #b45309; } .b-orange { background: #ffedd5; color: #c2410c; } .b-slate { background: #f1f5f9; color: #475569; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-red { background: #fee2e2; color: #b91c1c; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  .btn-orange { background: #fff; color: #c2410c; border: 1px solid #fdba74; } .btn-dis { opacity: .4; cursor: default; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; vertical-align: top; } th { background: #e2e8f0; border-bottom: 1px solid #94a3b8; font-weight: 700; white-space: nowrap; }
+  .r { text-align: right; font-variant-numeric: tabular-nums; } .muted { color: #64748b; }
+  .dlg { background: #fff; border: 1px solid #94a3b8; border-radius: 14px; box-shadow: 0 10px 30px #0f172a22; overflow: hidden; max-width: 640px; margin: 0 auto 14px; }
+  .dlg-h { padding: 14px 18px; border-bottom: 1px solid #cbd5e1; } .dlg-b { padding: 14px 18px; } .dlg-f { padding: 12px 18px; border-top: 1px solid #cbd5e1; background: #f8fafc; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .choice { border: 2px solid #cbd5e1; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; cursor: pointer; display: block; }
+  .choice:hover { border-color: #0f172a; } .choice b { font-size: 14px; display: block; margin-bottom: 3px; } .choice .ex { font-size: 12px; color: #475569; line-height: 1.6; }
+  .choice.a { border-color: #fdba74; background: #fff7ed; } .choice.b2 { border-color: #93c5fd; background: #eff6ff; }
+  .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 12px; background: #f8fafc; line-height: 1.7; margin-bottom: 10px; }
+  .warn { border: 1px solid #fdba74; background: #fff7ed; color: #7c2d12; border-radius: 8px; padding: 9px 12px; line-height: 1.7; margin-bottom: 10px; }
+  .field { margin-bottom: 10px; } .field label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+  .inp { border: 1px solid #94a3b8; border-radius: 8px; padding: 6px 9px; font-size: 13px; width: 100%; background: #fff; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 16px; }
+  .new { outline: 2px dashed #2563eb; outline-offset: 2px; border-radius: 6px; }
+</style></head><body><div class="wrap">
+
+<h1>결제 기록 — 결제 취소를 삭제로 오인하지 않게</h1>
+<p class="sub">2026-12-16 · 주문 상세 › 결제 기록 · 숫자와 이름은 가상(이번 사례를 본뜸) · 파란 점선 = 새로 생기는 것</p>
+
+<div class="note">
+  사례: 확정(매칭 완료)된 계산서 발행 기록을 지우고 다시 쓰려던 직원이 '취소'를 눌러 전액 취소 줄이 남았다 — 실제로는 계산서를 취소하지 않았다.<br>
+  원인: 확정된 기록은 수정 · 삭제 버튼이 숨고 <b>'취소'만 남는다</b> → 잘못 적은 확정 기록을 고칠 길이 화면에 없다. '취소'라는 말도 "입력 취소"로 읽힌다.<br>
+  방향: ① 버튼 이름을 '결제 취소'로 ② 누르면 먼저 <b>상황을 묻는다</b>(실제로 되돌림 / 잘못 적음) ③ 잘못 적은 확정 기록은 <b>그 기록을 확정한 사람에게 확인 해제 요청</b> ④ 결제 취소 저장 전 "실제로 마쳤습니다" 체크.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 결제 기록 표</button>
+  <button onclick="go(1)">2. 결제 취소 — 먼저 상황 묻기</button>
+  <button onclick="go(2)">3. (가) 실제로 되돌림 — 취소 양식</button>
+  <button onclick="go(3)">4. (나) 잘못 적음 — 확정된 기록</button>
+  <button onclick="go(4)">5. 확정한 사람이 받는 요청</button>
+  <button onclick="go(5)">6. 기준 · 정할 것</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="card">
+    <h2>지금</h2>
+    <table>
+      <thead><tr><th>결제일</th><th>수단</th><th>대조 단서</th><th class="r">금액</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>2026-11-23</td><td><span class="b b-blue">계산서 발행</span></td><td>계산서 승인 20261123-… </td><td class="r">100,000</td><td><span class="b b-green">매칭 완료</span><br><span class="muted">오철준 12-14 17:10</span></td><td class="r"><button class="btn btn-orange btn-sm">취소</button></td></tr>
+        <tr><td>2026-12-01</td><td><span class="b b-blue">계좌이체</span></td><td>입금자 홍길동</td><td class="r">50,000</td><td><span class="b b-amber">매칭 대기</span></td><td class="r"><button class="btn btn-line btn-sm">수정</button> <button class="btn btn-orange btn-sm">취소</button> <button class="btn btn-line btn-sm">삭제</button></td></tr>
+      </tbody>
+    </table>
+    <p class="sub">확정된 줄에는 '취소' 하나만 있어, 지우려던 사람이 이것을 누르게 된다.</p>
+  </div>
+  <div class="card">
+    <h2>바뀐 뒤</h2>
+    <table>
+      <thead><tr><th>결제일</th><th>수단</th><th>대조 단서</th><th class="r">금액</th><th>상태</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>2026-11-23</td><td><span class="b b-blue">계산서 발행</span></td><td>계산서 승인 20261123-… </td><td class="r">100,000</td><td><span class="b b-green">매칭 완료</span><br><span class="muted">오철준 12-14 17:10</span></td>
+          <td class="r"><button class="btn btn-line btn-sm new" onclick="go(3)">잘못 입력</button> <button class="btn btn-orange btn-sm new" onclick="go(1)">결제 취소</button></td></tr>
+        <tr><td>2026-12-01</td><td><span class="b b-blue">계좌이체</span></td><td>입금자 홍길동</td><td class="r">50,000</td><td><span class="b b-amber">매칭 대기</span></td>
+          <td class="r"><button class="btn btn-line btn-sm">수정</button> <button class="btn btn-line btn-sm">삭제</button> <button class="btn btn-orange btn-sm new" onclick="go(1)">결제 취소</button></td></tr>
+      </tbody>
+    </table>
+    <ul class="explain" style="margin-top:8px">
+      <li>'취소' → <b>'결제 취소'</b>, 맨 오른쪽으로(수정 · 삭제와 떨어뜨림). 마우스를 올리면 "카드 승인 취소 · 취소 계산서 발행 · 환불한 경우".</li>
+      <li>확정된 기록에는 <b>[잘못 입력]</b>이 생긴다 — 확정한 사람에게 확인 해제를 요청하는 길(4번).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="dlg">
+    <div class="dlg-h"><h2 style="margin:0">결제 취소 — 어떤 상황인가요?</h2><p class="sub">계산서 발행 2026-11-23 · 계산서 승인 20261123-… · 100,000원 · 매칭 완료</p></div>
+    <div class="dlg-b">
+      <label class="choice a" onclick="go(2)"><b>(가) 고객 결제를 실제로 되돌렸습니다</b>
+        <span class="ex">카드사에 승인 취소를 했다 · 홈택스에서 취소(마이너스) 계산서를 발행했다 · 고객에게 돈을 돌려보냈다<br>→ 결제 취소 기록을 남깁니다. 기록은 지워지지 않고 아래에 취소 줄이 붙습니다.</span></label>
+      <label class="choice b2" onclick="go(3)"><b>(나) 기록을 잘못 적었습니다 · 지우고 다시 쓰려고 합니다</b>
+        <span class="ex">금액 · 날짜 · 주문을 잘못 골랐다 · 다른 주문의 결제였다 · 중복으로 적었다<br>→ 결제는 그대로입니다. 결제 취소가 아니라 수정 · 삭제입니다.</span></label>
+    </div>
+    <div class="dlg-f"><button class="btn btn-line">닫기</button></div>
+  </div>
+  <div class="card explain">
+    <h3>(나)를 고르면</h3>
+    <ul>
+      <li><b>확정 전 기록</b>(매칭 대기): 창이 닫히고 그 줄의 수정 · 삭제 버튼을 깜빡여 알려 준다 — "이 기록은 바로 고치거나 지울 수 있습니다".</li>
+      <li><b>확정된 기록</b>(매칭 완료): 4번 창 — 확정한 사람에게 확인 해제 요청.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="dlg">
+    <div class="dlg-h"><h2 style="margin:0">결제 취소 기록</h2><p class="sub">계산서 발행 2026-11-23 · 100,000원</p></div>
+    <div class="dlg-b">
+      <div class="field" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div><label>취소일 *</label><input class="inp" style="width:150px" value="2026-12-14"></div>
+        <div><button class="btn btn-dark btn-sm">전액 취소</button> <button class="btn btn-line btn-sm">부분 취소</button></div>
+        <div>취소 금액 <b style="color:#b91c1c">−100,000원</b></div>
+      </div>
+      <div class="field"><label>취소 사유 *</label><select class="inp"><option>고객 요청 취소</option></select></div>
+      <div class="warn new">
+        <label><input type="checkbox"> <b>홈택스에서 취소(마이너스) 계산서 발행을 실제로 마쳤습니다.</b></label><br>
+        <span style="font-size:12px">카드면 "카드사 승인 취소를 실제로 마쳤습니다", 계좌이체면 "고객에게 돈을 실제로 돌려보냈습니다". 체크해야 저장됩니다.</span>
+      </div>
+      <div class="box" style="font-size:12px">취소만으로는 미수가 바뀌지 않습니다. 회계가 홈택스 취소 계산서와 매칭하면 바뀝니다. 아직 발행하지 않았다면 발행한 뒤에 남기세요.<br>잘못 적은 기록이면 <a href="#" onclick="go(3);return false">여기</a>로 — 결제 취소가 아닙니다.</div>
+    </div>
+    <div class="dlg-f"><button class="btn btn-line" onclick="go(1)">뒤로</button><button class="btn btn-dark btn-dis">취소 기록 저장</button></div>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="screen">
+  <div class="dlg">
+    <div class="dlg-h"><h2 style="margin:0">잘못 입력 — 확인 해제 요청</h2><p class="sub">계산서 발행 2026-11-23 · 계산서 승인 20261123-… · 100,000원 · 주문 D261123-005</p></div>
+    <div class="dlg-b">
+      <div class="box">이 기록은 <b>오철준</b> 님이 12-14 17:10에 확인(매칭 완료)해서 잠겨 있습니다.<br>확인을 풀어야 수정 · 삭제할 수 있습니다 — 확인한 분에게 요청을 보냅니다.</div>
+      <div class="field"><label>받는 사람</label><input class="inp" value="오철준 (이 기록을 확인한 사람)" style="background:#f1f5f9" readonly></div>
+      <div class="field"><label>무엇이 잘못됐나요? *</label>
+        <select class="inp"><option>다른 주문의 결제였습니다</option><option>금액을 잘못 적었습니다</option><option>날짜를 잘못 적었습니다</option><option>중복으로 적었습니다</option><option>결제 수단을 잘못 골랐습니다</option><option>기타 (직접 입력)</option></select></div>
+      <div class="field"><label>바르게는 (선택)</label><input class="inp" placeholder="예: D261123-007 주문 결제입니다 / 금액 110,000원"></div>
+      <p class="sub">요청이 처리되면(확인 해제) 알림이 오고, 그때 이 기록을 고치거나 지울 수 있습니다.</p>
+    </div>
+    <div class="dlg-f"><button class="btn btn-line">닫기</button><button class="btn btn-dark" onclick="go(4)">요청 보내기</button></div>
+  </div>
+  <div class="card explain">
+    <h3>받는 사람 정하는 규칙</h3>
+    <ul>
+      <li>기록의 <b>확인한 사람</b>(확정자 — 결제 확인 화면에서 확정한 사람, 또는 입금 · 계산서 연결로 자동 확정됐을 때 그 연결을 한 사람).</li>
+      <li>확인한 사람이 없거나(시스템 자동) · 퇴사했거나 · 결제 확인 수정 권한이 없으면 → <b>회계 담당</b>(도움말 질문 받는 사람과 같은 설정)에게.</li>
+      <li>이미 같은 기록에 처리 안 된 요청이 있으면 새로 만들지 않고 "이미 요청함 (12-14 17:45)"으로 보여 준다.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="screen">
+  <div class="card">
+    <h2>받은 업무 요청 (오철준)</h2>
+    <table>
+      <thead><tr><th>요청</th><th>보낸 사람</th><th>내용</th><th></th></tr></thead>
+      <tbody><tr>
+        <td><span class="b b-orange">확인 해제 요청</span><br><b>D261123-005 계산서 발행 100,000원</b></td>
+        <td>한정호 · 12-14 17:45</td>
+        <td>잘못된 것: 다른 주문의 결제였습니다<br>바르게는: D261123-007 주문 결제입니다</td>
+        <td class="r"><button class="btn btn-dark btn-sm">이 기록 확인 해제</button> <button class="btn btn-line btn-sm">주문 보기</button></td>
+      </tr></tbody>
+    </table>
+    <ul class="explain" style="margin-top:8px">
+      <li><b>[이 기록 확인 해제]</b> = 결제 확인의 매칭 해제와 같다(사유는 요청 내용으로 채워짐, 이력 · 분개 영향 동일 — 결제 기록 해제는 분개를 만들지 않음). 누르면 요청이 자동으로 '처리 보고'된다.</li>
+      <li>해제할 수 없는 경우(예: 그 입금이 실제로 이 주문 것이 맞음)는 진행 메모로 답하고 반려.</li>
+      <li>요청은 기존 업무 요청(900번대)의 한 종류로 만든다 — 결제 진행 요청처럼 기록을 가리키기만 하고 상태는 조회 때 읽는다(해제되면 자동 처리 보고).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="screen">
+  <div class="card explain">
+    <h3>바뀌는 것 요약</h3>
+    <ul>
+      <li>버튼: '취소' → '결제 취소'(오른쪽 끝) · 확정된 기록에 [잘못 입력] 추가.</li>
+      <li>결제 취소를 누르면 먼저 (가) 실제로 되돌림 / (나) 잘못 적음을 고른다.</li>
+      <li>(가) 취소 양식에 "실제로 마쳤습니다" 체크(수단별 문구) — 체크해야 저장.</li>
+      <li>(나) 확정 전이면 수정 · 삭제로 안내, 확정됐으면 확인한 사람에게 확인 해제 요청(업무 요청).</li>
+      <li>DB: 업무 요청 유형에 '확인 해제 요청'을 더하는지에 따라 마이그레이션 1개(906 요청 유형 칸에 값 추가 · 원본 연결은 기존 work_request_refs) — 구현 때 확인.</li>
+    </ul>
+    <h3>정해 주실 것</h3>
+    <ul>
+      <li>받는 사람 = 그 기록을 확인한 사람(제안). 대신 받을 사람(확인한 사람이 없거나 퇴사 · 권한 없음) = 오철준 과장으로 둘지.</li>
+      <li>(가) 체크 문구를 수단별로 둘지(제안) / 하나로 둘지.</li>
+      <li>확인 해제 요청을 <b>업무 요청 목록에 남길지</b>(제안 — 처리 이력 · 알림이 그대로 쓰임) / 주문 화면 안의 표시만 할지.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(i){document.querySelectorAll('.tabs button').forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.screen').forEach((s,j)=>s.classList.toggle('on',i===j));window.scrollTo(0,0)}
+</script>
+</body></html>

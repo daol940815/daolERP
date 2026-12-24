@@ -16,7 +16,7 @@ import type { RosterRowInput } from '@/lib/delivery-roster'
 export const dynamic = 'force-dynamic'
 
 // 상담일지 출력 양식 엑셀 다운로드 (2026-11-16 사용자 승인 — 시안 docs/mockups/상담일지_출력양식_시안.html)
-//  GET ?payment=plain  → 결제정보 평문 포함 (열람 권한자만: 본인 작성분 · can_view_payment_info). 그 외는 마스킹.
+//  결제정보 · 카드번호는 항상 마스킹 (2026-12-07 평문 옵션 폐지 — ?payment=plain 은 무시한다)
 //  열람 범위는 상담 상세 GET과 동일(작성자 · 관리자급 · 주문 진행 요청받은 직원, 아르바이트 미연결 차단, 삭제분은 관리자급).
 //  다운로드는 erp_consultation_sheet_downloads에 기록 (710 — 미적용이면 기록 없이 진행).
 
@@ -119,7 +119,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     purchase_discount: n(it.purchase_discount), purchase_discount_mode: s(it.purchase_discount_mode), purchase_discount_unit: n(it.purchase_discount_unit),
     // purchase_total 컬럼이 없는(구) 환경 대비 — 708 정의로 재계산
     purchase_total: it.purchase_total != null ? n(it.purchase_total) : purchaseAmount(n(it.purchase_price), n(it.quantity)) + n(it.purchase_shipping) - n(it.purchase_discount),
-    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note), line_key: s(it.line_key),
+    status: s(it.status), memo: s(it.memo), option_note: s(it.option_note), line_key: s(it.line_key), order_season: s(it.order_season),
   }))
 
   const hasShip = ['ship_name', 'ship_phone', 'ship_zip', 'ship_addr1', 'ship_addr2'].some(k => s(c[k]))

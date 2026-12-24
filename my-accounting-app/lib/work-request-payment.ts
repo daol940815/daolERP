@@ -8,10 +8,10 @@
 import { notStockDoc } from '@/lib/stock-doc-no'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  OPEN_STATUSES, PAY_REQ_METHODS, payReqIsCard, payReqNeedsCard, payReqNeedsVat,
+  OPEN_STATUSES, PAY_REQ_METHODS, WR_TAG_MAX, payReqIsCard, payReqNeedsCard, payReqNeedsVat, recommendTagIds,
   type PayReqMethod, type PayReqPayload, type PayReqVat, type WrOrderBrief, type WrPayLink, type WrRef, type WrRow,
 } from '@/lib/work-requests'
-import { ROW_SELECT_KIND, applyAggregate, kindReady, normalize, type RawRow } from '@/lib/work-requests-server'
+import { ROW_SELECT_KIND, applyAggregate, hintFor, kindReady, loadTags, normalize, type RawRow } from '@/lib/work-requests-server'
 import { loadReceivableMap } from '@/lib/orders-portal-list'
 import { loadPayStateMap } from '@/lib/pay-state-server'
 import { unpaidOfOrders } from '@/lib/payment-records'
@@ -223,4 +223,66 @@ export async function syncPaymentRequests(admin: SupabaseClient, actor: { employ
     }
   }
   return out
+}
+
+// ── 주문 저장과 함께 보내는 결제 진행 요청 (713, 2026-12-10 사용자 결정 — 상담일지 · 주문서의 결제 진행 요청 상자) ──
+//  새 요청 화면(POST /api/work-requests)과 같은 검증(validatePaymentRequest) · 같은 모양으로 한 건을 만든다.
+//  화면에서 받지 않는 값은 자동: 제목 = "결제 진행 — 주문처 주문번호 · 금액", 마감 = 오늘 18시(지났으면 다음 날 18시),
+//  업무 계열 = 제목의 단어로 추천된 태그(없으면 수금 · 계산서 → 회계 · 자금 → 첫 태그). 금액 '전액' = 저장 시점의 미결제 금액.
+export async function createOrderPaymentRequest(admin: SupabaseClient, a: {
+  orderId: string
+  requester: { id: string; name: string | null }
+  assigneeIds: string[]
+  method: PayReqMethod; vatKind: PayReqVat | null
+  amountMode: 'full' | 'part'; amount: number
+  memo: string | null
+  cardId: string | null
+}): Promise<{ ok: true; id: string; amount: number; title: string } | { error: string }> {
+  const ids = Array.from(new Set(a.assigneeIds.filter(id => UUID.test(id))))
+  if (!ids.length) return { error: '결제 진행 담당을 고르세요.' }
+  const { data: emps, error: eErr } = await admin.from('employees').select('id, name, is_active').in('id', ids)
+  if (eErr) return { error: eErr.message }
+  if ((emps ?? []).filter(e => e.is_active).length !== ids.length) return { error: '결제 진행 담당 중 찾을 수 없거나 비활성인 직원이 있습니다.' }
+  const brief = (await loadOrderBriefMap(admin, [a.orderId])).get(a.orderId)
+  if (!brief) return { error: '주문을 찾을 수 없습니다.' }
+  const amount = a.amountMode === 'full' ? brief.unpaid : Math.round(a.amount)
+  if (!(amount > 0)) return { error: a.amountMode === 'full' ? '이 주문은 미결제 금액이 없습니다(선결제 사용 · 0원 주문 등).' : '요청 금액을 입력하세요.' }
+  const pay = await validatePaymentRequest(admin, { method: a.method, vat_kind: a.vatKind, orders: [{ id: a.orderId, amount }], card_id: a.cardId })
+  if ('error' in pay) return { error: pay.error }
+
+  const title = `결제 진행 — ${brief.where} ${brief.order_no ?? ''} · ${won(amount)}원`
+  const now = new Date()
+  const kst = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(d)
+  let due = new Date(`${kst(now)}T18:00:00+09:00`)
+  if (due.getTime() <= now.getTime() + 30 * 60 * 1000) due = new Date(`${kst(new Date(now.getTime() + 24 * 3600 * 1000))}T18:00:00+09:00`)
+  // 업무 계열(904) — 태그 마스터가 있으면 1개 이상 필요
+  const tags = (await loadTags(admin)).filter(t => t.active)
+  let tagIds: string[] = []
+  if (tags.length) {
+    tagIds = recommendTagIds(title, tags).slice(0, WR_TAG_MAX)
+    if (!tagIds.length) tagIds = [(tags.find(t => t.code === 'collect') ?? tags.find(t => t.code === 'acct') ?? tags[0]).id]
+  }
+
+  const r = await admin.from('work_requests').insert({
+    kind: 'payment', payload: pay.payload, card_id: pay.card_id,
+    requester_id: a.requester.id, assignee_id: ids.length === 1 ? ids[0] : null, assign_mode: ids.length > 1 ? 'first' : 'single', title,
+    content: a.memo, link: null, due_at: due.toISOString(), is_urgent: false, is_private: false,
+  }).select('id').single()
+  if (r.error) return { error: hintFor(r.error.message) }
+  const reqId = r.data.id as string
+  const undo = async (msg: string) => { await admin.from('work_requests').delete().eq('id', reqId); return { error: hintFor(msg) } }
+  const { error: asgErr } = await admin.from('work_request_assignees').insert(ids.map(id => ({ request_id: reqId, employee_id: id, status: 'invited' })))
+  if (asgErr) return undo(asgErr.message)
+  if (tagIds.length) {
+    const { error: tagErr } = await admin.from('work_request_tag_links').insert(tagIds.map(tag_id => ({ request_id: reqId, tag_id })))
+    if (tagErr) return undo(tagErr.message)
+  }
+  const { error: refErr } = await admin.from('work_request_refs').insert(pay.refs.map(x => ({ request_id: reqId, ref_type: x.ref_type, ref_id: x.ref_id, amount: x.amount })))
+  if (refErr) return undo(refErr.message)
+  await admin.from('work_request_events').insert({ request_id: reqId, actor_id: a.requester.id, event: 'created', memo: `결제 진행 · 주문 1건 · ${won(amount)}원 · 주문 저장과 함께 보냄` })
+  await broadcastWrChanged(reqId, [a.requester.id, ...ids])
+  await sendPush(admin, ids.filter(id => id !== a.requester.id), {
+    kind: 'wr_new', title: `새 업무 요청 — ${a.requester.name ?? '요청자'}`, body: `${title} · 결제 진행`, url: `/me/requests/${reqId}`, tag: `wr:${reqId}`,
+  })
+  return { ok: true, id: reqId, amount, title }
 }

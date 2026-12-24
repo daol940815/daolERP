@@ -1,7 +1,10 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
-import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
+import { InvoiceRestPanel } from '@/components/tax-invoices/rest-panel'
+import type { RestItem } from '@/lib/invoice-rest'
+import { BankMatchPreview } from '@/components/tax-invoices/bank-match-preview'
+import { PAIR_VIA_LABEL, type PairMark } from '@/lib/invoice-pair-marks'
 import Link from 'next/link'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -79,12 +82,25 @@ function PreIssueBadge({ txDate, issueDate }: { txDate: string; issueDate: strin
 
 // ── 매칭 후보 선택 모달 ────────────────────────────────────────────
 function MatchPickerModal({
-  invoice, onClose, onMatched,
+  invoice, onClose, onMatched, onOtherChanged,
 }: {
   invoice: TaxInvoice
   onClose: () => void
   onMatched: (inv: TaxInvoice) => void
+  onOtherChanged: () => void
 }) {
+  // 남은 금액 처리(2026-12-21) — 붙인 통장 거래의 금액이 계산서에 붙인 합보다 크면 이 창 안에서 처리한다(다른 계산서 · 환불 · 그 밖).
+  //   남은 금액이 있으면 계산서가 확인됨이 돼도 창을 닫지 않는다. 계정을 따로 묻는 창(1319)은 이 화면에서 띄우지 않는다.
+  const [restItems, setRestItems] = useState<RestItem[]>([])
+  const [restError, setRestError] = useState<string | null>(null)
+  const loadRest = useCallback(async (): Promise<RestItem[]> => {
+    const j = await fetch(`/api/tax-invoices/${invoice.id}/rest`, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+    const items = Array.isArray(j?.items) ? j.items as RestItem[] : []
+    setRestItems(items)
+    setRestError(Array.isArray(j?.items) ? null : (j?.error ?? '응답 없음'))
+    return items
+  }, [invoice.id])
+  useEffect(() => { loadRest() }, [loadRest])
   const [currentInvoice, setCurrentInvoice] = useState<TaxInvoice>(invoice)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [prepayVendor, setPrepayVendor] = useState(false)
@@ -96,7 +112,6 @@ function MatchPickerModal({
   const [confirmTarget, setConfirmTarget] = useState<{ txId: string; label: string; suggestion: string } | null>(null)
   const [confirmAmount, setConfirmAmount] = useState('')
   const [linking, setLinking]             = useState(false)
-  const restDlg = useInvoiceRestDialog()   // 계산서 대금이 입금 · 출금의 일부일 때 나머지 금액의 계정을 묻는 창 (1319)
   const [linkError, setLinkError]         = useState<string | null>(null)
   const [removingId, setRemovingId]       = useState<string | null>(null)
 
@@ -177,7 +192,7 @@ function MatchPickerModal({
     const json = await res.json()
     setLinking(false)
     if (!res.ok || !json.data) { setLinkError(json.error ?? '연결에 실패했습니다.'); return }
-    restDlg.ask(json.need_rest)
+    const rest = await loadRest()   // 붙인 거래에 금액이 남으면 이 창에서 이어서 처리한다
 
     const updated: TaxInvoice = json.data
     setCurrentInvoice(updated)
@@ -188,6 +203,7 @@ function MatchPickerModal({
     setConfirmAmount('')
 
     if (updated.payment_status === 'matched') {
+      if (rest.some(r => r.needs)) return   // 남은 금액 처리 묶음을 보여 준다 — 창을 닫지 않는다
       if (updated.vendor_id && suggestion) {
         // 제안된 표현이 이미 별칭에 있거나 거래처명과 같으면 물어볼 필요가 없다
         // (없을 때만 프롬프트 — "이미 저장된 별칭도 계속 확인" 반복 제거)
@@ -226,6 +242,7 @@ function MatchPickerModal({
     if (json.data) {
       setCurrentInvoice(json.data)
       onMatched(json.data)
+      loadRest()
     }
     if (!res.ok && json.error) await alertDialog(json.error)
   }
@@ -327,12 +344,15 @@ function MatchPickerModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50" onClick={onClose}>
-      <div onClick={e => e.stopPropagation()}>{reasonDlg.node}{restDlg.node}</div>
+      <div onClick={e => e.stopPropagation()}>{reasonDlg.node}</div>
       <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-2xl max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <h2 className="text-lg font-bold text-slate-900 mb-1">거래내역 매칭</h2>
         <p className="text-sm text-slate-600 mb-4">
           {invoice.counterparty_name ?? '거래처 미상'} · {won(currentInvoice.total_amount)} · {invoice.issue_date}
         </p>
+
+        {restError && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">남은 금액을 확인하지 못했습니다: {restError}</div>}
+        <InvoiceRestPanel invoiceId={invoice.id} items={restItems} onItems={setRestItems} onOtherInvoicesChanged={onOtherChanged} />
 
         {payments.length > 0 && (
           <div className="mb-4 border border-slate-300 rounded-lg p-3 bg-slate-50">
@@ -634,6 +654,11 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [canLinkOrder, setCanLinkOrder] = useState(false)
   const [orderLinkFor, setOrderLinkFor] = useState<TaxInvoice | null>(null)
   const [noOrderOnly, setNoOrderOnly] = useState(false)
+  // 취소쌍 · 수동 확인 표기 (2026-12-16 — 시안 docs/mockups/계산서내역_취소쌍_표기_시안.html). 근거는 서버가 메모 · 주문 연결 · 수동 확인 칸으로 판단
+  const [pairMarks, setPairMarks] = useState<Record<string, PairMark>>({})
+  const [manualIds, setManualIds] = useState<Set<string>>(new Set())
+  const [memoPaidIds, setMemoPaidIds] = useState<Set<string>>(new Set())   // 상계 메모가 있는데 입금이 붙은 + 계산서(재발행분에 잘못 붙은 메모)
+  const [markFilter, setMarkFilter] = useState<'' | 'pair' | 'manual'>('')
   const [accounts, setAccounts]       = useState<{ id: string; name: string }[]>([])
   const [loading, setLoading]         = useState(true)
   const [statusFilter, setStatusFilter] = useState<'all' | 'matched' | 'partial' | 'unmatched'>('all')
@@ -657,9 +682,11 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   // 원본 상세 등에서 특정 계산서로 바로 진입 (?invoiceId=) — 그 건만 표시
   const [focusId, setFocusId]         = useState<string | null>(() => searchParams.get('invoiceId'))
   const [exporting, setExporting]     = useState(false)
-  const [matching, setMatching]       = useState(false)
   const [matchingInvoice, setMatchingInvoice] = useState<TaxInvoice | null>(null)
   const [selected, setSelected]       = useState<Set<string>>(new Set())
+  // 계산서 · 통장 매칭 미리보기 창 (2026-12-14 — 옛 [자동 매칭]을 대신한다. ids = 고른 계산서, null = 조회 기간 전체)
+  const [matchPreview, setMatchPreview] = useState<{ ids: string[] | null } | null>(null)
+  // 나머지 금액의 계정을 묻는 창(1319) — 매칭 창이 닫혀도 남도록 목록 화면에 둔다
   const [showCancelPairs, setShowCancelPairs] = useState(false)
   const [cancelPairIds, setCancelPairIds] = useState<Set<string>>(new Set())
   // 취소쌍 상대 계산서 (2026-12-04) — 상대가 다른 달 · 다른 과세 탭이면 목록에 안 보여 배지에 날짜 · 금액을 적고, 누르면 그 계산서로 이동
@@ -678,6 +705,12 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [deleting, setDeleting]       = useState(false)
   const [toast, setToast]             = useState<string | null>(null)
 
+  // 짝 계산서로 이동 — 상대가 다른 과세 탭 · 다른 달이어도 (2026-12-04 · 12-16)
+  const jumpTo = (pt: { id: string; tax: string | null }) => {
+    const t = pt.tax === 'exempt' || pt.tax === 'taxable' ? pt.tax as Tax : taxType
+    if (t !== taxType) { setTaxType(t); router.replace(`/tax-invoices?dir=${direction}&tax=${t}`, { scroll: false }) }
+    setStatusFilter('all'); setDateFrom(''); setDateTo(''); setMarkFilter(''); setFocusId(pt.id)
+  }
   const showMsg = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 4000) }
 
   const load = useCallback(async () => {
@@ -695,6 +728,9 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     if (Array.isArray(json.data)) setInvoices(json.data)
     setOrderLinks(json.order_links ?? {})
     setPriorAmt(json.prior ?? {})
+    setPairMarks(json.pairs ?? {})
+    setManualIds(new Set((json.manual ?? []) as string[]))
+    setMemoPaidIds(new Set((json.memo_paid ?? []) as string[]))
     setCanLinkOrder(!!json.can_link_order)
     setLoading(false)
   }, [valid, direction, taxType, statusFilter, dateFrom, dateTo, vendorIdFilter])
@@ -778,28 +814,6 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const meta    = DIRECTION_META[direction]
   const taxLbl  = TAX_TYPE_META[taxType]
 
-  // ids를 주면 그 선택 건들만 자동매칭, 없으면 현재 조회 기간의 미확인 건 대상
-  // (실행 범위 = 화면의 기간 필터 — 2025년을 매칭하려면 기간을 넓히고 실행)
-  const handleAutoMatch = async (ids?: string[]) => {
-    setMatching(true)
-    const res  = await fetch('/api/tax-invoices/auto-match', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        direction, taxType,
-        ...(dateFrom ? { from: dateFrom } : {}),
-        ...(dateTo ? { to: dateTo } : {}),
-        ...(ids?.length ? { invoiceIds: ids } : {}),
-      }),
-    })
-    const json = await res.json()
-    setMatching(false)
-    if (!res.ok) { showMsg(`매칭 실패: ${json.error ?? '알 수 없는 오류'}`); return }
-    showMsg(`${ids?.length ? `선택 ${ids.length}건 중 ` : `${json.checked}건 중 `}${json.matched}건 자동 매칭됨`)
-    setSelected(new Set())
-    load()
-  }
-
   const handleToggleStatus = async (inv: TaxInvoice) => {
     const next = inv.payment_status === 'matched' ? 'unmatched' : 'matched'
     const res  = await fetch(`/api/tax-invoices/${inv.id}`, {
@@ -809,6 +823,18 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
     })
     const json = await res.json()
     if (res.ok && json.data) setInvoices(prev => prev.map(x => x.id === inv.id ? json.data : x))
+  }
+
+  // 취소쌍 상계 해제 (2026-12-21) — 원 · 취소 두 장을 함께 푼다. 결제 확인 취소 확정으로 만든 쌍은 서버가 막는다
+  const handleUnpair = async (inv: TaxInvoice, pm: PairMark) => {
+    const other = pm.partner
+    const line = (d: string, a: number) => `${d.slice(0, 10)} ${a.toLocaleString('ko-KR')}원`
+    if (!(await confirmDialog(`취소쌍 상계를 해제합니다.\n\n${line(inv.issue_date, inv.total_amount)}${other ? `\n${line(other.date, other.amount)}` : '\n(상대 계산서를 찾지 못해 이 계산서만 풉니다)'}\n\n상계 메모를 지우고 상태를 붙은 입금 기준으로 다시 계산합니다(입금 없으면 미확인). 맞는 짝을 골라 다시 상계할 수 있습니다.`))) return
+    const res = await fetch('/api/tax-invoices/unpair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [inv.id, ...(other ? [other.id] : [])] }) })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { showMsg(j.error ?? '상계 해제에 실패했습니다.'); return }
+    showMsg(`상계를 해제했습니다 (${j.count ?? 0}건).`)
+    load(); loadCancelPairs()
   }
 
   const handleManualNetting = async () => {
@@ -927,13 +953,18 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
           || (qDigits.length >= 4 && Math.abs(i.total_amount || 0) === Number(qDigits))
     }
   }
+  // 주문 미연결 — 상계된 취소쌍은 주문에 연결할 필요가 없으므로 뺀다 (2026-12-16)
+  const noOrder = (i: TaxInvoice) => i.total_amount > 0 && !(orderLinks[i.id]?.length) && !pairMarks[i.id]
   const matchesAccount = (i: TaxInvoice): boolean =>
     !accountFilter ? true : accountFilter === 'none' ? !i.confirmed_account_id : i.confirmed_account_id === accountFilter
   const filtered = focusId
     ? invoices.filter(i => i.id === focusId)
     : invoices.filter(i => matchesAccount(i) && (!unlinkedOnly || !i.vendor_id) && (!q || matchesSearch(i))
-        && (!noOrderOnly || direction !== 'sales' || (i.total_amount > 0 && !(orderLinks[i.id]?.length))))
-  const noOrderCount = direction === 'sales' ? invoices.filter(i => i.total_amount > 0 && !(orderLinks[i.id]?.length)).length : 0
+        && (!noOrderOnly || direction !== 'sales' || noOrder(i))
+        && (!markFilter || (markFilter === 'pair' ? !!pairMarks[i.id] : manualIds.has(i.id))))
+  const noOrderCount = direction === 'sales' ? invoices.filter(noOrder).length : 0
+  const pairCount = invoices.filter(i => pairMarks[i.id]).length
+  const manualCount = invoices.filter(i => manualIds.has(i.id)).length
   const unlinkedCount = invoices.filter(i => !i.vendor_id).length
 
   // 체크박스가 보이는(선택 가능한) 행 = 아직 매칭 안 된 건
@@ -976,11 +1007,12 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             ↓ {exporting ? '다운로드 중...' : '엑셀 다운로드'}
           </button>
           <button
-            onClick={() => handleAutoMatch()}
-            disabled={matching || invoices.length === 0}
+            onClick={() => setMatchPreview({ ids: null })}
+            disabled={invoices.length === 0}
             className={btnCls('secondary', 'md')}
+            title="조회 기간의 미확인 계산서와 통장 내역의 짝을 미리 보고, 체크한 것만 연결합니다"
           >
-            {matching ? '매칭 중...' : '자동 매칭'}
+            매칭 미리보기
           </button>
           {cancelPairIds.size > 0 && (
             <button
@@ -1118,14 +1150,27 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
               주문 미연결 {noOrderCount}
             </button>
           )}
+          {pairCount > 0 && (
+            <button onClick={() => setMarkFilter(v => v === 'pair' ? '' : 'pair')}
+              title="취소쌍으로 상계 처리한 계산서(원 계산서 + 취소 계산서)"
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${markFilter === 'pair' ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'}`}>
+              취소쌍 {pairCount}
+            </button>
+          )}
+          {manualCount > 0 && (
+            <button onClick={() => setMarkFilter(v => v === 'manual' ? '' : 'manual')}
+              title="입금 연결도 상계 기록도 없이 사람이 배지를 눌러 확인한 계산서 — 잘못 누른 것인지 확인하세요"
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${markFilter === 'manual' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'}`}>
+              수동 확인 {manualCount}
+            </button>
+          )}
         </div>
         {selected.size > 0 && (
           <button
-            onClick={() => handleAutoMatch(Array.from(selected))}
-            disabled={matching}
+            onClick={() => setMatchPreview({ ids: Array.from(selected) })}
             className="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-white hover:bg-slate-700 disabled:opacity-50"
           >
-            선택 {selected.size}건 자동 매칭
+            선택 {selected.size}건 매칭 미리보기
           </button>
         )}
         {selected.size >= 2 && (
@@ -1203,7 +1248,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             </thead>
             <tbody>
               {filtered.map(inv => (
-                <tr key={inv.id} className="border-b border-slate-200 hover:bg-slate-50 align-top">
+                <tr key={inv.id} className="border-b border-slate-200 hover:bg-slate-50 align-middle">
                   <td className="py-2.5 px-3">
                     {!inv.matched_transaction_id && (
                       <input
@@ -1260,21 +1305,51 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     )}
                   </td>
                   <td className="py-2.5 px-3">
+                    {inv.payment_status === 'matched' && pairMarks[inv.id] ? (() => {
+                      const pm = pairMarks[inv.id]
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          <span className="px-2 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-800 cursor-help"
+                            title={`취소쌍 상계 — ${PAIR_VIA_LABEL[pm.via]}. 원 계산서와 취소 계산서의 합이 0원이라 주고받을 돈이 없습니다.`}>상계 · 취소쌍</span>
+                          {pm.via === 'order'
+                            ? <span className="text-xs text-slate-500 cursor-help" title="결제 확인의 취소 확정으로 주문에 연결된 쌍이라 여기서 풀 수 없습니다. ERP 담당에게 요청해 주세요.">해제 불가</span>
+                            : <button onClick={() => handleUnpair(inv, pm)} className="text-xs text-slate-600 underline hover:text-red-700" title="두 계산서의 상계를 함께 풉니다 — 상계 메모를 지우고 상태를 입금 기준으로 다시 계산합니다">상계 해제</button>}
+                          {pm.paid_original && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
+                              title="취소된 원 계산서에 입금이 붙어 있습니다 — 그 입금이 재발행 계산서 대금이면 이 계산서에서 풀고 재발행 계산서에 붙이세요.">원 계산서에 입금 있음</span>
+                          )}
+                          {pm.partner && (
+                            <button onClick={() => jumpTo(pm.partner!)} className="text-xs text-slate-700 underline whitespace-nowrap" title="짝이 되는 계산서로 이동합니다">
+                              {pm.partner.amount < 0 ? '상대' : '원 계산서'} {pm.partner.date.slice(5, 10)} <span className={pm.partner.amount < 0 ? 'text-red-700' : ''}>{won(pm.partner.amount)}</span>
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })() : (
                     <button
                       onClick={() => handleToggleStatus(inv)}
                       className={`px-2 py-1 rounded-full text-xs font-medium transition-colors ${
-                        inv.payment_status === 'matched'
+                        inv.payment_status === 'matched' && manualIds.has(inv.id)
+                          ? 'bg-white border border-dashed border-green-600 text-green-700 hover:bg-green-50'
+                          : inv.payment_status === 'matched'
                           ? 'bg-green-100 text-green-700 hover:bg-green-200'
                           : inv.payment_status === 'partial'
                             ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
-                      title={inv.payment_status === 'partial'
+                      title={inv.payment_status === 'matched' && manualIds.has(inv.id)
+                        ? '입금 연결 없이 사람이 수동으로 확인한 계산서입니다(상계 기록도 없음). 잘못 누른 것이면 눌러서 미확인으로 되돌리세요.'
+                        : inv.payment_status === 'partial'
                         ? '입금이 일부만 붙어 있습니다. 클릭하면 수동으로 확인됨 처리합니다(입금을 더 붙여도 유지).'
                         : '클릭하여 수동으로 확인/미확인 전환 — 수동으로 확인한 계산서는 입금을 붙이거나 풀어도 확인됨이 유지됩니다'}
                     >
-                      {inv.payment_status === 'matched' ? '✓ 확인됨' : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
+                      {inv.payment_status === 'matched' ? (manualIds.has(inv.id) ? '확인됨(수동)' : '✓ 확인됨') : inv.payment_status === 'partial' ? '부분 확인' : '미확인'}
                     </button>
+                    )}
+                    {memoPaidIds.has(inv.id) && (
+                      <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs cursor-help"
+                        title={`메모에 '${inv.payment_memo ?? ''}'가 있지만 입금이 붙어 있습니다 — 취소된 계산서가 아니라 재발행분일 가능성이 큽니다. 메모를 지우거나 고쳐 주세요(상계 · 취소쌍으로 보지 않습니다).`}>상계 메모 확인</span>
+                    )}
                     {inv.payment_status !== 'matched' && cancelPairIds.has(inv.id) && (() => {
                       const pt = pairOf.get(inv.id)
                       return (
@@ -1288,11 +1363,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                           </button>
                           {pt && (
                             <button
-                              onClick={() => {
-                                const t = pt.tax === 'exempt' || pt.tax === 'taxable' ? pt.tax as Tax : taxType
-                                if (t !== taxType) { setTaxType(t); router.replace(`/tax-invoices?dir=${direction}&tax=${t}`, { scroll: false }) }
-                                setStatusFilter('all'); setDateFrom(''); setDateTo(''); setFocusId(pt.id)
-                              }}
+                              onClick={() => jumpTo(pt)}
                               className="text-xs text-slate-700 underline whitespace-nowrap"
                               title="짝이 되는 계산서로 이동합니다(다른 달 · 다른 과세 탭이면 목록에 안 보일 수 있음)"
                             >
@@ -1325,7 +1396,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                     return (
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                         {inv.total_amount <= 0 ? <span className="text-slate-400">—</span> : (<>
-                          {ls.length === 0 ? <span className="text-amber-700">주문 미연결</span> : ls.map(l => (
+                          {ls.length === 0 ? (pairMarks[inv.id] ? <span className="text-slate-600" title="상계된 취소쌍 — 주고받을 돈이 없어 주문에 연결하지 않아도 됩니다">취소쌍 — 주문 연결 불필요</span> : <span className="text-amber-700">주문 미연결</span>) : ls.map(l => (
                             <div key={l.order_id}>
                               <Link href={`/orders/${l.order_id}`} className="text-slate-900 hover:underline tabular-nums">{l.order_no ?? '-'}</Link>
                               <span className="text-slate-600 tabular-nums"> {l.amount.toLocaleString('ko-KR')}</span>
@@ -1368,6 +1439,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
       {matchingInvoice && (
         <MatchPickerModal
           invoice={matchingInvoice}
+          onOtherChanged={load}
           onClose={() => setMatchingInvoice(null)}
           onMatched={inv => {
             setInvoices(prev => prev.map(x => x.id === inv.id ? inv : x))
@@ -1400,6 +1472,17 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
             load()
             loadCancelPairs()
           }}
+        />
+      )}
+
+
+      {matchPreview && (
+        <BankMatchPreview
+          direction={direction} taxType={taxType}
+          from={dateFrom || null} to={dateTo || null}
+          invoiceIds={matchPreview.ids}
+          onClose={() => setMatchPreview(null)}
+          onApplied={() => { setSelected(new Set()); load() }}
         />
       )}
 

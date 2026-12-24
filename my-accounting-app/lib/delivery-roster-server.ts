@@ -1,7 +1,7 @@
 // 배송명단 서버 공용 (707 → 712 품목 줄 단위) — route 파일은 핸들러만 export 해야 하므로 여기에 둔다
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { RosterItemCandidate, RosterRowInput } from './delivery-roster'
-import { ROSTER_BUCKET, is712Missing, isRosterMissing, normName } from './delivery-roster'
+import { ROSTER_BUCKET, is712Missing, is714Missing, isRosterMissing, normName, without714 } from './delivery-roster'
 
 type Row = Record<string, unknown>
 export interface RosterKey { consultationId?: string | null; orderId?: string | null }
@@ -22,16 +22,26 @@ export async function rosterCandidates(admin: SupabaseClient, key: RosterKey): P
     product_id: (r.product_id as string) ?? null, item_code: (r.item_code as string) ?? null,
     item_name: String(r.item_name), option: (option as string) || null,
     order_kind: (r.order_kind as string) ?? null, quantity: Number(r.quantity ?? 0),
+    order_season: (r.order_season as string | null) ?? null,
   })
   if (key.consultationId) {
     const data = await selectItems(admin, 'erp_consultation_items',
-      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_shipping, option_note', 'consultation_id', key.consultationId)
+      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_shipping, option_note, order_season', 'consultation_id', key.consultationId)
     return data.filter(r => !r.parent_line_no && !r.is_shipping && r.item_name).map(r => map(r, r.option_note))
   }
   if (key.orderId) {
     const data = await selectItems(admin, 'erp_order_items',
-      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_canceled, memo', 'order_id', key.orderId)
-    return data.filter(r => !r.parent_line_no && !r.is_canceled && r.item_name).map(r => map(r, r.memo))
+      'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_canceled, memo, order_season', 'order_id', key.orderId)
+    // 주문 품목에는 배송비 표시 칸이 없어(상담 품목에만 is_shipping) 품목 관리의 '비용 품목'으로 거른다 (2026-12-23 점검)
+    const pids = Array.from(new Set(data.map(r => r.product_id).filter(Boolean))) as string[]
+    const feeIds = new Set<string>()
+    for (let i = 0; i < pids.length; i += 150) {
+      const { data: prods, error } = await admin.from('erp_products').select('id, is_shipping').in('id', pids.slice(i, i + 150))
+      if (error) break   // 703 미적용 — 거르지 않는다
+      for (const p of (prods ?? []) as { id: string; is_shipping?: boolean }[]) if (p.is_shipping) feeIds.add(p.id)
+    }
+    return data.filter(r => !r.parent_line_no && !r.is_canceled && r.item_name && !(r.product_id && feeIds.has(r.product_id as string)))
+      .map(r => map(r, r.memo))
   }
   return []
 }
@@ -83,9 +93,12 @@ export async function replaceLineRows(admin: SupabaseClient, p: {
     seq: i + 1, recipient_name: r.recipient_name, phone: r.phone, zip: r.zip ?? null, addr1: r.addr1, addr2: r.addr2 ?? null,
     item_name_raw: r.item_name_raw ?? null, product_id: r.product_id ?? null, item_code: r.item_code ?? null, item_name: r.item_name ?? null,
     quantity: r.quantity > 0 ? Math.round(r.quantity) : 1, memo: r.memo ?? null, sender_name: r.sender_name ?? null,
+    ...(r.sender_phone ? { sender_phone: r.sender_phone } : {}),   // 발송인 연락처 (714) — 적은 줄만 보낸다
   }))
   for (let i = 0; i < payload.length; i += 500) {
-    const { error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500))
+    let { error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500))
+    // 714 미적용 — 발송인 연락처 없이 다시
+    if (error && is714Missing(error.message)) ({ error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500).map(x => without714(x))))
     if (error) return error.message
   }
   return null

@@ -258,15 +258,16 @@ export function cleanTagIds(input: unknown, allowed: Set<string>): { ids: string
 // ── 요청 유형 (906, 2026-12-07) ──
 //  유형 = 요청의 속성: 입력 양식 · 받은 사람 화면 · 완료 연결이 달라진다. 태그(업무 계열)와는 별개.
 //  일반(general) · 결제 진행(payment). 주문 진행 요청은 상담일지(705) 기능이라 여기 유형이 아니다 — 화면에서 기존 화면으로 연결만 한다.
-export type WrKind = 'general' | 'payment'
-export const WR_KINDS: WrKind[] = ['general', 'payment']
-export const WR_KIND_LABEL: Record<WrKind, string> = { general: '일반', payment: '결제 진행' }
-export const WR_KIND_CLS: Record<WrKind, string> = { general: 'border-slate-400 text-slate-700', payment: 'border-amber-700 text-amber-800' }
+export type WrKind = 'general' | 'payment' | 'record_release'   // 907 — 결제 기록 확인 해제 요청
+export const WR_KINDS: WrKind[] = ['general', 'payment', 'record_release']
+export const WR_KIND_LABEL: Record<WrKind, string> = { general: '일반', payment: '결제 진행', record_release: '확인 해제 요청' }
+export const WR_KIND_CLS: Record<WrKind, string> = { general: 'border-slate-400 text-slate-700', payment: 'border-amber-700 text-amber-800', record_release: 'border-orange-600 text-orange-700' }
 export const WR_ORDER_REQUESTS_HREF = '/orders/requests'   // 주문 진행 요청(기존 화면)
-export interface WrRef { ref_type: 'order'; ref_id: string; amount: number | null }
+export interface WrRef { ref_type: 'order' | 'payment_record'; ref_id: string; amount: number | null }
 // 결제 진행 요청의 입력값 — 결제 기록(1300)의 수단 · 방식 · 과세 구분과 같은 정보
 export type PayReqMethod = 'card_manual' | 'card_terminal' | 'transfer' | 'invoice'
-export const PAY_REQ_METHODS: PayReqMethod[] = ['card_manual', 'card_terminal', 'transfer', 'invoice']
+// 나열 순서 = 자주 쓰는 순(2026-12-10 사용자 결정 — 단말기 결제가 가장 많다). 화면의 목록 · 기본값이 이 순서를 따른다
+export const PAY_REQ_METHODS: PayReqMethod[] = ['card_terminal', 'card_manual', 'transfer', 'invoice']
 export const PAY_REQ_METHOD_LABEL: Record<PayReqMethod, string> = { card_manual: '카드 · 수기 결제', card_terminal: '카드 · 단말기', transfer: '계좌이체 확인', invoice: '계산서 발행' }
 export type PayReqVat = 'taxable' | 'exempt'
 export const PAY_REQ_VAT_LABEL: Record<PayReqVat, string> = { taxable: '과세', exempt: '면세' }

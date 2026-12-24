@@ -8,6 +8,7 @@ import { resolveReason } from '@/lib/payment-reasons'
 import { createRecord, deleteRecord, loadCandidateOrders, loadRecKinds, updateRecord, validateRecordInput } from '@/lib/payment-records'
 import { syncPaymentRequests } from '@/lib/work-request-payment'
 import { purgeTempCard } from '@/lib/customer-cards'
+import { createReleaseRequest, openReleaseRequestOf, releaseAssignee } from '@/lib/work-request-release'
 
 // 결제 진행 요청(906, 업무요청 트랙) — 기록이 저장 · 수정 · 삭제 · 취소되면 열려 있는 결제 진행 요청을 다시 맞춘다(자동 처리 보고 · 되돌림).
 //  실패해도 결제 기록 처리는 그대로 둔다.
@@ -35,6 +36,14 @@ async function guard() {
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
+  // 확인 해제 요청(907) 미리보기 — ?release_to=<record_id> → 받는 사람 · 이미 열린 요청
+  const releaseTo = new URL(req.url).searchParams.get('release_to')
+  if (releaseTo) {
+    const admin = createAdminClient()
+    const { data: rec } = await admin.from('order_payment_records').select('confirmed_by').eq('id', releaseTo).maybeSingle()
+    const [to, open] = await Promise.all([releaseAssignee(admin, (rec?.confirmed_by as string | null) ?? null), openReleaseRequestOf(admin, releaseTo)])
+    return NextResponse.json({ assignee: to ? { name: to.name, fallback: to.fallback } : null, open })
+  }
   const r = await loadCandidateOrders(createAdminClient(), params.id, new URL(req.url).searchParams.get('exclude'))
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   return NextResponse.json({ orders: r.data })
@@ -43,6 +52,15 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const g = await guard(); if ('res' in g) return g.res
   const admin = createAdminClient()
+  // 확인 해제 요청(907) — 확인된 기록을 잘못 적었을 때, 그 기록을 확인한 사람에게
+  const releaseReq = new URL(req.url).searchParams.get('release_request')
+  if (releaseReq) {
+    const me = await getCurrentUser()
+    const b = await req.json().catch(() => ({})) as { reason?: string; note?: string | null }
+    const r = await createReleaseRequest(admin, { recordId: releaseReq, requester: { id: g.editor.employeeId ?? me?.employeeId ?? '', name: g.editor.employeeName }, reason: String(b.reason ?? ''), note: typeof b.note === 'string' ? b.note : null })
+    if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+    return NextResponse.json(r)
+  }
   const cancelOf = new URL(req.url).searchParams.get('cancel_of')
   if (cancelOf) {
     const r = await createCancel(admin, cancelOf, await req.json().catch(() => ({})), g.editor)
@@ -53,12 +71,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // 새 기록은 방식 · 과세 구분 필수 (1304 미적용이면 받지 않는다). 이전 기록 수정(PATCH)은 선택.
   // 새 카드 기록은 결제 카드 필수(2026-12-04) — 122(고객 카드) 미적용 환경에서는 받지 않는다
   const cardsReady = !(await admin.from('customer_cards').select('id', { head: true, count: 'exact' }).limit(1)).error
-  const input = validateRecordInput(await req.json().catch(() => ({})), (await loadRecKinds(admin, [])) != null, cardsReady)
+  const raw = await req.json().catch(() => ({})) as Record<string, unknown>
+  const input = validateRecordInput(raw, (await loadRecKinds(admin, [])) != null, cardsReady)
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const r = await createRecord(admin, params.id, input, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   // 이번 결제용 임시 카드(1318)는 결제 기록을 남기면 전체 번호 · 유효기간을 바로 지운다(실패해도 기록은 그대로 — 기한이 오면 크론이 지운다)
-  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
+  // keep_card(2026-12-22 사용자 결정) — "이 카드로 다른 주문도 결제"에 체크했으면 지우지 않는다. 임시 기한(3일)은 그대로라 기한이 오면 아침 크론이 지운다
+  if (input.method === 'card' && raw.keep_card !== true) await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
@@ -79,7 +99,7 @@ export async function PATCH(req: NextRequest) {
   }
   const r = await updateRecord(admin, recordId, input, g.editor, reason)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
-  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
+  if (input.method === 'card' && body.keep_card !== true) await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }

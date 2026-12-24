@@ -3,6 +3,7 @@ import { without712 } from '@/lib/delivery-roster'
 import { SHIP_KEYS } from './ship-address'
 import { purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { normalizeSeason } from './order-season'
+import { CONSULT_713_HINT } from './consult-groups'
 
 export const CONSULT_TYPES = ['주문', '문의', '요청', '결제', '기타'] as const
 export const CONSULT_MIGRATION_HINT =
@@ -51,6 +52,8 @@ export interface ConsultItemInput {
   parent_line_no: number | null      // 옵션(부가상품) 행이 딸린 본 상품 행 번호 (701)
   is_shipping: boolean               // 배송비 행 — 주문 전환 시 본 상품 배송비로 합산 (702)
   line_key: string | null            // 품목 줄 고유 번호 (712) — 저장해도 유지, 배송명단 연결 · 주문 전환 승계
+  sender_name: string | null         // 품목 줄의 보내는분 (713) — 비면 상담의 보내는분 명의. 보내는분별로 주문서를 나눈다
+  ship_fee_mode: 'total' | null      // 택배비(판매) 합계 고정 (521) — null = 박스당
 }
 
 // 상담 본문 파싱 — 필수는 상담일·구분뿐 (아는 만큼만 기록)
@@ -87,6 +90,8 @@ export function parseConsultBody(body: Record<string, unknown>) {
       parent_line_no: toInt(r.parent_line_no) > 0 ? toInt(r.parent_line_no) : null,
       is_shipping: r.is_shipping === true,
       line_key: toLineKey(r.line_key),
+      sender_name: toStr(r.sender_name)?.replace(/\s+/g, ' ') ?? null,
+      ship_fee_mode: r.order_kind === '지점' && (r.ship_total === true || r.ship_fee_mode === 'total') ? 'total' as const : null,
     }))
     .filter(it => it.item_name)
   // 같은 줄 번호가 두 번 오면(복사 등) 뒤 줄은 새 번호를 받게 비운다
@@ -161,8 +166,8 @@ export const CONSULT_706_HINT =
 export function compatConsultFields<T extends Record<string, unknown>>(fields: T): Record<string, unknown> {
   const out: Record<string, unknown> = { ...fields }
   if (!NEW_CONSULT_KEYS.some(k => fields[k] != null)) for (const k of NEW_CONSULT_KEYS) delete out[k]
-  // 706 미적용 호환 — 배송지를 입력하지 않은 저장이면 ship_* 컬럼을 보내지 않는다
-  if (!SHIP_KEYS.some(k => fields[k] != null)) for (const k of SHIP_KEYS) delete out[k]
+  // 배송지(ship_*)는 비어 있어도 그대로 보낸다 — 상담 수정에서 '비우기'한 배송지가 저장되게(2026-12-14 사용자 결정).
+  //   전에는 706 미적용 호환으로 전부 비면 칸을 빼서, 저장된 예전 주소가 남아 주문 전환 때 되살아났다. 706은 2026-11-09 적용.
   return out
 }
 
@@ -180,14 +185,18 @@ export async function insertConsultItems(
   const hasDiscountMode = rows.some(it => it.discount_mode === '단가' || it.discount_unit > 0)
   // 708 미적용 호환 — 매입할인 · 주문시기를 쓴 저장에만 새 컬럼을 보낸다
   const has708 = rows.some(it => it.purchase_discount > 0 || it.purchase_discount_mode === '단가' || it.order_season != null)
+  const hasSender = rows.some(it => it.sender_name != null)
+  const hasShipMode = rows.some(it => it.ship_fee_mode != null)   // 521 미적용 호환 — 합계 고정을 쓴 저장에만 보낸다
   const payload = rows.map(it => {
     const {
       parent_line_no, status, option_note, is_shipping, discount_mode, discount_unit,
-      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, line_key, ...rest
+      purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season, line_key, sender_name, ship_fee_mode, ...rest
     } = it
     return {
       ...rest,
+      ...(hasShipMode ? { ship_fee_mode } : {}),
       ...(line_key ? { line_key } : {}),
+      ...(hasSender ? { sender_name } : {}),   // 713 미적용 호환 — 품목 보내는분을 쓴 저장에만 보낸다
       ...(has708 ? { purchase_discount, purchase_discount_mode, purchase_discount_unit, order_season } : {}),
       ...(hasParent ? { parent_line_no } : {}),
       ...(hasItemMeta ? { status, option_note } : {}),
@@ -200,6 +209,11 @@ export async function insertConsultItems(
   // 712 미적용 — 품목 줄 번호 없이 다시 (배송명단은 상품명 연결로 동작)
   if (error && /line_key/i.test(error.message)) {
     ;({ error } = await admin.from('erp_consultation_items').insert(payload.map(r => without712(r as Record<string, unknown>))))
+  }
+  if (error && hasSender && /sender_name/i.test(error.message)) return CONSULT_713_HINT
+  // 521 미적용 — 방식 칸 없이 다시(금액 합계는 그대로 저장, 다시 열면 나누어떨어지지 않는 합계만 합계로 보인다)
+  if (error && hasShipMode && /ship_fee_mode/i.test(error.message)) {
+    ;({ error } = await admin.from('erp_consultation_items').insert(payload.map(r => { const { ship_fee_mode: _m, ...x } = r as Record<string, unknown>; void _m; return x })))
   }
   if (error && /purchase_discount|order_season/i.test(error.message)) return MIGRATION_708_HINT
   if (error && /parent_line_no/i.test(error.message)) {

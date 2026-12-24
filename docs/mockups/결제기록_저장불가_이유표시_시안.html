@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 기록 — 저장할 수 없는 이유 표시 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --card:#fff; --pick:#eff6ff; --auto:#f1f5f9; --red:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1000px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; }
+  h2 { font-size:1rem; margin:28px 0 8px; }
+  p.lead { color:var(--sub); margin:0 0 12px; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin-bottom:8px; background:#e2e8f0; color:var(--sub); }
+  .tag.new { background:#dbeafe; color:#1e40af; }
+  .form { background:#f8fafc; border:1px solid var(--bd); border-radius:12px; padding:12px; margin-bottom:14px; }
+  .tabs button, .pick button { font:inherit; font-size:.75rem; border:1px solid var(--bd); background:#fff; color:var(--sub); border-radius:8px; padding:5px 12px; margin-right:4px; }
+  .tabs button.on, .pick button.on { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700; }
+  .kinds { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin:10px 0; display:flex; gap:24px; flex-wrap:wrap; }
+  label.lb { display:block; font-size:.75rem; font-weight:600; color:var(--sub); margin-bottom:4px; }
+  label.lb i { color:var(--red); font-style:normal; }
+  .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:10px; }
+  @media (max-width:700px) { .row { grid-template-columns:1fr; } }
+  .in { border:1px solid var(--bd); border-radius:8px; background:#fff; padding:6px 10px; font-size:.875rem; min-height:34px; }
+  .in.auto { background:var(--auto); border-color:var(--line); }
+  .in.pick { background:var(--pick); }
+  .amt { display:flex; justify-content:space-between; align-items:center; border:1px solid var(--line); background:#fff; border-radius:8px; padding:8px 10px; font-size:.8125rem; }
+  .amt b.v { background:#fefce8; border:1px solid #fde68a; border-radius:6px; padding:2px 10px; }
+  .why { text-align:right; font-size:.75rem; font-weight:700; color:var(--red); margin-top:8px; }
+  .why.hl { outline:2px solid #3b82f6; outline-offset:3px; border-radius:6px; display:block; padding:2px 6px; }
+  .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
+  .btns button { font:inherit; font-size:.875rem; border-radius:8px; padding:6px 12px; }
+  .btns .cancel { border:1px solid var(--bd); background:#fff; }
+  .btns .save { border:0; background:var(--ink); color:#fff; font-weight:700; }
+  .btns .save.off { opacity:.4; }
+  .note { font-size:.8125rem; color:var(--sub); margin:-6px 0 14px; }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; background:#fff; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { background:#e2e8f0; }
+  td.msg { color:var(--red); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>결제 기록 — 저장할 수 없는 이유 표시</h1>
+  <p class="lead">주문 상세 › 결제 기록 입력 칸입니다. [기록 저장]이 꺼져 있을 때 버튼 위에 이유를 빨간 글씨로 항상 보여 줍니다. 가상 데이터. 2026-12-22</p>
+
+  <h2>1. 지금까지</h2>
+  <span class="tag">바뀌기 전</span>
+  <div class="form">
+    <div class="tabs"><button class="on">카드결제</button><button>계좌이체</button><button>계산서 발행</button></div>
+    <div class="kinds">
+      <div><label class="lb">카드 결제 방식 <i>*</i></label><div class="pick"><button>단말기</button><button>수기</button></div></div>
+      <div><label class="lb">과세 구분 <i>*</i></label><div class="pick"><button>과세</button><button>면세</button></div></div>
+    </div>
+    <div class="row">
+      <div><label class="lb">결제일</label><div class="in">2026-12-22</div></div>
+      <div><label class="lb">승인번호</label><div class="in">12345678</div></div>
+      <div><label class="lb">카드 뒤 4자리 자동</label><div class="in auto">1234</div></div>
+    </div>
+    <label class="lb">결제 카드 <i>*</i></label><div class="in pick" style="margin-bottom:10px">지점 카드 1234-56**-****-1234</div>
+    <div class="amt"><span><b>D261216-005</b>&nbsp; 미결제 270,000</span><b class="v">270,000</b></div>
+    <div class="btns"><button class="cancel">취소</button><button class="save off">기록 저장</button></div>
+  </div>
+  <p class="note">버튼만 흐리게 보이고 이유가 없습니다. 마우스를 버튼에 올려야 작은 풍선 글이 뜹니다.</p>
+
+  <h2>2. 바뀐 뒤 — 방식 · 과세 구분을 안 골랐을 때</h2>
+  <span class="tag new">바뀐 뒤</span>
+  <div class="form">
+    <div class="tabs"><button class="on">카드결제</button><button>계좌이체</button><button>계산서 발행</button></div>
+    <div class="kinds">
+      <div><label class="lb">카드 결제 방식 <i>*</i></label><div class="pick"><button>단말기</button><button>수기</button></div></div>
+      <div><label class="lb">과세 구분 <i>*</i></label><div class="pick"><button>과세</button><button>면세</button></div></div>
+    </div>
+    <div class="row">
+      <div><label class="lb">결제일</label><div class="in">2026-12-22</div></div>
+      <div><label class="lb">승인번호</label><div class="in">12345678</div></div>
+      <div><label class="lb">카드 뒤 4자리 자동</label><div class="in auto">1234</div></div>
+    </div>
+    <label class="lb">결제 카드 <i>*</i></label><div class="in pick" style="margin-bottom:10px">지점 카드 1234-56**-****-1234</div>
+    <div class="amt"><span><b>D261216-005</b>&nbsp; 미결제 270,000</span><b class="v">270,000</b></div>
+    <div class="why hl">저장하려면 카드 결제 방식(단말기 · 수기) · 과세 구분(과세 · 면세)을(를) 입력하세요</div>
+    <div class="btns"><button class="cancel">취소</button><button class="save off">기록 저장</button></div>
+  </div>
+
+  <h2>3. 바뀐 뒤 — 모두 입력했을 때</h2>
+  <span class="tag new">바뀐 뒤</span>
+  <div class="form">
+    <div class="tabs"><button class="on">카드결제</button><button>계좌이체</button><button>계산서 발행</button></div>
+    <div class="kinds">
+      <div><label class="lb">카드 결제 방식 <i>*</i></label><div class="pick"><button>단말기</button><button class="on">수기</button></div></div>
+      <div><label class="lb">과세 구분 <i>*</i></label><div class="pick"><button class="on">과세</button><button>면세</button></div></div>
+    </div>
+    <div class="amt"><span><b>D261216-005</b>&nbsp; 미결제 270,000</span><b class="v">270,000</b></div>
+    <div class="btns"><button class="cancel">취소</button><button class="save">기록 저장</button></div>
+  </div>
+  <p class="note">빨간 글씨가 사라지고 버튼이 켜집니다. 빨간 글씨가 없는데 버튼이 꺼져 있으면 오류이니 그 화면을 보내 주세요.</p>
+
+  <h2>4. 나오는 문구</h2>
+  <table>
+    <tr><th style="width:38%">빠진 것</th><th>문구에 들어가는 말</th></tr>
+    <tr><td>카드 결제 방식을 안 고름(카드결제)</td><td class="msg">카드 결제 방식(단말기 · 수기)</td></tr>
+    <tr><td>과세 구분을 안 고름(카드결제 · 계산서 발행)</td><td class="msg">과세 구분(과세 · 면세)</td></tr>
+    <tr><td>결제 카드를 안 고름</td><td class="msg">결제 카드</td></tr>
+    <tr><td>"카드번호를 모름"에 체크했는데 뒤 4자리가 없음</td><td class="msg">전표의 카드 뒤 4자리</td></tr>
+    <tr><td>주문별 금액 합계가 0원</td><td class="msg">주문별 금액</td></tr>
+    <tr><td>기록 수정인데 사유가 없음</td><td class="msg">수정 사유</td></tr>
+  </table>
+  <p class="note" style="margin-top:8px">여러 개가 빠지면 "저장하려면 A · B을(를) 입력하세요"처럼 한 줄에 이어 보여 줍니다.</p>
+</div>
+</body>
+</html>

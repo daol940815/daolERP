@@ -1,3 +1,4 @@
+import { loadUnsentRevisions } from './po-revise'
 import { notStockDoc } from '@/lib/stock-doc-no'
 import { loadNewBranchOrderIds } from '@/lib/new-branch'
 import { loadOrderProjects, type OrderProjectTag } from '@/lib/projects-server'
@@ -120,6 +121,8 @@ export async function loadPoStatusMap(
     if (r.error) { for (const id of orderIds) map.set(id, 'none'); return map }
     for (const p of r.data ?? []) { poOrder.set(p.id as string, p.order_id as string); if (p.sent_at) poSent.add(p.id as string) }
   }
+  // 수정 반영 뒤 아직 안 보낸 발주서는 '발송 전' (2026-12-10 — lib/po-revise.ts loadUnsentRevisions)
+  if (poSent.size) for (const id of Array.from(await loadUnsentRevisions(admin, Array.from(poSent)))) poSent.delete(id)
 
   // 발주서에 연결된 주문 품목 id (주문 수정으로 연결이 끊긴 행은 제외 → 미발주로 복귀)
   const linked = new Map<string, boolean>()   // 주문 품목 id → 담긴 발주서가 발송됐는지
@@ -248,6 +251,11 @@ export async function loadFilteredOrders(
     return ids
   }))
 
+  // 합치기로 표기가 바뀐 주문(124)은 옛 표기로도 찾는다 — 검색어가 있을 때만 읽는다 (lib/vendor-merge-relabel.ts)
+  const oldLabels = tokens.length
+    ? await (await import('./vendor-merge-relabel')).loadOldLabels(admin, 'order').catch(() => new Map<string, { bank: string | null; branch: string | null }>())
+    : new Map<string, { bank: string | null; branch: string | null }>()
+
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
@@ -297,12 +305,13 @@ export async function loadFilteredOrders(
   // 조건 1개가 주문에 걸리는지: 주문 필드 매칭 또는 품목 매칭
   const tokenMatches = (o: OrderListRow, tk: SearchToken, itemIds: Set<string> | null): boolean => {
     const has = (v: string | null) => (v ?? '').toLowerCase().includes(tk.value)
+    const old = oldLabels.get(o.id) ?? null   // 합치기 전 표기 (124)
     const orderMatch = (() => {
       switch (tk.field) {
-        case null: return [o.order_no, o.bank_name, o.branch_name, o.manager_name, o.phone ?? null, o.contact ?? null, o.staff_name].some(has)
-        case 'bank': return has(o.bank_name)
-        case 'branch': return has(o.branch_name)
-        case 'customer': return has([o.bank_name, o.branch_name].filter(Boolean).join(' '))
+        case null: return [o.order_no, o.bank_name, o.branch_name, o.manager_name, o.phone ?? null, o.contact ?? null, o.staff_name, old?.bank ?? null, old?.branch ?? null].some(has)
+        case 'bank': return has(o.bank_name) || has(old?.bank ?? null)
+        case 'branch': return has(o.branch_name) || has(old?.branch ?? null)
+        case 'customer': return has([o.bank_name, o.branch_name].filter(Boolean).join(' ')) || (!!old && has([old.bank, old.branch].filter(Boolean).join(' ')))
         case 'manager': return has(o.manager_name) || has(o.phone ?? null) || has(o.contact ?? null)
         case 'staff': return has(o.staff_name)
         case 'order_no': return has(o.order_no)
@@ -321,17 +330,31 @@ export async function loadFilteredOrders(
     if (f.newBranchOnly && !newBranchIds.has(o.id)) return false
     return true
   })
-  // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준
-  const projectCount = filtered.filter(o => projectMap.has(o.id)).length
+  // 취소 주문 (2026-12-23 사용자 결정): '취소만' 칩 말고는 상태 칩 · 칩 숫자에서 뺀다.
+  //  칩을 하나도 켜지 않은 '전체' 목록에만 줄 그은 채 남긴다(주문번호로 찾았을 때 취소된 것이 보이게) — 건수 요약은 취소 별도.
+  //  '취소만' 칩 숫자는 수금 필터 적용 전 기준, 다른 칩(선결제만 등)과 함께 켜면 그 안의 취소 주문
+  const canceledCount = filtered.filter(o => o.canceled_at).length
+  const statusChipOn = f.collect === 'canceled' ? false
+    : (!!f.collect && f.collect !== 'all') || (!!f.po && f.po !== 'all') || (!!f.reply && f.reply !== 'all')
+      || !!f.prepayOnly || !!f.vipOnly || !!f.invoiceOnly || !!f.newBranchOnly || f.project === 'only'
+      || (!!f.mine && f.mine !== 'all')
+  if (statusChipOn) filtered = filtered.filter(o => !o.canceled_at)
+  // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준 (취소 제외)
+  const projectCount = filtered.filter(o => projectMap.has(o.id) && !o.canceled_at).length
+  // 2026-12-10 사용자 확인: 고객 매출 프로젝트(성격 '고객 의뢰' — 명절 · 바자회 · 특판)의 주문은 실제 고객 매출이라 기본 목록에 남긴다.
+  //  기본 목록에서 빼는 것은 내부 행사 · 홍보 · 판촉 프로젝트 주문만. '프로젝트 주문' 칩은 성격과 관계없이 프로젝트 주문 전부.
   if (f.project === 'only') filtered = filtered.filter(o => projectMap.has(o.id))
-  else if (f.project === 'exclude') filtered = filtered.filter(o => !projectMap.has(o.id))
+  else if (f.project === 'exclude') filtered = filtered.filter(o => { const t = projectMap.get(o.id); return !t || t.kind === 'client' })
 
   // 3-0) 내 주문 버튼 — 버튼 숫자는 이 필터 적용 전, 아래 수금 · 발주 · 회신 필터 적용 후 기준
-  const mineOf = (rows: OrderListRow[]): MineCounts => ({
-    journal: rows.filter(isMyJournal).length,
-    counselor: rows.filter(isMyCounselor).length,
-    handled: rows.filter(isMyHandled).length,
-  })
+  const mineOf = (all: OrderListRow[]): MineCounts => {
+    const rows = all.filter(o => !o.canceled_at)   // 칩 숫자는 취소 제외
+    return {
+      journal: rows.filter(isMyJournal).length,
+      counselor: rows.filter(isMyCounselor).length,
+      handled: rows.filter(isMyHandled).length,
+    }
+  }
   const mineTest = f.mine === 'journal' ? isMyJournal : f.mine === 'counselor' ? isMyCounselor : f.mine === 'handled' ? isMyHandled : null
 
   // 3-1) 미수·수금 상태를 표준 미수(매칭 반영)로 교체한 뒤 수금 필터 적용. 취소 주문은 미수 0·상태 유지
@@ -348,8 +371,7 @@ export async function loadFilteredOrders(
   // 결제 상태(1차 기록 · 2차 매칭을 한 칸으로) — 미수 숫자는 위의 매칭 기준 그대로
   const payMap = await loadPayStateMap(admin, filtered.map(o => ({ id: o.id, canceled: !!o.canceled_at })), recv)
   for (const o of filtered) o.pay = payMap.get(o.id)
-  // 취소만 칩 (2026-11-10) — 숫자는 수금 필터 적용 전 기준
-  const canceledCount = filtered.filter(o => o.canceled_at).length
+  // 취소만 칩 (2026-11-10) — 숫자(canceledCount)는 위에서 수금 필터 적용 전 기준으로 셌다
   if (f.collect === 'canceled') filtered = filtered.filter(o => o.canceled_at)
   else if (f.collect && f.collect !== 'all') {
     // 결제 상태(단계 5개, lib/pay-state.ts). outstanding = 완료 전 전부(요약 카드 '미수만'), 옛 주소 값 collected · in_progress 호환
@@ -363,8 +385,8 @@ export async function loadFilteredOrders(
     })
   }
 
-  // 4) 발주 상태 (direct 주문 전용 배지·필터)
-  const directIds = filtered.filter(o => (o.source ?? 'upload') === 'direct').map(o => o.id)
+  // 4) 발주 상태 (direct 주문 전용 배지·필터). 취소 주문은 품목이 모두 취소돼 '미발주'로 계산되므로 아예 빼서 '-'로 둔다 (2026-12-23)
+  const directIds = filtered.filter(o => (o.source ?? 'upload') === 'direct' && !o.canceled_at).map(o => o.id)
   const poStatus = await loadPoStatusMap(admin, directIds)
   if (f.po && f.po !== 'all') {
     filtered = filtered.filter(o => poStatus.get(o.id) === f.po)

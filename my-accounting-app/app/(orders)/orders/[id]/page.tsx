@@ -235,6 +235,10 @@ export default function OrderDetailPage() {
     if (!res.ok) { setError(json.error); return }
     setAskingCancel(false); setCancelReason(''); setCancelPick(null)
     // 상담에서 전환한 주문이 모두 취소되면 상담이 진행중으로 돌아간다 (2026-12-02)
+    // 이미 보낸 발주서는 남는다 — 매입처에 취소를 알려야 한다 (2026-12-24)
+    if (Array.isArray(json.sent_pos) && json.sent_pos.length) {
+      await alertDialog(`이미 보낸 발주서 ${json.sent_pos.length}건은 이력으로 남습니다 — 매입처에 주문 취소를 알려주세요.\n${json.sent_pos.map((p: { po_no: string; vendor_name: string }) => `${p.po_no} ${p.vendor_name}`).join('\n')}\n\n알린 뒤 발주서 이력에서 그 발주서를 열어 [발주 취소]로 정리하면 됩니다. 취소된 주문의 발주서는 다시 보낼 수 없습니다.`)
+    }
     if (json.consult_reopened) await alertDialog('이 주문의 상담일지가 진행중으로 돌아갔습니다. 상담일지에서 종결 · 수정 · 다시 전환할 수 있습니다. 주문 진행 요청이 있던 상담은 진행자의 \'나에게 요청됨\'에 다시 올라갑니다.')
     load()
   }
@@ -243,7 +247,7 @@ export default function OrderDetailPage() {
   const rosterLines = useMemo<RosterLine[]>(() => items
     .filter(it => !it.is_canceled && !it.is_cost && !it.parent_line_no && !it.is_prepayment && (it.item_name ?? '').trim())
     .map(it => ({
-      line_key: it.line_key ?? it.id, item_name: (it.item_name ?? '').trim(), option: (it.memo ?? '').trim() || null,
+      line_key: it.line_key ?? it.id, item_name: (it.item_name ?? '').trim(), option: (it.memo ?? '').trim() || null, order_season: it.order_season ?? null,
       order_kind: it.order_kind, quantity: it.quantity, product_id: it.product_id ?? null, item_code: it.item_code,
     })), [items])
   const roster = useRoster({
@@ -344,7 +348,8 @@ export default function OrderDetailPage() {
               className="px-3.5 py-1.5 bg-red-600 text-white rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed">주문 취소 확정</button>
             <button onClick={() => setAskingCancel(false)} className={btnCls('secondary', 'md')}>닫기</button>
             <span className="text-xs text-slate-600">
-              사유를 고르거나 적어야 취소됩니다. 삭제 대신 취소로 처리되어 원본은 보존되고 집계에서만 빠집니다 (되돌리려면 재등록)
+              사유를 고르거나 적어야 취소됩니다. 삭제 대신 취소로 처리되어 원본은 보존되고 집계에서만 빠집니다 (되돌리려면 재등록).
+              아직 보내지 않은 발주서는 함께 취소되고, 이미 보낸 발주서는 남으니 매입처에 따로 알려야 합니다
             </span>
           </div>
         </div>
@@ -378,8 +383,8 @@ export default function OrderDetailPage() {
             ['결제 카드', cardLine ?? '-'],
             ['계산서 이메일', String(order.invoice_email ?? '-')],
             ['메모', String(order.memo ?? '-')],
-            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인 다올커머스)'],
-            // 프로젝트 (1600 2단계) — 행사 등 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다
+            ['보내는분 명의', typeof order.sender_name === 'string' && order.sender_name ? order.sender_name : '- (발주서 발송인: 상시 품목 다올커머스 · 명절 품목 빈칸)'],
+            // 프로젝트 (1600 2단계) — 내부 행사 · 홍보 프로젝트 주문이면 주문 현황 기본 목록에서 빠진다(고객 의뢰 프로젝트는 남음, 2026-12-10)
             ['프로젝트', <ProjectCell key="p" orderId={String(id)} project={project} canSet={canSetProject} canceled={canceled} onSaved={load} />],
           ].map(([k, v]) => (
             <div key={String(k)}>
@@ -768,7 +773,7 @@ export default function OrderDetailPage() {
               </thead>
               <tbody>
                 {editLogs.map(l => (
-                  <tr key={l.id} className="border-b border-slate-200 align-top">
+                  <tr key={l.id} className="border-b border-slate-200 align-middle">
                     <td className="py-1.5 pr-3 tabular-nums text-slate-500 whitespace-nowrap">
                       {l.created_at.slice(0, 16).replace('T', ' ')}
                     </td>

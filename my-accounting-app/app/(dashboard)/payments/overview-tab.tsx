@@ -161,7 +161,7 @@ export default function OverviewTab() {
                 const det = details[r.order_id]
                 return (
                   <Fragment key={r.order_id}>
-                    <tr className={`border-b border-slate-200 align-top ${open ? 'bg-slate-50' : ''}`}>
+                    <tr className={`border-b border-slate-200 align-middle ${open ? 'bg-slate-50' : ''}`}>
                       <td className="py-2.5 px-3 whitespace-nowrap tabular-nums">{r.order_date}<div className="text-xs"><OrderNoLink id={r.order_id} no={r.order_no} /></div></td>
                       <td className="py-2.5 px-3"><div className="text-slate-900">{r.customer_name || '-'}</div><div className="text-xs text-slate-600">{r.manager}</div></td>
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">{r.staff_names.length ? r.staff_names.join(', ') : <span className="text-slate-500">담당 미지정</span>}</td>

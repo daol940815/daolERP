@@ -4,6 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { LEAVE_TYPE_LABEL } from '@/lib/attendance'
 import { GRANT_KIND_LABEL } from '@/lib/leave-balance'
 import { fetchBalance, fmt, type BalanceRes, type BalanceRow } from './balance-types'
+import PeriodStatus from './balance-period'
+import { HIRE_BASIS_FROM } from '@/lib/leave-period'
 
 import { chipCls } from '@/components/ui/kit'
 // 연차 내역 › 연차 관리 › 현황 — 엑셀 "연차일수" 시트와 같은 표. 행(또는 월 숫자)을 누르면 그 직원의 부여 · 사용 내역이 펼쳐진다.
@@ -11,8 +13,22 @@ type Kpi = 'over' | 'nolog' | null
 const MONTHS = Array.from({ length: 12 }, (_, i) => i)
 
 // reloadKey: 화면 위 "휴가 대리 등록"(연차 내역 공용 버튼)으로 등록하면 바뀌어 다시 읽는다 (2026-11-30)
+// 2027년부터는 입사일 기준(209) — 연도를 2027 이후로 고르면 산정 기간 현황(balance-period.tsx)으로 바뀐다.
+const BASIS_YEAR = Number(HIRE_BASIS_FROM.slice(0, 4))
 export default function StatusTab({ reloadKey = 0 }: { reloadKey?: number }) {
   const [year, setYear] = useState(() => Number(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 4)))
+  const yearOptions = Array.from(new Set([year - 1, year, year + 1, BASIS_YEAR])).sort()
+  const yearSelect = (
+    <select value={year} onChange={e => setYear(Number(e.target.value))} className="border border-slate-400 rounded-lg px-2 py-1 text-sm font-semibold">
+      {yearOptions.map(y => <option key={y} value={y}>{y}년{y >= BASIS_YEAR ? ' (입사일 기준)' : ' (회계연도)'}</option>)}
+    </select>
+  )
+  if (year >= BASIS_YEAR) return <PeriodStatus year={year} yearSelect={yearSelect} reloadKey={reloadKey} />
+  return <YearStatus year={year} yearSelect={yearSelect} reloadKey={reloadKey} />
+}
+
+// 2026년까지 — 회계연도 현황 (엑셀 "연차일수" 시트와 같은 표)
+function YearStatus({ year, yearSelect, reloadKey }: { year: number; yearSelect: React.ReactNode; reloadKey: number }) {
   const [data, setData] = useState<BalanceRes | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -62,9 +78,7 @@ export default function StatusTab({ reloadKey = 0 }: { reloadKey?: number }) {
       {error && <div className="mb-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">{error}</div>}
 
       <div className="flex items-center gap-2 flex-wrap mb-3">
-        <select value={year} onChange={e => setYear(Number(e.target.value))} className="border border-slate-400 rounded-lg px-2 py-1 text-sm font-semibold">
-          {[year - 1, year, year + 1].map(y => <option key={y} value={y}>{y}년</option>)}
-        </select>
+        {yearSelect}
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="이름 검색" className="border border-slate-400 rounded-lg px-2.5 py-1 text-sm w-40" />
         {teams.length > 0 && (
           <div className="flex gap-1 flex-wrap">
@@ -139,7 +153,7 @@ export default function StatusTab({ reloadKey = 0 }: { reloadKey?: number }) {
                   </Fragment>
                 )
               })}
-              {!shown.length && <tr><td colSpan={22} className="py-10 text-center text-slate-500 text-sm">{rows.length ? '조건에 맞는 직원이 없습니다.' : '이 해에 부여된 연차가 없습니다. 부여 내역 탭 또는 연말 · 연초 정리 탭에서 부여하세요.'}</td></tr>}
+              {!shown.length && <tr><td colSpan={22} className="py-10 text-center text-slate-500 text-sm">{rows.length ? '조건에 맞는 직원이 없습니다.' : '이 해에 부여된 연차가 없습니다. 부여 내역 탭에서 부여하세요.'}</td></tr>}
             </tbody>
           </table>
         )}

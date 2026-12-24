@@ -1,3 +1,4 @@
+import { loadUnsentRevisions } from './po-revise'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendPush } from './push-server'
 
@@ -247,7 +248,8 @@ export async function loadConsultReqMap(admin: SupabaseClient, rows: ConsultReqR
 
   for (const r of reqRows) {
     if (r.status !== '주문전환') {
-      if (r.order_assignee_id) { map.set(r.id, { state: 'requested', last_memo: null, last_by: null, last_at: null, order_ids: [] }); continue }
+      // 부분 전환(713 — 보내는분 그룹 일부만 주문서로 감)이면 이미 쓴 주문을 함께 알려 준다. 상태는 그대로 '요청됨'(남은 그룹이 있다)
+      if (r.order_assignee_id) { map.set(r.id, { state: 'requested', last_memo: null, last_by: null, last_at: null, order_ids: ordersOf.get(r.id) ?? [] }); continue }
       const cr = consultReply.get(r.id)
       if (cr && (!r.order_requested_at || Date.parse(cr.created_at) >= Date.parse(r.order_requested_at))) {
         map.set(r.id, { state: 'returned', last_memo: cr.memo, last_by: cr.employee_name, last_at: cr.created_at, order_ids: [] })
@@ -283,7 +285,7 @@ export async function loadOrderReplyDetail(admin: SupabaseClient, orderId: strin
     loadReplyMap(admin, [orderId]).then(m => m.get(orderId) ?? null),
     admin.from('erp_order_replies').select('id, result, memo, employee_name, created_at')
       .eq('order_id', orderId).order('created_at', { ascending: false }),
-    admin.from('erp_purchase_orders').select('po_no, vendor_name, sent_at')
+    admin.from('erp_purchase_orders').select('id, po_no, vendor_name, sent_at')
       .eq('order_id', orderId).eq('status', 'active').order('created_at'),
   ])
   if (rp.error) return empty
@@ -299,7 +301,11 @@ export async function loadOrderReplyDetail(admin: SupabaseClient, orderId: strin
     recipients: (info?.recipients ?? []).map(id => ({ id, name: nm.get(id) ?? '' })),
     entrant_name: info?.entrant ? nm.get(info.entrant) ?? null : null,
     replies: (rp.data ?? []) as OrderReplyDetail['replies'],
-    pos: (po.data ?? []) as OrderReplyDetail['pos'],
+    pos: await (async () => {   // 수정 반영 뒤 아직 안 보낸 발주서는 미발송으로 (2026-12-10)
+      const rows = (po.data ?? []) as (OrderReplyDetail['pos'][number] & { id?: string })[]
+      const unsent = await loadUnsentRevisions(admin, rows.map(r => r.id ?? '').filter(Boolean))
+      return rows.map(({ id, ...r }) => (id && unsent.has(id) ? { ...r, sent_at: null } : r))
+    })(),
     ready: true,
   }
 }

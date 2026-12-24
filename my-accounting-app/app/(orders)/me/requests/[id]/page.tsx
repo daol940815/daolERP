@@ -17,12 +17,13 @@ import { MemoTextarea, MEMO_KEY_HINT, useMemoPrompt } from '@/components/work-re
 import { useNotifRefresh, requestNotifRefresh } from '@/lib/use-notif-refresh'
 import AttachmentBox from '@/components/attachments/AttachmentBox'
 import PaymentRequestPanel, { type PaymentPanelData } from '@/components/work-requests/payment-request-panel'
+import ReleaseRequestPanel, { type ReleasePanel } from '@/components/work-requests/release-request-panel'
 import { hasCardNumber, CARD_NUMBER_BLOCK_MSG } from '@/lib/card-number-guard'
 import { WR_KIND_CLS, WR_KIND_LABEL } from '@/lib/work-requests'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-interface Detail { row: WrRow; events: WrEventRow[]; me: { id: string | null }; actions: WrActions; tags?: WrTag[]; payment?: PaymentPanelData | null }
+interface Detail { row: WrRow; events: WrEventRow[]; me: { id: string | null }; actions: WrActions; tags?: WrTag[]; payment?: PaymentPanelData | null; release?: ReleasePanel | null }
 interface Emp { id: string; name: string; team: string | null; position: string | null; employment_type: string }
 const FLOW: WrStatus[] = ['requested', 'accepted', 'in_progress', 'done_reported', 'completed']
 const FLOW_LABEL: Record<string, string> = { requested: '요청', accepted: '수락', in_progress: '진행 중', done_reported: '완료 확정 대기', completed: '완료' }
@@ -107,7 +108,7 @@ export default function WorkRequestDetailPage() {
         {r.is_urgent && <span className="text-xs px-2 py-0.5 rounded bg-red-600 text-white font-semibold">긴급</span>}
         {multi && <span className={`text-xs px-2 py-0.5 rounded font-semibold ${r.assign_mode === 'first' ? 'bg-sky-100 text-sky-700' : 'bg-violet-100 text-violet-700'}`} title={WR_MODE_DESC[r.assign_mode]}>{WR_MODE_LABEL[r.assign_mode]}</span>}
         {r.is_private && <span className="text-xs px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-semibold" title="요청자 · 담당자 · 승인권자만 볼 수 있음">비공개</span>}
-        {r.kind === 'payment' && <span className={`text-xs px-2 py-0.5 rounded border-2 bg-white font-bold ${WR_KIND_CLS.payment}`}>{WR_KIND_LABEL.payment}</span>}
+        {r.kind !== 'general' && <span className={`text-xs px-2 py-0.5 rounded border-2 bg-white font-bold ${WR_KIND_CLS[r.kind]}`}>{WR_KIND_LABEL[r.kind]}</span>}
         <h1 className="text-2xl font-bold text-slate-900">{r.title}</h1>
         <span title={WR_STATUS_HINT[r.status]} className={`ml-auto inline-block px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap ${WR_STATUS_CLS[r.status]}`}>{WR_STATUS_LABEL[r.status]}{multi && r.assign_mode === 'all' && r.status === 'in_progress' ? ` (${reported}/${active.length} 보고)` : ''}</span>
       </div>
@@ -149,6 +150,7 @@ export default function WorkRequestDetailPage() {
       </div>
 
       {r.kind === 'payment' && d.payment && <PaymentRequestPanel row={r} data={d.payment} canRecord={a.isAsg} />}
+      {r.kind === 'record_release' && d.release && <ReleaseRequestPanel data={d.release} isAssignee={a.isAsg} onDone={load} />}
 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr] mt-4">
         <div className="space-y-4">

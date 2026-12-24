@@ -14,6 +14,8 @@ export interface ParsedRow {
   account_number?: string | null
   // 은행이 붙인 거래 구분 코드(대출이자·대출상환·예금이자·건강·전기 …). 자동분류 1차 단서.
   tx_kind?: string | null
+  // 처리점(428) — 대체 입금이면 보낸 은행 지점 이름
+  handling_branch?: string | null
 }
 
 // 통합계좌 파일에 들어 있는 계좌 1개 요약 (업로드 전 확인용)
@@ -67,6 +69,8 @@ export interface UploadResult {
   insertedRows: number
   skippedRows: number
   errorRows: number
+  branchFilled?: number
+  vendorSuggest?: { sure: number; pick: number }   // 새로 들어온 거래의 거래처 추천 건수(저장 없음, 2026-12-21)   // 처리점(428)을 채운 기존 행 수
   isDuplicate?: boolean
   // 통합계좌 업로드: 계좌별 결과
   accountResults?: {

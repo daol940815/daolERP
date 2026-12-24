@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로젝트 유형 · 단계 · 체크 명단 · 수금 현황 시안</title>
+<style>
+:root{--ink:#0f172a;--ink2:#334155;--ink3:#64748b;--line:#94a3b8;--rule:#cbd5e1;--head:#e2e8f0;--soft:#f1f5f9;--page:#f8fafc;
+--red:#b91c1c;--redbg:#fee2e2;--amber:#92400e;--amberbg:#fef3c7;--green:#047857;--greenbg:#d1fae5;--blue:#1d4ed8;--bluebg:#dbeafe;--violet:#6d28d9;--violetbg:#ede9fe}
+*{box-sizing:border-box}body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+.wrap{max-width:1320px;margin:0 auto;padding:24px 16px 80px}h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--ink)}h3{font-size:15px;margin:16px 0 6px}
+.lead,.note{color:var(--ink2);font-size:13px;margin:6px 0 12px}.note b,.lead b{color:var(--ink)}
+.box{background:var(--page);border:1px solid var(--rule);border-radius:14px;padding:16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.btn{display:inline-flex;align-items:center;height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}.btn.sm{height:26px;font-size:12px;padding:0 8px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin:12px 0}.tab{padding:7px 13px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px;font-size:13px}
+.tab.on{color:var(--ink);border-color:var(--ink)}.tab .c{font-weight:400;font-size:12px;margin-left:3px}.tab.new{outline:2px dashed var(--blue);outline-offset:-3px;border-radius:6px 6px 0 0}
+.chip{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;color:var(--ink2)}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+.b-red{background:var(--redbg);color:var(--red)}.b-amber{background:var(--amberbg);color:var(--amber)}.b-green{background:var(--greenbg);color:var(--green)}
+.b-blue{background:var(--bluebg);color:var(--blue)}.b-gray{background:var(--soft);color:var(--ink2);border:1px solid var(--rule)}.b-violet{background:var(--violetbg);color:var(--violet)}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+.card .l{font-size:12px;font-weight:700;color:var(--ink2)}.card .v{font-size:19px;font-weight:800}.card .s{font-size:12px;color:var(--ink3)}
+.kpis{display:grid;gap:10px;margin:10px 0}.k4{grid-template-columns:repeat(4,1fr)}.k5{grid-template-columns:repeat(5,1fr)}.k3{grid-template-columns:repeat(3,1fr)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);font-size:13px}
+th{background:var(--head);font-weight:700;font-size:12px;text-align:left;padding:6px 9px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:6px 9px;border-bottom:1px solid var(--head);vertical-align:middle}.r{text-align:right;white-space:nowrap}.c{text-align:center}
+.sub{display:block;font-size:12px;color:var(--ink3)}
+.grp td{background:var(--soft);font-weight:700;font-size:12px;color:var(--ink2)}
+.bar{position:relative;height:12px;background:var(--soft);border:1px solid var(--rule);border-radius:6px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#3b82f6}
+.steps{display:flex;gap:0;margin:4px 0}.st{flex:1;padding:8px 10px;background:#fff;border:1px solid var(--rule);border-right:none;font-size:12px}
+.st:first-child{border-radius:10px 0 0 10px}.st:last-child{border-right:1px solid var(--rule);border-radius:0 10px 10px 0}
+.st b{display:block;font-size:13px}.st.done{background:var(--greenbg)}.st.cur{background:var(--bluebg);box-shadow:inset 0 0 0 2px var(--blue)}
+.cb{display:inline-block;width:16px;height:16px;border:1.5px solid var(--line);border-radius:4px;vertical-align:middle;background:#fff}
+.cb.on{background:#2563eb;border-color:#2563eb;position:relative}.cb.on:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.sel{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 8px;background:#eff6ff;font-size:12px}
+.pick{background:#eff6ff}
+.modal{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.15);padding:16px;max-width:760px}
+.types{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.ty{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:#fff;font-size:12px}.ty b{font-size:14px;display:block}.ty.on{border-color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue);background:#f8fbff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.q{background:#fff;border:2px dashed var(--blue);border-radius:12px;padding:12px 16px;margin-top:16px}.q li{margin:5px 0}
+.newtag{font-size:12px;font-weight:700;color:var(--blue);margin-left:6px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>프로젝트 유형 · 단계 · 체크 명단 · 수금 현황 시안</h1>
+<p class="lead">2026-12-10 사용자 피드백 "성격이 다양한데 기능은 고정" → 공통 뼈대(단계 · 할 일 · 체크 명단 · 수금 현황)를 두고 <b>유형(템플릿)</b>이 기본 구성을 깔아 준다. 가짜 데이터, 오늘 = 12-10.
+파란 점선 = 새로 생기는 것.</p>
+
+<!-- 1 -->
+<h2>1. 새 프로젝트 — 유형 고르기</h2>
+<p class="note">유형을 고르면 오른쪽 '깔리는 것'이 미리 보이고, 만든 뒤에는 프로젝트마다 자유롭게 고친다(단계 이름 · 할 일 · 명단 · 칸 추가 · 삭제). <b>유형은 시작 구성일 뿐 묶어 두지 않는다.</b>
+매년 하는 프로젝트는 지금처럼 '이전 회차에서 이어 만들기'가 지난 회차의 단계 · 할 일 · 명단 구성(줄 포함 여부 선택)을 그대로 가져온다 — 유형보다 우선.</p>
+<div class="modal">
+  <div class="row"><b style="font-size:16px">새 프로젝트</b><span class="sp"></span><span class="btn sm">닫기</span></div>
+  <div style="font-size:12px;font-weight:700;color:var(--ink2);margin-top:10px">유형 <span class="newtag">새 칸</span></div>
+  <div class="types">
+    <div class="ty on"><b>명절 운영</b>카탈로그 · 아웃콜 · 아르바이트 · 주문기간 · 수금</div>
+    <div class="ty"><b>적십자바자회</b>제안 · 지점별 발송 · 가구 · 정산 · 수금</div>
+    <div class="ty"><b>특판</b>품목 선정 · 배송 · 정산</div>
+    <div class="ty"><b>일반</b>빈 구성(지금과 같음)</div>
+  </div>
+  <div class="two" style="margin-top:6px">
+    <div style="font-size:13px">
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;color:var(--ink2);font-size:12px;font-weight:700">이름</span><span class="btn" style="flex:1;justify-content:flex-start;font-weight:400">27설 명절 운영</span></div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;color:var(--ink2);font-size:12px;font-weight:700">성격</span><span class="sel">고객 의뢰 (유형 기본값)</span></div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;color:var(--ink2);font-size:12px;font-weight:700">기간</span><span class="btn" style="font-weight:400">2026-12-01</span> ~ <span class="btn" style="font-weight:400">2027-02-28</span></div>
+      <div class="row"><span style="width:80px;color:var(--ink2);font-size:12px;font-weight:700">담당 · 참여</span><span class="sel">오철준</span><span class="sel">김주연 · 홍창의 · 김승현</span></div>
+    </div>
+    <div class="card" style="font-size:12px">
+      <b style="font-size:13px">깔리는 것 — 명절 운영</b>
+      <div style="margin-top:4px"><b>단계</b> 준비 → 배포 · 아웃콜 → 주문기간 운영 → 수금 · 정산</div>
+      <div><b>할 일 12개</b> 원가표 작성 · 카탈로그 파일 제작 · 인쇄 발주 · 아르바이트 구인 공고 · 근로계약서 · 폐쇄몰 오픈 · … · 아르바이트 정산</div>
+      <div><b>명단</b> 배송 대상 아웃콜(칸: 배송 여부 · 통화 완료 · 통화일 · 메모)</div>
+      <div><b>탭</b> 일정 · 할 일 · 명단 · 수금 현황 · 진행 기록 · 금액 · 파일 · 이전 회차</div>
+      <div style="color:var(--ink3);margin-top:4px">체크를 빼면 그 항목은 깔리지 않는다.</div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px"><span class="sp"></span><span class="btn">취소</span><span class="btn pri">만들기</span></div>
+</div>
+
+<h3>유형별 기본 구성</h3>
+<table>
+<tr><th style="width:120px">유형</th><th>단계</th><th>기본 할 일(예)</th><th>기본 명단(칸)</th><th style="width:90px">성격 기본</th></tr>
+<tr><td><b>명절 운영</b></td><td>준비 → 배포 · 아웃콜 → 주문기간 운영 → 수금 · 정산</td><td>원가표 · 카탈로그 제작 · 인쇄 발주 · 아르바이트 구인 · 계약 · 폐쇄몰 오픈 · 폐쇄몰 종료 · 수금 독촉 · 아르바이트 정산</td><td>배송 대상 아웃콜(배송 여부 · 통화 완료 · 통화일 · 메모)</td><td>고객 의뢰</td></tr>
+<tr><td><b>적십자바자회</b></td><td>제안 → 준비 · 발송 → 행사 → 회수 · 정산 · 수금</td><td>상품 제안서 · 선정 결과 받기 · 지점별 목록 받기 · 물품 준비 · 발송 · 사무가구 준비 · 회수 · 결과 정산</td><td>지점별 발송(품목 · 수량 · 발송 · 송장 · 메모) / 사무가구(수량 · 반출 · 회수)</td><td>고객 의뢰</td></tr>
+<tr><td><b>특판</b></td><td>품목 선정 → 주문 · 배송 → 정산</td><td>후보 품목 제안 · 선정 · 주문 입력 · 배송 확인 · 정산</td><td>후보 품목(제안 · 선정 · 단가 · 메모)</td><td>고객 의뢰</td></tr>
+<tr><td><b>일반</b></td><td>(없음)</td><td>(없음)</td><td>(없음)</td><td>고르기</td></tr>
+</table>
+<p class="note">유형 · 기본 구성 관리: 1차는 위 표를 코드에 두고(고칠 때 Claude에게 요청), 쓰다가 자주 바뀌면 마스터가 고치는 '유형 관리' 화면을 2차로. → 확인 2번.</p>
+
+<!-- 2 -->
+<h2>2. 프로젝트 상세 — 맨 위 단계 막대 + 새 탭</h2>
+<div class="box">
+  <div class="row"><span class="btn sm">목록</span><b style="font-size:20px">27설 명절 운영</b><span class="bd b-violet">명절 운영</span><span class="bd b-blue">고객 의뢰</span><span class="bd b-green">순조</span><span class="sp"></span><span class="btn">수정</span><span class="btn">프로젝트 마감</span></div>
+  <div style="font-size:13px;color:var(--ink2);margin:4px 0 8px">2026-12-01 ~ 2027-02-28 · 담당 오철준 · 참여 김주연 · 홍창의 · 김승현(아르바이트)</div>
+  <div class="steps">
+    <div class="st done"><b>준비</b>할 일 4 / 4 완료</div>
+    <div class="st cur"><b>배포 · 아웃콜 — 지금</b>할 일 1 / 3 · 아웃콜 128 / 312</div>
+    <div class="st"><b>주문기간 운영</b>01-05 ~ 02-10 · 할 일 0 / 3</div>
+    <div class="st"><b>수금 · 정산</b>할 일 0 / 2 · 미수 -</div>
+  </div>
+  <div class="kpis k4">
+    <div class="card"><div class="l">진행률</div><div class="v">42%</div><div class="bar" style="margin-top:4px"><i style="width:42%"></i></div><div class="s">할 일 5 / 12</div></div>
+    <div class="card"><div class="l">명단 진행 <span class="newtag">새</span></div><div class="v">128 / 312</div><div class="bar" style="margin-top:4px"><i style="width:41%;background:#8b5cf6"></i></div><div class="s">배송 대상 아웃콜 — 통화 완료 기준</div></div>
+    <div class="card"><div class="l">다음 일정</div><div style="font-weight:700">카탈로그 입고</div><div class="s">12-15 (화) · D-5</div></div>
+    <div class="card"><div class="l">할 일 경고</div><div style="font-weight:700;color:var(--amber)">내일 마감 1건</div><div class="s">남은 할 일 7건</div></div>
+  </div>
+  <div class="tabs"><span class="tab">일정</span><span class="tab">할 일<span class="c">5/12</span></span><span class="tab on new">명단<span class="c">1</span></span><span class="tab new">수금 현황</span><span class="tab">진행 기록</span><span class="tab">금액</span><span class="tab">파일</span><span class="tab">이전 회차</span></div>
+  <p class="note" style="margin:0">단계 칸을 누르면 할 일 탭이 그 단계로 좁혀진다. '지금' 단계 = 끝나지 않은 첫 단계(자동). 단계마다 기간을 적으면(선택) 일정 탭 캘린더에도 막대로 보인다.
+  관련 업체 탭은 쓸 일이 없는 유형이면 숨김(프로젝트 수정 › 탭 켜고 끄기).</p>
+</div>
+
+<!-- 3 -->
+<h2>3. 할 일 — 단계별 묶음</h2>
+<div class="box">
+<table>
+<tr><th style="width:30px"></th><th>할 일</th><th>담당</th><th>마감</th><th>상태</th></tr>
+<tr class="grp"><td colspan="5">준비 — 4 / 4 완료</td></tr>
+<tr><td><span class="cb on"></span></td><td style="color:var(--ink3);text-decoration:line-through">원가표 작성</td><td>오철준</td><td>12-03</td><td>완료 12-03</td></tr>
+<tr><td><span class="cb on"></span></td><td style="color:var(--ink3);text-decoration:line-through">카탈로그 파일 제작</td><td>김주연</td><td>12-06</td><td>완료 12-05</td></tr>
+<tr class="grp"><td colspan="5">배포 · 아웃콜 — 1 / 3 <span class="bd b-blue" style="margin-left:6px">지금</span></td></tr>
+<tr><td><span class="cb on"></span></td><td style="color:var(--ink3);text-decoration:line-through">아웃콜 명단 정리</td><td>홍창의</td><td>12-08</td><td>완료 12-08</td></tr>
+<tr><td><span class="cb"></span></td><td>아르바이트 구인 공고</td><td>오철준</td><td>12-11</td><td><span class="bd b-amber">내일 마감</span></td></tr>
+<tr><td><span class="cb"></span></td><td>배송 대상 아웃콜 마치기 <span class="sub">명단 '배송 대상 아웃콜' 128 / 312</span></td><td>김주연</td><td>12-20</td><td></td></tr>
+<tr class="grp"><td colspan="5">주문기간 운영 — 0 / 3</td></tr>
+<tr><td><span class="cb"></span></td><td>폐쇄몰(고도몰) 오픈 · 상품 등록</td><td>김주연</td><td>01-05</td><td></td></tr>
+</table>
+<div class="row" style="margin-top:8px"><span class="btn" style="flex:1;justify-content:flex-start;font-weight:400;color:var(--ink3)">할 일 (예: 케이터링 계약)</span><span class="sel">단계: 배포 · 아웃콜</span><span class="sel">담당</span><span class="btn">마감일</span><span class="btn pri">추가</span><span class="btn">단계 편집</span></div>
+</div>
+
+<!-- 4 -->
+<h2>4. 명단 탭 — 체크 명단 (핵심)</h2>
+<p class="note">한 프로젝트에 명단 여러 개. <b>줄</b> = 매출처(지점) · 고객 담당자를 마스터에서 골라 넣거나 자유 항목. <b>칸</b> = 프로젝트마다 정함(체크 · 선택 · 숫자 · 날짜 · 글 · 직원).
+명단마다 '완료 기준 칸'을 하나 정하면 위 '명단 진행'에 잡힌다. 줄 넣기: 마스터에서 고르기 / 엑셀 붙여 넣기(지점명 · 담당자 이름을 마스터와 대조 — 못 찾은 줄은 노란 줄로 표시하고 고르게 함, 임의 연결 안 함) / 이전 회차에서 가져오기.</p>
+<h3>4-1. 명절 — 배송 대상 아웃콜</h3>
+<div class="box">
+  <div class="row"><span class="chip on">배송 대상 아웃콜 312</span><span class="chip">+ 새 명단</span><span class="sp"></span><span class="btn">+ 줄 추가</span><span class="btn">엑셀 붙여 넣기</span><span class="btn">이전 회차에서 가져오기</span><span class="btn">칸 설정</span><span class="btn">엑셀 내려받기</span></div>
+  <div class="kpis k5">
+    <div class="card"><div class="l">전체</div><div class="v">312</div></div>
+    <div class="card"><div class="l">통화 완료</div><div class="v" style="color:var(--green)">128</div><div class="s">41%</div></div>
+    <div class="card"><div class="l">배송 — 예</div><div class="v">96</div></div>
+    <div class="card"><div class="l">배송 — 아니오</div><div class="v">21</div></div>
+    <div class="card"><div class="l">미정 · 통화 전</div><div class="v" style="color:var(--amber)">195</div></div>
+  </div>
+  <div class="row" style="margin-bottom:8px"><span class="btn" style="width:260px;justify-content:flex-start;font-weight:400;color:var(--ink3)">매출처 · 담당자 · 메모 검색</span><span class="chip on">전체</span><span class="chip">통화 전</span><span class="chip">배송 미정</span><span class="chip">내 담당 지점</span></div>
+  <table>
+  <tr><th>매출처(지점)</th><th>담당자</th><th>지점 담당 직원</th><th class="c">배송 여부</th><th class="c">통화 완료</th><th>통화일</th><th>메모</th></tr>
+  <tr><td>OO은행 강남지점</td><td>권오병 부장님<span class="sub">02-000-0000</span></td><td>김주연</td><td class="c"><span class="sel">예</span></td><td class="c"><span class="cb on"></span></td><td>12-09</td><td>작년과 같은 주소, 3세트</td></tr>
+  <tr><td>OO은행 역삼지점</td><td>박제현 님</td><td>김주연</td><td class="c"><span class="sel">아니오</span></td><td class="c"><span class="cb on"></span></td><td>12-09</td><td>올해 예산 없음</td></tr>
+  <tr><td>△△신협 본점</td><td>이민수 과장님</td><td>홍창의</td><td class="c"><span class="sel" style="background:#fff">미정</span></td><td class="c"><span class="cb"></span></td><td></td><td></td></tr>
+  <tr style="background:var(--amberbg)"><td colspan="2">엑셀에서 온 줄: "ㅁㅁ은행 서초" — 매출처를 찾지 못함 <span class="btn sm">매출처 고르기</span> <span class="btn sm">자유 항목으로 두기</span></td><td></td><td class="c"><span class="sel" style="background:#fff">미정</span></td><td class="c"><span class="cb"></span></td><td></td><td></td></tr>
+  </table>
+  <p class="note">담당자 칸은 고객 담당자 마스터(존칭 표기), 연락처는 마스터에서 읽기만(명단에 옮겨 적지 않음). 지점 담당 직원 = 매출처 담당 배정(자동). 칸을 바꾸면 누가 · 언제 바꿨는지 기록.
+  통화한 내용을 영업일지에도 남길지는 확인 3번.</p>
+</div>
+
+<div class="two">
+<div>
+<h3>4-2. 바자회 — 지점별 발송</h3>
+<div class="box">
+<table>
+<tr><th>지점</th><th>품목</th><th class="r">수량</th><th class="c">발송</th><th>송장</th></tr>
+<tr><td>OO은행 종로지점</td><td>사과 5kg</td><td class="r">40</td><td class="c"><span class="cb on"></span></td><td>CJ 1234…</td></tr>
+<tr><td>OO은행 종로지점</td><td>한우 세트</td><td class="r">12</td><td class="c"><span class="cb"></span></td><td></td></tr>
+<tr><td>OO은행 을지로지점</td><td>사과 5kg</td><td class="r">25</td><td class="c"><span class="cb"></span></td><td></td></tr>
+<tr class="grp"><td colspan="2">합계 · 품목별 합계 보기</td><td class="r">77</td><td class="c">1 / 3</td><td></td></tr>
+</table>
+<p class="note">받은 지점별 목록을 엑셀에서 붙여 넣기. 같은 품목 합계는 '품목별 합계'로(물품 준비 수량). 실제 주문 · 발주는 주문 화면에서 — 이 표는 체크용.</p>
+</div>
+</div>
+<div>
+<h3>4-3. 바자회 — 사무가구 (자유 항목)</h3>
+<div class="box">
+<table>
+<tr><th>항목</th><th class="r">수량</th><th class="c">반출</th><th class="c">회수</th><th>메모</th></tr>
+<tr><td>접이식 테이블</td><td class="r">10</td><td class="c"><span class="cb on"></span></td><td class="c"><span class="cb"></span></td><td>대여 업체 반납</td></tr>
+<tr><td>의자</td><td class="r">40</td><td class="c"><span class="cb on"></span></td><td class="c"><span class="cb"></span></td><td></td></tr>
+<tr><td>천막</td><td class="r">2</td><td class="c"><span class="cb"></span></td><td class="c"><span class="cb"></span></td><td>자사 보관</td></tr>
+</table>
+<p class="note">완료 기준 칸 = 회수 → '명단 진행 0 / 3'.</p>
+</div>
+</div>
+</div>
+
+<h3>4-4. 칸 설정 창</h3>
+<div class="modal">
+  <b>칸 설정 — 배송 대상 아웃콜</b>
+  <table style="margin-top:8px">
+  <tr><th>칸 이름</th><th>종류</th><th>선택지</th><th class="c">완료 기준</th><th></th></tr>
+  <tr><td>배송 여부</td><td><span class="sel">선택</span></td><td>예 · 아니오 · 미정</td><td class="c"></td><td><span class="btn sm">위</span> <span class="btn sm">아래</span> <span class="btn sm">숨김</span></td></tr>
+  <tr><td>통화 완료</td><td><span class="sel">체크</span></td><td></td><td class="c"><span class="cb on"></span></td><td><span class="btn sm">위</span> <span class="btn sm">아래</span> <span class="btn sm">숨김</span></td></tr>
+  <tr><td>통화일</td><td><span class="sel">날짜</span></td><td></td><td class="c"></td><td></td></tr>
+  <tr><td>메모</td><td><span class="sel">글</span></td><td></td><td class="c"></td><td></td></tr>
+  </table>
+  <div class="row" style="margin-top:8px"><span class="btn">+ 칸 추가</span><span style="font-size:12px;color:var(--ink3)">종류: 체크 · 선택 · 숫자 · 날짜 · 글 · 직원</span><span class="sp"></span><span class="btn pri">저장</span></div>
+  <p class="note" style="margin-bottom:0">값이 든 칸은 지우지 않고 '숨김'만(기록 보존). 줄 종류(매출처 · 담당자 · 자유)는 명단 만들 때 정한다.</p>
+</div>
+
+<!-- 5 -->
+<h2>5. 수금 현황 탭 — 연결 주문을 지점별로 (마이그레이션 없음)</h2>
+<div class="box">
+  <div class="kpis k4">
+    <div class="card"><div class="l">청구 금액</div><div class="v">48,600,000</div><div class="s">연결 주문 31건 · 지점 18곳</div></div>
+    <div class="card"><div class="l">받은 돈</div><div class="v" style="color:var(--green)">30,150,000</div><div class="s">결제 확인에서 확정된 것</div></div>
+    <div class="card"><div class="l">미수</div><div class="v" style="color:var(--red)">18,450,000</div><div class="s">지점 7곳</div></div>
+    <div class="card"><div class="l">기록만 있고 확인 전</div><div class="v" style="color:var(--amber)">4,200,000</div><div class="s">결제 기록 → 결제 확인 대기</div></div>
+  </div>
+  <div class="row" style="margin-bottom:8px"><span class="chip on">미수 있는 지점</span><span class="chip">전체</span><span class="chip">내 담당 지점</span></div>
+  <table>
+  <tr><th>매출처(지점)</th><th>지점 담당</th><th class="r">주문</th><th class="r">청구 금액</th><th class="r">받은 돈</th><th class="r">미수</th><th>결제 상태</th><th>최근 결제 안내</th></tr>
+  <tr><td>OO은행 종로지점</td><td>홍창의</td><td class="r">3</td><td class="r">6,200,000</td><td class="r">0</td><td class="r" style="color:var(--red);font-weight:700">6,200,000</td><td><span class="bd b-red">미결제</span></td><td>12-08 전화</td></tr>
+  <tr><td>OO은행 을지로지점</td><td>김주연</td><td class="r">2</td><td class="r">3,100,000</td><td class="r">1,000,000</td><td class="r" style="color:var(--red);font-weight:700">2,100,000</td><td><span class="bd b-amber">일부 결제</span></td><td>-</td></tr>
+  <tr><td>OO은행 광화문지점</td><td>김주연</td><td class="r">1</td><td class="r">1,800,000</td><td class="r">1,800,000</td><td class="r">0</td><td><span class="bd b-green">결제 완료</span></td><td></td></tr>
+  </table>
+  <p class="note">숫자는 지금 미수 계산(청구 금액 · 결제 확인 확정분)을 그대로 쓴다 — 여기서 입력하지 않는다. 지점을 누르면 그 지점의 주문 목록, '결제 안내'는 결제 확인 › 결제 안내 대상으로(연락 기록은 거기에).
+  금액 정보라 이 탭은 주문 · 발주 조회 권한자에게만 보인다(확인 4번).</p>
+</div>
+
+<!-- 6 -->
+<h2>6. 아르바이트 · 폐쇄몰</h2>
+<ul class="note" style="line-height:1.8">
+<li><b>아르바이트</b>: 새 인원 표를 만들지 않는다. 직원 마스터의 아르바이트 계정을 참여 인원으로 넣으면 근무기간이 일정 탭에 보이고, 할 일 담당으로 지정할 수 있다. 구인 · 계약 · 정산은 할 일로 챙기고, 근무일지 · 급여는 인사 · 총무 화면을 쓴다.</li>
+<li><b>폐쇄몰(고도몰)</b>: 오픈 · 종료 · 상품 등록은 할 일 · 일정 · 파일로. 폐쇄몰 주문이 ERP 주문으로 들어오는 방식이 정해지면 그때 자동 연결을 검토.</li>
+<li><b>명절 주문 연결</b>: 주문마다 프로젝트를 고르는 대신, 명단 · 수금 현황에 쓰려면 '주문기간 + 매출처 조건'으로 한꺼번에 연결하는 기능이 필요할 수 있음 — 1차 범위 밖, 써 보고 결정.</li>
+</ul>
+
+<!-- 7 -->
+<h2>7. 만드는 순서 · 마이그레이션</h2>
+<table>
+<tr><th style="width:60px">순서</th><th>내용</th><th style="width:220px">마이그레이션</th></tr>
+<tr><td class="c">1</td><td>체크 명단(명단 · 칸 · 줄 · 값, 엑셀 붙여 넣기 · 내려받기, 완료 기준 → 명단 진행) — 명절 아웃콜에 바로 사용</td><td>1602 명단 표</td></tr>
+<tr><td class="c">2</td><td>할 일 단계 + 단계 막대 + 프로젝트 유형(템플릿) · 탭 켜고 끄기 · 이어 만들기에 단계 · 명단 복사</td><td>1603 단계 · 유형 칸</td></tr>
+<tr><td class="c">3</td><td>수금 현황 탭</td><td>없음</td></tr>
+</table>
+
+<div class="q"><b>확인해 주실 것</b><ol>
+<li><b>전체 구성</b>: 유형(시작 구성) + 단계 + 체크 명단 + 수금 현황 — 이대로 진행할까요?</li>
+<li><b>유형 관리</b>: 1차는 유형별 기본 구성을 코드에 두고(바꿀 때 요청), 마스터용 '유형 관리' 화면은 나중에 — 괜찮을까요?</li>
+<li><b>아웃콜 통화 기록</b>: 명단의 '통화 완료 · 메모'만으로 충분한가요, 아니면 통화할 때 그 담당자의 영업일지(고객 담당자 활동 기록)에도 한 줄이 남게 할까요?</li>
+<li><b>수금 현황 공개 범위</b>: 프로젝트 화면은 전 직원이 보지만 수금 현황(지점별 금액)은 주문 · 발주 조회 권한자에게만 — 괜찮을까요?</li>
+<li><b>명단 쓰기 권한</b>: 참여자만(진행 기록과 같음) — 아르바이트도 참여 인원이면 아웃콜 체크를 할 수 있게 할까요?</li>
+</ol></div>
+</div></body></html>

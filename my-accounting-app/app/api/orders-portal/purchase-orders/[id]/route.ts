@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isRequestPo } from '@/lib/order-method-server'
+import { REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buildPoExcel, sendPoMail, smtpReady } from '@/lib/purchase-orders'
 import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
-import { loadRevisions } from '@/lib/po-revise'
+import { loadUnsentRevisions } from '@/lib/po-revise'
+import { replyPromptAfterSend } from '@/lib/order-reply-prompt'
+import { loadResendNote, loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
 
@@ -86,6 +89,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const vendorFlags = one(data.po.vendor)
   // form: 화면 미리보기용 양식 데이터 — 엑셀과 같은 조립 함수를 거친다
   const form = await assembleForm(admin, data, staff)
+  const requestPo = await isRequestPo(admin, linkedIds)   // 구매 요청(온라인 구매 품목만 담김)
   return NextResponse.json({
     ...data,
     items: data.items.map(it => ({ ...it, order_item_canceled: canceledIds.has(it.order_item_id as string) })),
@@ -95,7 +99,14 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       uses_custom_po: vendorFlags?.uses_custom_po ?? false,
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
       // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
-      is_request: await isRequestPo(admin, linkedIds),
+      is_request: requestPo,
+      order_canceled: !!data.order?.canceled_at,   // 주문이 취소된 발주서 — 발송 막음 (2026-12-24)
+      // 수정본 메일 자동 문구 (2026-12-24 — 이미 보낸 발주서를 다시 보낼 때만, 구매 요청서 제외) — lib/po-resend-note.ts
+      resend_note: data.po.status === 'active' && data.po.sent_at && !requestPo
+        ? await loadResendNote(admin, { id: data.po.id, po_no: data.po.po_no, sent_at: data.po.sent_at }).catch(() => null)
+        : null,
+      // 수정 반영 뒤 아직 안 보냄 — 발송 화면 '수정본 발송 전' 표시 · 발주 상태 '발송 전' (2026-12-10)
+      revision_unsent: (await loadUnsentRevisions(admin, [data.po.id])).has(data.po.id),
     },
     send_logs: (logs ?? []).map(l => ({
       ...l,
@@ -169,6 +180,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const data = await loadPo(admin, params.id)
   if (!data) return NextResponse.json({ error: '발주서를 찾을 수 없습니다.' }, { status: 404 })
   const { po } = data
+  // 주문이 취소된 발주서는 보내지 않는다 (2026-12-24 — 교육 트랙 점검 1번). 발주 취소 · 조회는 그대로
+  if ((body.action === 'manual_sent' || body.action === 'send_email') && data.order?.canceled_at) {
+    return NextResponse.json({ error: '주문이 취소된 발주서라 보낼 수 없습니다. 이미 보낸 발주서라면 매입처에 취소를 알리고 [발주 취소]로 정리하세요.' }, { status: 400 })
+  }
 
   if (body.action === 'cancel') {
     if (po.status !== 'active') return NextResponse.json({ error: '이미 취소된 발주서입니다.' }, { status: 400 })
@@ -205,7 +220,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     await writeSendLog(admin, {
       po_id: po.id, method: 'manual', ok: true, sent_by: me.employeeId ?? null,
     })
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   if (body.action === 'send_email') {
@@ -254,12 +270,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     })
 
     // 매입처 마스터에 이메일이 비어 있으면 채워둔다 (기확정 값은 덮어쓰지 않음 —
-    // 기존 이메일 변경은 매입처 허브에서)
-    if (po.vendor_id) {
+    // 기존 이메일 변경은 매입처 허브에서). 구매 요청 발주서 · 자사 메일로 보낸 경우는 채우지 않는다
+    // (2026-12-24 — 매입처 6곳 이메일이 자사 메일로 저장된 사고, 1003 정리)
+    const toCompany = to.toLowerCase() === REQUEST_PO_EMAIL.toLowerCase()
+    const reqPo = !toCompany && po.vendor_id
+      ? await isRequestPo(admin, data.items.map(it => it.order_item_id as string | null))
+      : false
+    if (po.vendor_id && !toCompany && !reqPo) {
       const { data: v } = await admin.from('vendors').select('email').eq('id', po.vendor_id).maybeSingle()
       if (v && !v.email) await admin.from('vendors').update({ email: to }).eq('id', po.vendor_id)
     }
-    return NextResponse.json({ ok: true })
+    // 발주가 모두 끝났으면 화면이 완료 회신 창을 띄운다 (2026-12-15 사용자 결정 — 자동 완료 아님)
+    return NextResponse.json({ ok: true, reply_prompt: await replyPromptAfterSend(admin, po.order_id).catch(() => null) })
   }
 
   return NextResponse.json({ error: '알 수 없는 요청입니다.' }, { status: 400 })

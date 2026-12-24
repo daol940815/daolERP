@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 // 여러 주문 합계 입금 함께 확정 (2026-12-08 사용자 결정) — 수금 · 정산 작업 수정 권한자
 //   POST { record_ids: string[], source_id: 통장 입금 id }   기록 합계 = 입금에 남은 금액일 때만. 전부 되거나 전부 안 된다.
 //   2026-12-08 확장: source_ids(입금 여러 건) · allow_left(입금 합계가 더 클 때 남는 금액을 마지막 입금에 남김) — 기록 1건 ↔ 입금 여러 건, 여러 건 ↔ 여러 건
-const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 대리 또는 ERP 담당에게 요청해주세요.'
+const DENY = '결제 확인은 수금 · 정산 작업 수정 권한이 필요합니다. 경영지원팀 오철준 과장 또는 ERP 담당에게 요청해주세요.'
 
 export async function POST(req: NextRequest) {
   const me = await getCurrentUser()

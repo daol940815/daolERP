@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>택배비 합계 입력 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family: "Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",sans-serif; font-size:14px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--s600); margin: 0 0 18px; line-height:1.6; }
+  h2 { font-size: 16px; margin: 26px 0 6px; }
+  .note { color: var(--s600); font-size: 13px; margin: 0 0 10px; line-height: 1.6; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius: 12px; padding: 14px 16px; }
+  table { border-collapse: collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--s300); padding: 6px 8px; white-space: nowrap; vertical-align: top; }
+  thead th { font-weight: 700; }
+  .b-item { background:#e2e8f0; } .b-sale { background:#dbeafe; } .b-buy { background:#ffedd5; } .b-res { background:#dcfce7; }
+  .num { text-align:right; font-variant-numeric: tabular-nums; }
+  .hl { outline: 3px solid #2563eb; outline-offset: -3px; background: #eff6ff; }
+  .muted { color: var(--s500); font-size:12px; }
+  .inp { display:block; border:1px solid var(--s400); border-radius:5px; padding:3px 6px; background:#fff; text-align:right; font-variant-numeric: tabular-nums; min-width:92px; }
+  .seg { display:inline-flex; border:1px solid var(--s400); border-radius:6px; overflow:hidden; margin-top:4px; font-size:12px; }
+  .seg span { padding:1px 8px; color:var(--s700); background:#fff; }
+  .seg span.on { background:var(--s900); color:#fff; font-weight:700; }
+  .sub { font-size:12px; color:var(--s600); margin-top:3px; line-height:1.35; }
+  .warn { color:#b45309; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:700; background:#dbeafe; color:#1d4ed8; }
+  .grid { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:12px; }
+  .case { background:#fff; border:1px solid var(--s300); border-radius:10px; padding:12px 14px; }
+  .case b { font-size:14px; }
+  .case .cell { display:inline-block; margin-top:8px; padding:8px; border:1px solid var(--s300); border-radius:8px; background:#eff6ff; min-width:170px; }
+  .arrow { color:var(--s500); margin:6px 0; font-size:12px; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  ul { margin:6px 0 0 18px; padding:0; line-height:1.7; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>택배비(판매) 합계 입력 — 시안</h1>
+  <p class="lead">가상 데이터입니다. 상담일지 · 주문서 품목 표의 <b>택배비(판매)</b> 칸에 <b>박스당 | 합계</b> 전환을 둡니다. 예: 3박스 출고, 배송비 4,500원 청구.<br>
+  파란 테두리 = 바뀌는 곳. 저장되는 값은 지금과 같은 택배비 합계(DB 변경 없음).</p>
+
+  <h2>1. 품목 표 — 택배비(판매) 칸</h2>
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th class="b-item">품번 · 상품명</th><th class="b-item">배송종류</th><th class="b-item">수량</th><th class="b-item">카톤</th>
+            <th class="b-sale">판매가</th><th class="b-sale hl">택배비(판매)</th><th class="b-sale">판매합계</th>
+            <th class="b-buy">매입가</th><th class="b-buy">매입배송비</th><th class="b-res">마진</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>A-101 · 가상 선물세트 A</td><td>지점</td><td class="num">30</td><td class="num">10</td>
+          <td class="num">30,000</td>
+          <td class="hl">
+            <span class="inp">4,500</span>
+            <span class="seg"><span>박스당</span><span class="on">합계</span></span>
+            <div class="sub">합계 · 3박스</div>
+          </td>
+          <td class="num">904,500</td><td class="num">22,000</td><td class="num">12,000</td><td class="num">232,500</td>
+        </tr>
+        <tr>
+          <td>B-205 · 가상 과일세트</td><td>지점</td><td class="num">5</td><td class="num">-</td>
+          <td class="num">45,000</td>
+          <td class="hl">
+            <span class="inp">4,000</span>
+            <span class="seg"><span class="on">박스당</span><span>합계</span></span>
+            <div class="sub">박스당 · 5박스<br>= 20,000</div>
+          </td>
+          <td class="num">245,000</td><td class="num">33,000</td><td class="num">17,500</td><td class="num">62,500</td>
+        </tr>
+        <tr>
+          <td>C-310 · 가상 디퓨저</td><td>개별</td><td class="num">3</td><td class="num">-</td>
+          <td class="num">20,000</td>
+          <td><div class="muted" style="text-align:right">—</div></td>
+          <td class="num">60,000</td><td class="num">12,000</td><td class="num">0</td><td class="num">24,000</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin:8px 0 0">개별 · 샘플 품목은 지금처럼 칸이 막혀 있습니다(지점 품목만). 박스 수를 모르는 품목(매입배송비 0)은 전환 없이 지금처럼 합계만 받습니다.</p>
+  </div>
+
+  <h2>2. 전환하면 이렇게 됩니다</h2>
+  <div class="grid">
+    <div class="case">
+      <b>박스당 (지금과 같음)</b>
+      <div class="note" style="margin:4px 0 0">계산된 박스 수 × 박스당 단가. 수량을 바꾸면 박스 수에 맞춰 합계가 바뀝니다.</div>
+      <div class="cell"><span class="inp">1,500</span><span class="seg"><span class="on">박스당</span><span>합계</span></span><div class="sub">박스당 · 3박스<br>= 4,500</div></div>
+    </div>
+    <div class="case">
+      <b>합계 <span class="tag">새로</span></b>
+      <div class="note" style="margin:4px 0 0">받을 금액을 그대로 적습니다. 박스 수로 안 나뉘어도 되고(3박스 4,000원), 수량을 바꿔도 합계는 그대로입니다.</div>
+      <div class="cell"><span class="inp">4,500</span><span class="seg"><span>박스당</span><span class="on">합계</span></span><div class="sub">합계 · 3박스</div></div>
+    </div>
+    <div class="case">
+      <b>전환할 때 값</b>
+      <div class="note" style="margin:4px 0 0">금액이 사라지지 않게 지금 합계를 그대로 옮깁니다.</div>
+      <div class="arrow">박스당 1,500 × 3박스 → 합계로 전환 → <b>4,500</b></div>
+      <div class="arrow">합계 4,500 → 박스당으로 전환 → <b>1,500</b> (나누어떨어질 때)</div>
+      <div class="arrow">합계 4,000 → 박스당으로 전환 → 3박스로 안 나뉨 → <span class="warn">'박스당 단가 확인' 표시 · 합계 유지</span></div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>정할 것</b>
+    <ul>
+      <li>처음 보이는 쪽 — <b>박스당(지금과 같음, 권장)</b>. 합계로 저장한 품목은 다시 열면 합계로 보입니다(나누어떨어지지 않는 금액이면 자동, 나누어떨어지는 금액은 박스당으로 보여도 합계는 같음).</li>
+      <li>상담일지 → 주문서 전환 · 취소 · 재등록에서도 저장된 합계가 그대로 넘어갑니다. 판매합계 · 마진 · 계산서 · 미수 계산은 지금처럼 이 합계를 씁니다.</li>
+      <li>매입배송비(매입처에 줄 돈)는 바뀌지 않습니다 — 지금처럼 카톤 기준 자동 계산.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
