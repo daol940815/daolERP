@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { buildPurchaseHubDetail } from '@/lib/purchase-hub'
+import { isOrderMethod } from '@/lib/order-method'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -29,6 +30,7 @@ export async function PATCH(
     email?: string | null
     purchase_kind?: string
     settlement_type?: string
+    order_method?: string | null
     name?: string
     biz_number?: string | null
     is_active?: boolean
@@ -103,6 +105,22 @@ export async function PATCH(
     return NextResponse.json({ ok: true })
   }
 
+  // 기본 주문 방법 (1005, 품목관리 트랙) — null = 자동(매입처명 '온라인' · 매입처 구분 규칙). 미지급 집계와 무관
+  if ('order_method' in body) {
+    const m = body.order_method || null
+    if (m !== null && !isOrderMethod(m)) {
+      return NextResponse.json({ error: '알 수 없는 주문 방법입니다.' }, { status: 400 })
+    }
+    const { error } = await admin.from('vendors').update({ order_method: m }).eq('id', params.vendorId)
+    if (error) {
+      return NextResponse.json({
+        error: /order_method/i.test(error.message)
+          ? '1005 마이그레이션(매입처 기본 주문 방법)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.' : error.message,
+      }, { status: 500 })
+    }
+    return NextResponse.json({ ok: true })
+  }
+
   // 발주 이메일 (vendors.email) — 원가표 적재(508) 누락분을 여기서 보완
   if ('email' in body) {
     const email = body.email?.trim() || null
@@ -149,7 +167,7 @@ export async function PATCH(
   }
 
   return NextResponse.json(
-    { error: 'name · biz_number · is_active · note · email · purchase_kind · settlement_type · opening 중 하나가 필요합니다.' },
+    { error: 'name · biz_number · is_active · note · email · purchase_kind · settlement_type · order_method · opening 중 하나가 필요합니다.' },
     { status: 400 })
 }
 

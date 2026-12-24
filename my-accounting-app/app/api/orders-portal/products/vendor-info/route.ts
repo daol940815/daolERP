@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
+import { loadMethodContext } from '@/lib/order-method-server'
+import { vendorMethodOf } from '@/lib/order-method'
 import { PERMISSION_CONTACT } from '@/lib/help-registry'
 
 export const dynamic = 'force-dynamic'
@@ -22,7 +24,7 @@ async function resolveVendor(admin: ReturnType<typeof createAdminClient>, name: 
   const { data: alias } = await admin.from('erp_vendor_aliases')
     .select('id, vendor_id, merged_into_alias_id')
     .eq('alias_type', 'purchase').eq('erp_name', name).maybeSingle()
-  if (!alias) return { aliasFound: false, vendorId: null as string | null }
+  if (!alias) return { aliasFound: false, vendorId: null as string | null, aliasId: null as string | null }
   let cur = alias as { id: string; vendor_id: string | null; merged_into_alias_id: string | null }
   for (let i = 0; i < 5 && cur.merged_into_alias_id; i++) {
     const { data: rep } = await admin.from('erp_vendor_aliases')
@@ -30,7 +32,7 @@ async function resolveVendor(admin: ReturnType<typeof createAdminClient>, name: 
     if (!rep) break
     cur = rep as typeof cur
   }
-  return { aliasFound: true, vendorId: cur.vendor_id }
+  return { aliasFound: true, vendorId: cur.vendor_id, aliasId: alias.id as string | null }
 }
 
 export async function GET(req: NextRequest) {
@@ -42,9 +44,15 @@ export async function GET(req: NextRequest) {
   if (!name) return NextResponse.json({ linked: false, reason: 'no_name', can_edit_vendor: canEditVendor, can_link: canLink, link_contact: PERMISSION_CONTACT.tools })
 
   const admin = createAdminClient()
-  const { aliasFound, vendorId } = await resolveVendor(admin, name)
+  const { aliasFound, vendorId, aliasId } = await resolveVendor(admin, name)
+  // 품목 '매입처 기본값'이 실제로 무엇인지 (1005) — 주문 판정과 같은 규칙(연결된 별칭 기준)
+  const default_method = vendorMethodOf(
+    { purchase_vendor_name: name, purchase_alias_id: aliasId },
+    await loadMethodContext(admin, [{ purchase_alias_id: aliasId }]),
+  ).method
   if (!vendorId) {
     return NextResponse.json({
+      default_method,
       linked: false, reason: aliasFound ? 'vendor_unlinked' : 'no_alias',
       can_edit_vendor: canEditVendor, can_link: canLink, link_contact: PERMISSION_CONTACT.tools,
     })
@@ -68,7 +76,7 @@ export async function GET(req: NextRequest) {
     return f ? { value: f, source: 'contact' } : { value: '', source: null }
   }
   return NextResponse.json({
-    linked: true,
+    linked: true, default_method,
     vendor: { id: vendor.id, name: vendor.name },
     // 인물 마스터에는 이름만 — 직함은 배정(title)에서, 존칭은 화면 표시에서
     rep_title: (rep?.title as string | null) ?? null,
