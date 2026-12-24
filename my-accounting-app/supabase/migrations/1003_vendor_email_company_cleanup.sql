@@ -20,9 +20,17 @@ WHERE lower(btrim(v.email)) = 'daol825@naver.com'
 GROUP BY v.id, v.name, v.email
 ORDER BY v.name;
 
--- 2) 실행
--- UPDATE vendors SET email = NULL
--- WHERE lower(btrim(email)) = 'daol825@naver.com';
+-- 드라이런 결과(2026-12-24): 꽃피는날N 29 · 대신원예 18 · 온라인 10 · 와우프레스 2건 자사 메일 발송 → 자동 저장으로 보고 비운다.
+--   교육테스트용 매입처 · 멜론기프트는 발송 0건 = 자동 저장 근거 없음(직접 입력 추정) → 그대로 둔다.
 
--- 3) 검증 — 0건이어야 한다
--- SELECT count(*) FROM vendors WHERE lower(btrim(email)) = 'daol825@naver.com';
+-- 2) 실행 — 4건
+-- UPDATE vendors SET email = NULL
+-- WHERE id IN (
+--   '45514605-de97-4ba3-bd6b-2b4bbbdb0c86',  -- 꽃피는날N
+--   'c131fa13-e942-48da-be85-15310c394e43',  -- 농업회사법인 대신원예(주)
+--   '48b8d8e7-f0ba-4d05-a5ab-672e37fb57e6',  -- 온라인
+--   'ff40db75-1485-4a67-899d-f6964abe9d9c'   -- 와우프레스
+-- ) AND lower(btrim(email)) = 'daol825@naver.com';
+
+-- 3) 검증 — 교육테스트용 매입처 · 멜론기프트 2곳만 남아야 한다
+-- SELECT name, email FROM vendors WHERE lower(btrim(email)) = 'daol825@naver.com' ORDER BY name;
