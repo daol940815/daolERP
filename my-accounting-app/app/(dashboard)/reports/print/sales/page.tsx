@@ -231,8 +231,8 @@ function MonthlyTable({ data }: { data: Resp }) {
           {isCur && m.cur && !m.partial && <div className="text-xs font-normal">{srcText(m.curSrc)}</div>}
         </TH>
       ))}
-      <TH className={TOTAL_TH} style={sameAt} title="두 해 모두 1월 ~ 지난달">
-        {sameTo ? `1~${sameTo}월` : '-'}<div className="text-xs font-normal">같은 범위</div>
+      <TH className={TOTAL_TH} style={sameAt} title={isCur ? `1월 ~ ${sameTo}월 ${lastDay}일 (이번 달 진행 중)` : `1월 ~ ${sameTo}월 전체`}>
+        {`1~${sameTo}월`}<div className="text-xs font-normal">{isCur ? `~${sameTo}/${lastDay}` : '합계'}</div>
       </TH>
       <TH className={TOTAL_TH} style={allAt} title="연 합계">
         연 합계{isCur && <div className="text-xs font-normal">~{data.to.slice(5, 7)}/{data.to.slice(8)}</div>}
@@ -275,7 +275,7 @@ function MonthlyTable({ data }: { data: Resp }) {
       </FixedTable>
       <p className="text-xs text-slate-600 mt-1">
         월 머리의 &apos;고정&apos; = ERP 이전 엑셀 실적(고정값), &apos;ERP&apos; = 주문 원본 계산. 이번 달은 진행 중 — 작년 같은 달 전체와 비교합니다.
-        직전 대비 · 증감율의 합계는 &apos;같은 범위&apos;(두 해 모두 1월 ~ 지난달)로 봅니다.
+        1~{sameTo}월 합계는 올해는 {sameTo}월 {lastDay}일까지, 작년은 {sameTo}월 전체입니다 — 이번 달이 끝나기 전에는 직전 대비가 작게 나옵니다.
       </p>
     </div>
   )
