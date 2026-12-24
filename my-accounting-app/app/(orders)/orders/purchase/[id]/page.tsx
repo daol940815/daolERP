@@ -1,5 +1,6 @@
 'use client'
 
+import { wrapResendMail } from '@/lib/po-resend-note'
 import { useCallback, useEffect, useState } from 'react'
 import { REQUEST_MAIL_BODY, REQUEST_MAIL_SUBJECT, REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
@@ -25,6 +26,7 @@ interface Po {
   is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
   revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
   order_canceled?: boolean    // 주문이 취소됨 — 발송 막음 (2026-12-24)
+  resend_note?: string | null // 이미 보낸 발주서를 다시 보낼 때 본문 첫머리 문구(삭제 요청 + 변경 내용) — lib/po-resend-note.ts
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -92,10 +94,12 @@ export default function PoSendPage() {
   const applyPreset = useCallback(async (p: Preset, force?: boolean) => {
     if (!force && mailTouched && !(await confirmDialog('작성 중인 제목·본문을 프리셋 내용으로 덮어쓸까요?'))) return
     setPresetId(p.id)
-    setSubject(fillMailTemplate(p.subject, vars))
-    setMailBody(fillMailTemplate(p.body, vars))
+    // 이미 보낸 발주서를 다시 보낼 때는 제목 [수정] · 본문 첫머리 자동 문구 (2026-12-24)
+    const m = wrapResendMail(po?.resend_note, fillMailTemplate(p.subject, vars), fillMailTemplate(p.body, vars))
+    setSubject(m.subject)
+    setMailBody(m.body)
     setMailTouched(false)
-  }, [mailTouched, vars])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mailTouched, vars, po?.resend_note])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPresets = useCallback(async () => {
     const res = await fetch('/api/orders-portal/po-presets')
@@ -138,8 +142,9 @@ export default function PoSendPage() {
       if (def) {
         const v = poMailVars(json.form, json.order?.order_no ?? null)
         setPresetId(def.id)
-        setSubject(s => s || fillMailTemplate(def.subject, v))
-        setMailBody(b => b || fillMailTemplate(def.body, v))
+        const m = wrapResendMail(json.po?.resend_note, fillMailTemplate(def.subject, v), fillMailTemplate(def.body, v))
+        setSubject(s => s || m.subject)
+        setMailBody(b => b || m.body)
       }
     }
     await loadAttachments()

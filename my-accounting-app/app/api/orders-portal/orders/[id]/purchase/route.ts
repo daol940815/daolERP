@@ -45,7 +45,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   // 수정본 발송 전(반영 뒤 아직 안 보냄) · 수정 반영 대기 줄 (2026-12-10)
   const [unsentRev, reviseWaits] = await Promise.all([
     loadUnsentRevisions(admin, pos.map(p => p.id)),
-    pos.some(p => p.status === 'active' && (poStats.get(p.id)?.broken_count ?? 0) > 0) ? loadReviseWaits(admin, params.id) : Promise.resolve(new Map()),
+    // 바뀐 줄이 있는 발주서, 또는 품목만 추가된 발주서(유효 발주서가 있고 발주서에 안 담긴 품목이 있음 — 2026-12-24)가 있을 때만 계산
+    pos.some(p => p.status === 'active' && (poStats.get(p.id)?.broken_count ?? 0) > 0)
+      || (pos.some(p => p.status === 'active') && (items as OrderItemRow[]).some(it => !it.is_canceled && !poItemMap.has(it.id)))
+      ? loadReviseWaits(admin, params.id) : Promise.resolve(new Map()),
   ])
   const effSent = (id: string) => !!pos.find(p => p.id === id)?.sent_at && !unsentRev.has(id)
   const waitPo = new Map<string, { po_id: string; po_no: string }>()

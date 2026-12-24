@@ -9,7 +9,7 @@ import { fillMailTemplate, poMailVars, poShippingLines } from '@/lib/po-form'
 import { findCustomPoForm } from '@/lib/custom-po'
 import { loadUnsentRevisions } from '@/lib/po-revise'
 import { replyPromptAfterSend } from '@/lib/order-reply-prompt'
-import { loadRevisions } from '@/lib/po-revise'
+import { loadResendNote, loadRevisions } from '@/lib/po-revise'
 import { loadPo, currentStaff, assembleForm, formExtraOf, one, poFileNameFor } from '@/lib/po-assemble'
 import { activeVendorForm, draftVendorForm, buildWithVendorForm, recordFormUsed } from '@/lib/po-vendor-form-server'
 
@@ -89,6 +89,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const vendorFlags = one(data.po.vendor)
   // form: 화면 미리보기용 양식 데이터 — 엑셀과 같은 조립 함수를 거친다
   const form = await assembleForm(admin, data, staff)
+  const requestPo = await isRequestPo(admin, linkedIds)   // 구매 요청(온라인 구매 품목만 담김)
   return NextResponse.json({
     ...data,
     items: data.items.map(it => ({ ...it, order_item_canceled: canceledIds.has(it.order_item_id as string) })),
@@ -98,8 +99,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       uses_custom_po: vendorFlags?.uses_custom_po ?? false,
       po_use_sale_price: vendorFlags?.po_use_sale_price ?? false,
       // 구매 요청(온라인 구매 품목만 담김) — 업체 발송 대신 사내 서버 보고 (2026-12-03 사용자 결정)
-      is_request: await isRequestPo(admin, linkedIds),
+      is_request: requestPo,
       order_canceled: !!data.order?.canceled_at,   // 주문이 취소된 발주서 — 발송 막음 (2026-12-24)
+      // 수정본 메일 자동 문구 (2026-12-24 — 이미 보낸 발주서를 다시 보낼 때만, 구매 요청서 제외) — lib/po-resend-note.ts
+      resend_note: data.po.status === 'active' && data.po.sent_at && !requestPo
+        ? await loadResendNote(admin, { id: data.po.id, po_no: data.po.po_no, sent_at: data.po.sent_at }).catch(() => null)
+        : null,
       // 수정 반영 뒤 아직 안 보냄 — 발송 화면 '수정본 발송 전' 표시 · 발주 상태 '발송 전' (2026-12-10)
       revision_unsent: (await loadUnsentRevisions(admin, [data.po.id])).has(data.po.id),
     },
