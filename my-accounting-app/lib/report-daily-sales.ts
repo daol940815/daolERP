@@ -12,7 +12,7 @@
 //   신규    = 그 매출처의 ERP 첫 주문이고 고객관리문서 매출이력(doc_sales_snapshot)에도 없을 때. 매출처를 못 찾으면 판정하지 않는다.
 //   월 누적 = 기간 끝 날짜가 속한 달 1일 ~ 기간 끝.
 //   년정산  = 그해 1월 ~ 기간 끝(이번 달은 진행 중) + 작년 1 ~ 12월 전체. ERP 이전 달은 고정값(lib/report-sales-history.ts).
-//             비교는 '같은 범위'(두 해 모두 1월 ~ 지난달)와 달끼리 — 이번 달은 작년 같은 달 전체와(2026-12-10 사용자 결정).
+//             비교는 '1월 ~ 당월'(기간 끝 달까지 — 올해 당월은 진행 중, 작년은 당월 전체, 2026-12-24 사용자 결정: 옛 엑셀 '1~12월 합계'와 같게)와 달끼리.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
@@ -75,6 +75,7 @@ export interface DailyLine {
   flag: LineFlag
   flag_note: string        // 제외 사유 자세히 — 주문 취소 · 품목 취소 / 선결제 받음 · 선결제 사용(마이너스)
   cost_pending: boolean    // 재고 출고인데 재고 원가가 아직 없음
+  group: GroupKey          // 상담자 묶음 — 화면 묶음 필터(요약 카드 · 집계 제외 내역)용
 }
 
 export interface PersonRow { name: string; day: Sum; mtd: Sum }
@@ -103,7 +104,7 @@ export interface DailySalesReport {
     months: MonthCell[]     // 1 ~ 12월 (올해는 기간 끝 달까지만 값)
     cur: Sum                // 올해 1월 ~ 기간 끝
     prev: Sum               // 작년 1 ~ 12월 전체
-    sameTo: number          // 같은 범위 = 1월 ~ sameTo월 (기간 끝 달의 지난달, 1월이면 0)
+    sameTo: number          // 1월 ~ sameTo월 합계 = 기간 끝 달(당월, 진행 중 포함 — 2026-12-24 사용자 결정)
     curSame: Sum
     prevSame: Sum
   }
@@ -247,7 +248,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
     add(monthPrev.get(m)!, n(it.line_total), marginCostOf(it))
   }
   const toMonth = Number(to.slice(5, 7))
-  const sameTo = toMonth - 1
+  const sameTo = toMonth
   const months: MonthCell[] = []
   const curTot = zero(); const prevTot = zero(); const curSame = zero(); const prevSame = zero()
   const plus = (t: Sum, x: Sum) => { t.sales += x.sales; t.cost += x.cost; t.count += x.count }
@@ -361,6 +362,7 @@ export async function buildDailySales(admin: SupabaseClient, from: string, to: s
       flag_note: drop === 'canceled' ? (o.canceled_at ? '주문 취소' : '품목 취소')
         : drop === 'prepay' ? (sales < 0 ? '선결제 사용(마이너스 줄) — 이 주문의 상품은 집계' : '선결제 받음 — 상품이 나갈 때 매출로 집계') : '',
       cost_pending: stockCostPending(it),
+      group: gk,
     }
     if (drop || kind === 'sample' || kind === 'stock_in') excluded.push(line)
     else {
