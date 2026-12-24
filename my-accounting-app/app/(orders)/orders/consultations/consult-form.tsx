@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, draftFromProduct, emptyItem, newLineKey,
+  Combo, ComboFree, CustomerShipInput, DiscountInput, NumInput, fmtPurchasePrice, purchaseAmount, toPurchasePrice, SeasonInput, autoGrow, branchLabel, branchText as branchShown, NO_BRANCH, draftExtrasFromRow, addonStartQty, draftFromProduct, emptyItem, newLineKey,
   lineCost, lineTotal, priceRule, purchaseShippingHint, quantityPatch, reshipPatch, savedBeforeShipColumn, splitByGroupPrefix, toInt, withShipUnit, won,
 } from '../form-shared'
 import { defaultSeason, normalizeSeason, seasonOptions } from '@/lib/order-season'
@@ -542,7 +542,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     setItems(prev => {
       const parent = prev[parentIdx]
       if (!parent) return prev
-      const base: ItemDraft = { ...emptyItem(nextUid()), parent_uid: parent.uid, order_kind: parent.order_kind, quantity: parent.quantity, order_season: parent.order_season }
+      const base: ItemDraft = { ...emptyItem(nextUid()), parent_uid: parent.uid, order_kind: parent.order_kind, quantity: addonStartQty(p, parent), order_season: parent.order_season }
       const draft: ItemDraft = { ...base, ...draftFromProduct(p, base) }
       // 본 상품 행의 기존 옵션 묶음 뒤에 삽입
       let at = parentIdx + 1

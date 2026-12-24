@@ -423,6 +423,11 @@ export function priceRule(
   return {}
 }
 
+// '옵션 추가' 칩으로 붙는 줄의 시작 수량 (2026-12-24 사용자 결정 — 이후 직원이 고칠 수 있다)
+//  부자재 = 상품 수량. 비용 품목(택배비 · 퀵비 등) = 상품 배송종류가 지점이면 1(한 곳에 박스로 보냄), 개별이면 상품 수량(받는 사람마다 1건)
+export const addonStartQty = (p: Pick<Product, 'is_shipping'>, parent: Pick<ItemDraft, 'order_kind' | 'quantity'>) =>
+  p.is_shipping && parent.order_kind === '지점' ? 1 : parent.quantity
+
 // 품목 마스터에서 행 초깃값 구성 (품번 선택 시)
 export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft> {
   const master = {
