@@ -11,6 +11,8 @@ import {
 } from '@/lib/projects'
 import { OPTIONAL_TABS, TEMPLATES, type OptionalTab, type TemplateId } from '@/lib/project-templates'
 import { LIST_PRESETS } from '@/lib/project-lists'
+import { SEASON_ALWAYS, normalizeSeason, seasonOptions } from '@/lib/order-season'
+import { alertDialog } from '@/components/ui/confirm-dialog'
 
 const TAB_NAME: Record<OptionalTab, string> = { lists: '명단', collect: '수금 현황', posts: '진행 기록', money: '금액', vendors: '관련 업체', files: '파일', rounds: '이전 회차' }
 
@@ -32,6 +34,7 @@ export interface ProjectFormInitial {
   memo: string | null
   member_ids: string[]
   hidden_tabs?: string[]   // 1603 적용 시에만 — 없으면 탭 켜고 끄기를 숨김
+  order_seasons?: string[] // 1604 적용 시에만 — 없으면 연결할 주문시기를 숨김
 }
 
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
@@ -67,6 +70,29 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
   const [memberIds, setMemberIds] = useState<string[]>(initial?.member_ids ?? [])
   const [repeat, setRepeat] = useState<RepeatKind>(initial?.repeat_kind ?? 'none')
   const [memo, setMemo] = useState(initial?.memo ?? '')
+  // 연결할 주문시기(1604) — 품목 주문시기가 이 값인 주문이 프로젝트에 들어간다
+  const [seasons, setSeasons] = useState<string[]>(initial?.order_seasons ?? [])
+  const [seasonTouched, setSeasonTouched] = useState(false)
+  const [seasonQ, setSeasonQ] = useState('')
+  const nameSeason = useMemo(() => { const m = name.replace(/\s+/g, '').match(/(?:20)?(\d{2})(설|추석)/); return m ? `${m[1]}${m[2]}` : '' }, [name])
+  const seasonChoices = useMemo(() => Array.from(new Set([...seasonOptions(start || null).filter(x => x !== SEASON_ALWAYS), ...(nameSeason ? [nameSeason] : []), ...seasons])).sort(), [start, nameSeason, seasons])
+  const showSeasons = kind === 'client' && (mode !== 'edit' || !!initial?.order_seasons)
+  // 새로 만들 때 이름에 '27설'이 있고 명절 운영 유형이면 미리 골라 둔다(손대면 그 뒤로는 그대로)
+  useEffect(() => {
+    if (mode === 'edit' || seasonTouched) return
+    setSeasons(template === 'holiday' && nameSeason ? [nameSeason] : [])
+  }, [mode, template, nameSeason, seasonTouched])
+  const toggleSeason = (x: string) => { setSeasonTouched(true); setSeasons(cur => cur.includes(x) ? cur.filter(y => y !== x) : [...cur, x]) }
+  const addSeason = () => {
+    const x = normalizeSeason(seasonQ)
+    if (!x || x === SEASON_ALWAYS) return
+    setSeasonTouched(true); setSeasons(cur => cur.includes(x) ? cur : [...cur, x]); setSeasonQ('')
+  }
+  const saveSeasons = async (id: string): Promise<string | null> => {
+    const r = await fetch(`/api/me/projects/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'seasons_save', order_seasons: seasons }) })
+    if (r.ok) return null
+    return ((await r.json().catch(() => ({}))) as { error?: string }).error ?? '주문시기를 저장하지 못했습니다.'
+  }
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -110,6 +136,12 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
     setErr(null)
     if (mode === 'continue' && !fromId) { setErr('이전 프로젝트를 골라 주세요.'); return }
     setSaving(true)
+    const wantSeasons = showSeasons ? seasons : []
+    // 수정: 주문시기를 먼저 저장(다른 프로젝트와 겹치면 여기서 멈춘다)
+    if (mode === 'edit' && initial?.order_seasons && wantSeasons.slice().sort().join() !== initial.order_seasons.slice().sort().join()) {
+      const e = await saveSeasons(initial.id)
+      if (e) { setSaving(false); setErr(e); return }
+    }
     const body = {
       name, kind, customer_vendor_id: custId, customer_label: custLabel, expense_account_id: accountId || null,
       start_date: start, end_date: end || null, owner_id: ownerId || null, member_ids: memberIds, repeat_kind: repeat, memo,
@@ -125,6 +157,10 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
     if (!res.ok) { setErr(j.error ?? '저장하지 못했습니다.'); return }
     if (mode === 'edit' && initial?.hidden_tabs && hiddenTabs.join() !== initial.hidden_tabs.join()) {
       await fetch(`/api/me/projects/${initial.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tabs_save', hidden_tabs: hiddenTabs }) })
+    }
+    if (mode !== 'edit' && j.id && wantSeasons.length) {
+      const e = await saveSeasons(j.id)
+      if (e) await alertDialog(`프로젝트는 만들었지만 연결할 주문시기는 저장하지 못했습니다.\n${e}\n프로젝트 수정에서 다시 정해 주세요.`)
     }
     onSaved(mode === 'edit' ? initial!.id : j.id)
   }
@@ -267,6 +303,21 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
             </Select>
           </div>
         </div>
+
+        {showSeasons && (
+          <div>
+            <span className="block mb-1 text-xs font-bold text-slate-700">연결할 주문시기 <span className="font-normal text-slate-600">품목 주문시기가 이 값인 주문은 ‘프로젝트 주문’으로 따로 지정하지 않아도 금액 · 수금 현황에 들어갑니다. 명절 운영이면 그 명절(예: 27설)을 고르세요.</span></span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {seasonChoices.map(x => (
+                <button key={x} type="button" onClick={() => toggleSeason(x)}
+                  className={cx('h-7 px-2.5 rounded-full border text-xs font-semibold', seasons.includes(x) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-400 bg-white text-slate-700 hover:border-slate-600')}>{x}</button>
+              ))}
+              <Input fieldSize="sm" className="w-28" value={seasonQ} onChange={e => setSeasonQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSeason() } }} placeholder="직접 입력" />
+              <Button size="sm" onClick={addSeason}>추가</Button>
+            </div>
+            <p className="mt-1 text-xs text-slate-600">{seasons.length ? `고른 주문시기: ${seasons.join(' · ')}` : '고르지 않으면 주문은 주문 화면에서 프로젝트 주문으로 지정한 것만 들어갑니다.'} ‘상시’는 고를 수 없습니다. 같은 주문시기는 한 프로젝트에만 연결됩니다.</p>
+          </div>
+        )}
 
         {mode === 'edit' && initial?.hidden_tabs && (
           <div>

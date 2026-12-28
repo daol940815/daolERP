@@ -17,6 +17,7 @@ import { marginCostOf } from '@/lib/stock-cost'
 import type { Phase } from '@/lib/project-templates'
 import {
   emptySummary, vendorKeyOf,
+  SEASON_LINK_PREFIX, isSeasonLinkId,
   type MoneyLine, type MoneySummary, type ProjectViewer, type SourceType,
 } from '@/lib/projects'
 
@@ -53,10 +54,14 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
   for (const id of projectIds) out.set(id, { summary: emptySummary(), lines: [] })
   if (!projectIds.length) return out
 
-  const links = await inChunks(projectIds, async part => {
-    const { data } = await admin.from('project_links').select('id, project_id, source_type, source_id, linked_by, linked_at').in('project_id', part)
-    return (data ?? []) as LinkRow[]
-  })
+  const [direct, season] = await Promise.all([
+    inChunks(projectIds, async part => {
+      const { data } = await admin.from('project_links').select('id, project_id, source_type, source_id, linked_by, linked_at').in('project_id', part)
+      return (data ?? []) as LinkRow[]
+    }),
+    seasonOrderLinks(admin, projectIds),
+  ])
+  const links = [...direct, ...season.links]
   if (!links.length) return out
   const idsOf = (t: SourceType) => links.filter(l => l.source_type === t).map(l => l.source_id)
 
@@ -66,7 +71,7 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
       .select('id, order_no, order_date, bank_name, branch_name, source, total_amount, outstanding_amount, collect_status, updated_at, customer_alias_id, canceled_at')
       .in('id', p)).data ?? []) as Row[]),
     inChunks(idsOf('order'), async p => ((await admin.from('erp_order_items')
-      .select('order_id, item_name, line_total, is_canceled, is_vip, is_prepayment, purchase_total, stock_cost, stock_role, purchase_vendor_name, purchase_alias_id')
+      .select('order_id, item_name, line_total, is_canceled, is_vip, is_prepayment, purchase_total, stock_cost, stock_role, purchase_vendor_name, purchase_alias_id, order_season')
       .in('order_id', p)).data ?? []) as Row[]),
     inChunks(idsOf('order'), async p => ((await admin.from('erp_payment_matches')
       .select('order_id, amount, paid_date, source_type, source_id').in('order_id', p)).data ?? []) as Row[]),
@@ -134,7 +139,7 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
 
   const push = (l: LinkRow, line: Omit<MoneyLine, 'link_id' | 'source_type' | 'source_id' | 'linked_by_name' | 'linked_at'>) => {
     const pm = out.get(l.project_id); if (!pm) return
-    pm.lines.push({ ...line, link_id: l.id, source_type: l.source_type, source_id: l.source_id, linked_by_name: l.linked_by ? empName.get(l.linked_by) ?? null : null, linked_at: l.linked_at })
+    pm.lines.push({ ...line, link_id: l.id, source_type: l.source_type, source_id: l.source_id, linked_by_name: isSeasonLinkId(l.id) ? '주문시기 연결' : l.linked_by ? empName.get(l.linked_by) ?? null : null, linked_at: l.linked_at || null })
   }
   const payableBy = new Map<string, Map<string, number>>()   // project → vendor_key → 미지급
   const addPayable = (pid: string, key: string, n: number) => { const m = payableBy.get(pid) ?? new Map(); m.set(key, (m.get(key) ?? 0) + n); payableBy.set(pid, m) }
@@ -142,7 +147,13 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
   // ── 주문 ──
   for (const o of orders) {
     const l = projOfLink('order', o.id as string); if (!l) continue
-    const its = (itemsByOrder.get(o.id as string) ?? []) as (Row & ReceivableItemLike)[]
+    const allIts = (itemsByOrder.get(o.id as string) ?? []) as (Row & ReceivableItemLike)[]
+    // 주문시기로 잡힌 주문은 그 주문시기 품목 몫만 매출 · 매입으로 센다(미수는 주문 전체)
+    const bySeason = isSeasonLinkId(l.id)
+    const want = bySeason ? new Set(season.seasonsOf.get(l.project_id) ?? []) : null
+    const its = want ? allIts.filter(i => want.has(String(i.order_season ?? ''))) : allIts
+    const mixed = !!want && its.length < allIts.length
+    const seasonTag = want ? `주문시기 ${Array.from(new Set(its.map(i => String(i.order_season)))).join(' · ')}${mixed ? ' · 다른 시기 품목 섞임(미수는 주문 전체)' : ''}` : null
     const pm = out.get(l.project_id)!
     pm.summary.counts.order++
     // 취소된 주문(취소 · 재등록 포함)은 합계에서 뺀다 — 줄은 남겨 연결을 풀 수 있게
@@ -156,7 +167,7 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
     }
     const net = netSalesOf(its)
     const events = (matchesByOrder.get(o.id as string) ?? []).map(m => ({ amount: num(m.amount), paid_date: str(m.paid_date) }))
-    const outstanding = orderOutstanding(o as Parameters<typeof orderOutstanding>[0], its, events)
+    const outstanding = orderOutstanding(o as Parameters<typeof orderOutstanding>[0], allIts, events)
     pm.summary.receivable += outstanding
     const cust = vendorOfAlias.get(str(o.customer_alias_id) ?? '') ?? null
     const where = [o.bank_name, o.branch_name].filter(Boolean).join(' ') || null
@@ -166,7 +177,7 @@ export async function loadMoney(admin: SupabaseClient, projectIds: string[]): Pr
         date: str(o.order_date), ref: String(o.order_no ?? ''), counterparty: cust ? vendorName.get(cust) ?? where : where,
         vendor_key: null, vendor_id: cust, content: itemNames.length ? `${itemNames[0]}${itemNames.length > 1 ? ` 외 ${itemNames.length - 1}개` : ''}` : null,
         role: 'sale', account: '상품매출', amount: net, rest: outstanding,
-        state: outstanding > 0 ? `미수 ${outstanding.toLocaleString('ko-KR')}` : '수금 완료', warn: outstanding > 0,
+        state: [outstanding > 0 ? `미수 ${outstanding.toLocaleString('ko-KR')}` : '수금 완료', seasonTag].filter(Boolean).join(' · '), warn: outstanding > 0,
       })
     }
     // 매입처별 한 줄
@@ -298,6 +309,69 @@ export function vendorsFromLines(lines: MoneyLine[]): Map<string, { vendor_id: s
 /** 프로젝트 기록에 남기는 자동 기록(system) — 실패해도 본 작업은 막지 않는다 */
 export async function systemPost(admin: SupabaseClient, projectId: string, authorId: string | null, body: string) {
   await admin.from('project_posts').insert({ project_id: projectId, kind: 'system', body, author_id: authorId })
+}
+
+// ── 주문시기 연결 (1604, 2026-12-28 사용자 "주문시기 연결로 진행") ──
+// 프로젝트에 order_seasons(예: {27설})를 정해 두면, 품목 주문시기가 그 값인 주문이 프로젝트에 들어간다(저장하지 않고 그때그때 읽음).
+//  - 주문 쪽에서 직접 프로젝트를 지정한 주문(project_links)은 그 지정이 우선 — 여기서 다시 잡지 않는다.
+//  - 취소된 주문은 뺀다(자동 연결이라 풀 수 있는 줄이 없으므로).
+//  - 한 주문에 다른 주문시기 품목이 섞여 있으면 매출 · 매입은 맞는 품목 몫만, 미수는 주문 전체(수금이 주문 단위).
+export const HINT_1604 = '1604 마이그레이션(프로젝트 주문시기 연결)이 아직 적용되지 않았습니다. SQL 편집기에서 1604_project_order_season.sql 을 실행하면 주문시기를 연결할 수 있습니다.'
+
+/** 프로젝트별 연결 주문시기. 1604 미적용이면 null */
+export async function loadProjectSeasons(admin: SupabaseClient, ids: string[]): Promise<Map<string, string[]> | null> {
+  const out = new Map<string, string[]>()
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await admin.from('projects').select('id, order_seasons').in('id', ids.slice(i, i + 150))
+    if (error) return null
+    for (const r of (data ?? []) as { id: string; order_seasons: string[] | null }[]) out.set(r.id, r.order_seasons ?? [])
+  }
+  return out
+}
+
+/** 주문시기로 잡히는 주문 → 가짜 연결 줄(id = 'season:<주문 id>'). seasonsOf = 프로젝트 → 주문시기 */
+export async function seasonOrderLinks(admin: SupabaseClient, projectIds: string[]): Promise<{ links: LinkRow[]; seasonsOf: Map<string, string[]> }> {
+  const seasonsOf = (await loadProjectSeasons(admin, projectIds)) ?? new Map<string, string[]>()
+  const projOfSeason = new Map<string, string>()
+  for (const [pid, ss] of Array.from(seasonsOf.entries())) for (const s of ss) if (!projOfSeason.has(s)) projOfSeason.set(s, pid)
+  const seasons = Array.from(projOfSeason.keys())
+  if (!seasons.length) return { links: [], seasonsOf }
+  const items: { order_id: string; order_season: string; is_canceled: boolean | null }[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin.from('erp_order_items').select('order_id, order_season, is_canceled')
+      .in('order_season', seasons).order('id').range(from, from + 999)
+    if (error || !data?.length) break
+    items.push(...(data as typeof items))
+    if (data.length < 1000) break
+  }
+  const projOfOrder = new Map<string, string>()
+  for (const it of items) {
+    if (it.is_canceled) continue
+    const pid = projOfSeason.get(it.order_season)
+    if (pid && !projOfOrder.has(it.order_id)) projOfOrder.set(it.order_id, pid)
+  }
+  const orderIds = Array.from(projOfOrder.keys())
+  const [explicit, orders] = await Promise.all([
+    inChunks(orderIds, async part => ((await admin.from('project_links').select('source_id').eq('source_type', 'order').in('source_id', part)).data ?? []) as { source_id: string }[]),
+    inChunks(orderIds, async part => ((await admin.from('erp_orders').select('id, canceled_at').in('id', part)).data ?? []) as { id: string; canceled_at: string | null }[]),
+  ])
+  const skip = new Set(explicit.map(e => e.source_id))
+  const live = new Set(orders.filter(o => !o.canceled_at).map(o => o.id))
+  const links: LinkRow[] = []
+  for (const [oid, pid] of Array.from(projOfOrder.entries())) {
+    if (skip.has(oid) || !live.has(oid)) continue
+    links.push({ id: `${SEASON_LINK_PREFIX}${oid}`, project_id: pid, source_type: 'order', source_id: oid, linked_by: null, linked_at: '' })
+  }
+  return { links, seasonsOf }
+}
+
+/** 프로젝트의 주문 id — 직접 연결 + 주문시기 */
+export async function projectOrderIds(admin: SupabaseClient, projectId: string): Promise<string[]> {
+  const [{ data }, season] = await Promise.all([
+    admin.from('project_links').select('source_id').eq('project_id', projectId).eq('source_type', 'order'),
+    seasonOrderLinks(admin, [projectId]),
+  ])
+  return Array.from(new Set([...(data ?? []).map(l => l.source_id as string), ...season.links.map(l => l.source_id)]))
 }
 
 // ── 주문 쪽에서 프로젝트 지정 (2단계 1번 — 신규 주문 · 주문 상세의 "프로젝트" 칸) ──
