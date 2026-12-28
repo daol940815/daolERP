@@ -665,4 +665,4 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
   - **구현(2026-12-28)**: 고객 목록(`/sales-hub/contacts`) 현재 소속 전부 · '겸임' 칩 · KPI 겸임 고객 / 같은 번호 다른 고객 · 탭 '같은 번호 확인'(`phone-dup-tab.tsx`, API `phone_dup_resolve` mode move · together · distinct) /
     고객 상세 [소속 추가(겸임)] · 이동 처리는 끝낼 소속 체크 · 대표 지정 체크 — `/api/contact-manager` move · add_affiliation 이 `applyContactMove`(endIds · makeRepresentative 추가)를 써서 변경 이력이 남는다(종전 move 는 현재 소속 전부 종료 · 이력 없음) /
     `lib/contact-manager.ts` 목록 `affiliations` · 대표 소속 정렬 · `phone_dups`(휴대폰 숫자 9자리 이상 같음, 이름에 테스트 · 교육 제외, '다른 사람' 쌍 제외) — 현재 2묶음(이민숙 석계역 · 장위, 박지혜 학익 · 소속 없음) /
-    `vendor-change-tabs.tsx` mode 기본 null. **611_contact_distinct_pairs.sql**('다른 사람' 기록) — 실행 대기, 미적용이어도 목록 · 합치기는 동작하고 '다른 사람'만 안내 후 실패.
+    `vendor-change-tabs.tsx` mode 기본 null. **611_contact_distinct_pairs.sql**('다른 사람' 기록) — **적용 2026-12-28**(검증: 표 생성 · 0행, REST 조회 정상).
