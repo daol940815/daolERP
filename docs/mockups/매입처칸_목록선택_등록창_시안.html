@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 매입처 칸 목록 선택 · 등록 창</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Pretendard',-apple-system,'Malgun Gothic',sans-serif;background:#f1f5f9;color:#0f172a;padding:24px;font-size:14px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:20px}h2{font-size:15px;margin-bottom:10px}
+section{background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:16px}
+.note{background:#fefce8;border:1px solid #fde047;border-radius:8px;padding:10px 14px;font-size:13px;color:#713f12}
+.desc{font-size:13px;color:#475569;margin-top:10px}
+button,input{font-family:inherit;font-size:13px;color:#0f172a}
+button{cursor:pointer}
+.btn{border:1px solid #94a3b8;border-radius:8px;padding:6px 14px;background:#fff}
+.btn.dark{background:#0f172a;color:#fff;border-color:#0f172a}
+.btn.sm{padding:2px 9px;font-size:12px}
+.tw{overflow:visible}
+table{width:100%;border-collapse:collapse}
+.grid th{font-size:12px;font-weight:600;color:#fff;padding:5px 8px;border:1px solid #475569;background:#475569;text-align:left;white-space:nowrap}
+.grid th.buy{background:#c2410c;border-color:#c2410c}.grid th.sale{background:#2563eb;border-color:#2563eb}
+.grid td{border:1px solid #94a3b8;height:36px;padding:0 8px;font-size:13px;vertical-align:middle}
+.grid td.r{text-align:right;font-variant-numeric:tabular-nums}
+.grid td.v{padding:0;position:relative;width:230px;border-color:#c2410c}
+.v input{width:100%;height:35px;border:0;padding:0 8px;background:#fff}
+.v input:focus{outline:2px solid #c2410c;outline-offset:-2px}
+.v.bad input{background:#fef2f2;color:#b91c1c;font-weight:600}
+.v .msg{display:none;padding:3px 8px 5px;font-size:12px;color:#b91c1c;background:#fef2f2;align-items:center;gap:6px;justify-content:space-between}
+.v.bad .msg{display:flex}
+.dd{display:none;position:absolute;left:-1px;top:36px;width:300px;background:#fff;border:1px solid #94a3b8;border-radius:8px;box-shadow:0 10px 26px rgba(15,23,42,.2);z-index:5;overflow:hidden}
+.dd.on{display:block}
+.dd button{display:flex;width:100%;justify-content:space-between;gap:8px;padding:7px 11px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;text-align:left}
+.dd button:hover,.dd button:focus{background:#eff6ff;outline:0}
+.dd small{color:#64748b;font-size:12px;white-space:nowrap}
+.dd .new{background:#fff7ed;color:#9a3412;font-weight:600;border-bottom:0}
+.dd p{padding:7px 11px;font-size:12px;color:#64748b;border-bottom:1px solid #e2e8f0}
+.bar{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
+.res{margin-right:auto;font-size:13px}
+.err{color:#b91c1c}.ok{color:#15803d}
+.ov{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+.ov.on{display:flex}
+.modal{background:#fff;border-radius:12px;width:480px;max-width:100%;max-height:100%;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(15,23,42,.3)}
+.modal h3{font-size:16px;margin-bottom:2px}
+.modal .sub{font-size:13px;color:#475569;margin-bottom:14px}
+.f{margin-bottom:12px}.f>label,.f>.lb{display:block;font-size:12px;color:#334155;margin-bottom:4px;font-weight:600}
+.f input[type=text]{width:100%;height:34px;border:1px solid #94a3b8;border-radius:8px;padding:0 10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kind{display:grid;gap:6px}
+.kind label{display:flex;gap:9px;align-items:flex-start;border:1px solid #cbd5e1;border-radius:8px;padding:8px 11px;cursor:pointer}
+.kind label:has(input:checked){border-color:#0f172a;background:#f8fafc}
+.kind b{display:block;font-size:13px}.kind span{font-size:12px;color:#475569}
+.kind input{margin-top:4px}
+.sim{background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:9px 11px;font-size:13px;margin-bottom:12px;color:#78350f}
+.sim div{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;color:#0f172a}
+.info{border-collapse:collapse}.info th,.info td{border-bottom:1px solid #e2e8f0;padding:8px 9px;text-align:left;font-size:13px;vertical-align:top}
+.info th{background:#f1f5f9;font-size:12px}
+.try{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;font-size:13px;color:#475569}
+.sc{overflow-x:auto}
+@media(max-width:760px){body{padding:12px}.two{grid-template-columns:1fr}.opt{display:none}.grid td.v{width:auto}.dd{width:250px}}
+</style></head><body><div class="wrap">
+<h1>시안 — 매입처 칸 목록 선택 · 등록 창</h1>
+<div class="note">매입처 이름은 목록에서 고르고, 목록에 없으면 그 자리에서 매입처를 등록해야 저장되는 안입니다. 이 화면의 매입처와 주문은 예시이고, 코드와 데이터는 아직 바꾸지 않았습니다.</div>
+
+<section><h2>1. 주문서 품목 표 — 직접 눌러 보세요</h2>
+<div class="try">예시 넣기:
+<button class="btn sm" data-try="신세계백화점">목록에 없는 곳</button>
+<button class="btn sm" data-try="온라">오타(온라)</button>
+<button class="btn sm" data-try="현대">일부만 입력(현대)</button>
+<button class="btn sm" data-try="">비우기</button></div>
+<div class="tw"><table class="grid"><thead><tr><th>품명</th><th class="buy">매입처</th><th class="sale opt">판매가</th><th class="sale">갯수</th><th class="buy opt">매입가</th></tr></thead><tbody>
+<tr><td>요아럽 핸드크림 1P</td><td class="v" data-row="1"><input value="요아럽" aria-label="1번 품목 매입처"><div class="msg"><span></span><button class="btn sm reg">매입처 등록</button></div><div class="dd"></div></td><td class="r opt">12,000</td><td class="r">50</td><td class="r opt">8,000</td></tr>
+<tr><td>메타 레이밴 gen3</td><td class="v" data-row="2"><input value="" placeholder="이름을 입력해 고르기" aria-label="2번 품목 매입처"><div class="msg"><span></span><button class="btn sm reg">매입처 등록</button></div><div class="dd"></div></td><td class="r opt">600,000</td><td class="r">2</td><td class="r opt">540,000</td></tr>
+</tbody></table></div>
+<div class="bar"><span class="res" id="res" role="status"></span><button class="btn dark" id="save">주문 저장</button></div>
+<p class="desc">품번을 고르면 지금처럼 그 품목의 매입처가 자동으로 들어갑니다. 이름을 끝까지 똑같이 적으면 고르지 않아도 목록의 매입처로 인식합니다.</p>
+</section>
+
+<section><h2>2. 등록 창에서 정하는 것</h2>
+<div class="sc"><table class="info"><thead><tr><th>구분</th><th>이런 곳</th><th>주문은</th><th>미지급 관리</th></tr></thead><tbody>
+<tr><td><b>상품 매입처</b></td><td>발주서를 보내고 계산서를 받아 결제하는 곳</td><td>매입처에 발주서 발송</td><td>포함</td></tr>
+<tr><td><b>별도 구매처</b></td><td>백화점 · 쇼핑몰처럼 직접 사 오는 곳</td><td>구매 요청 발주서를 자사 메일로 발송</td><td>제외(바로 결제)</td></tr>
+</tbody></table></div>
+<p class="desc">구분은 미리 골라 두지 않고 <b>반드시 고르게</b> 합니다. 잘못 정하면 발주 방식이 달라지기 때문입니다. 택배비 · 임차료 같은 경비성 매입처는 주문 품목이 아니어서 이 창에 넣지 않고, 매입처 관리에서 등록합니다.<br>
+등록하면 매입처 관리에 바로 나오고, 같은 이름으로 적힌 지난 주문의 매입도 그 매입처로 함께 잡힙니다.</p>
+</section>
+
+<section><h2>3. 적용할 화면</h2>
+<div class="sc"><table class="info"><thead><tr><th>화면</th><th>목록에 없는 이름</th><th>비어 있을 때</th></tr></thead><tbody>
+<tr><td><b>주문서</b></td><td>등록해야 저장</td><td>저장 안 됨 (재고 출고 · 선결제 · VIP 품목은 예외)</td></tr>
+<tr><td><b>상담일지</b></td><td>등록해야 저장</td><td>저장됨 — 상담 중에는 매입처가 안 정해질 수 있음. 주문서로 전환할 때 채움</td></tr>
+<tr><td><b>품목 등록 · 수정</b></td><td>등록해야 저장</td><td>저장 안 됨 (배송비 같은 비용 품목은 예외)</td></tr>
+</tbody></table></div>
+<p class="desc">이미 저장된 주문은 바꾸지 않습니다. 원가표 엑셀 업로드도 지금 방식 그대로입니다. 아르바이트 계정은 지금 규칙대로 거래처를 새로 등록할 수 없어, 목록에서 고르거나 담당 직원에게 요청합니다.</p>
+</section>
+</div>
+
+<div class="ov" id="ov"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+<h3 id="mt">매입처 등록</h3><p class="sub">등록하면 작성 중인 품목에 바로 들어갑니다. 적던 내용은 그대로 있습니다.</p>
+<div class="sim" id="sim"></div>
+<div class="f"><label for="nm">매입처 이름 (필수)</label><input type="text" id="nm"></div>
+<div class="f"><div class="lb">구분 (필수)</div><div class="kind">
+<label><input type="radio" name="k" value="상품 매입처"><div><b>상품 매입처</b><span>발주서를 보내고 계산서를 받아 결제하는 곳</span></div></label>
+<label><input type="radio" name="k" value="별도 구매처"><div><b>별도 구매처</b><span>백화점 · 쇼핑몰처럼 직접 사 오는 곳. 구매 요청으로 처리</span></div></label></div></div>
+<div class="two"><div class="f"><label for="c1">담당자 (선택)</label><input type="text" id="c1"></div><div class="f"><label for="c2">연락처 (선택)</label><input type="text" id="c2"></div></div>
+<div class="two"><div class="f"><label for="c3">발주 이메일 (선택)</label><input type="text" id="c3"></div><div class="f"><label for="c4">사업자번호 (선택)</label><input type="text" id="c4"></div></div>
+<div class="bar"><span class="res err" id="me" role="status"></span><button class="btn" id="mc">취소</button><button class="btn dark" id="mo">등록하고 넣기</button></div>
+</div></div>
+<script>
+const V=[['요아럽','상품 매입처'],['유비코리아','상품 매입처'],['다온글로비스','상품 매입처'],['꽃피는날N','상품 매입처'],['대신원예','상품 매입처'],['멜론기프트','상품 매입처'],['현대리바트','별도 구매처'],['현대백화점','별도 구매처'],['롯데백화점','별도 구매처'],['온라인','별도 구매처']];
+const n=s=>s.replace(/^\s*(\(주\)|㈜|주식회사)\s*/,'').replace(/\s+/g,'').toLowerCase(),$=q=>document.querySelector(q),cells=[...document.querySelectorAll('td.v')];
+const exact=s=>V.find(v=>n(v[0])===n(s));
+const similar=s=>{const k=n(s);return k?V.filter(v=>{const x=n(v[0]);return x!==k&&(x.includes(k)||k.includes(x))}):[]};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+let cur=null;
+function check(c){const i=c.querySelector('input'),e=exact(i.value);if(e)i.value=e[0];const bad=i.value.trim()&&!e;c.classList.toggle('bad',!!bad);c.querySelector('.msg span').textContent='목록에 없는 매입처'}
+function close(){document.querySelectorAll('.dd').forEach(d=>d.classList.remove('on'))}
+function open(c){close();const i=c.querySelector('input'),d=c.querySelector('.dd'),q=n(i.value);d.replaceChildren();
+ const hit=V.filter(v=>!q||n(v[0]).includes(q)).slice(0,6);
+ hit.forEach(v=>{const b=el('button');b.append(el('span','',v[0]),el('small','',v[1]));b.onmousedown=e=>{e.preventDefault();i.value=v[0];check(c);close();msg('')};d.append(b)});
+ if(q&&!hit.length)d.append(el('p','','목록에 같은 이름이 없습니다'));
+ if(q&&!exact(i.value)){const b=el('button','new','‘'+i.value.trim()+'’ 매입처 등록');b.onmousedown=e=>{e.preventDefault();close();modal(c)};d.append(b)}
+ d.classList.add('on')}
+function msg(t,c){const r=$('#res');r.textContent=t;r.className='res '+(c||'')}
+function sims(){const s=similar($('#nm').value),b=$('#sim');b.replaceChildren();b.style.display=s.length?'block':'none';if(!s.length)return;b.append('이름이 비슷한 매입처가 있습니다. 같은 곳이면 이것을 쓰세요.');
+ s.slice(0,3).forEach(v=>{const d=el('div');d.append(el('span','',v[0]+' · '+v[1]));const u=el('button','btn sm','이 매입처 쓰기');u.onclick=()=>put(v[0]);d.append(u);b.append(d)})}
+function modal(c){cur=c;$('#nm').value=c.querySelector('input').value.trim();document.querySelectorAll('[name=k]').forEach(r=>r.checked=false);$('#me').textContent='';sims();$('#ov').classList.add('on');$('#nm').focus()}
+function put(name){cur.querySelector('input').value=name;$('#ov').classList.remove('on');check(cur);msg('')}
+cells.forEach(c=>{const i=c.querySelector('input');i.onfocus=i.oninput=()=>{c.classList.remove('bad');open(c)};i.onblur=()=>{close();check(c)};c.querySelector('.reg').onclick=()=>modal(c)});
+$('#nm').oninput=sims;$('#mc').onclick=()=>$('#ov').classList.remove('on');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();$('#ov').classList.remove('on')}});
+$('#mo').onclick=()=>{const nm=$('#nm').value.trim(),k=$('[name=k]:checked');if(!nm)return $('#me').textContent='이름을 적어 주세요';if(!k)return $('#me').textContent='구분을 골라 주세요';if(!exact(nm))V.push([nm,k.value]);put(exact(nm)[0]);msg(nm+' 매입처를 등록하고 품목에 넣었습니다','ok')};
+document.querySelectorAll('[data-try]').forEach(b=>b.onclick=()=>{const c=cells[1],i=c.querySelector('input');i.value=b.dataset.try;i.focus();open(c)});
+$('#save').onclick=()=>{cells.forEach(check);const bad=cells.filter(c=>c.classList.contains('bad')),em=cells.filter(c=>!c.querySelector('input').value.trim());
+ if(bad.length)return msg('저장하지 못했습니다. '+bad.map(c=>c.dataset.row+'번 품목 ‘'+c.querySelector('input').value+'’').join(', ')+'은(는) 매입처 목록에 없습니다. 등록하거나 목록에서 골라 주세요.','err');
+ if(em.length)return msg('저장하지 못했습니다. '+em.map(c=>c.dataset.row).join(', ')+'번 품목의 매입처가 비어 있습니다.','err');msg('저장했습니다 (예시)','ok')};
+</script></body></html>
