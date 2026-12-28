@@ -628,7 +628,7 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
 - 품목관리 트랙은 대신 '매입처 기본 주문 방법' 칸(1000번대)으로 주문 방식을 매입처 구분과 분리할 예정 — 매입처 관리 화면에 칸이 들어가므로 시안 단계에서 이 트랙에 범위 공유.
 - 2026-12-24 품목관리 트랙 구현: 매입처 상세 위쪽(정산유형 옆)에 '주문 방법' 칸 추가 — `vendors.order_method`(1005), PATCH `order_method`. 미지급 집계 · 매입처 구분 · 정산유형 코드는 바꾸지 않음.
 
-## 다른 트랙 알림 — 매입처 칸은 매입처 목록에서 고르기 (2026-12-28, 품목관리 트랙 · 구현 완료, 배포 대기)
+## 다른 트랙 알림 — 매입처 칸은 매입처 목록에서 고르기 (2026-12-28, 품목관리 트랙 · main 배포)
 
 - 주문서 · 상담일지 · 품목 등록에서도 새 매입처를 등록한다(영업 · 주문 수정 권한). 등록 코드는 `lib/purchase-vendor-create.ts` 로 옮겨 `/api/purchase-hub` POST 와 공용 — 등록 규칙은 이 파일만 고칠 것.
 - 규칙 `lib/purchase-vendor-pick.ts` · 서버 검사 `lib/purchase-vendor-check.ts` `checkItemVendors` · 화면 부품 `purchase-vendor-cell.tsx`. 상세 docs/product-master-track.md 미결 22.
