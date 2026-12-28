@@ -7,8 +7,16 @@ export const dynamic = 'force-dynamic'
 // GET /api/stock/available?product_ids=a,b[&exclude=주문id] — 주문 입력 화면의 선매입 재고 안내 · 재고 원가 미리보기 (1400)
 //  exclude = 지금 고치는 주문(수정) · 취소될 원본(재발행): 그 주문의 출고분은 되돌려 놓고, 그 주문의 입고분은 뺀다(새 입력으로 바뀜).
 //  저장 때 서버가 다시 검사 · 계산하므로 여기 값은 안내용이다.
+// GET /api/stock/available?all=1 — 재고가 남은 품목 전부의 수량 { on_hand: { product_id: 수량 } } (2026-12-28 품목 검색 '선매입' · 재고 표시, 주문 입력 · 상담일지)
 export async function GET(req: NextRequest) {
   const sp = new URL(req.url).searchParams
+  if (sp.get('all') === '1') {
+    const lots = await loadLots(createAdminClient())
+    if ('error' in lots) return NextResponse.json(isStockMissing(lots.error) ? { on_hand: {} } : { error: lots.error }, { status: isStockMissing(lots.error) ? 200 : 500 })
+    const on_hand: Record<string, number> = {}
+    for (const l of lots.data) if (l.remaining_qty > 0) on_hand[l.product_id] = (on_hand[l.product_id] ?? 0) + l.remaining_qty
+    return NextResponse.json({ on_hand })
+  }
   const ids = (sp.get('product_ids') ?? '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 300)
   const exclude = (sp.get('exclude') ?? '').trim() || null
   if (!ids.length) return NextResponse.json({ products: {} })

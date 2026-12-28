@@ -580,13 +580,31 @@ export function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement
 export type ComboFooter = React.ReactNode | ((ctx: { q: string; close: () => void }) => React.ReactNode)
 // 검색은 이름(label)과 옛 이름 별칭(keywords)만 본다(2026-11-23 사용자 결정 — 업체명은 업체명만, 지점명은 지점명만, 고객명은 고객명만).
 // 보조 줄(sub — 상위 조직 경로 · 담당 직원 · 전화 · 품목 분류 · 매입처 등)은 보여 주기만 한다. 보조 줄도 찾아야 하는 칸이 생기면 searchSub(지금은 쓰는 곳 없음).
-const comboMatch = (o: { label: string; sub?: string; keywords?: string }, q: string, searchSub: boolean) =>
+// 선매입 재고 검색어 (2026-12-28) — '선매입' · '재고'(두 글자 이상 앞부분)를 치면 재고가 남은 품목(o.stock > 0)이 나온다
+const STOCK_WORDS = ['선매입', '재고']
+export const isStockQuery = (q: string) => q.length >= 2 && STOCK_WORDS.some(w => w.startsWith(q))
+const comboMatch = (o: { label: string; sub?: string; keywords?: string; stock?: number }, q: string, searchSub: boolean) =>
   o.label.toLowerCase().includes(q) || (o.keywords ?? '').toLowerCase().includes(q) || (searchSub && (o.sub ?? '').toLowerCase().includes(q))
+  || ((o.stock ?? 0) > 0 && isStockQuery(q))
+
+/** 선매입 재고가 남은 품목의 수량 { product_id: 수량 } — 품목 검색 목록 표시용(오늘 기준, 화면 열 때 한 번). 실패하면 빈 값 */
+export function useStockOnHand(): Record<string, number> {
+  const [m, setM] = useState<Record<string, number>>({})
+  useEffect(() => {
+    fetch('/api/stock/available?all=1').then(r => r.ok ? r.json() : null)
+      .then(j => { if (j?.on_hand) setM(j.on_hand) }).catch(() => { /* 안내용 */ })
+  }, [])
+  return m
+}
+const StockBadge = ({ n }: { n: number }) => (
+  <span className="ml-1.5 inline-block whitespace-nowrap px-1 py-0.5 rounded text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 align-middle tabular-nums"
+    title="사무실에 남은 선매입 재고 — 재고 칸 '재고 출고'로 쓸 수 있음">선매입 재고 {n.toLocaleString('ko-KR')}</span>
+)
 
 export function Combo({ value, display, options, onSelect, placeholder, required, footer, onQuery, searchSub = false, inputClassName, strict = false }: {
   value: string | null
   display: string
-  options: { id: string; label: string; sub?: string; soldout?: boolean; note?: string; keywords?: string }[]
+  options: { id: string; label: string; sub?: string; soldout?: boolean; note?: string; keywords?: string; stock?: number }[]
   onSelect: (id: string | null) => void
   placeholder: string
   required?: boolean
@@ -613,9 +631,13 @@ export function Combo({ value, display, options, onSelect, placeholder, required
   useOutsideClose(open, [boxRef, listRef], () => setOpen(false))
 
   const q = text.trim().toLowerCase()
+  const stockQ = isStockQuery(q) && options.some(o => (o.stock ?? 0) > 0)
   const filtered = useMemo(() => {
     if (!q) return options.slice(0, 50)
-    return options.filter(o => comboMatch(o, q, searchSub)).slice(0, 50)
+    const hit = options.filter(o => comboMatch(o, q, searchSub))
+    // '선매입' · '재고' 검색이면 재고 있는 품목을 위로
+    if (isStockQuery(q)) hit.sort((a, b) => Number((b.stock ?? 0) > 0) - Number((a.stock ?? 0) > 0))
+    return hit.slice(0, 50)
   }, [options, q, searchSub])
 
   // 행 길이 확대(실무자 요청): 입력칸보다 넓게 펼쳐 긴 품명이 잘리지 않게 한다(최대 34rem)
@@ -638,6 +660,7 @@ export function Combo({ value, display, options, onSelect, placeholder, required
       />
       {open && (
         <FloatingList pos={pos} listRef={listRef}>
+          {stockQ && <div className="px-3 py-1.5 text-xs text-slate-600 bg-slate-50 border-b border-slate-200">선매입 재고가 남은 품목 {options.filter(o => (o.stock ?? 0) > 0).length}개 — 재고 수량은 오늘 기준</div>}
           {filtered.map((o, idx) => (
             <button type="button" key={o.id} data-idx={idx} tabIndex={-1}
               role="option" aria-selected={idx === keys.active}
@@ -648,6 +671,7 @@ export function Combo({ value, display, options, onSelect, placeholder, required
                 idx === keys.active ? 'bg-blue-100' : 'hover:bg-blue-50'
               }`}>
               {o.label}
+              {(o.stock ?? 0) > 0 && <StockBadge n={o.stock!} />}
               {o.soldout && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600 align-middle">품절</span>
               )}

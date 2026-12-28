@@ -31,7 +31,7 @@ import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupSearchKeywords } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
-import { autoShipPatch } from './form-shared'
+import { useStockOnHand, autoShipPatch } from './form-shared'
 
 import { alertDialog } from '@/components/ui/confirm-dialog'
 import PayRequestBox from '@/components/orders/pay-request-box'
@@ -82,6 +82,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const [reactivating, setReactivating] = useState(false)
   const [groups, setGroups] = useState<VendorGroup[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
+  const stockOnHand = useStockOnHand()   // 품목 검색의 선매입 재고 표시 (2026-12-28)
   const [products, setProducts] = useState<Product[]>([])
   const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [meName, setMeName] = useState('')
@@ -1292,6 +1293,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                           sub: [p.category, p.purchase_vendor_name].filter(Boolean).join(' · '),
                           soldout: !!p.is_soldout,
                           note: p.status_note ?? undefined,
+                          stock: stockOnHand[p.id],   // 선매입 재고 표시 · '선매입' 검색 (2026-12-28)
                         }))}
                         onSelect={id => pickProduct(i, id)}
                         placeholder="품번·품명 검색"
