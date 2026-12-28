@@ -14,6 +14,7 @@ import ContactRegisterDialog, { type RegisterPreset } from './contact-register-d
 import { btnCls, chipCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import Pager, { pageSlice } from '@/components/ui/pager'
+import PhoneDupTab, { type PhoneDupGroup } from './phone-dup-tab'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, '').toLowerCase()
 
@@ -23,6 +24,7 @@ interface ContactRow {
   contact_id: string; name: string; code: string | null; phone: string | null
   vendor_id: string | null; vendor_name: string | null; title: string | null
   is_representative: boolean; vendor_count: number; ended_note: string | null
+  affiliations?: { vendor_id: string; vendor_name: string; title: string | null; is_representative: boolean }[]   // 현재 소속 전부(대표 소속 먼저, 2026-12-28)
   staff_names: string[]; total_sales: number; outstanding: number
   daol_staff?: string | null; staff_missing?: boolean
   last_order_date: string | null; no_order_days: number | null; status: ContactStatus
@@ -52,7 +54,8 @@ interface ReviewRow {
   vendors?: { name?: string } | null
 }
 interface Bundle {
-  kpi: { total: number; gap_vendors: number; unmatched: number; attention90: number; attention180: number; recent_moves: number }
+  kpi: { total: number; gap_vendors: number; unmatched: number; attention90: number; attention180: number; recent_moves: number; multi_affiliation?: number; phone_dups?: number }
+  phone_dups?: PhoneDupGroup[]
   contacts: ContactRow[]; gaps: GapRow[]; unmatched: UnmatchedRow[]
   reviews?: ReviewRow[]
   staff_options: string[]; migration105: boolean
@@ -79,7 +82,7 @@ const STATUS_META: Record<ContactStatus, { text: string; cls: string }> = {
 }
 
 type StatusFilter = 'all' | 'normal' | 'recent_move' | 'no_order_90' | 'no_order_180' | 'unassigned' | 'no_history'
-type Tab = 'list' | 'gaps' | 'queue' | 'review'
+type Tab = 'list' | 'gaps' | 'queue' | 'review' | 'dups'
 
 export default function ContactManagerPage() {
   const router = useRouter()
@@ -96,6 +99,7 @@ export default function ContactManagerPage() {
   const [regPreset, setRegPreset] = useState<RegisterPreset | null>(null)   // 미연결 담당자명 → 신규 인물 등록 창
   const [regOpen, setRegOpen] = useState(false)   // 담당자 등록 창 (2026-12-04 — 브라우저 기본 창에서 화면 안의 창으로)
   const [missingOnly, setMissingOnly] = useState(false)   // 다올 담당 미기입만 (112)
+  const [multiOnly, setMultiOnly] = useState(false)       // 겸임 고객만 — 현재 소속 2곳 이상 (2026-12-28)
   useEffect(() => {
     fetch('/api/vendor-hub/staff').then(r => r.json()).then(j => setEmps(j.employees ?? [])).catch(() => {})
   }, [])
@@ -143,7 +147,7 @@ export default function ContactManagerPage() {
     if (window.location.pathname + window.location.search !== url) window.history.replaceState(window.history.state, '', url)
   }, [staffFilter])
   useEffect(() => { load() }, [load])
-  useEffect(() => { setPage(1) }, [search, statusFilter, staffFilter, tab])
+  useEffect(() => { setPage(1) }, [search, statusFilter, staffFilter, tab, multiOnly])
 
   const post = async (body: Record<string, unknown>, successMsg: string) => {
     setBusy(true)
@@ -180,19 +184,21 @@ export default function ContactManagerPage() {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false
       if (staffFilter !== 'all' && !c.staff_names.includes(staffFilter)) return false
       if (missingOnly && !c.staff_missing) return false
+      if (multiOnly && c.vendor_count < 2) return false
       if (catFilter) {
         const f = c.vendor_id ? contactFlagMap.get(`${c.contact_id}|${c.vendor_id}`) : null
         if (!f || !matchCategory(f, catFilter)) return false
       }
       if (nq) {
-        const hay = norm(`${c.name}${c.code ?? ''}${c.vendor_name ?? ''}${c.title ?? ''}${c.phone ?? ''}${c.ended_note ?? ''}`)
+        const affs = (c.affiliations ?? []).map(a => `${a.vendor_name}${a.title ?? ''}`).join('')
+        const hay = norm(`${c.name}${c.code ?? ''}${c.vendor_name ?? ''}${c.title ?? ''}${affs}${c.phone ?? ''}${c.ended_note ?? ''}`)
         if (!hay.includes(nq)) return false
       }
       return true
     })
-  }, [bundle, search, statusFilter, staffFilter, catFilter, contactFlagMap, missingOnly])
+  }, [bundle, search, statusFilter, staffFilter, catFilter, contactFlagMap, missingOnly, multiOnly])
 
-  const filterActive = statusFilter !== 'all' || staffFilter !== 'all' || !!search.trim() || !!catFilter
+  const filterActive = statusFilter !== 'all' || staffFilter !== 'all' || !!search.trim() || !!catFilter || multiOnly
   const kpiOf = useMemo(() => {
     if (!bundle) return null
     if (!filterActive) return bundle.kpi
@@ -286,7 +292,7 @@ export default function ContactManagerPage() {
 
       {/* KPI — 클릭 시 해당 필터/탭 */}
       {bundle && kpiOf && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 my-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 my-4">
           <button onClick={() => { setTab('list'); setStatusFilter('all') }}
             className={kpiCls(false, true)}>
             <p className={kpiLabelCls}>등록 담당자{filterActive && tab === 'list' ? ' (필터)' : ''}</p>
@@ -321,12 +327,26 @@ export default function ContactManagerPage() {
             <p className={kpiLabelCls}>최근 30일 이동·진급</p>
             <p className="text-xl font-extrabold tabular-nums text-slate-900">{kpiOf.recent_moves.toLocaleString()}건</p>
           </button>
+          {/* 겸임 고객 — 한 사람이 여러 지점에 현재 소속 (2026-12-28). 클릭 = 겸임만 */}
+          <button onClick={() => { setTab('list'); setStatusFilter('all'); setMultiOnly(v => !v) }}
+            className={kpiCls(multiOnly, true)}>
+            <p className={kpiLabelCls}>겸임 고객{multiOnly ? ' (보는 중)' : ''}</p>
+            <p className="text-xl font-extrabold tabular-nums text-slate-900">{(bundle.kpi.multi_affiliation ?? 0).toLocaleString()}명</p>
+            <p className={kpiLabelCls}>현재 소속 2곳 이상</p>
+          </button>
+          {/* 같은 번호인데 다른 고객으로 등록된 묶음 — 사람이 판단 */}
+          <button onClick={() => setTab('dups')}
+            className={kpiCls(tab === 'dups', true)}>
+            <p className={kpiLabelCls}>같은 번호 다른 고객</p>
+            <p className={`text-xl font-extrabold tabular-nums ${bundle.kpi.phone_dups ? 'text-amber-700' : 'text-slate-900'}`}>{(bundle.kpi.phone_dups ?? 0).toLocaleString()}묶음</p>
+            <p className={kpiLabelCls}>같은 사람이면 합치기</p>
+          </button>
         </div>
       )}
 
       {/* 탭 */}
       <div className="flex items-center gap-1 mb-3 border-b border-slate-300">
-        {([['list', '담당자 목록'], ['gaps', `담당 공백 거래처 ${bundle?.kpi.gap_vendors ?? ''}`], ['queue', `미확인 담당자명 정리 ${bundle?.kpi.unmatched ?? ''}`], ['review', `자동 처리 확인 ${bundle?.reviews?.length ?? ''}`]] as [Tab, string][]).map(([v, label]) => (
+        {([['list', '담당자 목록'], ['gaps', `담당 공백 거래처 ${bundle?.kpi.gap_vendors ?? ''}`], ['queue', `미확인 담당자명 정리 ${bundle?.kpi.unmatched ?? ''}`], ['review', `자동 처리 확인 ${bundle?.reviews?.length ?? ''}`], ['dups', `같은 번호 확인 ${bundle?.kpi.phone_dups ?? ''}`]] as [Tab, string][]).map(([v, label]) => (
           <button key={v} onClick={() => setTab(v)}
             className={`px-4 py-2 text-sm border-b-2 -mb-px transition-colors ${
               tab === v ? 'border-slate-900 text-slate-900 font-medium' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
@@ -347,7 +367,7 @@ export default function ContactManagerPage() {
               placeholder="이름 · 고객코드 · 소속 거래처 · 직함 · 연락처 검색"
               className={fieldBox({ noWidth: true, extra: 'w-72' })} />
             {filterActive && (
-              <button onClick={() => { setSearch(''); setStatusFilter('all'); setStaffFilter('all') }}
+              <button onClick={() => { setSearch(''); setStatusFilter('all'); setStaffFilter('all'); setMultiOnly(false) }}
                 className="text-xs text-slate-500 hover:text-slate-700">✕ 필터 해제</button>
             )}
           </div>
@@ -360,6 +380,7 @@ export default function ContactManagerPage() {
             {statusChip('no_order_180', '미주문 180일 초과', true)}
             {statusChip('unassigned', '소속 없음', true)}
             {statusChip('no_history', '주문 이력 없음')}
+            <button onClick={() => setMultiOnly(v => !v)} className={chipCls(multiOnly)}>겸임</button>
           </div>
           <div className="flex items-center gap-1.5 mb-4 flex-wrap">
             <span className="text-xs text-slate-500 w-14">상담 직원</span>
@@ -402,17 +423,23 @@ export default function ContactManagerPage() {
                   <tr key={c.contact_id}
                     onClick={() => router.push(`/sales-hub/contacts/${c.contact_id}`)}
                     className="border-b border-slate-200 hover:bg-slate-50 cursor-pointer">
-                    <td className="py-2 px-3 whitespace-nowrap font-medium text-slate-900">{contactLabel(c.name)}</td>
+                    <td className="py-2 px-3 whitespace-nowrap font-medium text-slate-900">
+                      {contactLabel(c.name)}
+                      {c.vendor_count > 1 && <span className="ml-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-violet-50 text-violet-700">겸임</span>}
+                    </td>
                     <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">{c.code ?? '-'}</td>
                     <td className="py-2 px-3 min-w-0 max-w-[280px]">
                       {c.vendor_name ? (
-                        <span className="text-slate-900">
-                          <span className="truncate">{c.vendor_name}</span>
-                          {c.title && <span className="text-slate-600"> · {c.title}</span>}
-                          {c.is_representative && (
-                            <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">대표</span>
-                          )}
-                        </span>
+                        // 현재 소속 전부 — 대표 소속 먼저 (2026-12-28 겸임 관리)
+                        (c.affiliations?.length ? c.affiliations : [{ vendor_id: c.vendor_id ?? '', vendor_name: c.vendor_name, title: c.title, is_representative: c.is_representative }]).map(a => (
+                          <span key={a.vendor_id} className="block text-slate-900">
+                            <span className="truncate">{a.vendor_name}</span>
+                            {a.title && <span className="text-slate-600"> · {a.title}</span>}
+                            {a.is_representative && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">대표</span>
+                            )}
+                          </span>
+                        ))
                       ) : (
                         <span className="text-xs text-red-500">{c.ended_note ? `배정 종료 ${c.ended_note}` : '소속 미지정'}</span>
                       )}
@@ -420,7 +447,7 @@ export default function ContactManagerPage() {
                     <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-600">{c.phone ?? '-'}</td>
                     <td className="py-2 px-3 text-right whitespace-nowrap">
                       {c.vendor_count}곳
-                      {c.vendor_count > 1 && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-violet-50 text-violet-600">복수</span>}
+
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-700">
                       {c.daol_staff ?? (c.staff_names.length ? c.staff_names.slice(0, 2).join(' · ') : '-')}
@@ -646,6 +673,9 @@ export default function ContactManagerPage() {
             </table>
           </div>
         </>
+      ) : tab === 'dups' ? (
+        <PhoneDupTab groups={bundle.phone_dups ?? []} canEdit={canEdit}
+          onDone={m => { showMsg(m); load() }} onError={m => showMsg(`실패: ${m}`)} />
       ) : (
         <>
           <p className="text-xs text-slate-500 mb-3">

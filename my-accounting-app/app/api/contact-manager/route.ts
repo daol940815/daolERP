@@ -3,6 +3,7 @@ import { cleanContactName, cleanContactTitle } from '@/lib/contact-label'
 import { createAdminClient } from '@/lib/supabase-server'
 import { syncIndividualVendorName } from '@/lib/individual-customer'
 import { mergeContactInto } from '@/lib/contact-merge'
+import { applyContactMove } from '@/lib/vendor-change'
 import { requireStaff } from '@/lib/customer-staff'
 import { buildContactManagerBundle } from '@/lib/contact-manager'
 import { getCurrentUser } from '@/lib/user-role'
@@ -124,19 +125,21 @@ export async function POST(req: NextRequest) {
       }
 
       // 이동 처리: 현재 배정 전부 종료 + 새 거래처 배정
-      case 'move': {
-        const { contact_id, to_vendor_id, title, staff_employee_id } = body as {
-          contact_id: string; to_vendor_id: string; title?: string; staff_employee_id?: string }
+      // 이동 처리 · 소속 추가(겸임) — 지점 등록 창의 담당자 이동과 같은 처리(lib/vendor-change.ts, 변경 이력 남김). 2026-12-28 겸임 관리:
+      // 종전 move 는 현재 소속을 모두 끝냈다. 이제 끝낼 소속(end_ids)을 고르고, add_affiliation 은 지금 소속을 그대로 두고 하나 더 붙인다.
+      case 'move':
+      case 'add_affiliation': {
+        const { contact_id, to_vendor_id, title, staff_employee_id, end_ids, make_representative } = body as {
+          contact_id: string; to_vendor_id: string; title?: string; staff_employee_id?: string; end_ids?: string[]; make_representative?: boolean }
         if (!contact_id || !to_vendor_id) return bad('contact_id, to_vendor_id가 필요합니다.')
-        const st = await requireStaff(admin, to_vendor_id, staff_employee_id)   // 새 지점의 다올 담당 (112)
-        if ('error' in st) return bad(st.error)
-        const { error: ee } = await admin.from('contact_assignments')
-          .update({ ended_at: today, is_representative: false })
-          .eq('contact_id', contact_id).is('ended_at', null)
-        if (ee) throw ee
-        const { error } = await admin.from('contact_assignments')
-          .insert({ contact_id, vendor_id: to_vendor_id, title: cleanContactTitle(title), started_at: today, ...(st.staff ? { staff_employee_id: st.staff } : {}) })
-        if (error) throw error
+        const me = await getCurrentUser()
+        const r = await applyContactMove(admin, {
+          contactId: contact_id, toVendorId: to_vendor_id, mode: action === 'move' ? 'move' : 'add',
+          title: title ?? null, staffEmployeeId: staff_employee_id ?? null,
+          endIds: action === 'move' && Array.isArray(end_ids) ? end_ids.map(String) : undefined,
+          makeRepresentative: make_representative === true,
+        }, { id: me?.employeeId ?? null, name: me?.employeeName ?? null })
+        if ('error' in r) return bad(r.error)
         return ok()
       }
 
@@ -171,6 +174,48 @@ export async function POST(req: NextRequest) {
         const err = await mergeContactInto(admin, source_id, target_id)
         if (err) throw new Error(err)
         return ok()
+      }
+
+      // 같은 번호 다른 고객 확인 (2026-12-28 겸임 관리 — 사용자 확정: 기본 = 합치고 이동)
+      //   mode move     : 남길 인물(target_id)로 합치고, 남길 소속(keep_assignment_id) 말고 현재 소속은 오늘 날짜로 끝낸다
+      //   mode together : 합치고 현재 소속은 모두 그대로(겸임)
+      //   mode distinct : 다른 사람 — 쌍을 남겨 다시 묻지 않는다(611)
+      case 'phone_dup_resolve': {
+        const { mode, contact_ids, target_id, keep_assignment_id } = body as {
+          mode: string; contact_ids: string[]; target_id?: string; keep_assignment_id?: string }
+        const ids = Array.from(new Set((contact_ids ?? []).map(String))).filter(Boolean)
+        if (ids.length < 2) return bad('두 명 이상이 필요합니다.')
+        const me = await getCurrentUser()
+        if (mode === 'distinct') {
+          const rows: { contact_a: string; contact_b: string; decided_by: string | null }[] = []
+          for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+            const [a, b] = [ids[i], ids[j]].sort()
+            rows.push({ contact_a: a, contact_b: b, decided_by: me?.employeeName ?? null })
+          }
+          const { error } = await admin.from('contact_distinct_pairs').upsert(rows, { onConflict: 'contact_a,contact_b' })
+          if (error) return bad(/contact_distinct_pairs|does not exist|schema cache/.test(error.message)
+            ? "'다른 사람' 기록에는 611 마이그레이션이 필요합니다 — ERP 담당에게 요청해 주세요." : error.message)
+          return ok()
+        }
+        if (mode !== 'move' && mode !== 'together') return bad('처리 방식이 올바르지 않습니다.')
+        if (!target_id || !ids.includes(target_id)) return bad('남길 고객을 골라 주세요.')
+        for (const src of ids) {
+          if (src === target_id) continue
+          const err = await mergeContactInto(admin, src, target_id)
+          if (err) throw new Error(err)
+        }
+        let ended = 0
+        if (mode === 'move') {
+          if (!keep_assignment_id) return bad('남길 소속을 골라 주세요.')
+          const { data: cur } = await admin.from('contact_assignments').select('id').eq('contact_id', target_id).is('ended_at', null)
+          const ends = (cur ?? []).map(r => r.id as string).filter(id => id !== keep_assignment_id)
+          if (ends.length) {
+            const { error } = await admin.from('contact_assignments').update({ ended_at: today, is_representative: false }).in('id', ends)
+            if (error) return bad(`합치기는 됐지만 이전 소속을 끝내지 못했습니다: ${error.message}`)
+            ended = ends.length
+          }
+        }
+        return NextResponse.json({ ok: true, ended })
       }
 
       // 확인 대기: 확인 처리 (자동 판별 결과 승인)

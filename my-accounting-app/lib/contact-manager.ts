@@ -23,12 +23,14 @@ export interface ContactListRow {
   name: string
   code: string | null                // 고객코드 (110) — 미적용 환경 null
   phone: string | null
-  // 현재 소속 (활성 배정 기준 — 여러 곳이면 첫 배정 + 개수)
+  // 현재 소속 (활성 배정 기준 — 여러 곳이면 대표 소속 + 개수). 대표 소속 = 대표 담당자로 지정된 소속 → 가장 최근 주문 지점 →
+  // 최근 시작 순 (2026-12-28 겸임 관리 사용자 확정)
   vendor_id: string | null
   vendor_name: string | null
   title: string | null
   is_representative: boolean
   vendor_count: number
+  affiliations: { vendor_id: string; vendor_name: string; title: string | null; is_representative: boolean }[]   // 현재 소속 전부(대표 소속 먼저)
   ended_note: string | null          // 소속 없음일 때 마지막 소속 표기
   staff_names: string[]              // 주 상담 직원 (vendor_staff 기준, 첫 소속 지점 · 주담당 우선 — 현재 소속 지점 전부)
   daol_staff: string | null          // 고객별 다올 담당 (112 — 첫 활성 배정 기준)
@@ -62,6 +64,15 @@ export interface UnmatchedRow {
   candidates: { contact_id: string; name: string; vendor_name: string | null; same_vendor: boolean }[]
 }
 
+// 같은 휴대폰 번호인데 다른 인물로 등록된 묶음 (2026-12-28 겸임 관리) — 사람이 합치기 · 다른 사람을 고른다(자동으로 합치지 않음)
+export interface PhoneDupGroup {
+  phone: string
+  members: {
+    contact_id: string; name: string; code: string | null; order_count: number; last_order_date: string | null
+    affiliations: { assignment_id: string; vendor_id: string; vendor_name: string; title: string | null; started_at: string | null; last_order: string | null }[]
+  }[]
+}
+
 export interface ContactManagerBundle {
   kpi: {
     total: number
@@ -71,7 +82,10 @@ export interface ContactManagerBundle {
     attention180: number
     recent_moves: number
     staff_missing: number            // 다올 담당 미기입 고객 수 (112 미적용이면 0)
+    multi_affiliation: number        // 겸임 고객 (현재 소속 2곳 이상)
+    phone_dups: number               // 같은 번호 다른 고객 묶음
   }
+  phone_dups: PhoneDupGroup[]
   contacts: ContactListRow[]
   gaps: GapVendorRow[]
   unmatched: UnmatchedRow[]
@@ -228,6 +242,7 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
 
   // ── 주문 귀속 ──
   const statByContact = new Map<string, { sales: number; outstanding: number; last: string | null; count: number }>()
+  const lastByCV = new Map<string, string>()   // `${contact}|${vendor}` → 그 지점에서의 최근 주문일 (대표 소속 판정)
   const vendorOrders = new Map<string, { date: string; amount: number }[]>()
   const unmatchedMap = new Map<string, { vendor_id: string; raw: string; count: number; last: string }>()
   for (const o of orders) {
@@ -253,6 +268,8 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       if (!s.last || o.order_date > s.last) s.last = o.order_date
       s.count += 1
       statByContact.set(cid, s)
+      const cvk = `${cid}|${vid}`
+      if (!lastByCV.has(cvk) || o.order_date > lastByCV.get(cvk)!) lastByCV.set(cvk, o.order_date)
     } else if (cid === undefined && raw) {
       // 미확인 큐 (무시 연결은 제외)
       const key = `${vid}|${raw}`
@@ -270,7 +287,10 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
   for (const c of contacts) {
     const my = (asgnByContact.get(c.id) ?? []).sort((a, b) =>
       (b.started_at ?? b.created_at).localeCompare(a.started_at ?? a.created_at))
-    const active = my.filter(a => !a.ended_at)
+    // 대표 소속 먼저: 대표 담당자 지정 → 그 지점 최근 주문 → 최근 시작 (my 가 이미 최근 시작 순)
+    const active = my.filter(a => !a.ended_at).sort((a, b) =>
+      Number(b.is_representative) - Number(a.is_representative)
+      || (lastByCV.get(`${c.id}|${b.vendor_id}`) ?? '').localeCompare(lastByCV.get(`${c.id}|${a.vendor_id}`) ?? ''))
     const first = active[0] ?? null
     const lastEnded = my.find(a => a.ended_at)
     const stat = statByContact.get(c.id)
@@ -302,6 +322,7 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       title: first?.title ?? null,
       is_representative: first?.is_representative ?? false,
       vendor_count: active.length,
+      affiliations: active.map(a => ({ vendor_id: a.vendor_id, vendor_name: vendorName.get(a.vendor_id) ?? '', title: a.title, is_representative: a.is_representative })),
       ended_note: !active.length && lastEnded
         ? `${vendorName.get(lastEnded.vendor_id) ?? ''} (~${lastEnded.ended_at})` : null,
       // 현재 소속 지점 전부의 담당 직원(첫 소속 먼저) — 여러 지점에 걸친 고객도 각 지점 담당의 '담당 고객'으로 걸린다 (2026-12-03)
@@ -396,6 +417,44 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
   for (const r of rows) for (const n of r.staff_names) staffFreq.set(n, (staffFreq.get(n) ?? 0) + 1)
   const staff_options = Array.from(staffFreq.entries()).sort((a, b) => b[1] - a[1]).map(([n]) => n)
 
+  // ── 같은 번호 다른 고객 (2026-12-28) — 휴대폰 숫자 9자리 이상이 같고 둘 다 살아 있는 인물. 교육 · 테스트 데이터와 '다른 사람'으로 확인한 쌍은 뺀다
+  const distinct = new Set<string>()
+  {
+    const r = await admin.from('contact_distinct_pairs').select('contact_a, contact_b')   // 611 — 미적용이면 빈 목록
+    if (!r.error) for (const p of r.data ?? []) distinct.add([p.contact_a, p.contact_b].sort().join('|'))
+  }
+  const digits = (x: string | null | undefined) => (x ?? '').replace(/\D/g, '')
+  const byPhone = new Map<string, typeof contacts>()
+  for (const c of contacts) {
+    const d = digits(c.phone)
+    if (d.length < 9 || /테스트|교육/.test(c.name)) continue
+    const list = byPhone.get(d) ?? []
+    list.push(c); byPhone.set(d, list)
+  }
+  const phone_dups: PhoneDupGroup[] = []
+  for (const [d, list] of Array.from(byPhone.entries())) {
+    if (list.length < 2) continue
+    // 모든 쌍이 '다른 사람'으로 확인됐으면 뺀다
+    let open = false
+    for (let i = 0; i < list.length && !open; i++) for (let j = i + 1; j < list.length; j++) {
+      if (!distinct.has([list[i].id, list[j].id].sort().join('|'))) { open = true; break }
+    }
+    if (!open) continue
+    phone_dups.push({
+      phone: list[0].phone ?? d,
+      members: list.map(c => {
+        const st = statByContact.get(c.id)
+        return {
+          contact_id: c.id, name: c.name, code: codeMap.get(c.id) ?? null, order_count: st?.count ?? 0, last_order_date: st?.last ?? null,
+          affiliations: (asgnByContact.get(c.id) ?? []).filter(a => !a.ended_at).map(a => ({
+            assignment_id: a.id, vendor_id: a.vendor_id, vendor_name: vendorName.get(a.vendor_id) ?? '', title: a.title,
+            started_at: a.started_at, last_order: lastByCV.get(`${c.id}|${a.vendor_id}`) ?? null,
+          })),
+        }
+      }),
+    })
+  }
+
   return {
     kpi: {
       total: rows.length,
@@ -405,7 +464,10 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       attention180,
       recent_moves: recentMoves,
       staff_missing: rows.filter(r => r.staff_missing).length,
+      multi_affiliation: rows.filter(r => r.vendor_count > 1).length,
+      phone_dups: phone_dups.length,
     },
+    phone_dups,
     contacts: rows,
     gaps,
     unmatched,
@@ -461,8 +523,11 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
   ])
   if ('error' in asgnR) return { error: asgnR.error }
   if ('error' in empR) return { error: empR.error }
+  // 현재 소속 먼저(대표 소속 맨 위) → 이전 소속, 같은 묶음 안은 최근 시작 순 (2026-12-28 겸임 관리)
   const my = asgnR.data.sort((a, b) =>
-    (b.started_at ?? b.created_at).localeCompare(a.started_at ?? a.created_at))
+    Number(!!a.ended_at) - Number(!!b.ended_at)
+    || Number(!b.ended_at && b.is_representative) - Number(!a.ended_at && a.is_representative)
+    || (b.started_at ?? b.created_at).localeCompare(a.started_at ?? a.created_at))
 
   const vendorIds = Array.from(new Set(my.map(a => a.vendor_id)))
   const [vendorsR, aliasR, otherAsgnR] = await Promise.all([

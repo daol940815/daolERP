@@ -661,3 +661,8 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
   - **시안 전달(2026-12-28)**: docs/mockups/고객_겸임관리_시안.html — ① 목록: 현재 소속 전부 표시 · '겸임' 칩 · KPI 겸임 고객 / 같은 번호 다른 고객
     ② 상세: [소속 추가(겸임)] 창 · 이동 처리는 끝낼 소속을 고르게 · 소속마다 직함 · 대표 · '이 소속만 종료' ③ 같은 번호 다른 고객 확인(합치고 겸임 / 합치고 이동 / 다른 사람)
     ④ 지점 등록 창 담당자 이동 탭 기본 선택 없음. DB 변경 없음. 결정 대기: 대표 소속 규칙 · ③ 기본 버튼 · ④ 기본 선택 없음.
+  - **결정(2026-12-28 사용자)**: ① 대표 소속 = 대표 담당자 지정 → 최근 주문 지점(제안대로) ② 같은 번호 고객 합치기 기본 버튼 = **합치고 이동**(겸임은 드물다 — 시안의 '합치고 겸임' 기본안은 기각) ③ 지점 등록 창 담당자 이동 탭 기본 선택 없음(제안대로).
+  - **구현(2026-12-28)**: 고객 목록(`/sales-hub/contacts`) 현재 소속 전부 · '겸임' 칩 · KPI 겸임 고객 / 같은 번호 다른 고객 · 탭 '같은 번호 확인'(`phone-dup-tab.tsx`, API `phone_dup_resolve` mode move · together · distinct) /
+    고객 상세 [소속 추가(겸임)] · 이동 처리는 끝낼 소속 체크 · 대표 지정 체크 — `/api/contact-manager` move · add_affiliation 이 `applyContactMove`(endIds · makeRepresentative 추가)를 써서 변경 이력이 남는다(종전 move 는 현재 소속 전부 종료 · 이력 없음) /
+    `lib/contact-manager.ts` 목록 `affiliations` · 대표 소속 정렬 · `phone_dups`(휴대폰 숫자 9자리 이상 같음, 이름에 테스트 · 교육 제외, '다른 사람' 쌍 제외) — 현재 2묶음(이민숙 석계역 · 장위, 박지혜 학익 · 소속 없음) /
+    `vendor-change-tabs.tsx` mode 기본 null. **611_contact_distinct_pairs.sql**('다른 사람' 기록) — 실행 대기, 미적용이어도 목록 · 합치기는 동작하고 '다른 사람'만 안내 후 실패.
