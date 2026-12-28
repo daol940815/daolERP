@@ -11,7 +11,7 @@ import type { ContactOpt, IndividualCustomerOpt, ItemDraft, Product, Vendor, Ven
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import { StaffPickList, RequestHistory, RequestDialog, useWorkload, type HistoryItem } from './request-flow'
-import { isMoimVendor, orgSubLabel } from '../form-shared'
+import { useStockOnHand, isMoimVendor, orgSubLabel } from '../form-shared'
 import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from '../product-register-dialog'
 import { PurchaseVendorCell, usePurchaseVendors } from '../purchase-vendor-cell'
 import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
@@ -63,6 +63,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [groups, setGroups] = useState<VendorGroup[]>([])
   const [inactiveVendors, setInactiveVendors] = useState<InactiveVendor[]>([])   // 지점 검색 때만 회색으로 (2026-11-19)
   const [reactivating, setReactivating] = useState(false)
+  const stockOnHand = useStockOnHand()   // 품목 검색의 선매입 재고 표시 (2026-12-28)
   const [products, setProducts] = useState<Product[]>([])
   const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [contacts, setContacts] = useState<ContactOpt[]>([])
@@ -1549,6 +1550,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                           sub: [p.category, p.purchase_vendor_name].filter(Boolean).join(' · '),
                           soldout: !!p.is_soldout,
                           note: p.status_note ?? undefined,
+                          stock: stockOnHand[p.id],   // 선매입 재고 표시 · '선매입' 검색 (2026-12-28)
                         }))}
                         onSelect={id => pickProduct(i, id)}
                         placeholder="품번·품명 검색" inputClassName={cellCls('item')} />
