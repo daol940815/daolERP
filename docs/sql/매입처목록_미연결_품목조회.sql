@@ -16,7 +16,7 @@ WITH RECURSIVE k AS (
   SELECT DISTINCT lower(regexp_replace(regexp_replace(name, '^\s*(\(주\)|㈜|주식회사)\s*', ''), '\s+', '', 'g')) AS key FROM names
 ), p AS (
   SELECT coalesce(nullif(btrim(purchase_vendor_name), ''), '(빈칸)') AS vendor FROM erp_products
-  WHERE is_active AND NOT (coalesce(btrim(purchase_vendor_name), '') = '' AND (coalesce(is_shipping, false) OR order_method = 'none'))
+  WHERE is_active AND NOT (coalesce(btrim(purchase_vendor_name), '') = '' AND (coalesce(is_shipping, false) OR coalesce(order_method, '') = 'none'))
 )
 SELECT p.vendor AS "매입처 이름", count(*) AS "사용 중 품목 수",
   (SELECT count(*) FROM erp_order_items i JOIN erp_orders o ON o.id = i.order_id
