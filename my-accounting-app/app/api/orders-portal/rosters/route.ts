@@ -10,6 +10,8 @@ import {
   docSenderName, ensureRoster, findRoster, replaceLineFile, replaceLineRows, rosterCandidates,
 } from '@/lib/delivery-roster-server'
 import { COMPANY_NAME } from '@/lib/po-form'
+import { is714Missing, without714 } from '@/lib/delivery-roster'
+import { keepSenderPhone } from '@/lib/roster-sender'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -77,7 +79,7 @@ function cleanRows(raw: unknown, line: RosterItemCandidate | null): RosterRowInp
       product_id: line?.product_id ?? null, item_code: line?.item_code ?? null, item_name: line?.item_name ?? null,
       line_key: line?.line_key ?? null,
       quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-      memo: t(r.memo), sender_name: t(r.sender_name),
+      memo: t(r.memo), sender_name: t(r.sender_name), sender_phone: keepSenderPhone(r.sender_phone),
     }
   }).filter(r => r.recipient_name || r.addr1 || r.phone)
 }
@@ -185,6 +187,10 @@ export async function POST(req: NextRequest) {
   const payload = parsed.rows.map(r => ({ ...r, id: undefined, roster_id: rosterId, order_id: orderId }))
   for (let i = 0; i < payload.length; i += 500) {
     let { error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500))
+    if (error && is714Missing(error.message)) {
+      // 714 미적용 — 발송인 연락처 없이 다시
+      ;({ error } = await admin.from('erp_delivery_roster_rows').insert(payload.slice(i, i + 500).map(r => without714(r))))
+    }
     if (error && is712Missing(error.message)) {
       // 712 미적용 — 품목 줄 번호 · 발송인 없이 (707 방식)
       ;({ error } = await admin.from('erp_delivery_roster_rows').insert(

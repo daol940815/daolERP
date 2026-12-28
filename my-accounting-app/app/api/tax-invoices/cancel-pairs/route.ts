@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { pairCancelInvoices } from '@/lib/cancel-pair-rule'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -40,29 +41,14 @@ async function loadUnmatched(direction: string) {
       .range(f, t))
 }
 
+// 짝짓기 규칙은 lib/cancel-pair-rule.ts 한 곳 — 취소 계산서보다 먼저 발행된 원 계산서를 우선(같은 날 재발행분을 원 계산서로 잡지 않게, 2026-12-21)
 function findPairs(rows: InvRow[]) {
-  const byGroup = new Map<string, InvRow[]>()
-  for (const r of rows) {
-    const k = groupKey(r)
-    byGroup.set(k, [...(byGroup.get(k) ?? []), r])
-  }
-  const pairs: { pos: InvRow; neg: InvRow; gap_days: number }[] = []
-  for (const group of Array.from(byGroup.values())) {
-    const usedPos = new Set<string>()
-    const negs = group.filter(r => (r.total_amount ?? 0) < 0)
-      .sort((a, b) => a.issue_date.localeCompare(b.issue_date))
-    for (const neg of negs) {
-      const cands = group.filter(p =>
-        !usedPos.has(p.id) &&
-        (p.total_amount ?? 0) === -(neg.total_amount ?? 0) &&
-        (p.total_amount ?? 0) > 0 &&
-        dayDiff(p.issue_date, neg.issue_date) <= PAIR_WINDOW_DAYS)
-      if (!cands.length) continue
-      const pos = cands.sort((a, b) => dayDiff(a.issue_date, neg.issue_date) - dayDiff(b.issue_date, neg.issue_date))[0]
-      usedPos.add(pos.id)
-      pairs.push({ pos, neg, gap_days: Math.round(dayDiff(pos.issue_date, neg.issue_date)) })
-    }
-  }
+  const byId = new Map(rows.map(r => [r.id, r]))
+  const m = pairCancelInvoices(rows.map(r => ({ id: r.id, issue_date: r.issue_date, total_amount: r.total_amount ?? 0, group: groupKey(r), item: r.item_name })), PAIR_WINDOW_DAYS)
+  const pairs = Array.from(m, ([negId, posId]) => {
+    const pos = byId.get(posId)!, neg = byId.get(negId)!
+    return { pos, neg, gap_days: Math.round(dayDiff(pos.issue_date, neg.issue_date)) }
+  })
   pairs.sort((a, b) => b.pos.issue_date.localeCompare(a.pos.issue_date))
   return pairs
 }

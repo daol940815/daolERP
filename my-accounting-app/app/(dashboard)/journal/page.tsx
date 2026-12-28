@@ -214,7 +214,7 @@ function TAccount({ lines }: { lines: Line[] }) {
       </thead>
       <tbody>
         {Array.from({ length: n }).map((_, i) => (
-          <tr key={i} className="border-b border-slate-200 last:border-0 align-top">
+          <tr key={i} className="border-b border-slate-200 last:border-0 align-middle">
             <td className="py-1.5 px-3">{cell(debits[i], 'text-blue-700')}</td>
             <td className="py-1.5 px-3 border-l border-slate-200">{cell(credits[i], 'text-red-700')}</td>
           </tr>

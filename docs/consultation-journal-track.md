@@ -736,3 +736,44 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 ## 다른 트랙 변경 알림 — 상담 배송지 비우기 저장 · 전환 (2026-12-14, 주문시스템 트랙 · 마이그레이션 없음)
 - 상담 수정에서 배송지를 비우면 빈값으로 저장된다(`compatConsultFields` 의 706 호환 제거). 주문 전환 때 상담 배송지가 비어 있으면 빈칸(최근 배송지 자동 채움 안 함, 상담에 vendor_id 가 없던 경우만 예외). 상세 docs/order-system-track.md.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 (2026-12-17, 매출처 고객관리 트랙 개편 3단계 · main 배포)
+
+상담일지 1번 카드 아래의 "신규 매출처 등록" 패널과 개인 고객 등록 패널을 없애고 창 하나(`app/(orders)/orders/vendor-register-dialog.tsx`, 주문서와 공용)로 바꿨다.
+`consult-form.tsx` 에서 `regOpen` · `regGroupName` · `registerVendor` 등은 사라지고 `regDlg` · `openRegister(task?)` · `onRegistered(result)` 가 그 자리다.
+저장 방식은 같다(`create_sales_vendor` · `create_individual`). 등록 없이 저장(자유 입력)도 그대로 된다. 같은 지점에 담당자만 추가한 뒤 목록을 다시 읽으려고 `contactsTick` 을 뒀다.
+상세: docs/customer-management-track.md '개편 3단계'.
+
+## 다른 트랙 알림 — 매출처 등록 · 변경 창 2차 (2026-12-18, 매출처 고객관리 트랙 개편 4단계 · main 배포)
+
+상담일지의 '매출처 등록 · 변경' 창에 '담당자 이동' · '지점 이름 변경' 탭이 생겼다(`vendor-change-tabs.tsx`, API `/api/orders-portal/vendor-change`).
+`consult-form.tsx` 는 창에 `vendors`(화면의 매출처 목록)와 화면에서 고른 담당자(`contactId`)를 넘기고, 결과의 `keep_contact`(이름만 바꾼 경우 담당자 유지)를 본다. 저장 흐름은 바뀌지 않았다.
+
+## 다른 트랙 알림 — 업체 불일치 매출처 저장 차단 (2026-12-18, 매출처 고객관리 트랙 · main 배포)
+
+소속 업체와 이름이 어긋난 매출처(이름이 다른 등록 업체명으로 시작 — `lib/vendor-group-mismatch.ts`)로는 상담 · 주문 저장 API가 409 를 돌려준다(`MISMATCH_SAVE_BLOCK = true`, `lib/vendor-mismatch-policy.ts`).
+저장이 이 사유로 막혔다는 문의가 오면: 매출처 상세 › 소속 업체 변경으로 고치는 것이 맞는 길이고, 정상인 매출처가 걸린 것이면 매출처 고객관리 트랙에 알릴 것.
+
+## 다른 트랙 알림 — 매출처 합치기가 상담일지의 업체 · 지점 글자를 바꿀 수 있다 (2026-12-22, 매출처 고객관리 트랙 · main 배포 · 124 실행 대기)
+
+합치기 창의 선택 칸 또는 병합 이력 › 표기 맞추기를 쓰면, 그 병합으로 옮겨 온 상담일지(삭제 안 된 것)의 `bank_name` · `branch_name` · `vendor_group_id`가 남는 매출처 것으로 바뀐다(124 `vendor_merge_relabel`). 품목 · 결제 정보 · 요청 상태는 그대로.
+상담 상세 업체 칸 아래 "합치기 전 표기"(`merged_label`)가 보이고, 목록 검색(`lib/consult-search-fields.ts` bank · branch)은 옛 표기로도 찾는다. 병합을 취소하면 옛 표기로 돌아간다. 상세: docs/customer-management-track.md.
+
+## 다른 트랙 변경 알림 — 배송명단 발송인 연락처 (2026-12-22, 주문시스템 트랙 · 714 적용 2026-12-22 — 검증 1 / 0)
+- `erp_delivery_roster_rows.sender_phone`(714) — 명단 줄의 발송인 연락처. 발주서 발송인 연락처 = 명단 줄 번호 → 발송인이 있으면 회사 대표번호 → 빈칸(`rosterSenderTel`). 명단 줄을 새로 만드는 코드는 이 칸도 함께 옮길 것. 상세 docs/order-system-track.md.
+
+## 교육 트랙 점검 반영 (2026-12-24 사용자 승인 "권장안대로 수정" — 마이그레이션 없음)
+
+교육 자료 트랙이 코드 읽기로 찾은 상담일지 항목(docs/training-track.md '상담 트랙 확인 결과')을 고쳤다.
+1. **담당자 자동 연결을 수정 저장에도** — `consultations/[id]` PATCH 에 POST 와 같은 `resolveContact` 블록. 저장된 상담에서 담당자 이름만 고쳐도 마스터 인물에 연결.
+2. **종결 · 삭제 · 재개와 주문 진행 요청** — 종결 · 삭제 때 진행자 칸은 그대로 두고(알림 센터 '요청받은 상담 종결됨 · 삭제됨' 3일이 이 칸으로 찾음) 711 이력에 '요청 취소 — 사유: 상담 종결 · 삭제 — {사유}' 줄(`endRequestOnConsultEnd`).
+   재개하면 요청 칸(진행자 · 요청자 · 메모 · 요청 시각 · 재알림)을 비운다 — 재개 = 요청 없는 진행중, 필요하면 다시 요청. 종결 경고 문구를 "알림 센터에 사유가 3일간 보입니다"로.
+3. **아르바이트 상담 저장** — 자동 판별은 그 지점에 이미 배정된 인물만 찾고(`resolveContact` `findOnly`) 개인 고객도 이미 있는 고객만(`applyIndividualToConsultFields` `allowCreate:false`).
+   그래도 지점 · 담당자가 연결되지 않으면 저장을 막는다(`lib/consult-parttime.ts` — 전에는 저장 뒤 본인도 못 열었다). POST · PATCH 공통.
+4. **문구 · 도움말** — 새 상담 저장 안내를 목록 화면 위에 표시(sessionStorage `daol:consult-saved-notice`), '매출처 마스터 등록' → '매출처 등록 · 변경', 복사 안내(결제 카드 · 계산서 이메일도 복사),
+   도움말 FAQ(출력 평문 옵션 폐지 · 종결 · 발주 완료 = 발송 + 완료 회신 · 미연결 요청은 모든 직원 불가 · 아르바이트 저장 · '저장 후 주문서로 전환'), 출력 API 머리 주석. 도움말 변경 내역의 옛 줄은 그때 기록이라 그대로.
+
+## 다른 트랙 알림 — 매입처 칸은 매입처 목록에서 고르기 (2026-12-28, 품목관리 트랙 · main 배포)
+
+- 상담일지 매입처 칸이 목록 선택 + '매입처 등록' 창으로 바뀜. 목록에 없는 이름은 저장이 막히고 빈칸은 허용(주문서로 넘기면 그때 고른다).
+- 규칙 `lib/purchase-vendor-pick.ts` · 서버 검사 `lib/purchase-vendor-check.ts` `checkItemVendors` · 화면 부품 `purchase-vendor-cell.tsx`. 상세 docs/product-master-track.md 미결 22.

@@ -23,6 +23,8 @@ export const ATTACH_OWNER_LABEL: Record<string, string> = {
   work_request: '업무 요청',
   project: '프로젝트',
   trade_statement: '거래명세서',
+  parttime_applicant: '아르바이트 지원자',
+  parttime_term: '아르바이트 서류',
 }
 export type AttachOwnerType = keyof typeof ATTACH_OWNER_LABEL
 

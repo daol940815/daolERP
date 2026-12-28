@@ -150,3 +150,8 @@ body {
     text-wrap: balance;
   }
 }
+
+/* 스크롤 막대만 숨김 — 휠 · 터치 · 키보드 스크롤은 그대로(사이드바 메뉴, 2026-12-24 사용자 지시).
+   scrollbar-width = Firefox · 최신 Chrome/Edge, -ms-overflow-style = 옛 Edge/IE, ::-webkit-scrollbar = Chrome · Edge · Safari */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

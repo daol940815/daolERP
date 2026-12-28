@@ -179,7 +179,7 @@ export default function GuideTab() {
               </thead>
               <tbody>
                 {filtered.slice(0, shown).map(r => (
-                  <tr key={r.order_id} className="border-b border-slate-200 align-top hover:bg-slate-50">
+                  <tr key={r.order_id} className="border-b border-slate-200 align-middle hover:bg-slate-50">
                     <td className="py-2.5 px-3 whitespace-nowrap tabular-nums">
                       {r.order_date}
                       <div className="text-xs"><OrderNoLink id={r.order_id} no={r.order_no} /></div>

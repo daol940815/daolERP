@@ -133,6 +133,21 @@ export async function saveOrderRequest(
   return null
 }
 
+// 상담 종결 · 삭제로 요청이 끝남 (2026-12-24 사용자 승인 — 교육 트랙 점검 10번)
+//  진행자 칸은 비우지 않는다 — 알림 센터 '요청받은 상담 종결됨 · 삭제됨'(3일)이 이 칸으로 진행자를 찾는다.
+//  대신 이력(711)에 '요청 취소' 줄을 사유와 함께 남기고, 재개할 때 요청 칸을 비운다(재개 = 요청 없는 진행중).
+export async function endRequestOnConsultEnd(
+  admin: SupabaseClient, c: Row, how: 'close' | 'delete', reason: string,
+  me: { employeeId: string | null; employeeName: string | null },
+): Promise<void> {
+  const assignee = (c.order_assignee_id as string | null) ?? null
+  if (!assignee) return
+  await logRequestEvent(admin, {
+    consultation_id: c.id as string, kind: 'cancel', from: assignee, to: null,
+    by: me.employeeId, byName: me.employeeName, reason: `상담 ${how === 'close' ? '종결' : '삭제'} — ${reason}`,
+  })
+}
+
 // 진행자가 다른 직원에게 전달 (711) — 사유 필수. 요청자는 그대로, 새 진행자와 요청자에게 알림
 export async function transferOrderRequest(
   admin: SupabaseClient, consultId: string, toId: string, reason: string | null,

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>배송명단 발송인 연락처 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family: "Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",sans-serif; font-size:14px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--s600); margin: 0 0 18px; line-height:1.6; }
+  h2 { font-size: 16px; margin: 26px 0 6px; }
+  .note { color: var(--s600); font-size: 13px; margin: 0 0 10px; line-height: 1.6; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius: 12px; padding: 14px 16px; }
+  table { border-collapse: collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--s300); padding: 5px 7px; white-space: nowrap; text-align:left; }
+  thead th { background: var(--s100); font-weight: 700; }
+  .num { text-align:right; font-variant-numeric: tabular-nums; }
+  .hl { outline: 3px solid #2563eb; outline-offset: -3px; background: #eff6ff; }
+  .inp { display:block; border:1px solid var(--s400); border-radius:5px; padding:2px 6px; background:#fff; min-height:22px; }
+  .ph { color: var(--s400); }
+  .muted { color: var(--s500); font-size:12px; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:700; background:#dbeafe; color:#1d4ed8; }
+  .panel-h { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:6px; padding:3px 10px; font-size:12px; font-weight:600; }
+  .xl th { background:#e2e8f0; }
+  .xl td { font-family: "Malgun Gothic","Noto Sans CJK KR",sans-serif; }
+  .why { font-size:12px; color:#1d4ed8; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  ul { margin:6px 0 0 18px; padding:0; line-height:1.7; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>배송명단 발송인 연락처 — 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 바뀌는 곳. 명단 파일의 <b>발송인 연락처</b> 칸을 읽어 저장하고, 발주서 배송명단 시트에 그대로 씁니다(마이그레이션 714 — 명단 줄에 칸 하나 추가).</p>
+
+  <h2>1. 올리는 배송명단 파일 (양식 그대로 — 바뀌지 않음)</h2>
+  <div class="card">
+    <table class="xl">
+      <thead><tr><th>NO.</th><th>발송인</th><th class="hl">발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th><th>배송메모</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>가상은행 테스트지점장</td><td class="hl">02-123-4567</td><td>이가상</td><td>부산시 가상구 1</td><td>010-1111-1111</td><td>가상 디퓨저</td><td class="num">1</td><td></td></tr>
+        <tr><td>2</td><td>가상은행 테스트지점장</td><td class="hl">02-123-4567</td><td>최가상</td><td>서울시 가상구 9</td><td>010-2222-2222</td><td>가상 디퓨저</td><td class="num">1</td><td>문 앞</td></tr>
+        <tr><td>3</td><td>가상은행 여신팀장</td><td class="hl">010-3333-3333</td><td>박가상</td><td>대구시 가상구 5</td><td>010-4444-4444</td><td>가상 디퓨저</td><td class="num">1</td><td></td></tr>
+        <tr><td>4</td><td></td><td class="hl"></td><td>정가상</td><td>광주시 가상구 7</td><td>010-5555-5555</td><td>가상 디퓨저</td><td class="num">1</td><td></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin:8px 0 0">지금은 3번째 열(발송인 연락처)을 읽지 않고 버립니다 → 바뀐 뒤에는 줄마다 저장합니다. 회사 대표번호(031-922-4582)와 같은 값은 저장하지 않고 기본 규칙을 따릅니다.</p>
+  </div>
+
+  <h2>2. 품목 줄의 배송명단 창 — 발송인 연락처 칸 <span class="tag">새로</span></h2>
+  <div class="card">
+    <div class="panel-h"><b>배송명단 — 가상 디퓨저 (개별 · 4개)</b><span class="btn">양식 받기</span><span class="btn">파일 올리기</span><span class="btn">명단 시트 받기</span></div>
+    <table>
+      <thead><tr><th>NO.</th><th>발송인</th><th class="hl">발송인 연락처</th><th>수령인</th><th>주소</th><th>상세주소</th><th>연락처</th><th class="num">수량</th><th>배송메모</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="inp">가상은행 테스트지점장</span></td><td class="hl"><span class="inp">02-123-4567</span></td><td><span class="inp">이가상</span></td><td><span class="inp">부산시 가상구 1</span></td><td><span class="inp"></span></td><td><span class="inp">010-1111-1111</span></td><td class="num"><span class="inp">1</span></td><td><span class="inp"></span></td></tr>
+        <tr><td>2</td><td><span class="inp">가상은행 테스트지점장</span></td><td class="hl"><span class="inp">02-123-4567</span></td><td><span class="inp">최가상</span></td><td><span class="inp">서울시 가상구 9</span></td><td><span class="inp"></span></td><td><span class="inp">010-2222-2222</span></td><td class="num"><span class="inp">1</span></td><td><span class="inp">문 앞</span></td></tr>
+        <tr><td>3</td><td><span class="inp">가상은행 여신팀장</span></td><td class="hl"><span class="inp">010-3333-3333</span></td><td><span class="inp">박가상</span></td><td><span class="inp">대구시 가상구 5</span></td><td><span class="inp"></span></td><td><span class="inp">010-4444-4444</span></td><td class="num"><span class="inp">1</span></td><td><span class="inp"></span></td></tr>
+        <tr><td>4</td><td><span class="inp ph">다올커머스(상시)</span></td><td class="hl"><span class="inp ph">031-922-4582</span></td><td><span class="inp">정가상</span></td><td><span class="inp">광주시 가상구 7</span></td><td><span class="inp"></span></td><td><span class="inp">010-5555-5555</span></td><td class="num"><span class="inp">1</span></td><td><span class="inp"></span></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin:8px 0 0">흐린 글자 = 비워 둔 칸에 들어갈 값(입력 칸의 안내 글자). 직접 고칠 수 있습니다.</p>
+  </div>
+
+  <h2>3. 발주서 배송명단 시트 (매입처에 가는 파일)</h2>
+  <div class="card">
+    <table class="xl">
+      <thead><tr><th>NO.</th><th>발송인</th><th class="hl">발송인 연락처</th><th>수령인</th><th>주소</th><th>연락처</th><th>제품명</th><th>수량</th><th>배송메모</th><th class="muted" style="background:#fff;border:0">← 왜 이 번호인지(설명용, 파일에는 없음)</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>가상은행 테스트지점장</td><td class="hl">02-123-4567</td><td>이가상</td><td>부산시 가상구 1</td><td>010-1111-1111</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="why" style="border:0">명단에 적은 번호</td></tr>
+        <tr><td>2</td><td>가상은행 테스트지점장</td><td class="hl">02-123-4567</td><td>최가상</td><td>서울시 가상구 9</td><td>010-2222-2222</td><td>가상 디퓨저</td><td class="num">1</td><td>문 앞</td><td class="why" style="border:0">명단에 적은 번호</td></tr>
+        <tr><td>3</td><td>가상은행 여신팀장</td><td class="hl">010-3333-3333</td><td>박가상</td><td>대구시 가상구 5</td><td>010-4444-4444</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="why" style="border:0">명단에 적은 번호</td></tr>
+        <tr><td>4</td><td>다올커머스</td><td class="hl">031-922-4582</td><td>정가상</td><td>광주시 가상구 7</td><td>010-5555-5555</td><td>가상 디퓨저</td><td class="num">1</td><td></td><td class="why" style="border:0">번호 없음 → 발송인이 있으니 대표번호(지금과 같음)</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin:8px 0 0">지금은 1~3번 줄도 모두 031-922-4582 로 나갑니다.</p>
+  </div>
+
+  <div class="callout">
+    <b>규칙 · 적용 범위</b>
+    <ul>
+      <li>발송인 연락처 = 명단 줄에 적은 번호 → 없으면 지금처럼(발송인이 있으면 대표번호, 없으면 빈칸).</li>
+      <li>적용: 다올 기본 발주서 배송명단 시트 · 명단 시트 받기 · 상담일지 출력 양식 시트2 · 대경사과 자체 양식 '연락처1'. 업체 양식 연락처는 현상 유지(12-14 결정).</li>
+      <li>상담에서 올린 명단은 주문 전환 · 취소 · 재등록 때 번호도 함께 넘어갑니다.</li>
+      <li>이미 올린 명단은 번호가 저장돼 있지 않아 그대로입니다 — 필요한 품목은 명단을 다시 올리거나 창에서 번호를 적어 주세요.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

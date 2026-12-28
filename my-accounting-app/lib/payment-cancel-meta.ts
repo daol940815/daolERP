@@ -48,6 +48,37 @@ export async function loadCancelLines(admin: SupabaseClient, origIds: string[]):
   return out
 }
 
+// 주문별 '취소 대기' 금액 (2026-12-23 사용자 결정) — 확정(매칭 완료)된 카드결제 · 계산서 발행 기록에 달린, 아직 2차에서 확정되지 않은 취소 줄의 주문별 금액.
+//   취소를 확정하기 전에는 원 매칭이 그대로라 미수가 0원이다. 카드를 취소하고 바로 다시 결제한 기록을 남길 수 있게, 이 금액만큼은 미결제 금액에 더한다.
+//   매칭 · 미수는 건드리지 않는다(미수는 2차 확정에서만 바뀐다). 계좌이체는 대상이 아니다(환불은 마이너스 매칭).
+export async function loadCancelWait(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const links: { record_id: string; order_id: string; amount: number }[] = []
+  for (const ch of chunk(Array.from(new Set(orderIds.filter(Boolean))))) {
+    const { data, error } = await admin.from('order_payment_record_orders').select('record_id, order_id, amount').in('order_id', ch)
+    if (error) return out
+    links.push(...((data ?? []) as { record_id: string; order_id: string; amount: number }[]))
+  }
+  if (!links.length) return out
+  const waiting = new Map<string, string>()   // 취소 줄 id → 원 기록 id
+  for (const ch of chunk(Array.from(new Set(links.map(l => l.record_id))))) {
+    const { data, error } = await admin.from('order_payment_records').select('id, cancel_of, method').in('id', ch).not('cancel_of', 'is', null).is('confirmed_at', null)
+    if (error) return out   // 1305 미적용
+    for (const r of data ?? []) if (r.method !== 'transfer') waiting.set(r.id as string, r.cancel_of as string)
+  }
+  if (!waiting.size) return out
+  const confirmedOrig = new Set<string>()
+  for (const ch of chunk(Array.from(new Set(waiting.values())))) {
+    const { data } = await admin.from('order_payment_records').select('id').in('id', ch).not('confirmed_at', 'is', null)
+    for (const r of data ?? []) confirmedOrig.add(r.id as string)
+  }
+  for (const l of links) {
+    const orig = waiting.get(l.record_id)
+    if (orig && confirmedOrig.has(orig)) out.set(l.order_id, (out.get(l.order_id) ?? 0) + Number(l.amount ?? 0))
+  }
+  return out
+}
+
 // 주문으로 읽은 "기록 - 주문" 행에서 취소 줄을 걸러, 원 기록의 그 주문 금액에서 뺀 결과를 돌려준다 (0 이하가 된 행은 뺀다).
 // 원 기록과 취소 줄이 같은 주문에 걸려 있으므로 함께 읽힌다는 점을 쓴다.
 export async function netRecordLinks<T extends { record_id: string; order_id: string; amount: number }>(admin: SupabaseClient, links: T[]): Promise<T[]> {

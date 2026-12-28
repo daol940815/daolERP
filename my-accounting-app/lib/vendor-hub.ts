@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { foreignGroupOf, loadGroups } from '@/lib/vendor-group-mismatch'
 import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { computeOrderDeliveryStatus } from '@/lib/erp-delivery-status'
@@ -31,6 +32,8 @@ export const DORMANT_MONTHS = 6
 export type HubStatus = 'normal' | 'outstanding' | 'late' | 'over90' | 'dormant' | 'no_orders'
 
 export interface HubListRow {
+  group_name?: string | null       // 소속 업체(2026-12-17)
+  group_mismatch?: string | null   // 이름이 가리키는 다른 업체 — 있으면 '업체 불일치'
   vendor_id: string
   vendor_name: string
   biz_number: string | null
@@ -314,6 +317,15 @@ export async function buildHubList(
       admin.from('vendors').select('id, parent_vendor_id, location_vendor_id').or('parent_vendor_id.not.is.null,location_vendor_id.not.is.null').range(f, t))
     if (!('error' in r)) for (const v of r.data) orgOf.set(v.id, { parent: v.parent_vendor_id, location: v.location_vendor_id })
   }
+  // 소속 업체 · 이름과의 어긋남(2026-12-17) — 목록에 업체를 보이고 '업체 불일치'를 표시한다. 505 미적용이면 빈 값
+  const groupOf = new Map<string, string>()
+  const groupList = await loadGroups(admin)
+  const groupName = new Map(groupList.map(g => [g.id, g.name]))
+  {
+    const r = await fetchAllRows<{ id: string; group_id: string | null }>((f, t) =>
+      admin.from('vendors').select('id, group_id').not('group_id', 'is', null).order('id').range(f, t))
+    if (!('error' in r)) for (const v of r.data) if (v.group_id) groupOf.set(v.id, v.group_id)
+  }
   const rows: HubListRow[] = []
   for (const [vid, a] of Array.from(acc.entries())) {
     const v = vInfo.get(vid)
@@ -335,6 +347,13 @@ export async function buildHubList(
       billing_vendor_id: billingMap.get(vid)?.id ?? null,
       billing_vendor_name: billingMap.get(vid)?.name ?? null,
       individual: individualIds.has(vid),
+      group_name: groupOf.has(vid) ? groupName.get(groupOf.get(vid)!) ?? null : null,
+      group_mismatch: (() => {
+        const gid = groupOf.get(vid)
+        if (!gid || !v?.name || individualIds.has(vid)) return null
+        const own = groupList.find(g => g.id === gid) ?? null   // 개인 고객 업체 표시(is_individual)까지 넘긴다 — 그 아래 모임은 불일치가 아니다
+        return foreignGroupOf(v.name, own, groupList)?.name ?? null
+      })(),
       alias_names: aliasNames.get(vid) ?? [],
       old_names: v?.match_aliases ?? [],
       parent_vendor_id: orgOf.get(vid)?.parent ?? null,

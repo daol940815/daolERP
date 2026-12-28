@@ -128,7 +128,7 @@ export default function ShipCard({ value, onChange, vendorId, contactId, contact
 
       {!applies ? (
         <div className="text-xs text-slate-600 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 leading-relaxed">
-          이 주문은 <b>개별 배송</b> 품목만 있어 배송지를 받지 않습니다. 수령인별 주소는 발주서의 배송명단에 적어주세요.
+          이 주문은 <b>개별 배송</b> 품목만 있어 배송지를 받지 않습니다. 수령인별 주소는 아래 배송명단 카드에 올려주세요(품목별 명단 — 발주서에 그대로 들어갑니다).
           <span className="text-slate-500"> 지점 · 샘플 품목을 추가하면 배송지 칸이 다시 열립니다.</span>
         </div>
       ) : (

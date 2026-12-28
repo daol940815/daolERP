@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { GROUP_KEYS, type Permissions } from '@/lib/permissions'
 import PermissionPanel, { type PermEmp } from './permission-panel'
 import StorageUsageCard from '@/components/attachments/StorageUsageCard'
@@ -8,7 +8,7 @@ import CardViewLogCard from '@/components/customer-cards/card-view-log'
 import ResignDialog from './resign-dialog'
 import { dDay, resignState } from '@/lib/resign'
 
-import { btnCls, fieldBox } from '@/components/ui/kit'
+import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
 import { useAskDialog } from '@/components/ui/ask-dialog'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 계정 관리 (2026-12-01 '직원 · 계정 · 권한'에서 이름 변경) — 인사·총무 수정 권한. 권한 편집은 마스터만
@@ -29,7 +29,26 @@ interface Emp extends PermEmp {
   resign_step?: number | null
   resign_due?: number            // 노무 체크 기한 3일 안 · 지남 건수
   has_records?: boolean          // 업무 기록 있음 → 삭제 대신 퇴사 처리
+  company?: 'daol' | 'yoalab'    // 소속 법인 (213)
+  usage?: { vendors: number; consults: number; journals: number; last: string | null }   // 계정 없음 탭 '쓰인 곳'
 }
+
+// 분류 (2026-12-21 사용자 결정 — 시안 docs/mockups/계정관리_분류_시안.html)
+// 탭: 직원 | 마스터 | 아르바이트 | 계정 없음 | 퇴사. 한 사람은 먼저 걸리는 탭 하나에만: 퇴사 → 아르바이트 → 마스터 → 계정 없음 → 직원.
+// 직원 탭은 법인(다올커머스 → 요아럽 자회사) → 팀(영업팀 → 영업지원팀 → 경영지원팀 → 그 밖 → 팀 미지정) 묶음. 퇴사 예정자는 직원 탭(원래 팀) 노란 줄.
+type Tab = 'staff' | 'master' | 'parttime' | 'nologin' | 'gone'
+const TAB_LABEL: Record<Tab, string> = { staff: '직원', master: '마스터', parttime: '아르바이트', nologin: '계정 없음', gone: '퇴사' }
+const tabOf = (e: Emp): Tab => (!e.is_active ? 'gone' : e.employment_type === 'parttime' ? 'parttime' : e.is_master ? 'master' : !e.auth_user_id ? 'nologin' : 'staff')
+const COMPANY_LABEL = { daol: '다올커머스', yoalab: '요아럽 (자회사)' } as const
+const TAB_HINT: Record<Tab, string> = {
+  staff: '재직 중인 정규 · 계약직(로그인 계정 있음). 법인 → 팀별로 묶고, 묶음 안은 입사일 순. 퇴사 예정자는 노란 줄로 원래 팀에 남습니다.',
+  master: '마스터 계정 — 권한 편집 · 급여 · 퇴직연금 등 전 영역. 사장님 · ERP 총괄.',
+  parttime: '아르바이트 — 근무 중 → 근무 예정 → 종료 순. 근무 조건 · 근무 기록 · 급여 정산은 아르바이트 관리 화면에서 합니다.',
+  nologin: '로그인 계정 없이 이름만 있는 사람(거래처 엑셀 적재 때 들어온 상담자 등). "쓰인 곳"을 보고 직원이면 [계정 발급], 더 쓰지 않으면 [퇴사로 정리]. 기록이 없는 이름만 삭제할 수 있습니다.',
+  gone: '퇴사 · 비활성 — 퇴사일 최신순. 근태 · 휴가 · 담당 이력은 3년 보존. 퇴사 기록 · 노무 체크를 이어서 볼 수 있습니다.',
+}
+const teamRank = (t: string | null) => { const i = TEAMS_ORDER.indexOf(t ?? ''); return i >= 0 ? i : t ? 50 : 99 }
+const TEAMS_ORDER = ['영업팀', '영업지원팀', '경영지원팀']
 
 // 목록 순서 (2026-12-01 사용자 요청): 재직 → 퇴사 예정(210) → 비활성, 그 안에서 입사일 오래된 순. 입사일이 없으면 맨 아래에 등록(생성)일 순.
 const rank = (e: Emp) => (!e.is_active ? 2 : e.resign_date ? 1 : 0)
@@ -41,7 +60,7 @@ const byHire = (a: Emp, b: Emp) =>
   || a.name.localeCompare(b.name, 'ko')
 
 const TEAMS = ['영업팀', '영업지원팀', '경영지원팀']
-const EMPTY = { name: '', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', role: 'sales', login_id: '', password: '' }
+const EMPTY = { name: '', company: 'daol', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', role: 'sales', login_id: '', password: '' }
 
 const permSummary = (e: Emp) => {
   if (e.is_master) return '마스터 (전 영역)'
@@ -62,10 +81,25 @@ export default function EmployeesPage() {
   const [showForm, setShowForm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
-  const [edit, setEdit] = useState({ name: '', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', login_id: '' })
+  const [edit, setEdit] = useState({ name: '', company: 'daol', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', login_id: '' })
+  const [companyReady, setCompanyReady] = useState(false)          // 소속 법인(213)
+  const [tab, setTabState] = useState<Tab>(() => {
+    if (typeof window === 'undefined') return 'staff'
+    const t = new URLSearchParams(window.location.search).get('tab') as Tab | null
+    return t && t in TAB_LABEL ? t : 'staff'
+  })
+  const setTab = (t: Tab) => {
+    setTabState(t); setSelected(new Set()); setTeamF('all'); setCheckOnly(false)
+    try { const u = new URL(window.location.href); if (t === 'staff') u.searchParams.delete('tab'); else u.searchParams.set('tab', t); window.history.replaceState(null, '', u.toString()) } catch { /* 주소 갱신 실패는 무시 */ }
+  }
+  const [companyF, setCompanyF] = useState<'all' | 'daol' | 'yoalab'>('all')
+  const [teamF, setTeamF] = useState<string>('all')
+  const [checkOnly, setCheckOnly] = useState(false)
+  const [q, setQ] = useState('')
   const [birthdayReady, setBirthdayReady] = useState(true)
   const [leaveLevelReady, setLeaveLevelReady] = useState(false)   // 휴가 결재 단계(204)
   const [cardViewReady, setCardViewReady] = useState(false)       // 고객 카드 정보 보기(122)
+  const [salaryManagerReady, setSalaryManagerReady] = useState(false)   // 급여 담당(214)
   const [workPhoneReady, setWorkPhoneReady] = useState(false)     // 업무용 핸드폰(205)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [meInfo, setMeInfo] = useState<{ employeeId: string | null; isMaster: boolean; canEdit: boolean }>({ employeeId: null, isMaster: false, canEdit: false })
@@ -88,6 +122,8 @@ export default function EmployeesPage() {
       if (json.me) setMeInfo(json.me)
       setPermReady(json.permissionsReady !== false); setBirthdayReady(json.birthdayReady !== false)
       setLeaveLevelReady(json.leaveLevelReady === true); setCardViewReady(json.cardViewReady === true); setWorkPhoneReady(json.workPhoneReady === true)
+      setSalaryManagerReady(json.salaryManagerReady === true)
+      setCompanyReady(json.companyReady === true)
     }
     setSelected(new Set())
     setLoading(false)
@@ -108,8 +144,8 @@ export default function EmployeesPage() {
   const create = async () => {
     if (!form.name.trim()) { flash('이름을 입력하세요.'); return }
     if (form.login_id && !form.password) { flash('계정을 발급하려면 비밀번호도 입력하세요.'); return }
-    const { work_phone, ...rest } = form
-    if (await post({ action: 'create', ...rest, ...(workPhoneReady ? { work_phone } : {}) })) {
+    const { work_phone, company, ...rest } = form
+    if (await post({ action: 'create', ...rest, ...(workPhoneReady ? { work_phone } : {}), ...(companyReady ? { company } : {}) })) {
       flash('직원 등록 완료' + (form.login_id ? ' (로그인 계정 발급됨)' : ''))
       setForm({ ...EMPTY }); setShowForm(false); load()
     }
@@ -118,14 +154,14 @@ export default function EmployeesPage() {
   const startEdit = (r: Emp) => {
     setEditId(r.id)
     setEdit({
-      name: r.name, team: r.team ?? '', position: r.position ?? '',
+      name: r.name, company: r.company ?? 'daol', team: r.team ?? '', position: r.position ?? '',
       phone: r.phone ?? '', work_phone: r.work_phone ?? '', hire_date: r.hire_date ?? '', birth_date: r.birth_date ?? '', login_id: r.login_id ?? '',
     })
   }
   const saveEdit = async () => {
     if (!editId) return
-    const { work_phone, ...rest } = edit
-    if (await post({ action: 'update', id: editId, ...rest, ...(workPhoneReady ? { work_phone } : {}) })) {
+    const { work_phone, company, ...rest } = edit
+    if (await post({ action: 'update', id: editId, ...rest, ...(workPhoneReady ? { work_phone } : {}), ...(companyReady ? { company } : {}) })) {
       flash('수정 완료'); setEditId(null); load()
     }
   }
@@ -152,8 +188,50 @@ export default function EmployeesPage() {
     if (n.has(id)) { n.delete(id) } else { n.add(id) }
     return n
   })
+  // 확인 필요 — 입사일 없음 · 팀 없음(직원 · 마스터) · 아르바이트 근무 종료일 지남(재직 상태)
+  const needsCheck = (r: Emp): string[] => {
+    const t = tabOf(r)
+    const out: string[] = []
+    if ((t === 'staff' || t === 'master') && !r.hire_date) out.push('입사일 없음')
+    if (t === 'staff' && !r.team) out.push('팀 없음')
+    if (t === 'parttime' && r.is_active && r.work_end && r.work_end < today) out.push('근무 종료일 지남')
+    return out
+  }
+  const counts = useMemo(() => {
+    const c: Record<Tab, number> = { staff: 0, master: 0, parttime: 0, nologin: 0, gone: 0 }
+    for (const r of rows) c[tabOf(r)]++
+    return c
+  }, [rows])
+  const inTab = useMemo(() => rows.filter(r => tabOf(r) === tab), [rows, tab])
+  const teams = useMemo(() => Array.from(new Set(inTab.map(r => r.team ?? ''))).sort((a, b) => teamRank(a || null) - teamRank(b || null) || a.localeCompare(b, 'ko')), [inTab])
+  const shown = useMemo(() => {
+    const kw = q.trim().toLowerCase()
+    const list = inTab
+      .filter(r => companyF === 'all' || (r.company ?? 'daol') === companyF)
+      .filter(r => teamF === 'all' || (r.team ?? '') === teamF)
+      .filter(r => !checkOnly || needsCheck(r).length > 0)
+      .filter(r => !kw || r.name.toLowerCase().includes(kw) || (r.login_id ?? '').toLowerCase().includes(kw))
+    if (tab === 'staff') return [...list].sort((a, b) => Number((a.company ?? 'daol') === 'yoalab') - Number((b.company ?? 'daol') === 'yoalab')
+      || teamRank(a.team) - teamRank(b.team) || (a.team ?? '').localeCompare(b.team ?? '', 'ko') || byHire(a, b))
+    if (tab === 'gone') return [...list].sort((a, b) => Number(!a.resign_date) - Number(!b.resign_date) || (b.resign_date ?? '').localeCompare(a.resign_date ?? '') || a.name.localeCompare(b.name, 'ko'))
+    if (tab === 'nologin') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+    if (tab === 'parttime') {
+      const st = (r: Emp) => (r.work_end && r.work_end < today ? 2 : r.work_start && r.work_start > today ? 1 : 0)
+      return [...list].sort((a, b) => st(a) - st(b) || (a.work_start ?? '').localeCompare(b.work_start ?? '') || a.name.localeCompare(b.name, 'ko'))
+    }
+    return list
+    // needsCheck 는 today 만 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inTab, companyF, teamF, checkOnly, q, tab, today])
+  const checkCount = inTab.filter(r => needsCheck(r).length > 0).length
+  const groupKey = (r: Emp) => `${r.company ?? 'daol'}|${r.team ?? ''}`
+  const groupLabel = (r: Emp, n: number) => {
+    const co = companyReady && (r.company ?? 'daol') === 'yoalab' ? `${COMPANY_LABEL.yoalab} · ` : companyReady && rows.some(x => x.company === 'yoalab') ? `${COMPANY_LABEL.daol} · ` : ''
+    return `${co}${r.team || '팀 미지정'} — ${n}명`
+  }
+
   // 업무 기록이 있는 직원은 삭제 대상에서 뺀다 (210 — 퇴사 처리로)
-  const deletable = rows.filter(r => !(resignReady && r.has_records))
+  const deletable = shown.filter(r => !(resignReady && r.has_records))
   const allSelected = deletable.length > 0 && deletable.every(r => selected.has(r.id))
   const toggleSelectAll = () => setSelected(allSelected ? new Set() : new Set(deletable.map(r => r.id)))
 
@@ -188,12 +266,21 @@ export default function EmployeesPage() {
         </div>
       )}
 
+      <div className="flex gap-1 border-b border-slate-300 mt-4">
+        {(Object.keys(TAB_LABEL) as Tab[]).map(t => (
+          <button key={t} type="button" onClick={() => setTab(t)}
+            className={`px-4 py-2 -mb-px text-sm font-medium border-b-2 whitespace-nowrap ${tab === t ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            {TAB_LABEL[t]} <span className={`ml-1 px-1.5 rounded-full text-xs tabular-nums ${tab === t ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-700'}`}>{loading ? '-' : counts[t]}</span>
+          </button>
+        ))}
+      </div>
+
       {msg && <div className="my-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {error && <div className="my-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
 
-      {leaveLevelReady && !loading && <LeaveApprovalLine rows={rows} />}
-      {meInfo.isMaster && <StorageUsageCard />}
-      {meInfo.isMaster && <CardViewLogCard />}
+      {tab === 'staff' && leaveLevelReady && !loading && <LeaveApprovalLine rows={rows} />}
+      {tab === 'master' && meInfo.isMaster && <StorageUsageCard />}
+      {tab === 'master' && meInfo.isMaster && <CardViewLogCard />}
 
       {resignReady && !loading && (() => {
         const active = rows.filter(r => r.is_active && !r.resign_date)
@@ -219,7 +306,24 @@ export default function EmployeesPage() {
         )
       })()}
 
-      <div className="flex justify-end items-center gap-2 my-4">
+      <div className="flex items-center gap-2 flex-wrap mt-4">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="이름 · 로그인 ID 검색" className={fieldBox({ size: 'sm', noWidth: true, extra: 'w-48' })} />
+        {companyReady && rows.some(r => r.company === 'yoalab') && (['all', 'daol', 'yoalab'] as const).map(c => (
+          <button key={c} type="button" onClick={() => setCompanyF(c)} className={chipCls(companyF === c)}>{c === 'all' ? '전체 법인' : COMPANY_LABEL[c]}</button>
+        ))}
+        {(tab === 'staff' || tab === 'nologin' || tab === 'gone') && teams.length > 1 && (
+          <>
+            <button type="button" onClick={() => setTeamF('all')} className={chipCls(teamF === 'all')}>전체 팀</button>
+            {teams.map(t => <button key={t || '-'} type="button" onClick={() => setTeamF(t)} className={chipCls(teamF === t)}>{t || '팀 미지정'}</button>)}
+          </>
+        )}
+        {checkCount > 0 && (
+          <button type="button" onClick={() => setCheckOnly(v => !v)} className={chipCls(checkOnly, checkOnly ? '' : 'border-amber-400 text-amber-800 bg-amber-50')}>확인 필요 {checkCount}</button>
+        )}
+      </div>
+      <p className="text-xs text-slate-600 mt-1.5">{TAB_HINT[tab]}</p>
+
+      <div className="flex justify-end items-center gap-2 my-3">
         {selected.size > 0 && (
           <button onClick={bulkRemove} disabled={busy}
             className={btnCls('danger', 'md')}>
@@ -249,6 +353,14 @@ export default function EmployeesPage() {
               </div>
             ))}
             <datalist id="team-list">{TEAMS.map(t => <option key={t} value={t} />)}</datalist>
+            {companyReady && (
+              <div>
+                <label className="block text-xs text-slate-600 font-semibold mb-1">소속 법인</label>
+                <select value={form.company} onChange={e => setForm(f => ({ ...f, company: e.target.value }))} className={fieldBox({ kind: 'pick' })}>
+                  <option value="daol">{COMPANY_LABEL.daol}</option><option value="yoalab">{COMPANY_LABEL.yoalab}</option>
+                </select>
+              </div>
+            )}
           </div>
           <div className="flex justify-between items-center mt-3">
             <p className="text-xs text-slate-500">
@@ -283,11 +395,23 @@ export default function EmployeesPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => editId === r.id ? (
-                <tr key={r.id} className="border-b border-slate-200 bg-blue-50/40">
+              {shown.map((r, i) => (
+                <Fragment key={r.id}>
+                {tab === 'staff' && (i === 0 || groupKey(shown[i - 1]) !== groupKey(r)) && (
+                  <tr className="bg-slate-100 border-y border-slate-300">
+                    <td colSpan={10} className="py-1.5 px-3 text-xs font-bold text-slate-800">{groupLabel(r, shown.filter(x => groupKey(x) === groupKey(r)).length)}</td>
+                  </tr>
+                )}
+                {editId === r.id ? (
+                <tr className="border-b border-slate-200 bg-blue-50/40">
                   <td className="py-2 px-3"></td>
                   <td className="py-2 px-3"><input value={edit.name} onChange={e => setEdit(s => ({ ...s, name: e.target.value }))} className={inp} /></td>
                   <td className="py-2 px-3">
+                    {companyReady && (
+                      <select value={edit.company} onChange={e => setEdit(s => ({ ...s, company: e.target.value }))} className={`${inp} mb-1 bg-blue-50`} title="소속 법인">
+                        <option value="daol">{COMPANY_LABEL.daol}</option><option value="yoalab">{COMPANY_LABEL.yoalab}</option>
+                      </select>
+                    )}
                     <div className="flex gap-1">
                       <input value={edit.team} list="team-list" onChange={e => setEdit(s => ({ ...s, team: e.target.value }))} placeholder="팀" className={inp} />
                       <input value={edit.position} onChange={e => setEdit(s => ({ ...s, position: e.target.value }))} placeholder="직급" className={inp} />
@@ -311,13 +435,25 @@ export default function EmployeesPage() {
                   </td>
                 </tr>
               ) : (
-                <tr key={r.id} className={`border-b border-slate-200 ${r.is_active ? '' : 'opacity-45'} ${selected.has(r.id) ? 'bg-red-50/40' : ''}`}>
+                <tr className={`border-b border-slate-200 ${r.is_active && r.resign_date ? 'bg-amber-50/60' : ''} ${selected.has(r.id) ? 'bg-red-50/40' : ''}`}>
                   <td className="py-2 px-3">
                     <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSelect(r.id)}
                       disabled={resignReady && r.has_records} title={resignReady && r.has_records ? '업무 기록이 있어 삭제 대상이 아닙니다' : ''} />
                   </td>
-                  <td className="py-2 px-3 font-semibold">{r.name}</td>
-                  <td className="py-2 px-3 text-slate-700">{[r.team, r.position].filter(Boolean).join(' · ') || '-'}</td>
+                  <td className="py-2 px-3">
+                    <span className="font-semibold">{r.name}</span>
+                    {needsCheck(r).map(x => <span key={x} className="ml-1 px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-800">{x}</span>)}
+                    {tab === 'nologin' && r.usage && (
+                      <span className="block text-xs text-slate-600">
+                        {r.usage.vendors + r.usage.consults + r.usage.journals === 0 ? '쓰인 곳 없음'
+                          : `담당 지점 ${r.usage.vendors} · 상담일지 ${r.usage.consults} · 영업일지 ${r.usage.journals}${r.usage.last ? ` · 마지막 ${r.usage.last}` : ''}`}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 px-3 text-slate-700">
+                    {companyReady && r.company === 'yoalab' && <span className="mr-1 px-1.5 py-0.5 rounded text-xs bg-teal-50 text-teal-800">요아럽</span>}
+                    {[r.team, r.position].filter(Boolean).join(' · ') || '-'}
+                  </td>
                   <td className="py-2 px-3 text-slate-700 text-xs leading-5 whitespace-nowrap">
                     <div><span className="text-xs text-violet-600 font-semibold mr-1">업무</span>{r.work_phone ?? <span className="text-slate-400">-</span>}</div>
                     <div><span className="text-xs text-slate-500 font-semibold mr-1">개인</span>{r.phone ?? <span className="text-slate-400">-</span>}</div>
@@ -403,15 +539,17 @@ export default function EmployeesPage() {
                         if (await post({ action: act, id: r.id })) { flash(r.is_active ? '비활성화됨' : '재활성화됨'); load() }
                       }}
                       className="text-xs px-2 py-1 border border-slate-400 rounded mr-1 hover:bg-slate-50">
-                      {r.is_active ? '비활성화' : '재활성화'}
+                      {r.is_active ? (tab === 'nologin' ? '퇴사로 정리' : '비활성화') : '재활성화'}
                     </button>
                     <button onClick={() => remove(r)} disabled={busy || (resignReady && r.has_records)}
                       title={resignReady && r.has_records ? '업무 기록(근태 · 휴가 · 연차 · 업무일지 · 담당)이 있어 삭제할 수 없습니다 — 퇴사 처리를 쓰세요' : ''}
                       className={btnCls('danger', 'sm')}>삭제</button>
                   </td>
                 </tr>
+                )}
+                </Fragment>
               ))}
-              {!rows.length && <tr><td colSpan={10} className="text-center py-12 text-slate-500 text-sm">등록된 직원이 없습니다.</td></tr>}
+              {!shown.length && <tr><td colSpan={10} className="text-center py-12 text-slate-500 text-sm">{rows.length ? '이 탭에 해당하는 사람이 없습니다.' : '등록된 직원이 없습니다.'}</td></tr>}
             </tbody>
           </table>
         )}
@@ -429,6 +567,7 @@ export default function EmployeesPage() {
           canEdit={meInfo.isMaster}
           leaveLevelReady={leaveLevelReady}
           cardViewReady={cardViewReady}
+          salaryManagerReady={salaryManagerReady}
           onClose={() => setPermTarget(null)}
           onSaved={() => { setPermTarget(null); flash('권한이 저장되었습니다.'); load() }}
         />

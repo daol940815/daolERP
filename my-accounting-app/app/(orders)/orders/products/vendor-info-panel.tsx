@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import type { OrderMethod } from '@/lib/order-method'
 import { contactLabel, honorify } from '@/lib/contact-label'
 
 // 품목 수정 화면의 매입처 담당자 · 연락처 · 이메일 (2026-11-10 사용자 확정)
@@ -14,6 +15,7 @@ type Source = 'vendor' | 'contact' | null
 export interface VendorInfo {
   name: string                   // 조회한 매입처명 (저장 시 화면 입력과 같은지 확인)
   linked: boolean
+  default_method?: OrderMethod   // 매입처를 따르면 어떤 주문 방법인지 (1005)
   reason?: 'no_name' | 'vendor_unlinked' | 'no_alias'
   vendor?: { id: string; name: string }
   rep_title?: string | null

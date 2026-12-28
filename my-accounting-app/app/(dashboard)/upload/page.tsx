@@ -109,7 +109,8 @@ function StatusBadge({ item }: { item: QueueItem }) {
         {item.resultText ?? (
           <>완료 신규 {item.uploadResult?.insertedRows.toLocaleString()}건
           {(item.uploadResult?.skippedRows ?? 0) > 0 && ` · 중복 ${item.uploadResult?.skippedRows.toLocaleString()}건 건너뜀`}
-          {(item.uploadResult?.branchFilled ?? 0) > 0 && ` · 처리점 ${item.uploadResult?.branchFilled?.toLocaleString()}건 채움`}</>
+          {(item.uploadResult?.branchFilled ?? 0) > 0 && ` · 처리점 ${item.uploadResult?.branchFilled?.toLocaleString()}건 채움`}
+          {item.uploadResult?.vendorSuggest && <> · <a href="/transactions?vendorLink=1" className="underline font-semibold" title="통장 내역에서 거래처 자동 연결 창을 엽니다 — 체크한 것만 연결">거래처 추천 {(item.uploadResult.vendorSuggest.sure + item.uploadResult.vendorSuggest.pick).toLocaleString()}건(확실 {item.uploadResult.vendorSuggest.sure} · 고르기 {item.uploadResult.vendorSuggest.pick})</a></>}</>
         )}
       </span>
     )
@@ -280,6 +281,14 @@ export default function UploadPage() {
     const result: UploadResult & { recheckedExisting?: boolean } = await res.json()
     const filledExtra = await fillBranch()
     if (filledExtra) result.branchFilled = (result.branchFilled ?? 0) + filledExtra
+    // 새로 들어온 거래의 거래처 추천 건수 — 추천만 계산한다(연결은 통장 내역에서 체크해서). 실패해도 업로드 결과는 그대로
+    if (result.insertedRows > 0 && result.uploadLogId) {
+      try {
+        const sr = await fetch(`/api/transactions/match-vendors?log=${result.uploadLogId}`, { cache: 'no-store' })
+        const sj = await sr.json()
+        if (sr.ok && sj.counts && (sj.counts.sure || sj.counts.pick)) result.vendorSuggest = { sure: sj.counts.sure, pick: sj.counts.pick }
+      } catch { /* 추천 건수는 없어도 된다 */ }
+    }
     patchItem(item.id, {
       status: 'success',
       uploadResult: result,

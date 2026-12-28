@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결제 기록 — 임시 카드 "이 카드로 다른 주문도 결제" 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --card:#fff; --pick:#eff6ff; --amber:#92400e; --amberbg:#fffbeb; --amberbd:#fcd34d; --green:#166534; --greenbg:#f0fdf4; --red:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; }
+  h2 { font-size:1rem; margin:28px 0 8px; }
+  p.lead { color:var(--sub); margin:0 0 12px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:12px; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin-right:6px; background:#e2e8f0; color:var(--sub); }
+  .tag.new { background:#dbeafe; color:#1e40af; }
+  label.lb { display:block; font-size:.75rem; font-weight:600; color:var(--sub); margin-bottom:4px; }
+  .sel { border:1px solid var(--bd); border-radius:8px; background:var(--pick); padding:7px 10px; font-size:.875rem; display:flex; justify-content:space-between; }
+  .num { margin-top:6px; border:1px solid var(--line); background:#f8fafc; border-radius:8px; padding:6px 10px; font-size:.75rem; color:var(--mute); }
+  .num b { font-family:ui-monospace,Consolas,monospace; font-size:1rem; color:var(--ink); margin:0 12px 0 4px; }
+  .note { font-size:.75rem; margin-top:4px; }
+  .note.amber { color:var(--amber); } .note.slate { color:var(--sub); } .note.green { color:var(--green); }
+  .chk { display:flex; gap:6px; align-items:flex-start; font-size:.75rem; margin-top:6px; padding:6px 8px; border-radius:8px; }
+  .chk.hl { outline:2px solid #3b82f6; outline-offset:1px; background:#fff; }
+  .chk span.m { color:var(--mute); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:720px) { .grid { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#e2e8f0; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; align-items:stretch; }
+  .step { flex:1 1 200px; border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; font-size:.8125rem; }
+  .step b { display:block; margin-bottom:2px; }
+  .step.bad { border-color:#fca5a5; background:#fef2f2; } .step.good { border-color:#86efac; background:var(--greenbg); }
+  ul { margin:6px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>결제 기록 — 임시 카드 "이 카드로 다른 주문도 결제"</h1>
+  <p class="lead">주문 상세 › 결제 기록 입력 칸의 결제 카드 부분입니다. 가상 데이터(가나은행 강남지점 · 카드 뒤 1234)로 그렸습니다. 2026-12-22</p>
+
+  <h2>1. 무엇이 바뀌나</h2>
+  <div class="flow">
+    <div class="step bad"><b>지금까지</b>주문 ① 결제 기록 저장 → 임시 카드 번호가 바로 지워짐 → 주문 ② 에서 같은 카드로 결제하려면 번호를 다시 받아 입력</div>
+    <div class="step good"><b>바뀐 뒤</b>주문 ① 저장 때 체크 → 번호를 지우지 않음 → 주문 ② 에서 그 카드를 골라 바로 결제 → 마지막 주문은 체크 없이 저장 → 번호 지워짐</div>
+  </div>
+
+  <h2>2. 화면 — 임시 카드를 골랐을 때</h2>
+  <div class="grid">
+    <div class="box">
+      <div><span class="tag">주문 ①</span><span class="tag new">체크함</span></div>
+      <label class="lb" style="margin-top:10px">결제 카드 <span style="color:var(--red)">*</span></label>
+      <div class="sel"><span>지점 카드&nbsp;&nbsp;123456******1234&nbsp;&nbsp;[임시 · 12-25까지]</span><span>▾</span></div>
+      <div class="num">카드번호<b>1234-5678-9012-1234</b>유효기간<b>08/28</b>결제 진행용 · 열람 기록이 남았습니다</div>
+      <div class="note amber">이번 결제에만 쓰는 임시 카드입니다 — 결제 기록을 저장하면 전체 번호 · 유효기간이 지워집니다.</div>
+      <div class="chk hl"><input type="checkbox" checked>
+        <span>이 카드로 다른 주문도 결제합니다 — 저장해도 카드번호를 지우지 않음 <span class="m">(임시 기한이 되면 자동으로 지워집니다. 마지막 주문을 결제할 때는 체크하지 마세요)</span></span></div>
+      <div class="note green">→ 저장해도 번호가 남습니다. 다음 주문에서 이 카드를 그대로 고를 수 있습니다.</div>
+    </div>
+    <div class="box">
+      <div><span class="tag">주문 ② (마지막)</span><span class="tag">체크 안 함</span></div>
+      <label class="lb" style="margin-top:10px">결제 카드 <span style="color:var(--red)">*</span></label>
+      <div class="sel"><span>지점 카드&nbsp;&nbsp;123456******1234&nbsp;&nbsp;[임시 · 12-25까지]</span><span>▾</span></div>
+      <div class="num">카드번호<b>1234-5678-9012-1234</b>유효기간<b>08/28</b>결제 진행용 · 열람 기록이 남았습니다</div>
+      <div class="note amber">이번 결제에만 쓰는 임시 카드입니다 — 결제 기록을 저장하면 전체 번호 · 유효기간이 지워집니다.</div>
+      <div class="chk hl"><input type="checkbox">
+        <span>이 카드로 다른 주문도 결제합니다 — 저장해도 카드번호를 지우지 않음 <span class="m">(임시 기한이 되면 자동으로 지워집니다. 마지막 주문을 결제할 때는 체크하지 마세요)</span></span></div>
+      <div class="note slate">→ 저장하는 순간 번호가 지워집니다(지금까지와 같음).</div>
+    </div>
+  </div>
+
+  <h2>3. 체크가 보이지 않는 경우</h2>
+  <div class="grid">
+    <div class="box">
+      <div><span class="tag">계속 보관 카드(고객 동의)</span></div>
+      <label class="lb" style="margin-top:10px">결제 카드</label>
+      <div class="sel"><span>지점 카드&nbsp;&nbsp;654321******9876</span><span>▾</span></div>
+      <div class="num">카드번호<b>6543-2109-8765-9876</b>유효기간<b>03/29</b>결제 진행용 · 열람 기록이 남았습니다</div>
+      <div class="note slate">원래 지우지 않는 카드라 체크가 필요 없습니다.</div>
+    </div>
+    <div class="box">
+      <div><span class="tag">번호가 이미 지워진 카드</span></div>
+      <label class="lb" style="margin-top:10px">결제 카드</label>
+      <div class="sel"><span>지점 카드&nbsp;&nbsp;123456******1234&nbsp;&nbsp;[번호 지워짐 · 결제 완료 12-22]</span><span>▾</span></div>
+      <div class="note amber">이 카드는 전체 번호가 없습니다(결제 뒤 지웠거나 기한이 지남) — 결제에 쓸 번호는 고객에게 다시 받아 "새 카드 입력 …"으로 등록하세요.</div>
+      <div class="note slate">체크를 잊고 저장한 경우 이렇게 보입니다. 번호를 다시 입력하면 같은 카드 줄에 채워집니다.</div>
+    </div>
+  </div>
+
+  <h2>4. 규칙 정리</h2>
+  <div class="box">
+    <table>
+      <tr><th style="width:34%">상황</th><th>카드번호</th></tr>
+      <tr><td>임시 카드 · 체크하고 저장</td><td>지우지 않음. 등록 후 3일 기한이 되면 아침에 자동으로 지움</td></tr>
+      <tr><td>임시 카드 · 체크 없이 저장</td><td>저장하는 순간 지움(지금까지와 같음)</td></tr>
+      <tr><td>결제 기록을 수정해 다시 저장</td><td>새로 저장할 때와 같은 규칙(체크 여부대로)</td></tr>
+      <tr><td>계속 보관 카드</td><td>체크 없음 · 지우지 않음(유효기간 지남 · 1년 미사용 때 자동 파기)</td></tr>
+    </table>
+    <ul>
+      <li>기본값은 체크 해제입니다 — 체크를 잊으면 지금처럼 지워집니다.</li>
+      <li>보관 기한(3일)은 늘어나지 않습니다. 전체 번호가 보이는 순간 3가지와 열람 기록도 그대로입니다.</li>
+      <li>분개 영향 없음.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

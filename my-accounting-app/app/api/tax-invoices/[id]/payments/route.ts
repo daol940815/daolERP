@@ -29,7 +29,9 @@ export async function GET(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  return NextResponse.json({ data: data ?? [] })
+  // 붙어 있는 거래 중 계산서 대금이 일부인데 나머지 계정이 아직 없는 것(1319) — 매칭 창이 '나머지 금액 계정 지정'을 다시 열 수 있게
+  const need_rest = await loadInvoiceRest(admin, (data ?? []).map(p => p.transaction_id as string))
+  return NextResponse.json({ data: data ?? [], need_rest })
 }
 
 // POST /api/tax-invoices/:id/payments — body: { transactionId, amount }

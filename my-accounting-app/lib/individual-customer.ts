@@ -99,6 +99,13 @@ async function individualVendorName(admin: SupabaseClient, groupId: string, grou
   const base = `${groupName} ${name}`
   const { data } = await admin.from('vendors').select('id, name').eq('group_id', groupId).neq('status', 'merged')
   const taken = new Set((data ?? []).map(v => norm(v.name as string)))
+  // 같은 글자의 주문 표기가 이미 다른 매출처에 붙어 있으면 그 이름도 쓴 것으로 본다(2026-12-22).
+  //   개인 매출처를 지점에 합치면 '개인 ○○○' 표기가 그 지점에 남는다 — 같은 이름으로 새 개인 매출처를 만들면
+  //   새 주문이 그 표기를 다시 써서 매출 · 미수가 합쳐진 지점에 잡힌다(주문처 ≠ 표기 매출처).
+  {
+    const { data: al } = await admin.from('erp_vendor_aliases').select('erp_name, vendor_id').eq('alias_type', 'customer').ilike('erp_name', `${base}%`).not('vendor_id', 'is', null).limit(50)
+    for (const a of al ?? []) taken.add(norm(a.erp_name as string))
+  }
   if (!taken.has(norm(base))) return base
   const tail = digits(phone).slice(-4)
   if (tail) {
@@ -293,10 +300,11 @@ export async function followContactMerge(admin: SupabaseClient, sourceId: string
 export async function applyIndividualToConsultFields(admin: SupabaseClient, f: {
   vendor_group_id: string | null; vendor_id: string | null; contact_id: string | null
   branch_name: string | null; manager_name: string | null; phone: string | null; consult_date: string
-}) {
+}, opts: { allowCreate?: boolean } = {}) {
+  // allowCreate=false: 이미 있는 고객만 연결(아르바이트 — 마스터 등록 불가, 2026-12-24)
   const r = await resolveIndividualVendorForSave(admin, {
     vendorId: f.vendor_id, groupId: f.vendor_group_id, contactId: f.contact_id,
-    rawName: f.manager_name, phone: f.phone, eventDate: f.consult_date, allowCreate: true,
+    rawName: f.manager_name, phone: f.phone, eventDate: f.consult_date, allowCreate: opts.allowCreate ?? true,
   })
   if (!r) return false
   f.vendor_id = r.vendorId

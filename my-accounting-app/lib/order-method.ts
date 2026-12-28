@@ -13,9 +13,11 @@
 //   2. 줄 단위 지정(erp_order_items.order_method) — 주문 상세 '이 줄만'
 //   3. 비용 품목 → fee
 //   4. 매입처가 우리 회사(다올커머스) → none (사무실 재고에서 출고 — 2026-12-02 사용자 확인, 재고 기능 교육 전)
-//   5. 품목 관리 주문 방법이 po가 아니면 그 방법
-//   6. 매입처 규칙: 매입처명 '온라인' 또는 매입처 관리 구분 '별도 구매처'(retail) → online / '경비성'(expense) → none
-//   7. 그 외 po
+//   5. 품목 관리에서 직접 고른 주문 방법(발주서 포함) — NULL = '매입처 기본값'이라 다음으로 (1005, 2026-12-24)
+//   6. 매입처 관리의 '주문 방법'(vendors.order_method) — NULL = 자동이라 다음으로 (1005)
+//   7. 자동 규칙: 매입처명 '온라인' 또는 매입처 관리 구분 '별도 구매처'(retail) → online / '경비성'(expense) → none
+//   8. 그 외 po
+// 1005 적용 전 DB(ctx.legacyPo): 품목의 'po'는 '정하지 않음'과 같은 뜻이라 5에서 건너뛴다(그전 규칙 그대로).
 
 // 우리 회사명 — lib/po-form.ts COMPANY_NAME과 같은 값(그 파일은 발주서 양식 · 엑셀용이라 화면 부품에서 불러오지 않으려고 따로 둠)
 const COMPANY_NAME = '다올커머스'
@@ -29,10 +31,10 @@ export const ORDER_METHOD_LABEL: Record<EffectiveMethod, string> = {
 /** 완료 체크 문구 — 온라인은 '구매 완료', 발주서 없이 주문은 '주문 완료' */
 export const DONE_LABEL: Partial<Record<EffectiveMethod, string>> = { online: '구매 완료', direct: '주문 완료' }
 
-export type MethodSource = 'prepay' | 'stock' | 'vip' | 'row' | 'fee' | 'self' | 'product' | 'vendor_online' | 'vendor_retail' | 'vendor_expense' | 'default'
+export type MethodSource = 'prepay' | 'stock' | 'vip' | 'row' | 'fee' | 'self' | 'product' | 'vendor_method' | 'vendor_online' | 'vendor_retail' | 'vendor_expense' | 'default'
 export const SOURCE_LABEL: Record<MethodSource, string> = {
   prepay: '선결제', stock: '재고 출고', vip: 'VIP 서비스', row: '이 줄만 지정', fee: '비용 품목', self: '사무실 재고(다올커머스)',
-  product: '품목 설정', vendor_online: "매입처 '온라인'", vendor_retail: '매입처 구분: 별도 구매처', vendor_expense: '매입처 구분: 경비성', default: '기본',
+  product: '품목 설정', vendor_method: '매입처 기본값', vendor_online: "매입처 '온라인'", vendor_retail: '매입처 구분: 별도 구매처', vendor_expense: '매입처 구분: 경비성', default: '기본',
 }
 
 export const isOrderMethod = (v: unknown): v is OrderMethod => typeof v === 'string' && (ORDER_METHODS as string[]).includes(v)
@@ -51,6 +53,27 @@ export interface MethodItem {
 export interface MethodContext {
   products: Map<string, { order_method?: string | null; is_shipping?: boolean | null }>
   vendorKind: Map<string, string | null>   // purchase_alias_id → vendors.purchase_kind (partner · retail · expense)
+  vendorMethod?: Map<string, string | null>   // purchase_alias_id → vendors.order_method (NULL = 자동, 1005)
+  legacyPo?: boolean                          // 1005 적용 전 — 품목 'po'를 '정하지 않음'으로 본다
+}
+
+type Resolved = { method: OrderMethod; source: MethodSource }
+/** 매입처가 정하는 주문 방법 — 매입처 기본값(1005) → 자동 규칙(매입처명 '온라인' · 매입처 구분) → 발주서 */
+export function vendorMethodOf(it: { purchase_vendor_name: string | null; purchase_alias_id?: string | null }, ctx: MethodContext): Resolved {
+  const own = it.purchase_alias_id ? ctx.vendorMethod?.get(it.purchase_alias_id) : null
+  if (isOrderMethod(own)) return { method: own, source: 'vendor_method' }
+  if (norm(it.purchase_vendor_name) === '온라인') return { method: 'online', source: 'vendor_online' }
+  const kind = it.purchase_alias_id ? ctx.vendorKind.get(it.purchase_alias_id) : null
+  if (kind === 'retail') return { method: 'online', source: 'vendor_retail' }
+  if (kind === 'expense') return { method: 'none', source: 'vendor_expense' }
+  return { method: 'po', source: 'default' }
+}
+/** 품목 한 개의 주문 방법 — 품목에서 직접 고른 값, 없으면 매입처를 따름. 품목 목록 표시 · 필터 · 주문 판정이 같이 쓴다 */
+export function productMethodOf(
+  p: { order_method?: string | null; purchase_vendor_name: string | null; purchase_alias_id?: string | null }, ctx: MethodContext,
+): Resolved {
+  if (isOrderMethod(p.order_method) && !(ctx.legacyPo && p.order_method === 'po')) return { method: p.order_method, source: 'product' }
+  return vendorMethodOf(p, ctx)
 }
 
 export function resolveMethod(it: MethodItem, ctx: MethodContext): { method: EffectiveMethod; source: MethodSource } {
@@ -62,12 +85,7 @@ export function resolveMethod(it: MethodItem, ctx: MethodContext): { method: Eff
   if (prod?.is_shipping) return { method: 'fee', source: 'fee' }
   const vendor = norm(it.purchase_vendor_name)
   if (vendor && vendor === norm(COMPANY_NAME)) return { method: 'none', source: 'self' }
-  if (prod && isOrderMethod(prod.order_method) && prod.order_method !== 'po') return { method: prod.order_method, source: 'product' }
-  if (vendor === '온라인') return { method: 'online', source: 'vendor_online' }
-  const kind = it.purchase_alias_id ? ctx.vendorKind.get(it.purchase_alias_id) : null
-  if (kind === 'retail') return { method: 'online', source: 'vendor_retail' }
-  if (kind === 'expense') return { method: 'none', source: 'vendor_expense' }
-  return { method: 'po', source: prod ? 'product' : 'default' }
+  return productMethodOf({ ...it, order_method: prod?.order_method ?? null }, ctx)
 }
 
 // 완료 기준 (2026-12-03 실무자 회의 · 사용자 결정 "발송까지 해야 완료"):

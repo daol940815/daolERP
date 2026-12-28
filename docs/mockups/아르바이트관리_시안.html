@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 아르바이트 관리 (구인 · 근무 기록 · 급여 정산)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 12px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask b { color: #172554; }
+  h2 { font-size: 15px; font-weight: 700; margin: 30px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .shell { display: grid; grid-template-columns: 190px 1fr; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+  .side { background: #0f172a; padding: 14px 10px; color: #94a3b8; font-size: 12.5px; }
+  .side .t { color: #fff; font-weight: 700; font-size: 14px; padding: 0 8px 12px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+  .side .g { padding: 4px 8px; font-size: 11px; color: #64748b; margin-top: 8px; }
+  .side a { display: block; padding: 6px 10px; border-radius: 6px; }
+  .side a.on { background: #334155; color: #fff; outline: 1px dashed #f59e0b; }
+  .main { padding: 16px 18px; min-width: 0; }
+  .panel { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px 18px; }
+  h1 { font-size: 18px; font-weight: 700; }
+  .sub { font-size: 12px; color: #64748b; margin: 3px 0 8px; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid #cbd5e1; margin: 10px 0 12px; }
+  .tab { padding: 7px 14px; font-size: 13px; color: #475569; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: #0f172a; font-weight: 700; border-color: #0f172a; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+  .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; }
+  .kpi.on { border-color: #0f172a; box-shadow: inset 0 0 0 1px #0f172a; }
+  .kpi .l { font-size: 12px; color: #475569; }
+  .kpi .v { font-size: 19px; font-weight: 800; margin-top: 2px; }
+  .kpi .s { font-size: 12px; color: #64748b; }
+  .btn { display: inline-block; font-size: 12.5px; padding: 5px 11px; border-radius: 8px; border: 1px solid #94a3b8; background: #fff; white-space: nowrap; }
+  .btn.pri { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .btn.sm { font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+  .btn.dis { color: #94a3b8; border-color: #cbd5e1; }
+  .hrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { background: #e2e8f0; font-weight: 700; text-align: left; padding: 6px 8px; border-bottom: 1px solid #cbd5e1; white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.sel td { background: #f8fafc; }
+  tr.sum td { background: #f1f5f9; font-weight: 700; }
+  tr.week td { background: #f8fafc; }
+  .b { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b.ok { background: #d1fae5; color: #047857; }
+  .b.wait { background: #fef3c7; color: #b45309; }
+  .b.no { background: #e2e8f0; color: #475569; }
+  .b.red { background: #fee2e2; color: #b91c1c; }
+  .b.blue { background: #dbeafe; color: #1d4ed8; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .chip { font-size: 12px; padding: 3px 10px; border: 1px solid #94a3b8; border-radius: 999px; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .search { border: 1px solid #94a3b8; border-radius: 8px; padding: 4px 10px; font-size: 12.5px; color: #64748b; width: 220px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 14px; align-items: start; }
+  .nowrap td { white-space: nowrap; }
+  .grid2e { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; background: #fff; }
+  .card h3 { font-size: 13.5px; font-weight: 700; margin-bottom: 8px; }
+  .f { display: grid; grid-template-columns: 84px minmax(0,1fr); gap: 6px 10px; align-items: center; font-size: 12.5px; margin-bottom: 10px; }
+  .f label { color: #334155; }
+  .in { border: 1px solid #94a3b8; border-radius: 6px; padding: 4px 8px; background: #fff; min-height: 26px; }
+  .in.pick { background: #eff6ff; }
+  .in.auto { background: #f1f5f9; color: #334155; }
+  .in.area { min-height: 48px; }
+  .seg { display: inline-flex; border: 1px solid #94a3b8; border-radius: 6px; overflow: hidden; }
+  .seg span { white-space: nowrap; padding: 2px 9px; font-size: 12px; border-right: 1px solid #cbd5e1; }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: #0f172a; color: #fff; }
+  .modal { border: 1px solid #94a3b8; border-radius: 12px; background: #fff; box-shadow: 0 10px 30px rgba(15,23,42,.15); max-width: 760px; }
+  .modal .mh { padding: 12px 16px; border-bottom: 1px solid #e2e8f0; font-weight: 700; font-size: 14px; display: flex; justify-content: space-between; }
+  .modal .mb { padding: 14px 16px; }
+  .modal .mf { padding: 10px 16px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 6px; }
+  .sec { font-size: 12px; font-weight: 700; color: #475569; margin: 4px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #e2e8f0; }
+  .hint { font-size: 12px; color: #64748b; line-height: 1.6; }
+  .warn { font-size: 12px; color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 6px; padding: 6px 9px; line-height: 1.6; }
+  .lock { color: #64748b; font-size: 12px; }
+  .pw { font-family: ui-monospace, Menlo, monospace; background: #f1f5f9; border: 1px dashed #94a3b8; border-radius: 6px; padding: 3px 8px; }
+  .calc { font-size: 12px; color: #475569; }
+  .total { font-size: 15px; font-weight: 800; }
+  .widget { background: #1e293b; color: #e2e8f0; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; width: 240px; }
+  .widget .wb { margin-top: 6px; background: #334155; color: #94a3b8; border-radius: 6px; padding: 5px; text-align: center; }
+  .widget .wm { margin-top: 6px; color: #fcd34d; font-size: 12px; line-height: 1.5; }
+  .mt { margin-top: 12px; }
+  .red { color: #b91c1c; }
+  .muted { color: #64748b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>시안 — 인사 · 총무 › 아르바이트 관리</b> (2026-12-17 기획 승인 · 결정 11개 반영). 화면 하나 <b>/hr/parttime</b>에 탭 5개:
+  모집 · 면접 / 근무자 / 근무 기록 / 정산 · 지급 / 설정. 아르바이트 본인은 내 대시보드 › 근태 탭에서 자기 기록 · 예상 급여 · 명세서를 본다.
+  사람 이름 · 금액은 모두 가상 예시(시즌 = 27 설, 2027-01-18 ~ 02-05, 시급 10,700원 = 2027 최저임금 보도 기준).
+</div>
+<div class="note ask">
+  <b>확인해 주실 것</b> ① 탭 5개 구성과 이름 ② 합격 → 계정 만들기 창의 칸(특히 계좌 · 주민번호를 이 창에서 받는 것) ③ 근무 기록 표의 칸과 담당 직원 확인 방식
+  ④ 정산서 표기(주휴수당 마지막 주 '대기' 처리) ⑤ 아르바이트 본인 화면 범위. 그대로 괜찮으면 "진행"만 주시면 211 마이그레이션 · 구현으로 넘어갑니다.
+</div>
+
+<!-- ① 모집 · 면접 -->
+<h2>① 모집 · 면접 탭 <small>시즌 → 지원자 → 면접 기록 → 결과. 결과는 사람이 고른다(점수 · 추천 없음)</small></h2>
+<div class="shell">
+  <div class="side">
+    <div class="t">다올 ERP</div>
+    <div class="g">인사 · 총무</div>
+    <a>계정 관리</a><a>근태 현황</a><a>연차 내역</a><a class="on">아르바이트 관리</a><a>스케줄</a>
+  </div>
+  <div class="main">
+    <div class="hrow"><div><h1>아르바이트 관리</h1><div class="sub">지원부터 급여 지급까지. 출퇴근 원본은 근태 기록 그대로 쓴다.</div></div><span class="btn pri">+ 지원자 등록</span></div>
+    <div class="tabs"><span class="tab on">모집 · 면접</span><span class="tab">근무자</span><span class="tab">근무 기록</span><span class="tab">정산 · 지급</span><span class="tab">설정</span></div>
+    <div class="chips"><span class="muted" style="font-size:12px">시즌</span><span class="chip on">27 설 (01-18 ~ 02-05)</span><span class="chip">26 추석</span><span class="chip">+ 시즌 만들기</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">필요 인원</div><div class="v">6명</div><div class="s">사무직 · 시급 10,700원</div></div>
+      <div class="kpi"><div class="l">지원</div><div class="v">14명</div><div class="s">이전 근무자 2명</div></div>
+      <div class="kpi on"><div class="l">면접 예정</div><div class="v">3명</div><div class="s">이번 주</div></div>
+      <div class="kpi"><div class="l">합격</div><div class="v">5명</div><div class="s">계정 만듦 4</div></div>
+      <div class="kpi"><div class="l">남은 자리</div><div class="v">1명</div><div class="s">필요 − 합격</div></div>
+    </div>
+    <div class="chips"><span class="search">이름 · 연락처 검색</span><span class="chip">전체 14</span><span class="chip">면접 전 4</span><span class="chip on">면접 예정 3</span><span class="chip">보류 1</span><span class="chip">합격 5</span><span class="chip">불합격 · 포기 1</span></div>
+    <div class="grid2">
+      <table>
+        <tr><th>이름</th><th>연락처</th><th>희망 근무</th><th>면접</th><th>결과</th><th></th></tr>
+        <tr class="sel"><td><b>정민재</b><br><span class="hint">알바 사이트</span></td><td>010-****-3381</td><td>전 기간 · 09~18</td><td>12-21(월) 14:00</td><td><span class="b no">면접 예정</span></td><td><span class="btn sm">기록</span></td></tr>
+        <tr><td>한소희<br><span class="b blue">이전 근무 26 추석</span></td><td>010-****-0927</td><td>01-18 ~ 01-29</td><td>12-21(월) 15:00</td><td><span class="b no">면접 예정</span></td><td><span class="btn sm">기록</span></td></tr>
+        <tr><td>오가람<br><span class="hint">지인 소개</span></td><td>010-****-5512</td><td>주 3일</td><td>12-22(화) 10:30</td><td><span class="b no">면접 예정</span></td><td><span class="btn sm">기록</span></td></tr>
+        <tr><td>이서윤<br><span class="hint">알바 사이트</span></td><td>010-****-7730</td><td>전 기간</td><td>12-15 완료</td><td><span class="b ok">합격</span><br><span class="hint">계정 pt27001</span></td><td></td></tr>
+        <tr><td>최유나<br><span class="hint">지인 소개</span></td><td>010-****-1209</td><td>전 기간</td><td>12-16 완료</td><td><span class="b ok">합격</span></td><td><span class="btn sm pri">계정 만들기</span></td></tr>
+        <tr><td>김도윤<br><span class="b wait">만 17세</span></td><td>010-****-4410</td><td>01-25 ~</td><td>-</td><td><span class="b no">면접 전</span></td><td><span class="btn sm">기록</span></td></tr>
+      </table>
+      <div class="card">
+        <h3>면접 기록 — 정민재</h3>
+        <div class="f">
+          <label>일시</label><div class="in">2026-12-21(월) 14:00</div>
+          <label>면접관</label><div class="in pick">김보현 주임, 홍창의 부장</div>
+          <label>근무 가능</label><div><span class="seg"><span class="on">전 기간</span><span>일부</span><span>불가</span></span> <span class="hint">안 되는 날: 없음</span></div>
+          <label>업무 경험</label><div><span class="seg"><span>상</span><span class="on">중</span><span>하</span></span> <span class="hint">사무 · 엑셀</span></div>
+          <label>컴퓨터 사용</label><div><span class="seg"><span class="on">상</span><span>중</span><span>하</span></span></div>
+          <label>태도</label><div><span class="seg"><span class="on">상</span><span>중</span><span>하</span></span></div>
+          <label>메모</label><div class="in area">전화 응대 경험 있음. 2월 둘째 주 이후 학교 일정.</div>
+          <label>결과</label><div><span class="seg"><span>합격</span><span>불합격</span><span>보류</span><span>지원 포기</span><span>연락 안 됨</span></span></div>
+        </div>
+        <div class="hint">지원자 정보는 합격 여부와 상관없이 <b>3년 보관 후 자동 파기</b>. 지원자 등록 창에 보관 기간 안내 · 동의 확인 칸이 있다.
+          만 18세 미만이면 친권자 동의서 · 가족관계증명서 첨부 전까지 계정을 만들 수 없다.</div>
+        <div class="hrow mt" style="justify-content:flex-end"><span class="btn">이력서 첨부 1</span><span class="btn pri">저장</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ② 계정 만들기 -->
+<h2>② 합격 → 계정 만들기 창 <small>근무 조건 + 계정 + 급여 정보를 한 번에. 저장하면 직원 1명(아르바이트) + 근무 조건 1건</small></h2>
+<div class="grid2e">
+  <div class="modal">
+    <div class="mh"><span>계정 만들기 — 최유나 (27 설 합격)</span><span class="muted">닫기</span></div>
+    <div class="mb">
+      <div class="sec">근무 조건</div>
+      <div class="f">
+        <label>근무 기간</label><div class="in">2027-01-18 ~ 2027-02-05 <span class="hint">(시즌 기간에서 채움)</span></div>
+        <label>시급</label><div class="in">10,700원 <span class="hint">최저임금 10,700원 이상만 저장</span></div>
+        <label>근무 시간</label><div class="in">09:00 ~ 18:00 · 월~금</div>
+        <label>휴게</label><div class="in auto">12:00 ~ 13:00 점심 (자동 차감 · 설정값)</div>
+        <label>담당 직원</label><div class="in pick">김보현 주임 <span class="hint">— 근무 확인 · 정정 승인</span></div>
+        <label>업무</label><div class="in">주문 입력 · 배송 명단 정리</div>
+      </div>
+      <div class="sec">계정</div>
+      <div class="f">
+        <label>로그인 ID</label><div class="in auto">pt27002 <span class="hint">pt + 연도 + 순번, 고칠 수 있음</span></div>
+        <label>첫 비밀번호</label><div><span class="hint">저장하면 한 번만 보여 준다(어디에도 저장 안 함)</span></div>
+        <label>권한</label><div class="in pick">아르바이트 기본 권한 <span class="hint">(설정 탭에서 정한 묶음 · 주문 · 발주 수정)</span></div>
+        <label>출퇴근 체크</label><div class="in auto">회사 인터넷에서만</div>
+      </div>
+      <div class="sec">급여 정보 <span class="b no">암호화 저장</span></div>
+      <div class="f">
+        <label>급여 계좌</label><div class="in">국민은행 · 계좌번호 입력</div>
+        <label>주민등록번호</label><div class="in">일용근로소득 신고용</div>
+      </div>
+      <div class="hint">저장 뒤에는 가려진 번호만 보인다. 인사 · 총무 담당자는 [전체 보기]로 볼 수 있고 볼 때마다 열람 기록이 남는다.</div>
+    </div>
+    <div class="mf"><span class="btn">취소</span><span class="btn pri">계정 만들기</span></div>
+  </div>
+  <div>
+    <div class="card">
+      <h3>저장 직후</h3>
+      <p class="hint">계정이 만들어졌습니다. 아래 비밀번호를 지금 전달하세요. 이 창을 닫으면 다시 볼 수 없습니다.</p>
+      <p class="mt">ID <b>pt27002</b> · 첫 비밀번호 <span class="pw">Daol-4827-k</span> <span class="btn sm">복사</span></p>
+      <p class="hint mt">근무 종료일(02-05) 다음 날부터 로그인이 막힌다(지금 규칙 그대로).</p>
+    </div>
+    <div class="card mt">
+      <h3>재고용 — 이전 근무자(한소희)가 합격하면</h3>
+      <p class="hint">새 계정을 만들지 않는다. 같은 버튼이 <b>[계정 다시 열기]</b>로 바뀌고, 같은 창에서 근무 기간 · 시급 · 담당만 새로 정한 뒤 비밀번호를 새로 만든다.
+        기존 계정 pt26003 · 지난 근무 기록 · 정산은 그대로 이어진다. 근무 조건은 시즌마다 1건씩 쌓인다.</p>
+    </div>
+    <div class="card mt">
+      <h3>서류</h3>
+      <p class="hint">근무자 탭에서 근로계약서 · 보안서약서 서명본을 첨부한다(공통 첨부). 서명본이 없으면 '서류 미비' 표시.
+        계약서 초안 출력은 양식을 받은 뒤 2단계.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ③ 근무자 -->
+<h2>③ 근무자 탭 <small>시즌별 근무자 한눈에. 예상 급여는 급여 정보 열람자만</small></h2>
+<div class="panel">
+  <div class="kpis">
+    <div class="kpi"><div class="l">근무 중</div><div class="v">5명</div><div class="s">27 설</div></div>
+    <div class="kpi on"><div class="l">확인 대기</div><div class="v">5일</div><div class="s">담당 직원 확인 전</div></div>
+    <div class="kpi"><div class="l">퇴근 누락</div><div class="v">1건</div><div class="s">어제</div></div>
+    <div class="kpi"><div class="l">서류 미비</div><div class="v">1명</div><div class="s">계약서 서명본 없음</div></div>
+    <div class="kpi"><div class="l">예상 급여 합계</div><div class="v">3,207,325원</div><div class="s">근사값 · 주휴 · 공제 전</div></div>
+  </div>
+  <table>
+    <tr><th>이름</th><th>계정</th><th>근무 기간</th><th>담당 직원</th><th class="n">근무일</th><th class="n">확인된 시간</th><th class="n">예상 급여</th><th>확인</th><th>서류</th><th>상태</th></tr>
+    <tr><td><b>이서윤</b></td><td>pt27001</td><td>01-18 ~ 02-05</td><td>김보현 주임</td><td class="n">9</td><td class="n">66:30</td><td class="n">724,925</td><td><span class="b wait">대기 2일</span></td><td><span class="b ok">계약서 · 서약서</span></td><td><span class="b blue">근무 중</span></td></tr>
+    <tr><td>최유나</td><td>pt27002</td><td>01-18 ~ 02-05</td><td>김보현 주임</td><td class="n">9</td><td class="n">64:00</td><td class="n">684,800</td><td><span class="b wait">대기 1일</span></td><td><span class="b red">계약서 없음</span></td><td><span class="b blue">근무 중</span></td></tr>
+    <tr><td>한소희 <span class="b no">재고용</span></td><td>pt26003</td><td>01-18 ~ 01-29</td><td>홍창의 부장</td><td class="n">9</td><td class="n">72:00</td><td class="n">770,400</td><td><span class="b ok">완료</span></td><td><span class="b ok">계약서 · 서약서</span></td><td><span class="b blue">근무 중</span></td></tr>
+    <tr><td>정민재</td><td>pt27004</td><td>01-18 ~ 02-05</td><td>김보현 주임</td><td class="n">8</td><td class="n">48:00</td><td class="n">513,600</td><td><span class="b wait">대기 2일</span></td><td><span class="b ok">계약서 · 서약서</span></td><td><span class="b blue">근무 중</span></td></tr>
+    <tr><td>오가람</td><td>pt27005</td><td>01-18 ~ 02-05 (월 · 수 · 금)</td><td>김주연 대리</td><td class="n">6</td><td class="n">48:00</td><td class="n">513,600</td><td><span class="b ok">완료</span></td><td><span class="b ok">계약서 · 서약서</span></td><td><span class="b blue">근무 중</span></td></tr>
+  </table>
+  <p class="hint mt">예상 급여 = 확인된 시간 × 시급 + 연장 · 야간 가산. 주휴수당 · 공제는 정산서에서. 급여 정보 열람 권한이 없으면 이 열은 '잠금'.</p>
+</div>
+
+<!-- ④ 근무 기록 -->
+<h2>④ 근무 기록 탭 <small>출퇴근 원본 + 인정 시간. 담당 직원이 날짜별로 확인</small></h2>
+<div class="panel">
+  <div class="hrow">
+    <div class="chips" style="margin:0"><span class="chip on">이서윤</span><span class="chip">최유나</span><span class="chip">한소희</span><span class="chip">정민재</span><span class="chip">오가람</span><span class="chip">전체</span>
+      <span class="muted" style="font-size:12px;margin-left:8px">기간</span><span class="chip on">2주차 01-25 ~ 01-29</span></div>
+    <span class="btn pri">선택한 날 모두 확인</span>
+  </div>
+  <table>
+    <tr><th></th><th>날짜</th><th>출근(원본)</th><th>퇴근(원본)</th><th>휴게</th><th class="n">인정 시간</th><th class="n">연장</th><th class="n">야간</th><th>확인</th><th>비고</th></tr>
+    <tr><td>☑</td><td>01-25(월)</td><td>08:52</td><td>18:00</td><td>1:00</td><td class="n">8:00</td><td class="n">-</td><td class="n">-</td><td><span class="b ok">김보현 01-25</span></td><td class="hint">09:00 전 출근은 09:00부터</td></tr>
+    <tr><td>☑</td><td>01-26(화)</td><td>08:57</td><td>18:00</td><td>1:00</td><td class="n">8:00</td><td class="n">-</td><td class="n">-</td><td><span class="b ok">김보현 01-26</span></td><td></td></tr>
+    <tr><td>☑</td><td>01-27(수)</td><td>08:49</td><td>18:00</td><td>1:00</td><td class="n">8:00</td><td class="n">-</td><td class="n">-</td><td><span class="b ok">김보현 01-27</span></td><td></td></tr>
+    <tr class="sel"><td>☐</td><td>01-28(목)</td><td>08:55</td><td>22:30</td><td>1:00</td><td class="n">8:00</td><td class="n"><b>4:30</b></td><td class="n"><b>0:30</b></td><td><span class="b wait">연장 확인 대기</span></td><td><span class="btn sm pri">연장 인정</span> <span class="btn sm">시간 고치기</span></td></tr>
+    <tr><td>☐</td><td>01-29(금)</td><td>08:58</td><td class="red">(미체크)</td><td>-</td><td class="n">-</td><td class="n">-</td><td class="n">-</td><td><span class="b red">퇴근 누락</span></td><td><span class="b wait">정정 요청 18:00 · "체크를 잊음"</span> <span class="btn sm pri">승인</span> <span class="btn sm">반려</span></td></tr>
+    <tr class="sum"><td></td><td>2주차 합계</td><td></td><td></td><td></td><td class="n">32:00</td><td class="n">4:30</td><td class="n">0:30</td><td colspan="2" class="hint">확인 3일 · 대기 2일</td></tr>
+  </table>
+  <div class="grid2e mt">
+    <div class="card">
+      <h3>규칙 (결정 2026-12-17)</h3>
+      <p class="hint">인정 시간 = 퇴근 − 출근 − 휴게(12:00~13:00 자동). 분 단위, 깎지 않음. 계약 시작 전 출근은 시작 시각부터.
+        계약 종료(18:00) 뒤 시간은 <b>연장</b>으로 표시하고 담당 직원이 [연장 인정]을 눌러야 정산에 들어간다. 22:00 이후는 야간으로 따로 센다.
+        출퇴근 시각 자체(원본)는 고치지 않는다 — 정정 요청 승인 · [시간 고치기]는 사유와 고친 사람을 남기는 기존 관리자 보정으로 반영된다.</p>
+    </div>
+    <div class="card">
+      <h3>[시간 고치기] 창</h3>
+      <div class="f">
+        <label>인정 시간</label><div class="in">8:00 + 연장 3:00</div>
+        <label>사유 (필수)</label><div class="in">21:00까지 업무 지시, 이후는 개인 사정으로 남음</div>
+      </div>
+      <p class="hint">담당 직원은 자기가 맡은 아르바이트만 보이고 고칠 수 있다(인사 · 총무 권한이 없어도). 금액은 보이지 않는다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ⑤ 정산 · 지급 -->
+<h2>⑤ 정산 · 지급 탭 <small>근무 종료 후 정산서 → 확정 → 지급 기록 → 임금명세서. 급여 정보 열람 + 인사 · 총무 권한</small></h2>
+<div class="panel">
+  <div class="hrow">
+    <div><b>정산서 — 이서윤 (pt27001)</b> <span class="muted" style="font-size:12px">27 설 · 01-18 ~ 02-05 · 시급 10,700원 · 일용직</span></div>
+    <div><span class="b wait">작성 중 · 1판</span> <span class="btn">엑셀</span> <span class="btn dis">정산 확정</span></div>
+  </div>
+  <div class="warn" style="margin-bottom:10px">확정 전에 남은 것 1건: <b>3주차 주휴수당</b> — 근무 마지막 주(02-05 금 종료) 주휴 지급 여부가 통상 기준 확인 대기 상태입니다. 설정 탭에서 기준이 확정되거나, 이번 정산만 [포함] · [제외]를 골라야 확정할 수 있습니다.</div>
+  <div class="grid2">
+    <table>
+      <tr><th>주</th><th class="n">근무일</th><th class="n">인정 시간</th><th class="n">연장</th><th class="n">야간</th><th>주휴</th><th class="n">주휴수당</th></tr>
+      <tr class="week"><td>1주차 01-18 ~ 01-22</td><td class="n">5</td><td class="n">40:00</td><td class="n">2:30</td><td class="n">-</td><td><span class="b ok">개근 · 40시간</span></td><td class="n">85,600</td></tr>
+      <tr class="week"><td>2주차 01-25 ~ 01-29</td><td class="n">5</td><td class="n">40:00</td><td class="n">4:30</td><td class="n">0:30</td><td><span class="b ok">개근 · 40시간</span></td><td class="n">85,600</td></tr>
+      <tr class="week"><td>3주차 02-01 ~ 02-05</td><td class="n">5</td><td class="n">40:00</td><td class="n">1:00</td><td class="n">-</td><td><span class="b wait">마지막 주 · 확인 대기</span></td><td class="n muted">(85,600)</td></tr>
+      <tr class="sum"><td>합계</td><td class="n">15</td><td class="n">120:00</td><td class="n">8:00</td><td class="n">0:30</td><td></td><td class="n">171,200</td></tr>
+    </table>
+    <div class="card">
+      <h3>계산</h3>
+      <table>
+        <tr><td>근로 급여</td><td class="calc">(120:00 + 연장 8:00) × 10,700</td><td class="n">1,369,600</td></tr>
+        <tr><td>연장 가산</td><td class="calc">8:00 × 10,700 × 0.5</td><td class="n">42,800</td></tr>
+        <tr><td>야간 가산</td><td class="calc">0:30 × 10,700 × 0.5</td><td class="n">2,675</td></tr>
+        <tr><td>주휴수당</td><td class="calc">1 · 2주차 (8시간 × 10,700) × 2</td><td class="n">171,200</td></tr>
+        <tr class="sum"><td>지급 합계</td><td></td><td class="n">1,586,275</td></tr>
+        <tr><td>소득세</td><td class="calc">일급 15만 원 초과는 01-28 하루(160,500원) → 283원, 1,000원 미만이라 징수 안 함</td><td class="n">0</td></tr>
+        <tr><td>지방소득세</td><td class="calc">소득세 × 10%</td><td class="n">0</td></tr>
+        <tr><td>고용보험</td><td class="calc">1,586,275 × 0.9%</td><td class="n">−14,276</td></tr>
+        <tr><td>국민연금 · 건강보험</td><td class="calc">근무 1개월 미만 — 해당 없음</td><td class="n">0</td></tr>
+        <tr class="sum"><td>실지급액</td><td></td><td class="n total">1,571,999</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="grid2e mt">
+    <div class="card">
+      <h3>확정 · 지급</h3>
+      <p class="hint">[정산 확정] = 이 계산 내역 전체를 확정한 사람 · 시각과 함께 저장(1판). 확정 뒤 그 기간 출퇴근이 고쳐지면 '정산 후 기록 변경' 경고 →
+        다시 정산하면 2판이 생기고 1판은 지우지 않는다. 확정 뒤 [지급 기록]: 지급일 · 금액, 통장 내역의 급여 이체 출금을 추천(연결 확정은 사람).</p>
+      <p class="mt"><span class="btn">지급 기록</span> <span class="btn">임금명세서 보기</span> <span class="btn">계좌 전체 보기</span> <span class="hint">국민 ****-**-**0412 (보면 열람 기록)</span></p>
+    </div>
+    <div class="card">
+      <h3>임금명세서 (확정 시 자동)</h3>
+      <p class="hint">근로기준법 48조 ② 필수 항목: 성명 · 지급일 · 총액 · 항목별 금액(근로 급여 · 연장 · 야간 · 주휴) · 항목별 계산 방법(시간 × 시급 × 배율) · 공제 내역.
+        위 '계산' 표가 그대로 명세서가 된다. 아르바이트 본인은 내 대시보드에서 보고 인쇄 · PDF 저장.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ⑥ 아르바이트 본인 -->
+<h2>⑥ 아르바이트 본인 화면 <small>내 대시보드 › 근태 탭 확장 + 출근 체크 위젯</small></h2>
+<div class="grid2">
+  <div class="panel">
+    <div class="hrow"><b>근태 — 이서윤</b><span class="btn">정정 요청</span></div>
+    <div class="kpis" style="grid-template-columns: repeat(3,1fr)">
+      <div class="kpi"><div class="l">이번 근무 확인된 시간</div><div class="v">66:30</div><div class="s">근무 9일 중 확인 7일</div></div>
+      <div class="kpi"><div class="l">예상 급여</div><div class="v">724,925원</div><div class="s">근사값 · 주휴 · 공제 전</div></div>
+      <div class="kpi"><div class="l">임금명세서</div><div class="v">-</div><div class="s">정산 확정 후 열림</div></div>
+    </div>
+    <table>
+      <tr><th>날짜</th><th>출근</th><th>퇴근</th><th class="n">인정</th><th>상태</th></tr>
+      <tr><td>01-28(목)</td><td>08:55</td><td>22:30</td><td class="n">8:00 + 연장 4:30</td><td><span class="b wait">담당자 확인 중</span></td></tr>
+      <tr><td>01-29(금)</td><td>08:58</td><td class="red">미체크</td><td class="n">-</td><td><span class="b wait">정정 요청함 (18:00)</span></td></tr>
+    </table>
+    <p class="hint mt">정정 요청 = 날짜 · 출근 또는 퇴근 시각 · 사유 → 담당 직원 승인. 확정 금액은 명세서로만 안내한다.</p>
+  </div>
+  <div class="panel">
+    <b>출근 체크 위젯 (사이드바)</b>
+    <div style="display:flex; gap:12px; margin-top:10px; align-items:flex-start">
+      <div class="widget">오늘 01-29(금)<div class="wb">출근 08:58 · [퇴근 체크]</div></div>
+      <div class="widget">회사 밖에서 접속<div class="wb">출근 체크</div><div class="wm">회사 인터넷에서만 출퇴근을 체크할 수 있어요. 담당 직원에게 정정 요청을 남겨 주세요.</div></div>
+    </div>
+    <p class="hint mt">회사 IP 대역은 설정 탭에서 등록. 제한은 아르바이트 계정에만 걸고, 정규 직원 체크는 지금처럼 그대로.</p>
+  </div>
+</div>
+
+<!-- ⑦ 설정 -->
+<h2>⑦ 설정 탭 <small>요율 · 기준은 코드에 박지 않는다. 확인 상태를 같이 둔다</small></h2>
+<div class="panel">
+  <table>
+    <tr><th>항목</th><th>값</th><th>적용 시작</th><th>근거 · 상태</th></tr>
+    <tr><td>최저임금(시급)</td><td>10,700원</td><td>2027-01-01</td><td><span class="b wait">보도 기준 · 고시 확인</span></td></tr>
+    <tr><td>휴게시간</td><td>12:00 ~ 13:00 자동 차감</td><td>-</td><td><span class="b ok">결정 2026-12-17</span></td></tr>
+    <tr><td>연장 · 야간 · 휴일 가산</td><td>× 0.5 (휴일 8시간 초과 × 1.0)</td><td>-</td><td><span class="b ok">상시 5인 이상 의무</span></td></tr>
+    <tr><td>주휴수당</td><td>주 15시간 이상 + 개근 → 주 소정시간 ÷ 40 × 8 × 시급</td><td>-</td><td><span class="b ok">통상 기준</span></td></tr>
+    <tr><td>근무 마지막 주 주휴</td><td>미정</td><td>-</td><td><span class="b wait">확인 대기 — 정산 때 건별 선택</span></td></tr>
+    <tr><td>일용직 소득세</td><td>(일급 − 150,000) × 6% × 45%, 1,000원 미만 부징수</td><td>-</td><td><span class="b wait">세무사 확인</span></td></tr>
+    <tr><td>고용보험(근로자)</td><td>0.9%</td><td>-</td><td><span class="b wait">세무사 확인</span></td></tr>
+    <tr><td>국민연금 · 건강보험</td><td>일용직 가입 조건(근무 1개월 이상 · 월 8일 이상 등)일 때만</td><td>-</td><td><span class="b wait">세무사 확인</span></td></tr>
+    <tr><td>로그인 ID 규칙</td><td>pt + 연도 2자리 + 순번 3자리</td><td>-</td><td><span class="b ok">결정 2026-12-17</span></td></tr>
+    <tr><td>출퇴근 허용 인터넷(IP)</td><td>회사 IP 등록</td><td>-</td><td><span class="b ok">결정 2026-12-17</span></td></tr>
+    <tr><td>지원자 정보 보관</td><td>3년 후 자동 파기</td><td>-</td><td><span class="b ok">결정 2026-12-17</span></td></tr>
+    <tr><td>아르바이트 기본 권한</td><td>주문 · 발주 수정 (계정 관리와 같은 칸)</td><td>-</td><td><span class="b no">설정 필요</span></td></tr>
+  </table>
+  <p class="hint mt">'확인 대기' 항목이 정산에 쓰이면 정산서 위에 노란 띠로 알리고 확정 전에 고르게 한다(결정 11: 확인 안 되면 대기).</p>
+</div>
+
+</div>
+</body>
+</html>

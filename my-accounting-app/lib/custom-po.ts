@@ -47,7 +47,7 @@ async function buildDaekyungInvoice(po: PoExcelData): Promise<Buffer> {
     if (roster.length) {
       for (const x of roster) {
         put([
-          '', po.po_no, x.sender_name?.trim() || sender, COMPANY_TEL, '',
+          '', po.po_no, x.sender_name?.trim() || sender, x.sender_phone?.trim() || COMPANY_TEL, '',   // 명단 줄 발송인 연락처(714) → 대표번호
           x.recipient_name ?? '', x.phone ?? '', '',
           x.zip ?? '', rosterAddr(x),
           it.item_name ?? '', '', x.quantity ?? 0, '', it.purchase_price ?? 0,

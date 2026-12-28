@@ -12,9 +12,11 @@ import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, Summar
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import { StaffPickList, RequestHistory, RequestDialog, useWorkload, type HistoryItem } from './request-flow'
 import { isMoimVendor, orgSubLabel } from '../form-shared'
-import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from '../product-register-dialog'
-import IndividualRegister from '../individual-register'
-import { BranchStdHint, ExistingVendorNote, GroupStdHint, NamePreview, useVendorNameCheck } from '@/components/vendors/vendor-name-hints'
+import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from '../product-register-dialog'
+import { PurchaseVendorCell, usePurchaseVendors } from '../purchase-vendor-cell'
+import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
+import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from '../vendor-register-dialog'
+import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import ShipCard, { EMPTY_SHIP } from '../ship-card'
@@ -62,6 +64,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [inactiveVendors, setInactiveVendors] = useState<InactiveVendor[]>([])   // 지점 검색 때만 회색으로 (2026-11-19)
   const [reactivating, setReactivating] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
+  const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [contacts, setContacts] = useState<ContactOpt[]>([])
   const [usedSeasons, setUsedSeasons] = useState<string[]>([])   // 주문시기(708) 드롭다운 — 이미 쓴 값
 
@@ -72,6 +75,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [bankText, setBankText] = useState('')
   const [vendorId, setVendorId] = useState<string | null>(null)
   const [branchText, setBranchText] = useState('')
+  const [mergedLabel, setMergedLabel] = useState<string | null>(null)   // 매출처 합치기로 바뀌기 전 표기 (124)
   const [contactId, setContactId] = useState<string | null>(null)
   const [managerText, setManagerText] = useState('')
   const [phone, setPhone] = useState('')
@@ -113,18 +117,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  // 신규 매출처 인라인 등록 (자유 입력분 → 마스터)
-  const [regOpen, setRegOpen] = useState(false)
-  const [regBusy, setRegBusy] = useState(false)
-  const [regGroupName, setRegGroupName] = useState('')
-  const [regBranch, setRegBranch] = useState('')
-  // 업체명 자동 표준화 (2026-11-19) — 신규 매출처 등록 칸의 표준 업체명 · 지점명 정리 · 이미 있는 매출처
-  const regCheck = useVendorNameCheck('/api/orders-portal/masters?name_check=1', regGroupName, regBranch,
-    { groupId, groupName: groups.find(g => g.id === groupId)?.name ?? null, enabled: regOpen && !vendorId })
-  const [regContactName, setRegContactName] = useState('')
-  const [regContactTitle, setRegContactTitle] = useState('')
-  const [regContactPhone, setRegContactPhone] = useState('')
-  const [regStaff, setRegStaff] = useState('')   // 새 고객의 다올 담당 (112 — 필수)
+  // 매출처 등록 · 변경 창 (2026-12-17, 개편 3단계) — 자유 입력분을 마스터에 올린다. 전에는 카드 아래에 패널이 펼쳐졌다
+  const [regDlg, setRegDlg] = useState<RegisterInitial | null>(null)
+  const [canEditCustomers, setCanEditCustomers] = useState(false)
+  const [contactsTick, setContactsTick] = useState(0)   // 같은 지점에 담당자만 추가한 뒤 담당자 목록 다시 읽기
 
   // 주문 진행 요청 (705, 2026-11-05): 요청받은 직원은 열람 · 전환만 — canEdit=false면 읽기 전용
   const [canEdit, setCanEdit] = useState(true)
@@ -236,9 +232,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         setEmployees(m.employees ?? [])
         setUsedSeasons(m.seasons ?? [])
         setIsParttime(m.me?.is_parttime === true)
+        setCanEditCustomers(m.me?.can_edit_customers === true)
         setGroups(m.groups ?? [])
         const p = await pRes.json()
         if (pRes.ok) setProducts((p.products ?? []).filter((x: Product) => x.is_active))
+        if (pRes.ok) setSalePoVendors(new Set((p.sale_po_vendors ?? []) as string[]))
         setCanRegisterProduct(p.can_edit === true)   // 품목 등록 권한(영업 · 주문 수정) — '품목 등록' 버튼 노출용
 
         if (consultId) {
@@ -253,6 +251,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           setContactId(v.contact_id)
           setBankText(v.bank_name ?? '')
           setBranchText(v.branch_name ?? '')
+          setMergedLabel(c.merged_label ?? null)
           setManagerText(v.manager_name ?? '')
           setPhone(v.phone ?? '')
           setTel(v.tel ?? '')
@@ -426,7 +425,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               })
             }))
           }
-          setNotice('이전 상담을 복사했습니다 — 내용 확인 후 저장해주세요. (결제정보는 복사되지 않습니다)')
+          setNotice('이전 상담을 복사했습니다 — 결제 카드 · 계산서 이메일도 함께 복사됐으니 내용 확인 후 저장해주세요.')
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : '조회 실패')
@@ -439,7 +438,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 개인 고객(115): 업체가 '개인'이면 지점 없이 고객을 고른다(모임 선택 시는 일반 지점과 같다)
   const [indCustomers, setIndCustomers] = useState<IndividualCustomerOpt[]>([])
-  const [addingIndividual, setAddingIndividual] = useState(false)
   const selGroup = groups.find(g => g.id === groupId)
   const indMode = !!selGroup?.is_individual
   const selVendor = vendors.find(v => v.id === vendorId)
@@ -459,7 +457,6 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     setContactId(c.contact_id)
     setManagerText(contactLabel(c.name, c.title))
     if (c.phone) setPhone(c.phone)
-    setAddingIndividual(false)
   }
 
   // 지점(vendors) 선택 시 담당자 목록
@@ -470,7 +467,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       const json = await res.json()
       setContacts(res.ok ? (json.contacts ?? []) : [])
     })()
-  }, [vendorId])
+  }, [vendorId, contactsTick])
 
   // ── 고객 쌍방향 추천 (2026-11-18 사용자 승인 — 시안 docs/mockups/고객_쌍방향추천_시안.html) ──
   //  담당자 이름 · 핸드폰으로 전체 담당자에서 찾아 업체 · 지점 · 담당자 · 번호를 한 번에 채운다. 고를 때만 채우고 되돌리기 제공.
@@ -537,6 +534,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 미등록 상품 → 품목 관리 등록 (2026-11-19, 품목관리 트랙 부품 product-register-dialog)
   const [canRegisterProduct, setCanRegisterProduct] = useState(false)
+  const purchaseVendors = usePurchaseVendors()   // 매입처 칸 목록 · 등록 창 (2026-12-28)
   const [registerUid, setRegisterUid] = useState<number | null>(null)
   const registerRow = registerUid === null ? null : items.find(x => x.uid === registerUid) ?? null
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
@@ -670,13 +668,18 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     : (!vendorId && !!(bankText.trim() || branchText.trim())) ||
       (!!vendorId && !contactId && !!managerText.trim())
 
-  const openRegister = () => {
-    setRegGroupName(bankText.trim())
-    setRegBranch(vendorId ? '' : branchText.trim())
-    setRegContactName(managerText.trim())   // 직함 포함 입력이면 직접 나눠 적도록 안내
-    setRegContactTitle('')
-    setRegContactPhone(phone.trim())
-    setRegOpen(true)
+  // 적어 둔 업체 · 지점 · 담당자 · 연락처를 창에 미리 채운다. task 를 주지 않으면 지점이 연결돼 있을 때 '담당자 추가 · 교체'
+  const openRegister = (task?: 'branch' | 'contact') => {
+    const t = managerText.trim().replace(/님$/, '').trim().split(/\s+/)
+    const mgr = contactId ? { name: '', title: '' } : t.length >= 2 ? { name: t.slice(0, -1).join(' '), title: t[t.length - 1] } : { name: t[0] ?? '', title: '' }
+    const kind = task ?? (vendorId && !indPick ? 'contact' : 'branch')
+    setRegDlg({
+      task: kind, groupId, groupName: bankText.trim(), branchName: vendorId ? '' : branchText.trim(),
+      vendorId: kind === 'contact' ? vendorId : null, vendorLabel: selVendor?.name ?? [bankText, branchText].filter(Boolean).join(' '),
+      contactName: mgr.name, contactTitle: mgr.title, contactPhone: phone.trim(),
+      // 화면에서 고른 담당자 — 창의 '담당자 이동'이 이 사람을 미리 고른다
+      contactId: indPick ? null : contactId, contactLabelName: contacts.find(c => c.contact_id === contactId)?.name,
+    })
   }
 
   // 매출처 목록 다시 읽기 (등록 · 다시 사용 뒤)
@@ -717,47 +720,23 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
     setNotice(r.existed ? `이미 있던 매출처 '${r.name}'을(를) 선택했습니다.` : `은행연합회 점포 '${r.name}'을(를) 매출처로 등록했습니다.`)
   }
 
-  const registerVendor = async () => {
-    if (!vendorId && !regGroupName.trim()) { await alertDialog('업체명을 입력해주세요.'); return }
-    if (regContactName.trim() && !regStaff) { await alertDialog('다올 담당(자사 영업 직원)을 선택해주세요. 은행 · 지점 · 고객마다 담당이 기입되어야 합니다.'); return }
-    setRegBusy(true)
-    try {
-      const res = await fetch('/api/orders-portal/masters', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'create_sales_vendor',
-          // 지점이 이미 연결된 경우: 그 지점에 담당자만 등록
-          ...(vendorId
-            ? { group_id: groupId ?? undefined, group_name: bankText, branch_name: branchText }
-            : { group_id: groupId ?? undefined, group_name: regGroupName, branch_name: regBranch }),
-          contact_name: regContactName || undefined,
-          contact_title: regContactTitle || undefined,
-          contact_phone: regContactPhone || undefined,
-          staff_employee_id: regStaff || undefined,
-        }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? '등록 실패')
-      setGroupId(json.group_id ?? null)
-      setVendorId(json.vendor_id)
-      setBankText(json.group_name ?? regGroupName)
-      setBranchText(branchLabel(json.vendor_name as string, json.group_name as string | null))
-      if (json.contact_id) {
-        setContactId(json.contact_id)
-        setManagerText(contactLabel(regContactName, regContactTitle || null))
-      }
-      setRegOpen(false)
-      // 새로 만들었거나 비활성에서 다시 쓴 매출처가 지점 목록에 보이도록 목록을 다시 읽는다 (2026-11-19)
-      if (!json.vendor_reused || json.vendor_reactivated) await reloadVendorLists()
-      setNotice([
-        json.vendor_reactivated ? '비활성이던 같은 이름의 지점을 다시 사용합니다(새로 만들지 않음)'
-          : json.vendor_reused ? '기존 지점에 연결했습니다' : '지점을 매출처 마스터에 등록했습니다',
-        json.contact_id ? (json.contact_reused ? '기존 담당자에 연결했습니다' : '담당자를 등록했습니다') : '',
-      ].filter(Boolean).join(' · ') + ' — 매출처 목록에 반영됩니다.')
-    } catch (e) {
-      await alertDialog(e instanceof Error ? e.message : '등록 실패')
+  // 창에서 등록 · 선택을 마친 뒤 — 지점 · 담당자를 이 상담에 넣는다
+  const onRegistered = async (r: RegisterResult) => {
+    setRegDlg(null)
+    if (r.vendor_created) await reloadVendorLists()
+    if (r.individual && r.group_id) await loadIndCustomers(r.group_id)
+    setGroupId(r.group_id ?? groupId)
+    setVendorId(r.vendor_id)
+    if (r.group_name) setBankText(r.group_name)
+    setBranchText(r.individual ? '' : branchLabel(r.vendor_name, r.group_name))
+    setContactsTick(n => n + 1)
+    if (!r.contact && r.vendor_id !== vendorId) setContactId(null)   // 지점이 바뀌었는데 담당자를 정하지 않았으면 이전 지점의 담당자 연결은 푼다(적어 둔 글자는 그대로)
+    if (r.contact) {
+      setContactId(r.contact.contact_id)
+      setManagerText(contactLabel(r.contact.name, r.contact.title))
+      if (r.contact.phone) setPhone(r.contact.phone)
     }
-    setRegBusy(false)
+    setNotice(r.notice)
   }
 
   const revealPayment = async () => {
@@ -826,6 +805,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   const save = async (convertAfter?: boolean): Promise<void> => {
     setError(null); setNotice(null)
+    // 매입처 = 목록에서 고르거나 등록 (2026-12-28). 상담 중에는 비워 둘 수 있다 — 주문서로 넘기면 그때 고른다
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, items, id => products.find(p => p.id === id), true)
+    if (vendorProblem) { setError(vendorProblem); return }
     // 결제 진행 요청 (713) — 주문서가 생겨야 나가므로, 정해 두었으면 '저장'만은 할 수 없다(전환하거나 주문 진행 요청으로 맡김)
     if (anyPayRequest && !convertAfter && !reqExists && !reqAssignee) {
       setError('결제 진행 요청을 정해 두었습니다 — \'저장 후 주문서로 전환\'하거나 주문 진행 요청으로 다른 직원에게 맡겨 주세요. 저장만 하려면 결제 진행 요청을 끄세요.')
@@ -861,7 +843,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         router.push(multiGroup ? `/orders/consultations/${id}/split` : `/orders/new?consult=${id}`)
         return
       }
-      if (!isEdit && json.work_logged) setNotice('저장 완료 — 업무일지에 기재되었습니다.')
+      if (!isEdit && json.work_logged) {
+        try { sessionStorage.setItem('daol:consult-saved-notice', '상담일지를 저장했습니다 — 업무일지에 기재되었습니다.') } catch { /* 안내만 생략 */ }
+      }
       router.push('/orders/consultations')
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장 실패')
@@ -949,7 +933,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           <div className="text-sm font-bold text-slate-900">{endMode === 'close' ? '종결 사유' : '상담일지 삭제 사유'}</div>
           {orderRequest && (
             <div className="text-[0.8125rem] px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고, {orderRequest.assignee_name ?? '요청받은 직원'}에게 사유와 함께 알림이 갑니다.
+              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고(진행 이력에 사유가 남습니다), {orderRequest.assignee_name ?? '요청받은 직원'}의 알림 센터에 사유가 3일간 보입니다.{endMode === 'close' ? ' 나중에 재개해도 요청은 되살아나지 않으니 필요하면 다시 요청하세요.' : ''}
             </div>
           )}
           <ReasonPicker options={endMode === 'close' ? CONSULT_CLOSE_REASONS : CONSULT_DELETE_REASONS}
@@ -1105,8 +1089,15 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
       {/* 카드 순서 (2026-12-10 사용자 결정 — 상담 흐름대로, 주문서와 같음): 1 주문처 → 2 품목 → 3 발송 · 배송 → 4 결제 → 요청 · 저장 */}
       {/* 상담 정보 — 실물 컬럼 순서 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-4">
-        <div className="text-sm font-bold text-slate-900 mb-3">
-          1. 상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">어디서 주문했는가 — 필수는 상담일·상담 종류뿐, 아는 만큼만</span>
+        <div className="flex items-center gap-3 mb-3 flex-wrap">
+          <div className="text-sm font-bold text-slate-900">
+            1. 상담 정보 <span className="text-xs font-normal text-slate-500 ml-1">어디서 주문했는가 — 필수는 상담일·상담 종류뿐, 아는 만큼만</span>
+          </div>
+          {!locked && !isParttime && (
+            <button type="button" onClick={() => openRegister()}
+              title="마스터에 없는 지점 · 담당자를 등록하거나, 고른 지점에 담당자를 추가 · 교체합니다"
+              className={btnCls('secondary', 'sm')}>매출처 등록 · 변경</button>
+          )}
         </div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-x-3 gap-y-2.5">
           <div>
@@ -1152,6 +1143,11 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   ) : null
                 }}
                 placeholder="마스터 검색 · 신규명 자유 입력" />
+            )}
+            {mergedLabel && (
+              <div className="mt-1 text-xs text-slate-600" title="매출처를 합치면서 업체 · 지점 표기를 남은 매출처로 바꿨습니다. 이 표기로도 검색됩니다.">
+                합치기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
+              </div>
             )}
             {/* 비슷한 업체 안내 (2026-11-18 — 오타 업체 방지, 막지 않음) */}
             {!locked && !groupId && bankStd && (
@@ -1370,131 +1366,32 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
         {/* 신규 매출처 인라인 등록 (2026-08-26 사용자 확정) — 자유 입력분을 그 자리에서
             마스터에 올린다. 정규화 동일명이 있으면 새로 만들지 않고 연결 (중복 방지). */}
-        {!locked && !isParttime && indPick && needsRegister && !addingIndividual && (
+        {!locked && !isParttime && indPick && needsRegister && (
           <div className="mt-3 px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2 flex-wrap">
             <span>자유 입력한 고객이 개인 고객 목록에 없습니다 — 저장하면 같은 이름의 개인 고객이 하나일 때 그 고객으로, 없으면 새 고객으로 등록됩니다. 직함 · 전화 · 다올 담당까지 지금 넣으려면 등록하세요.</span>
-            <button type="button" onClick={() => setAddingIndividual(true)}
+            <button type="button" onClick={() => openRegister('branch')}
               className="ml-auto px-3 py-1 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700">
-              + 개인 고객 등록
+              개인 고객 등록
             </button>
           </div>
         )}
-        {!locked && !isParttime && indPick && addingIndividual && groupId && (
-          <IndividualRegister
-            groupId={groupId}
-            employees={employees}
-            initial={(() => {
-              const t = managerText.trim().replace(/님$/, '').trim().split(/\s+/)
-              return { name: t[0] ?? '', title: t.slice(1).join(' '), phone: phone.trim() }
-            })()}
-            onCancel={() => setAddingIndividual(false)}
-            onPick={pickIndividual}
-            onDone={async r => {
-              const mRes = await fetch('/api/orders-portal/masters')
-              const m = await mRes.json().catch(() => ({}))
-              if (mRes.ok) setVendors(m.vendors ?? [])
-              await loadIndCustomers(groupId)
-              setVendorId(r.vendor_id); setBranchText(''); setContactId(r.contact_id)
-              if (r.phone) setPhone(r.phone)
-              setAddingIndividual(false)
-              setNotice('개인 고객을 등록했습니다 — 고객 전용 매출처가 함께 만들어졌습니다.')
-            }}
-          />
-        )}
-        {!locked && !isParttime && !indPick && needsRegister && !regOpen && (
+        <VendorMismatchNote vendor={selVendor} ownGroup={groups.find(g => g.id === selVendor?.group_id)?.name ?? selGroup?.name} />
+        {!locked && !isParttime && !indPick && needsRegister && (
           <div className="mt-3 px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2 flex-wrap">
             <span>
               {!vendorId
                 ? '자유 입력한 업체·지점이 매출처 마스터에 없습니다 — 등록하면 매출처 목록에 반영되고 주문 전환 시 바로 쓸 수 있습니다.'
                 : '자유 입력한 담당자가 마스터에 없습니다 — 등록하면 담당자 목록에 반영됩니다.'}
             </span>
-            <button type="button" onClick={openRegister}
+            <button type="button" onClick={() => openRegister()}
               className="ml-auto px-3 py-1 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700">
-              + 매출처 마스터 등록
+              {vendorId ? '담당자 등록' : '새 매출처 등록'}
             </button>
           </div>
         )}
-        {!locked && !isParttime && regOpen && (
-          <div className="mt-3 p-3.5 bg-slate-50 border border-slate-300 rounded-lg">
-            <div className="text-xs font-bold text-slate-800 mb-2">
-              신규 매출처 등록 <span className="font-normal text-slate-500 ml-1">이름이 같은 기존 지점·담당자가 있으면 새로 만들지 않고 연결됩니다</span>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-x-3 gap-y-2">
-              <div>
-                <label className={label}>업체명 {groupId && <span className="text-blue-600">(선택됨)</span>}</label>
-                <input value={regGroupName} disabled={!!groupId || regBusy}
-                  onChange={e => setRegGroupName(e.target.value)}
-                  className={free} placeholder="예: 하나은행" />
-                {!groupId && (
-                  <SimilarHint input={regGroupName} items={groups} nameOf={g => g.name} what="업체"
-                    onPick={g => { onGroupChange({ id: g.id, text: g.name }); setRegGroupName(g.name) }} />
-                )}
-              </div>
-              <div>
-                <label className={label}>지점명 {vendorId
-                  ? <span className="text-blue-600">(선택됨)</span>
-                  : <span className="text-slate-500">(없으면 단일 업체)</span>}</label>
-                {/* 위에서 기존 지점을 골랐으면 그 지점에 담당자만 등록 — 고른 지점 이름을 보여준다 (2026-12-09, 빈 칸으로 보였음) */}
-                <input value={vendorId ? (branchText || NO_BRANCH) : regBranch} disabled={regBusy || !!vendorId}
-                  onChange={e => setRegBranch(e.target.value)}
-                  className={free} placeholder="예: 오류동지점" />
-                {!vendorId && groupId && (
-                  <SimilarHint input={regBranch} what="지점"
-                    items={vendors.filter(v => v.group_id === groupId && !v.individual_contact_id)}
-                    nameOf={v => branchLabel(v.name, selGroup?.name) || v.name}
-                    onPick={v => { setVendorId(v.id); setBranchText(branchLabel(v.name, selGroup?.name)); setContactId(null) }} />
-                )}
-              </div>
-              <div>
-                <label className={label}>담당자 이름 <span className="text-slate-500">(직함 제외)</span></label>
-                <input value={regContactName} disabled={regBusy}
-                  onChange={e => setRegContactName(e.target.value)}
-                  className={free} placeholder="예: 권오병" />
-              </div>
-              <div>
-                <label className={label}>직함</label>
-                <input value={regContactTitle} disabled={regBusy}
-                  onChange={e => setRegContactTitle(e.target.value)}
-                  className={free} placeholder="예: 부장" />
-              </div>
-              <div>
-                <label className={label}>핸드폰</label>
-                <input value={regContactPhone} disabled={regBusy}
-                  onChange={e => setRegContactPhone(e.target.value)}
-                  className={free} placeholder="010-" />
-              </div>
-              <div>
-                <label className={label}>다올 담당 {regContactName.trim() && <em className="not-italic text-red-500">*</em>}</label>
-                <select value={regStaff} disabled={regBusy} onChange={e => setRegStaff(e.target.value)}
-                  className={fieldCls('free')}>
-                  <option value="">선택</option>
-                  {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                </select>
-              </div>
-            </div>
-            {!vendorId && (regGroupName.trim() || regBranch.trim()) && (
-              <div className="mt-2 space-y-1.5">
-                <GroupStdHint c={regCheck} onSuggest={n => setRegGroupName(n)} />
-                <BranchStdHint c={regCheck} />
-                <NamePreview c={regCheck} label="등록될 지점" />
-                <ExistingVendorNote c={regCheck} reuseInactive />
-              </div>
-            )}
-            <div className="flex items-center gap-2 mt-2.5">
-              <span className="text-xs text-slate-500">
-                인물 마스터에는 이름만 저장됩니다 — 직함은 배정 정보로, 존칭은 표시에서 붙습니다.
-              </span>
-              <span className="ml-auto flex gap-2">
-                <button type="button" disabled={regBusy} onClick={() => setRegOpen(false)}
-                  className={btnCls('secondary', 'sm')}>닫기</button>
-                <button type="button" disabled={regBusy} onClick={registerVendor}
-                  className={`px-3.5 py-1.5 text-white rounded-lg text-xs font-medium disabled:opacity-50 ${!vendorId && regCheck.existing ? 'bg-blue-600' : 'bg-slate-900'}`}>
-                  {regBusy ? '등록 중...' : !vendorId && regCheck.existing
-                    ? (regContactName.trim() ? '기존 매출처에 담당자 등록' : '기존 매출처 사용') : '마스터에 등록'}
-                </button>
-              </span>
-            </div>
-          </div>
+        {regDlg && (
+          <VendorRegisterDialog source="상담일지" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
+            initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
       </div>
 
@@ -1665,8 +1562,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !locked && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
+                  {!locked && it.purchase_vendor_name && salePoVendors.has(it.purchase_vendor_name) && !(it.sale_price > 0) && it.stock_role !== 'in'
+                    && (it.is_shipping || products.find(x => x.id === it.product_id)?.is_shipping) && <SalePoFeeHint />}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">
                       → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
@@ -1743,10 +1642,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   </div>
                 </td>
                 <td className="p-0">
-                  <input value={it.purchase_vendor_name} disabled={locked}
-                    onChange={e => setItem(i, { purchase_vendor_name: e.target.value })}
-                    title={it.purchase_vendor_name}
-                    className={cellCls('buy')} />
+                  <PurchaseVendorCell value={it.purchase_vendor_name} disabled={locked}
+                    onChange={v => setItem(i, { purchase_vendor_name: v })}
+                    vendors={purchaseVendors} exempt={vendorExempt(it)}
+                    inputCls={bad => cellCls('buy', { warn: bad ? 'red' : null })} />
                 </td>
                 <td className="p-0">
                   <NumInput decimals={2} value={it.purchase_price ? fmtPurchasePrice(it.purchase_price) : ''} disabled={locked}
@@ -2035,7 +1934,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {ptBlock && (
                 <div className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
                   이 상담은 주문처 · 담당자가 마스터에 연결되지 않았습니다. 요청받은 직원은 상담을 고칠 수 없어 주문서로 전환하지 못합니다 —
-                  위에서 지점 · 담당자를 마스터에서 고르거나 &lsquo;매출처 마스터 등록&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
+                  위에서 지점 · 담당자를 목록에서 고르거나 &lsquo;매출처 등록 · 변경&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
                 </div>
               )}
               {reqAssignee && !ptBlock && (
@@ -2101,7 +2000,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {/* (b) 정책: 지점·담당자 마스터 연결이 끝난 상담만 주문 전환 */}
               <button disabled={saving || !vendorId || !contactId} onClick={() => save(true)}
                 title={!vendorId || !contactId
-                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위의 매출처 마스터 등록 또는 마스터 선택 후 전환해주세요'
+                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위에서 지점 · 담당자를 목록에서 고르거나 매출처 등록 · 변경으로 등록한 뒤 전환해주세요'
                   : undefined}
                 className="px-5 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                 {saving ? '저장 중...' : multiGroup ? `저장 후 주문서로 전환 (${sGroups.length}건)` : '저장 후 주문서로 전환'}

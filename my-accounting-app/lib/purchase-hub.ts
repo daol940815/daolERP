@@ -692,6 +692,7 @@ export interface PurchaseHubDetail {
     id: string; name: string; biz_number: string | null; email: string | null
     note: string | null; purchase_kind: PurchaseKind; is_active: boolean
     settlement_type: SettlementType
+    order_method: string | null   // 기본 주문 방법 (1005, NULL = 자동 — lib/order-method.ts)
   }
   links: {
     alias_count: number
@@ -777,6 +778,10 @@ export async function buildPurchaseHubDetail(
   // 정산유형 (608) — 미적용 환경이면 월정산
   const stRes = await admin.from('vendors').select('settlement_type').eq('id', vendorId).maybeSingle()
   const settlementType: SettlementType = !stRes.error && (stRes.data as { settlement_type?: string } | null)?.settlement_type === 'advance' ? 'advance' : 'monthly'
+
+  // 기본 주문 방법 (1005) — 미적용 환경이면 자동
+  const omRes = await admin.from('vendors').select('order_method').eq('id', vendorId).maybeSingle()
+  const orderMethod = omRes.error ? null : (omRes.data as { order_method?: string | null } | null)?.order_method ?? null
 
   // 매입 계산서 (전체 — 기간 필터는 메모리)
   const invR = await fetchAllRows<{ id: string; issue_date: string; tax_type: string | null; supply_amount: number | null; total_amount: number | null; payment_status: string }>((f, t) =>
@@ -1111,7 +1116,7 @@ export async function buildPurchaseHubDetail(
     vendor: {
       id: vendor.id, name: vendor.name, biz_number: vendor.biz_number, email: vendor.email,
       note: vendor.note, purchase_kind: purchaseKind, is_active: vendor.is_active !== false,
-      settlement_type: settlementType,
+      settlement_type: settlementType, order_method: orderMethod,
     },
     links: { alias_count: aliasIds.length, opening },
     keywords: { invoice: invoiceKeywords, bank: bankKeywords, bank_column: hasBankCol },

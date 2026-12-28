@@ -50,9 +50,11 @@ interface Row {
   last_edited_at?: string | null
 }
 interface Kpi {
-  count: number; total: number; outstanding: number
+  count: number; total: number; outstanding: number   // count = 취소 제외 (2026-12-23)
+  rows_cnt?: number                             // 목록 줄 수 (전체 목록은 취소 주문 포함)
+  canceled_cnt?: number                         // 목록에 있는 취소 주문 수
   open_cnt: number; match_wait_cnt: number; direct_cnt: number
-  po_none_cnt: number; po_partial_cnt: number; po_full_cnt: number
+  po_none_cnt: number; po_partial_cnt: number; po_unsent_cnt?: number; po_full_cnt: number
   reply?: { wait: number; my_wait: number; my_req_wait: number; to_me: number; unable: number }
   mine?: { journal: number; counselor: number; handled: number }   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   canceled_all_cnt?: number                     // 취소만 칩 숫자 (2026-11-10)
@@ -334,6 +336,7 @@ export default function OrdersHomePage() {
       {/* 직접입력 카드 · 출처 칩 · 출처 칸 제거 (2026-11-25 사용자 결정 — 업로드 주문 삭제 뒤 전 주문이 직접입력이라 정보가 없음) */}
       <KpiGrid cols={4}>
         <KpiCard label="기간 주문" value={kpi ? `${won(kpi.count)}건` : '-'}
+          sub={kpi?.canceled_cnt ? `취소 ${won(kpi.canceled_cnt)}건 별도` : undefined}
           active={collect === 'all'} onClick={() => setCollect('all')} />
         <KpiCard label="총 금액" value={kpi ? `${won(kpi.total)}원` : '-'} />
         <KpiCard label="미수금 (클릭=미수만)" tone="red" value={kpi ? `${won(kpi.outstanding)}원` : '-'}
@@ -583,7 +586,7 @@ export default function OrdersHomePage() {
           </table>
         )}
         <div className="flex items-center px-4 py-2.5 text-xs text-slate-500 border-t border-slate-200">
-          <span>{kpi ? `${won(kpi.count)}건 중 ${rows.length ? (page - 1) * 50 + 1 : 0}-${(page - 1) * 50 + rows.length} 표시` : ''}</span>
+          <span>{kpi ? `${won(kpi.rows_cnt ?? kpi.count)}건 중 ${rows.length ? (page - 1) * 50 + 1 : 0}-${(page - 1) * 50 + rows.length} 표시` : ''}</span>
           <span className="ml-auto flex items-center gap-1.5">
             <button disabled={page <= 1} onClick={() => setPage(p => p - 1)}
               className="px-2.5 py-1 border border-slate-300 rounded disabled:opacity-40">이전</button>
@@ -616,8 +619,8 @@ function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding:
   const rate = (sale: number, margin: number) => (sale > 0 ? `${((margin / sale) * 100).toFixed(1)}%` : '-')
   const th = 'px-2 py-1.5 text-left text-xs whitespace-nowrap'
   const thR = 'px-2 py-1.5 text-right text-xs whitespace-nowrap'
-  const td = 'px-2 py-1.5 align-top whitespace-nowrap'
-  const tdR = 'px-2 py-1.5 align-top text-right tabular-nums whitespace-nowrap'
+  const td = 'px-2 py-1.5 align-middle whitespace-nowrap'
+  const tdR = 'px-2 py-1.5 align-middle text-right tabular-nums whitespace-nowrap'
   const dash = <span className="text-slate-400">-</span>
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
@@ -638,7 +641,7 @@ function ItemDetailTable({ d, outstanding, showCost }: { d: Detail; outstanding:
             const strike = it.is_canceled ? 'line-through text-slate-500' : ''
             return (
               <tr key={it.id} className={`border-t border-slate-200 ${strike}`}>
-                <td className={`px-2 py-1.5 align-top min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
+                <td className={`px-2 py-1.5 align-middle min-w-[12rem] ${it.parent_line_no ? 'pl-6 text-slate-700' : 'text-slate-900'}`}>
                   {it.parent_line_no && <span className="text-slate-500 mr-1 no-underline">└</span>}
                   {it.item_name ?? '-'}
                   {it.order_kind && <span className="ml-1.5 inline-block px-1 rounded bg-slate-100 text-slate-600 no-underline">{it.order_kind}</span>}

@@ -1,5 +1,6 @@
 'use client'
 
+import { wrapResendMail } from '@/lib/po-resend-note'
 import { useCallback, useEffect, useState } from 'react'
 import { REQUEST_MAIL_BODY, REQUEST_MAIL_SUBJECT, REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
@@ -24,6 +25,8 @@ interface Po {
   uses_custom_po?: boolean; po_use_sale_price?: boolean
   is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
   revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
+  order_canceled?: boolean    // 주문이 취소됨 — 발송 막음 (2026-12-24)
+  resend_note?: string | null // 이미 보낸 발주서를 다시 보낼 때 본문 첫머리 문구(삭제 요청 + 변경 내용) — lib/po-resend-note.ts
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -91,10 +94,12 @@ export default function PoSendPage() {
   const applyPreset = useCallback(async (p: Preset, force?: boolean) => {
     if (!force && mailTouched && !(await confirmDialog('작성 중인 제목·본문을 프리셋 내용으로 덮어쓸까요?'))) return
     setPresetId(p.id)
-    setSubject(fillMailTemplate(p.subject, vars))
-    setMailBody(fillMailTemplate(p.body, vars))
+    // 이미 보낸 발주서를 다시 보낼 때는 제목 [수정] · 본문 첫머리 자동 문구 (2026-12-24)
+    const m = wrapResendMail(po?.resend_note, fillMailTemplate(p.subject, vars), fillMailTemplate(p.body, vars))
+    setSubject(m.subject)
+    setMailBody(m.body)
     setMailTouched(false)
-  }, [mailTouched, vars])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mailTouched, vars, po?.resend_note])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPresets = useCallback(async () => {
     const res = await fetch('/api/orders-portal/po-presets')
@@ -137,8 +142,9 @@ export default function PoSendPage() {
       if (def) {
         const v = poMailVars(json.form, json.order?.order_no ?? null)
         setPresetId(def.id)
-        setSubject(s => s || fillMailTemplate(def.subject, v))
-        setMailBody(b => b || fillMailTemplate(def.body, v))
+        const m = wrapResendMail(json.po?.resend_note, fillMailTemplate(def.subject, v), fillMailTemplate(def.body, v))
+        setSubject(s => s || m.subject)
+        setMailBody(b => b || m.body)
       }
     }
     await loadAttachments()
@@ -253,7 +259,7 @@ export default function PoSendPage() {
         {fromOrder
           ? <Link href={`/orders/${po.order_id}`} className="text-sm text-slate-500 hover:text-slate-700">← 주문 상세{order?.order_no ? ` (${order.order_no})` : ''}</Link>
           : <Link href="/orders/purchase" className="text-sm text-slate-500 hover:text-slate-700">← 발주서 이력</Link>}
-        <h1 className="text-2xl font-bold text-slate-900">발주서 {po.po_no}</h1>
+        <h1 className="text-2xl font-bold text-slate-900">{po.is_request ? '구매 요청서' : '발주서'} {po.po_no}</h1>
         <span className="text-slate-700 text-sm">{po.vendor_name}</span>
         {output?.kind === 'vendor' && output.vendor_form
           ? badge('bg-violet-100 text-violet-700', `업체 양식 v${output.vendor_form.version}`, `매입처 상세 › 발주서 양식에서 사용 중인 업체 양식(${output.vendor_form.file_name})으로 다운로드 · 메일 첨부됩니다`)
@@ -274,23 +280,32 @@ export default function PoSendPage() {
 
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+      {active && po.order_canceled && (
+        <div className="mt-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          이 발주서의 주문은 취소되었습니다 — 다시 보낼 수 없습니다. {po.sent_at ? '이미 보낸 발주서이니 매입처에 주문 취소를 알리고 [발주 취소]로 정리하세요.' : '[발주 취소]로 정리하세요.'}
+        </div>
+      )}
       {active && po.revision_unsent && revisions[0] && (
         <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-lg">
           수정 내용을 반영했습니다({new Date(revisions[0].revised_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}{revisions[0].reviser_name ? ` · ${revisions[0].reviser_name}` : ''}) — {revisions[0].summary}
           {revisions[0].total_before !== revisions[0].total_after ? ` · 합계 ${revisions[0].total_before.toLocaleString('ko-KR')} → ${revisions[0].total_after.toLocaleString('ko-KR')}원` : ''}.
-          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.
+          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> {po.is_request
+            ? <>구매 요청 발주서라 자사 메일({REQUEST_PO_EMAIL})로 다시 발송하세요.</>
+            : <>메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.</>}
         </div>
       )}
       {active && brokenCount > 0 && (
         <div className="mt-3 flex items-center gap-2 flex-wrap px-4 py-2.5 bg-red-50 rounded-lg">
           <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {brokenCount}건 바뀜</span>
-          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 업체에 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
+          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 {po.is_request ? '자사 메일로' : '업체에'} 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
           <button onClick={() => setRevising(true)} className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-sm font-semibold">수정 내용 반영</button>
         </div>
       )}
       {!smtpReady && active && (
         <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">
-          메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.
+          {po.is_request
+            ? '메일 발송 미설정(SMTP 환경변수) — 구매 요청 발주서는 수동 기록이 안 되니 관리자에게 메일 설정을 요청하세요.'
+            : '메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.'}
         </div>
       )}
 
@@ -403,8 +418,8 @@ export default function PoSendPage() {
       {/* 구매 요청(온라인 구매 품목) 안내 — 업체에 보내지 않고 엑셀을 사내 서버에 올린 뒤 '보고 올림 기록' (2026-12-03 사용자 결정) */}
       {po.is_request && (
         <div className="mt-3 px-4 py-3 bg-violet-50 border border-violet-200 rounded-xl text-sm text-violet-800">
-          <b>구매 요청 발주서</b>입니다 — 매입처에 보내지 않고 <b>자사 메일({REQUEST_PO_EMAIL})</b>로 발송합니다(받는 메일 · 제목이 채워져 있음).
-          자사 메일로 온 발주서를 공용 네트워크 폴더에 올려 구매 요청하세요. 발송해야 주문이 발주완료가 됩니다.
+          <b>구매 요청서</b>입니다(온라인 구매 · 발주서 없이 주문 품목) — 매입처에 보내지 않고 <b>자사 메일({REQUEST_PO_EMAIL})</b>로 발송합니다(받는 메일 · 제목이 채워져 있음).
+          카톡 · 전화로 직접 주문하는 매입처는 주문한 뒤 그대로 발송하면 되고, 구매를 맡길 때는 자사 메일로 온 요청서를 공용 네트워크 폴더에 올리세요. 발송해야 주문이 발주완료가 됩니다.
         </div>
       )}
 
@@ -462,7 +477,7 @@ export default function PoSendPage() {
       {/* 4. 발송 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className={secTitle}><span className={stepNo}>4</span>발송</div>
-        {active && (
+        {active && !po.order_canceled && (
           <div className="flex items-center gap-2 mt-3 flex-wrap">
             <button onClick={sendMail} disabled={busy || !smtpReady}
               title={smtpReady ? undefined : 'SMTP 환경변수 설정 후 사용 가능'}

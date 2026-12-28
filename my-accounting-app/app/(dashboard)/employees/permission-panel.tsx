@@ -19,6 +19,7 @@ export interface PermEmp {
   can_approve: boolean | null
   can_view_salary: boolean | null
   can_view_payment_info: boolean | null
+  salary_manager?: boolean | null          // 급여 담당 (214) — 급여 · 퇴직연금 화면
   leave_approve_level?: number | null      // 휴가 결재 단계 1·2·3 (204)
   card_view?: string | null                // 고객 카드 정보 보기 none·masked·full, null = 기본 규칙 (122)
   login_id: string | null
@@ -48,12 +49,13 @@ interface LogRow {
   changer: { name: string } | { name: string }[] | null
 }
 
-export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, cardViewReady = false, onClose, onSaved }: {
+export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, cardViewReady = false, salaryManagerReady = false, onClose, onSaved }: {
   emp: PermEmp
   others: PermEmp[]
   canEdit: boolean
   leaveLevelReady?: boolean
   cardViewReady?: boolean
+  salaryManagerReady?: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -67,6 +69,7 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
   const [approve, setApprove] = useState(emp.can_approve === true)
   const [salary, setSalary] = useState(emp.can_view_salary === true)
   const [payment, setPayment] = useState(emp.can_view_payment_info === true)
+  const [salaryManager, setSalaryManager] = useState(emp.salary_manager === true)
   const [leaveLevel, setLeaveLevel] = useState<number | null>(emp.leave_approve_level ?? null)
   type CardView = 'none' | 'masked' | 'full'
   const [cardView, setCardView] = useState<CardView | null>((['none', 'masked', 'full'] as const).find(v => v === emp.card_view) ?? null)
@@ -98,6 +101,7 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
         can_approve: approve, can_view_salary: salary, can_view_payment_info: payment, note: note || null,
         ...(leaveLevelReady ? { leave_approve_level: leaveLevel } : {}),
         ...(cardViewReady ? { card_view: cardView } : {}),
+        ...(salaryManagerReady ? { salary_manager: salaryManager } : {}),
       }) })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
@@ -210,7 +214,8 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
               )
             })}
             <tr className="bg-slate-50/70"><td colSpan={5} className="py-1.5 px-3 text-xs font-bold text-slate-600">별도 잠금 · 승인 · 마스터</td></tr>
-            <Toggle v={salary} set={setSalary} label="급여 정보 열람" hint="인사·총무 권한과 별개. 없으면 급여 칸이 가려짐" />
+            <Toggle v={salary} set={setSalary} label="급여 정보 열람" hint="인사·총무 권한과 별개. 아르바이트 급여 정산 금액 (급여 · 퇴직연금 화면은 아래 급여 담당)" />
+            {salaryManagerReady && <Toggle v={salaryManager} set={setSalaryManager} label="급여 담당" hint="급여 · 퇴직연금(급여 이력 · 급여대장 · DC 부담금 · 납입 내역)을 보고 입력. 메뉴가 보이려면 인사·총무 조회 이상 필요" />}
             <Toggle v={payment} set={setPayment} label="결제정보 열람" hint="상담일지 고객 결제정보. 없으면 본인 작성분만" />
             <Toggle v={approve} set={setApprove} label="승인권" hint="주문 수정 승인 · 팀 업무 현황 (휴가는 아래 휴가 결재 단계)" />
             <tr className="border-b border-slate-200">

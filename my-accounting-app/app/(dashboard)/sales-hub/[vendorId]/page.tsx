@@ -1,7 +1,7 @@
 'use client'
 
 import PeriodPresets from '@/components/ui/PeriodPresets'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { getPeriodRange } from '@/lib/period-presets'
@@ -13,7 +13,9 @@ import InvoiceLinkModal from '../../sales-cycle/invoice-link-modal'
 import MergeDialog from './merge-dialog'
 import MergeHistoryDialog from './merge-history'
 import { OrgDialog, OrgHeader, OrgTab, useOrg, type OrgMode } from './org-panel'
+import GroupChangeDialog from './group-change-dialog'
 import { BankBranchCard } from './bank-branch-card'
+import NamesPanel from './names-panel'
 
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
@@ -96,6 +98,7 @@ export default function SalesHubDetailPage() {
   const router = useRouter()
   const [canEdit, setCanEdit] = useState(false)
   const [infoForm, setInfoForm] = useState<{ open: boolean; name: string; biz: string; busy: boolean }>({ open: false, name: '', biz: '', busy: false })
+  const [namesKey, setNamesKey] = useState(0)   // 이름 · 연결 칸 다시 불러오기(이름 수정 · 소속 업체 변경 뒤)
 
   // 병합 이력 건수 — 수정 권한자에게만 버튼을 보인다 (이 매출처로 합쳐진 기록이 있을 때)
   const loadMergeCount = useCallback(() => {
@@ -104,6 +107,10 @@ export default function SalesHubDetailPage() {
   }, [vendorId])
   useEffect(() => { if (canEdit) loadMergeCount() }, [canEdit, loadMergeCount])
 
+  // 소속 업체 · 이름과의 어긋남(2026-12-17) — 머리 표시와 소속 업체 변경 창. ?group_change=1 로 들어오면 창을 바로 연다
+  const [groupInfo, setGroupInfo] = useState<{ group: { id: string; name: string } | null; mismatch: { own: { id: string; name: string }; foreign: { id: string; name: string } } | null }>({ group: null, mismatch: null })
+  const [groupDlg, setGroupDlg] = useState<{ to?: string | null; name?: string | null } | null>(null)
+  const autoGroupDlg = useRef(sp.get('group_change') === '1')
   const load = useCallback(async () => {
     setLoading(true); setError(null)
     try {
@@ -115,10 +122,14 @@ export default function SalesHubDetailPage() {
       setBilling(json.billing_detail ?? null)
       setIndividual(json.individual ?? null)
       setSameName(Array.isArray(json.same_name) ? json.same_name : [])
+      setGroupInfo({ group: json.group ?? null, mismatch: json.group_mismatch ?? null })
     } catch (e) {
       setError(e instanceof Error ? e.message : '조회 실패')
     } finally { setLoading(false) }
   }, [vendorId, from, to])
+  useEffect(() => {
+    if (autoGroupDlg.current && data && canEdit && !individual) { autoGroupDlg.current = false; setGroupDlg({}) }
+  }, [data, canEdit, individual])
   // 선결제 — 기존 ERP 주문 미수 차감(1314)
   const legacy = usePrepayLegacy(vendorId, data?.vendor.name ?? '', load)
 
@@ -237,10 +248,18 @@ export default function SalesHubDetailPage() {
             {!data.vendor.is_active && (
               <span className="px-2 py-0.5 rounded text-xs font-semibold bg-slate-200 text-slate-700">비활성</span>
             )}
+            {groupInfo.mismatch && (
+              <span className="px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700"
+                title={`소속 업체는 ${groupInfo.mismatch.own.name}인데 이름이 ${groupInfo.mismatch.foreign.name}(으)로 시작합니다 — 이 매출처로는 주문 · 상담을 저장할 수 없습니다`}>업체 불일치</span>
+            )}
             {canEdit && (
               <span className="flex items-center gap-1 ml-1">
                 <button onClick={() => setInfoForm({ open: !infoForm.open, name: data.vendor.name, biz: data.vendor.biz_number ?? '', busy: false })}
                   className={btnCls('secondary', 'sm')}>정보 수정</button>
+                {!individual && (
+                  <button onClick={() => setGroupDlg({})} title="처음에 업체를 잘못 골라 등록한 매출처를 고칩니다"
+                    className={btnCls(groupInfo.mismatch ? 'primary' : 'secondary', 'sm')}>소속 업체 변경</button>
+                )}
                 <button onClick={() => setMergeOpen(true)}
                   className={btnCls('secondary', 'sm')}>다른 매출처와 합치기</button>
                 {mergeHist.count > 0 && (
@@ -392,7 +411,15 @@ export default function SalesHubDetailPage() {
                 })
                 const json = await res.json().catch(() => ({}))
                 setInfoForm(f => ({ ...f, busy: false }))
-                if (res.ok) { setInfoForm(f => ({ ...f, open: false })); flash('저장되었습니다. 이름 변경 시 옛 이름은 별칭으로 보존됩니다.'); load() }
+                if (res.ok) { setInfoForm(f => ({ ...f, open: false })); flash('저장되었습니다. 이름을 바꾸면 옛 이름은 아래 이름 · 연결에 남습니다.'); setNamesKey(k => k + 1); load() }
+                else if (res.status === 409 && json.group_mismatch) {
+                  // 새 이름이 다른 업체명으로 시작 — 이름만 바꾸지 않고 소속 업체를 함께 바꾸는 창을 연다(2026-12-17)
+                  const gm = json.group_mismatch as { own: { name: string }; foreign: { id: string; name: string } }
+                  if (await confirmDialog(`새 이름이 다른 업체 '${gm.foreign.name}'(으)로 시작합니다(지금 소속 업체: ${gm.own.name}).\n이름만 바꾸면 주문에 "${gm.own.name} / ${infoForm.name.trim()}"으로 찍힙니다.\n\n소속 업체도 ${gm.foreign.name}(으)로 함께 바꿀까요?`)) {
+                    setInfoForm(f => ({ ...f, open: false }))
+                    setGroupDlg({ to: gm.foreign.id, name: infoForm.name.trim() })
+                  }
+                }
                 else flash(json.error ?? '저장 실패')
               }}
                 className={btnCls('primary', 'sm')}>저장</button>
@@ -401,11 +428,11 @@ export default function SalesHubDetailPage() {
             </div>
           )}
           <div className="flex gap-1.5 flex-wrap mt-2">
-            <Link href={`/erp-aliases?type=customer&q=${encodeURIComponent(data.vendor.name)}`}
-              title="매출처 연결 키워드에서 별칭 관리"
+            <a href="#names"
+              title="아래 '이름 · 연결'에서 옛 이름 · 주문 표기를 봅니다"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.alias_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
-              ERP 별칭 {data.links.alias_count || '미'}연동
-            </Link>
+              주문 표기 {data.links.alias_count ? `${data.links.alias_count}개` : '없음'}
+            </a>
             <a href="#pay-info"
               title="아래 '결제 · 계산서 정보'의 카드 목록으로 이동"
               className={`px-2 py-0.5 rounded-full text-xs border hover:underline ${data.links.card_count ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
@@ -423,6 +450,10 @@ export default function SalesHubDetailPage() {
           {data.vendor.note && <>최근 메모: &quot;{data.vendor.note.slice(0, 40)}{data.vendor.note.length > 40 ? '…' : ''}&quot;</>}
         </div>
       </div>
+
+      {/* 이름 · 연결 — 옛 이름 · 다른 이름 · 주문 표기 (개편 2단계, 2026-12-17) */}
+      <NamesPanel key={namesKey} vendorId={vendorId} flash={flash} onChanged={load}
+        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: data.vendor.name, biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
 
       {/* 결제 · 계산서 정보 — 고객 카드 목록 · 계산서 이메일 (122) */}
       <CardPanel mode="vendor" vendorId={vendorId} vendorName={data.vendor.name} />
@@ -1064,7 +1095,7 @@ export default function SalesHubDetailPage() {
                         </thead>
                         <tbody>
                           {rows.map(({ e, bal }, i) => (
-                            <tr key={i} className="border-b border-slate-200 align-top">
+                            <tr key={i} className="border-b border-slate-200 align-middle">
                               <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
                               <td className="py-1.5 pr-3">
                                 <span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : e.legacy ? 'bg-amber-100 text-amber-800' : e.cross ? 'bg-rose-100 text-rose-800' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : e.legacy ? '기존 ERP 미수 차감' : e.cross ? '다른 부서 사용' : '사용'}</span>
@@ -1152,6 +1183,15 @@ export default function SalesHubDetailPage() {
           }} />
       )}
       {mergeOpen && <MergeDialog vendorId={vendorId} vendorName={data.vendor.name} onClose={() => setMergeOpen(false)} />}
+      {groupDlg && (
+        <GroupChangeDialog vendorId={vendorId} initialTo={groupDlg.to ?? null} initialName={groupDlg.name ?? null}
+          onClose={() => setGroupDlg(null)}
+          onDone={r => {
+            setGroupDlg(null)
+            flash(`소속 업체를 ${r.group.name}(으)로 바꿨습니다${r.live_orders.length ? ` — 진행 중인 주문 ${r.live_orders.join(', ')}은(는) 수정 저장 또는 취소 · 재등록해야 새 표기로 찍힙니다` : ''}${r.children_moved?.length ? ` · 하위 조직 ${r.children_moved.length}곳도 함께 옮겼습니다` : ''}${r.children_failed?.length ? ` · 옮기지 못한 하위 조직: ${r.children_failed.join(' / ')}` : ''}${r.logged ? '' : ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)'}`)
+            setNamesKey(k => k + 1); load(); reloadOrg()
+          }} />
+      )}
       {mergeHist.open && <MergeHistoryDialog vendorId={vendorId} vendorName={data.vendor.name}
         onClose={() => setMergeHist(h => ({ ...h, open: false }))} onChanged={() => { load(); loadMergeCount() }} />}
       {linkOpen && (

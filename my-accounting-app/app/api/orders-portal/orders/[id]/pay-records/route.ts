@@ -71,12 +71,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   // 새 기록은 방식 · 과세 구분 필수 (1304 미적용이면 받지 않는다). 이전 기록 수정(PATCH)은 선택.
   // 새 카드 기록은 결제 카드 필수(2026-12-04) — 122(고객 카드) 미적용 환경에서는 받지 않는다
   const cardsReady = !(await admin.from('customer_cards').select('id', { head: true, count: 'exact' }).limit(1)).error
-  const input = validateRecordInput(await req.json().catch(() => ({})), (await loadRecKinds(admin, [])) != null, cardsReady)
+  const raw = await req.json().catch(() => ({})) as Record<string, unknown>
+  const input = validateRecordInput(raw, (await loadRecKinds(admin, [])) != null, cardsReady)
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const r = await createRecord(admin, params.id, input, g.editor)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   // 이번 결제용 임시 카드(1318)는 결제 기록을 남기면 전체 번호 · 유효기간을 바로 지운다(실패해도 기록은 그대로 — 기한이 오면 크론이 지운다)
-  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
+  // keep_card(2026-12-22 사용자 결정) — "이 카드로 다른 주문도 결제"에 체크했으면 지우지 않는다. 임시 기한(3일)은 그대로라 기한이 오면 아침 크론이 지운다
+  if (input.method === 'card' && raw.keep_card !== true) await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }
@@ -97,7 +99,7 @@ export async function PATCH(req: NextRequest) {
   }
   const r = await updateRecord(admin, recordId, input, g.editor, reason)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
-  if (input.method === 'card') await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
+  if (input.method === 'card' && body.keep_card !== true) await purgeTempCard(admin, input.card_id, 'paid', { skipOrderIds: input.allocations.map(a => a.order_id) }).catch(() => null)
   await syncRequests(admin, g.editor)
   return NextResponse.json(r)
 }

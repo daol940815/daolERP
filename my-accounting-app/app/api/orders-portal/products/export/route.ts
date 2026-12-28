@@ -1,3 +1,4 @@
+import { attachProductMethods } from '@/lib/order-method-server'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -41,6 +42,7 @@ interface P {
   is_soldout?: boolean
   is_shipping?: boolean
   order_method?: string | null
+  method_effective?: string | null
   memo: string | null
   status_note?: string | null
   catalog_name?: string | null
@@ -123,6 +125,9 @@ export async function GET(req: NextRequest) {
   if ('error' in result) result = await load(V509)
   if ('error' in result) result = await load(BASE)
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
+
+  // 주문 방법 필터가 있을 때만 매입처 기본값까지 따른 주문 방법을 붙인다 (1005)
+  if (itemFilters.some(f => f.field === 'order_method')) await attachProductMethods(admin, result.data as unknown as Record<string, unknown>[])
 
   // 매입처 연락처 필터가 있을 때만 연락처를 읽는다(목록 화면과 같은 값)
   let phones: Record<string, string> | undefined

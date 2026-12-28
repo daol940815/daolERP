@@ -69,7 +69,8 @@ export interface UploadResult {
   insertedRows: number
   skippedRows: number
   errorRows: number
-  branchFilled?: number   // 처리점(428)을 채운 기존 행 수
+  branchFilled?: number
+  vendorSuggest?: { sure: number; pick: number }   // 새로 들어온 거래의 거래처 추천 건수(저장 없음, 2026-12-21)   // 처리점(428)을 채운 기존 행 수
   isDuplicate?: boolean
   // 통합계좌 업로드: 계좌별 결과
   accountResults?: {

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>품목 추가 수정본 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--s100); color:var(--s900); font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; font-size:14px; }
+  .wrap { max-width:1200px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } .lead { color:var(--s600); margin:0 0 18px; line-height:1.7; }
+  h2 { font-size:17px; margin:32px 0 6px; } .note { color:var(--s600); font-size:13px; margin:0 0 10px; line-height:1.7; }
+  .step { display:inline-flex; width:22px; height:22px; border-radius:999px; background:var(--s900); color:#fff; font-size:12px; font-weight:700; align-items:center; justify-content:center; margin-right:6px; }
+  .card { background:#fff; border:1px solid var(--s300); border-radius:12px; padding:16px; }
+  .po { border:1px solid var(--s300); border-radius:10px; background:var(--s50); padding:10px 14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { display:inline-block; border:1px solid var(--s400); background:#fff; border-radius:8px; padding:4px 10px; font-size:12px; font-weight:600; }
+  .btn-p { background:var(--s900); color:#fff; border-color:var(--s900); }
+  .btn-b { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:6px; font-size:12px; font-weight:600; }
+  .b-red { background:#fee2e2; color:#b91c1c; } .b-amber { background:#fef3c7; color:#92400e; } .b-green { background:#d1fae5; color:#047857; } .b-gray { background:var(--s100); color:var(--s600); } .b-blue { background:#dbeafe; color:#1d4ed8; }
+  .alert { margin-top:8px; padding:8px 12px; border-radius:8px; font-size:13px; line-height:1.6; }
+  .a-red { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; } .a-amber { background:#fffbeb; border:1px solid #fde68a; color:#92400e; } .a-green { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; } .a-blue { background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border-bottom:1px solid var(--s200); padding:6px 8px; text-align:left; white-space:nowrap; }
+  thead th { background:var(--s100); font-weight:700; border-bottom:1px solid var(--s300); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .hl { outline:3px solid #2563eb; outline-offset:2px; border-radius:10px; }
+  .muted { color:var(--s500); font-size:12px; } .strike { text-decoration:line-through; color:var(--s500); }
+  .modal { border:1px solid var(--s400); border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.18); background:#fff; padding:18px; }
+  .arrow { text-align:center; color:#1d4ed8; font-weight:700; margin:10px 0; }
+  .callout { border-left:4px solid #2563eb; background:#eff6ff; padding:10px 14px; border-radius:6px; font-size:13px; line-height:1.7; margin-top:12px; }
+  .warn { border-left-color:#d97706; background:#fffbeb; }
+  .grp { border:1px solid var(--s300); border-radius:10px; overflow:hidden; margin-top:10px; }
+  .grp-h { padding:8px 14px; background:var(--s50); border-bottom:1px solid var(--s200); display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>발주 뒤 품목 추가 — 같은 발주서에 넣어 수정본으로 다시 보내기 시안</h1>
+  <p class="lead">가상 데이터입니다. 파란 테두리 = 새로 생기거나 바뀌는 곳.<br>
+    예: 발주서 PO261224-07(가상농원 — 가상 사과 5kg 20개)을 메일로 보낸 뒤, 고객 요청으로 주문에 '가상 배 7.5kg' 10개 · '가상 한라봉 3kg' 5개를 추가함.<br>
+    실무 방식(2026-12-24 사용자 설명): 이전 발주서는 매입처에 삭제를 요청하고, 추가 품목까지 담은 수정 발주서를 다시 보낸다.</p>
+
+  <!-- 0 -->
+  <h2><span class="step">0</span>지금 — 추가 품목이 따로 미발주로 나옴</h2>
+  <p class="note">품목만 추가하면 '주문 수정됨'이 뜨지 않고 추가 품목은 아래 미발주 묶음에 따로 나옵니다(주문은 부분발주). 같은 발주서로 보내려면 [발주 취소] → 전체 품목을 다시 체크해 [발주 진행] → 새 번호로 발송해야 합니다.</p>
+  <div class="card">
+    <div class="po">
+      <div class="row"><b>PO261224-07</b><span>가상농원</span><span class="muted">품목 1건 · 360,000원</span><span class="badge b-green">메일 발송됨</span>
+        <span style="margin-left:auto" class="row"><span class="btn">내용 보기</span><span class="btn">엑셀</span><span class="btn btn-p">발송 상세</span></span></div>
+    </div>
+    <div class="muted" style="margin-top:12px">미발주 품목 — 매입처별로 선택해 발주서를 만드세요</div>
+    <div class="grp"><div class="grp-h"><b>가상농원</b><span class="btn btn-p" style="margin-left:auto">발주 진행</span></div>
+      <table><tbody>
+        <tr><td><input type="checkbox" checked></td><td>가상 배 7.5kg</td><td class="num">10</td><td class="num">280,000원</td></tr>
+        <tr><td><input type="checkbox" checked></td><td>가상 한라봉 3kg</td><td class="num">5</td><td class="num">110,000원</td></tr>
+      </tbody></table></div>
+  </div>
+
+  <div class="arrow">↓ 바뀌는 모습</div>
+
+  <!-- 1 -->
+  <h2><span class="step">1</span>주문 상세 › 발주 칸 — 품목을 추가한 직후</h2>
+  <p class="note">발주서를 만든 <b>뒤에</b> 주문에 추가한, 그 발주서와 같은 매입처 품목은 미발주 묶음 대신 그 발주서 카드 아래 '품목 추가됨'으로 모입니다(바뀐 품목이 있을 때 쓰던 '수정 반영 대기'와 같은 자리 · 같은 버튼).
+    발주서를 만들 때 일부러 빼 둔 품목(발주서보다 먼저 있던 줄)은 지금처럼 미발주 묶음에 남습니다.</p>
+  <div class="card">
+    <div class="po">
+      <div class="row"><b>PO261224-07</b><span>가상농원</span><span class="muted">품목 1건 · 360,000원</span><span class="badge b-green">메일 발송됨</span>
+        <span style="margin-left:auto" class="row"><span class="btn">내용 보기</span><span class="btn">엑셀</span><span class="btn btn-p">발송 상세</span></span></div>
+      <div class="alert a-amber hl">
+        <div class="row"><b>품목 추가됨 — 이 발주서를 보낸 뒤 같은 매입처 품목 2건 추가</b>
+          <span class="btn btn-b" style="margin-left:auto">수정 내용 반영</span></div>
+        <table style="margin-top:6px; background:#fff; border-radius:6px">
+          <thead><tr><th>주문 품목</th><th>바뀐 것</th><th class="num">수량</th><th class="num">매입합계</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>가상 배 7.5kg</td><td>새로 추가</td><td class="num">10</td><td class="num">280,000원</td><td><span class="btn">별도 발주서로 만들기</span></td></tr>
+            <tr><td>가상 한라봉 3kg</td><td>새로 추가</td><td class="num">5</td><td class="num">110,000원</td><td><span class="btn">별도 발주서로 만들기</span></td></tr>
+          </tbody>
+        </table>
+        <div class="muted" style="margin-top:6px">'수정 내용 반영'을 누르면 추가 품목이 이 발주서(같은 번호)에 들어가고 발송 화면으로 넘어갑니다 — 이전 발주서 삭제를 요청하는 수정본으로 다시 보냅니다.
+          추가 품목을 따로 보내려면(추가 발주) '별도 발주서로 만들기'를 누르면 아래 미발주 묶음으로 내려갑니다.</div>
+      </div>
+    </div>
+    <div class="callout">주문 목록 발주 칸: 추가 품목을 넣기 전까지는 지금처럼 <b>부분발주</b>, 반영한 뒤 다시 보내기 전까지는 <b>발송 전</b>(수정본 발송 전), 보내면 <b>발주완료</b>.</div>
+    <div class="callout warn">아직 보내지 않은 발주서(발송 전)에 추가한 경우: 같은 상자가 나오되 문구는 "발송 전 발주서에 넣기" — 넣은 뒤 평소처럼 처음 발송합니다(수정본 · 삭제 요청 문구 없음).</div>
+  </div>
+
+  <div class="arrow">↓ [수정 내용 반영]</div>
+
+  <!-- 2 -->
+  <h2><span class="step">2</span>수정 내용 반영 창 — 추가 품목 넣기</h2>
+  <p class="note">기존 창 그대로입니다. 바뀐 줄이 없으니 '짝 고르기' 표는 없고, 넣을 추가 품목만 체크(기본 모두 체크)합니다.</p>
+  <div class="modal">
+    <div style="font-size:16px; font-weight:700">수정 내용 반영 — PO261224-07 · 가상농원</div>
+    <div class="muted" style="margin-top:2px">이 발주서에 추가 품목을 더합니다. 발주서 번호는 그대로이고, 반영한 뒤 발송 화면에서 업체에 수정본을 보냅니다.</div>
+    <table style="margin-top:10px">
+      <thead><tr><th></th><th>이 발주서에 더할 품목</th><th class="num">수량</th><th class="num">매입단가</th><th class="num">매입합계</th></tr></thead>
+      <tbody>
+        <tr><td><input type="checkbox" checked></td><td>가상 배 7.5kg</td><td class="num">10</td><td class="num">28,000</td><td class="num">280,000원</td></tr>
+        <tr><td><input type="checkbox" checked></td><td>가상 한라봉 3kg</td><td class="num">5</td><td class="num">22,000</td><td class="num">110,000원</td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top:10px"><span>발주서 합계 <b>360,000원 → 750,000원</b> · 줄 1 → 3</span>
+      <span style="margin-left:auto" class="row"><span class="btn">닫기</span><span class="btn btn-b">반영하고 발송 화면으로</span></span></div>
+  </div>
+
+  <div class="arrow">↓</div>
+
+  <!-- 3 -->
+  <h2><span class="step">3</span>발송 화면 — 수정본 메일</h2>
+  <p class="note">이미 보낸 발주서를 고쳐 다시 보낼 때만, 메일 제목 앞에 <b>[수정]</b>, 본문 첫머리에 삭제 요청 문구와 <b>[변경 내용]</b> 목록이 자동으로 들어갑니다(보내기 전 직접 고칠 수 있음).
+    변경 내용은 '수정 내용 반영' 기록에서 만듭니다 — 마지막 발송 뒤 반영한 것 모두, 업체용 표현(발주서 줄 번호 없음, 단가는 숫자 없이 '단가 변경'). 발주서 엑셀은 고친 내용 그대로 붙습니다.</p>
+  <div class="card">
+    <div class="alert" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a">수정 내용을 반영했습니다(12-24 15:10 · 가상 직원) · 품목 2줄 추가 · 합계 360,000 → 750,000원. <b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 '수동 발송 기록'을 남기세요.</div>
+    <div style="margin-top:12px; display:grid; grid-template-columns:90px 1fr; gap:8px; align-items:start">
+      <span class="muted" style="padding-top:6px">받는 사람</span><div class="po" style="padding:6px 10px">order@example.com</div>
+      <span class="muted" style="padding-top:6px">제목</span><div class="po hl" style="padding:6px 10px"><b>[수정]</b> [다올커머스] 발주서 PO261224-07 — 가상농원</div>
+      <span class="muted" style="padding-top:6px">본문</span><div class="po hl" style="padding:8px 10px; line-height:1.7"><b>앞서 12월 24일 보내드린 발주서(PO261224-07)는 삭제해 주시고, 이 수정본으로 진행 부탁드립니다.<br>[변경 내용]<br>- 가상 배 7.5kg 10개 추가<br>- 가상 한라봉 3kg 5개 추가</b><br><br>안녕하세요, 다올커머스입니다.<br>첨부한 발주서대로 출고 부탁드립니다. …(기존 메일 양식)</div>
+    </div>
+    <div class="row" style="margin-top:12px"><span class="btn btn-b">메일 재발송</span><span class="btn">수동 발송 기록</span></div>
+  </div>
+
+  <h2>변경 내용 문구 — 경우별 예시</h2>
+  <p class="note">한 줄씩 아래 규칙으로 만듭니다. 업체가 볼 변화가 없는 줄(값이 같아 다시 연결만 한 줄)은 넣지 않습니다.</p>
+  <div class="card">
+    <table>
+      <thead><tr><th>발주서에서 바뀐 것</th><th>메일에 들어가는 줄</th></tr></thead>
+      <tbody>
+        <tr><td>품목 추가</td><td>- 가상 배 7.5kg 10개 추가</td></tr>
+        <tr><td>품목 빠짐(주문에서 취소)</td><td>- 가상 쇼핑백 빠짐</td></tr>
+        <tr><td>수량 변경</td><td>- 가상 사과 5kg 수량 20 → 30</td></tr>
+        <tr><td>품명 변경</td><td>- 가상 사과 5kg → 가상 사과 5kg(특)</td></tr>
+        <tr><td>단가 변경</td><td>- 가상 한라봉 3kg 단가 변경 <span class="muted">(숫자 없음 — 판매가로 발주하는 매입처에 매입가가 나가지 않게, 정확한 금액은 첨부 발주서)</span></td></tr>
+        <tr><td>수량과 단가 함께</td><td>- 가상 사과 5kg 수량 20 → 30, 단가 변경</td></tr>
+        <tr><td>반영을 두 번 한 뒤 한 번에 발송</td><td>두 번의 변경을 합쳐 한 목록으로(같은 품목은 처음 값 → 마지막 값)</td></tr>
+        <tr><td>반영 기록 없이 다시 발송<br><span class="muted">(수정본 파일만 올림 · 배송지만 바꿈 등)</span></td><td>삭제 요청 문구만, [변경 내용] 없음</td></tr>
+        <tr><td>처음 발송 · 아직 안 보낸 발주서</td><td>자동 문구 없음(지금 메일 양식 그대로)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>정할 것</h2>
+  <div class="card" style="line-height:1.8">
+    <b>가.</b> 추가 품목의 기본 자리 — <b>권장: 같은 발주서(위 1번)</b>. 따로 보낼 때만 '별도 발주서로 만들기'. (다른 안: 지금처럼 미발주 묶음이 기본, 발주서 카드에 '이 발주서에 넣기' 버튼만 추가)<br>
+    <b>나.</b> 수정본 메일의 [수정] 제목 · 삭제 요청 문구 · [변경 내용] 자동 입력 — <b>권장: 넣음</b>(이미 보낸 발주서를 다시 보낼 때만, 품목 추가뿐 아니라 수량 · 단가 수정 반영 뒤 재발송에도 같이. 단가는 숫자 없이 '단가 변경' — 2026-12-24 사용자 확인).<br>
+    <b>다.</b> 바뀌지 않는 것: 주문 품목 · 매출 · 매입 집계, 발주서 번호, 수동 발송 기록 · 업체 양식 · 자체 양식 흐름. DB 변경 없음.
+  </div>
+</div>
+</body>
+</html>

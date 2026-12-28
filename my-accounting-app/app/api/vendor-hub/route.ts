@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { standardizeVendorInput } from '@/lib/vendor-group-names'
-import { findGroupByName, findVendorByFullName } from '@/lib/vendor-name-check'
+import { findGroupByName, findVendorByFullName, reuseMismatch } from '@/lib/vendor-name-check'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -72,6 +72,10 @@ export async function POST(req: NextRequest) {
   // 중복 검사: 병합되지 않은 매출처의 이름 · 옛 이름(별칭) (법인 접두 · 공백 무시) — 있으면 만들지 않고 그 매출처를 쓴다
   const hit = await findVendorByFullName(admin, name)
   if (hit) {
+    // 소속 업체가 입력한 업체와 다르면 그 사정을 알려 준다(2026-12-17) — 그 매출처를 쓰면 주문이 다른 업체로 찍힌다
+    const g0 = await findGroupByName(admin, groupName)
+    const mm = await reuseMismatch(admin, hit, { id: g0?.id ?? null, name: g0?.name ?? groupName })
+    if (mm) return NextResponse.json({ error: mm.message, vendor_id: hit.id, existing: hit, mismatch: mm }, { status: 409 })
     const why = !hit.is_active ? ' (비활성 상태 — 목록에서 "비활성 포함"을 켜고 재활성하세요)' : ''
     return NextResponse.json({ error: `같은 이름의 매출처가 이미 있습니다: ${hit.name}${why}`, vendor_id: hit.id, existing: hit }, { status: 409 })
   }

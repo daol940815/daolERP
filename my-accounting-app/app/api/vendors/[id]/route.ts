@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { bankKeywordsColumnExists } from '@/lib/vendor-keywords.server'
+import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
 
 const VENDOR_FIELDS = 'id, name, biz_number, type, contact_name, contact_phone, email, note, match_aliases, card_numbers, ledger_balance, ledger_balance_updated_at, is_active, created_at, updated_at'
 // 423(통장 키워드) 실행 전에는 컬럼이 없어 select가 통째로 실패하므로 프로브 뒤에만 붙인다
@@ -99,6 +100,18 @@ export async function DELETE(
   const admin = createAdminClient()
   const { id } = await params
 
+  // 매출처(customer · both)는 연결된 데이터가 있으면 지우지 않는다(2026-12-17 — 매출처 관리의 삭제와 같은 기준).
+  // vendors 삭제는 담당자 배정을 함께 지우고 주문 · 상담 · 별칭의 연결을 비운다. 매입처(vendor)는 지금 동작 그대로.
+  {
+    const { data: v } = await admin.from('vendors').select('type').eq('id', id).maybeSingle()
+    if (v && (v.type === 'customer' || v.type === 'both')) {
+      const linked = await vendorLinkedCounts(admin, id)
+      if (Object.keys(linked).length) {
+        const summary = Object.entries(linked).map(([k, n]) => `${k} ${n}건`).join(' · ')
+        return NextResponse.json({ error: `연결된 데이터가 있어 삭제할 수 없습니다(${summary}). 비활성 처리를 쓰거나, 같은 곳이 둘이면 매출처 관리에서 합치기를 쓰세요.`, linked }, { status: 409 })
+      }
+    }
+  }
   // 거래처 삭제 시 연결된 transactions.vendor_id / tax_invoices.vendor_id 는 ON DELETE SET NULL 로 자동 처리
   const { error } = await admin.from('vendors').delete().eq('id', id)
 

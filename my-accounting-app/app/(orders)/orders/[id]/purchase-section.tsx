@@ -66,7 +66,7 @@ function RowMethodPicker({ orderId, it, onDone, onError }: {
     setSaving(false)
     if (!res.ok) { onError(json.error ?? '저장하지 못했습니다.'); return }
     setPick(''); setReason('')
-    onDone(method ? `이 줄을 '${ORDER_METHOD_LABEL[method]}'(으)로 바꿨습니다.` : '이 줄 지정을 풀었습니다 — 품목 설정대로 처리합니다.')
+    onDone(method ? `이 줄을 '${ORDER_METHOD_LABEL[method]}'(으)로 바꿨습니다.` : '이 줄 지정을 풀었습니다 — 품목 · 매입처 설정대로 처리합니다.')
   }
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap">
@@ -227,7 +227,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
       if (await confirmDialog(json.error)) return createPo(g, true)
       return
     }
-    if (!res.ok) { setError(json.error ?? '발주서 생성 실패'); return }
+    if (!res.ok) { setError(json.error ?? '발주서 만들기 실패'); return }
     // 생성 즉시 발송 페이지로 — 다운로드 확인 → 첨부 → 메일 작성 → 발송 (시안 v3)
     router.push(`/orders/purchase/${json.po_id}?from=order`)
   }
@@ -339,15 +339,24 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   </Link>
                 </span>
               </div>
-              {p.status === 'active' && p.broken_count > 0 && (
-                <div className="mt-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg">
+              {p.status === 'active' && (p.broken_count > 0 || (p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0) && (
+                <div className={`mt-2 px-3 py-2 rounded-lg border ${p.broken_count > 0 ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
                   {/* 수정 반영 대기 (2026-12-10 사용자 승인 — 시안 docs/mockups/발주서_수정반영_발송흐름_시안.html):
                       이 발주서와 짝이 될 줄은 '발주서 생성'에서 빼고 여기 모은다 → 반영하면 발송 화면으로 */}
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
-                    {(p.revise_wait ?? []).length > 0 && <span className="text-xs text-red-700">· 수정 반영 대기 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}줄</span>}
+                    {p.broken_count > 0 ? (<>
+                      <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {p.broken_count}건 바뀜</span>
+                      {(p.revise_wait ?? []).length > 0 && <span className="text-xs text-red-700">· 수정 반영 대기 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}줄</span>}
+                    </>) : (
+                      // 품목만 추가 (2026-12-24 사용자 승인 — 시안 발주서_품목추가_수정본): 발주서를 만든 뒤 추가한 같은 매입처 품목
+                      <span className="text-sm font-semibold text-amber-800">
+                        품목 추가됨 — 이 발주서를 {p.sent_at ? '보낸' : '만든'} 뒤 같은 매입처 품목 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}건 추가
+                      </span>
+                    )}
                     <button onClick={() => setRevisePo(p.id)}
-                      className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">수정 내용 반영</button>
+                      className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">
+                      {p.broken_count === 0 && !p.sent_at ? '이 발주서에 넣기' : '수정 내용 반영'}
+                    </button>
                   </div>
                   {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0 && (
                     <div className="mt-2 overflow-x-auto bg-white rounded-md border border-red-100">
@@ -379,7 +388,13 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                       </table>
                     </div>
                   )}
-                  <div className="mt-1.5 text-xs text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 이 발주서가 고친 내용으로 바뀌고 발송 화면으로 넘어갑니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</div>
+                  <div className="mt-1.5 text-xs text-slate-700">
+                    {p.broken_count === 0 && !p.sent_at
+                      ? <>아직 보내지 않은 발주서입니다 — &lsquo;이 발주서에 넣기&rsquo;로 추가 품목을 넣은 뒤 평소처럼 발송하세요. 따로 보내려면 &lsquo;별도 발주서로 만들기&rsquo;.</>
+                      : p.broken_count === 0
+                        ? <>&lsquo;수정 내용 반영&rsquo;을 누르면 추가 품목이 이 발주서(같은 번호)에 들어가고 발송 화면으로 넘어갑니다 — 이전 발주서 삭제를 요청하는 수정본으로 다시 보냅니다. 추가 품목을 따로 보내려면(추가 발주) &lsquo;별도 발주서로 만들기&rsquo;를 누르면 아래 미발주 묶음으로 내려갑니다.</>
+                        : <>&lsquo;수정 내용 반영&rsquo;을 누르면 이 발주서가 고친 내용으로 바뀌고 발송 화면으로 넘어갑니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</>}
+                  </div>
                 </div>
               )}
               {(p.revisions ?? []).map((r, i) => (
@@ -442,6 +457,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     )}
                     {!g.alias_id && (
                       <span className="text-xs text-red-500">매입처 미연결 — 발주서에 매입처 정보가 비어 나갑니다</span>
+                    )}
+                    {/* 별칭은 있으나 매입처 관리에 연결 안 됨 — 이메일 · 매입처 정보 없음 (2026-12-24, 구매 요청은 자사 메일이라 제외) */}
+                    {g.alias_id && !g.vendor_id && !g.request && (
+                      <span className="text-xs text-red-500">매입처 관리에 연결되지 않음 — 이메일이 비어 있으니 받는 메일을 직접 적거나 매입처 관리에서 연결하세요</span>
                     )}
                     <input value={emails[g.key] ?? ''} onChange={e => setEmails(prev => ({ ...prev, [g.key]: e.target.value }))}
                       placeholder="발주 이메일 (매입처 마스터에서 프리필)" type="email"
@@ -530,6 +549,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                       선택 {selected.length}건 · {g.po_use_sale_price ? '판매가 합계(발주서 기재액)' : '매입 합계'}{' '}
                       <b className="tabular-nums">{won(sum)}원</b>
                     </span>
+                    {/* 구매 요청 묶음 — '발주서 없이 주문'인데 버튼이 '발주서 생성'이라 헷갈린다는 지적(2026-12-23 사용자) → 버튼은 모든 묶음 공통 '발주 진행'(사용자 제안), 구매 요청 묶음엔 안내 한 줄 */}
+                    {g.request && (
+                      <span className="text-violet-700">매입처에는 보내지 않습니다 — 카톡 · 전화 · 온라인으로 주문한 뒤 [발주 진행]으로 구매 요청서를 자사 메일로 보내면 발주완료</span>
+                    )}
                     <label className="ml-auto flex items-center gap-1.5 text-slate-800 cursor-pointer"
                       title="입금해야 매입처가 출고하는 발주입니다. 발주서에 표시되고, 매입처가 월정산이면 일정산으로 저장할지 묻습니다.">
                       <input type="checkbox" checked={!!advance[g.key]} onChange={e => setAdvance(prev => ({ ...prev, [g.key]: e.target.checked }))} />
@@ -537,7 +560,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     </label>
                     <button onClick={() => createPo(g)} disabled={busy || !selected.length}
                       className={btnCls('primary', 'sm')}>
-                      발주서 생성
+                      발주 진행
                     </button>
                   </div>
                 </div>

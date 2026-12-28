@@ -11,6 +11,7 @@ import type { PurchaseHubPerms } from '@/components/purchase-hub/perms'
 import PoFormTab from '@/components/purchase-hub/po-form-tab'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
+import { ORDER_METHODS, ORDER_METHOD_LABEL, vendorMethodOf, type OrderMethod } from '@/lib/order-method'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매입처 관리 — 매입처 360° 상세(B) 공용 컴포넌트
 // 영업·주문 영역과 회계·재무 영역 양쪽에서 쓴다 (basePath·perms는 목록과 동일 의미).
@@ -208,6 +209,31 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
     if (ok) load()
   }
 
+  // 기본 주문 방법 변경 (1005) — '' = 자동. 진행 중인 주문이 몇 건 달라지는지 먼저 보여 준다
+  const [methodBusy, setMethodBusy] = useState(false)
+  const changeMethod = async (next: OrderMethod | '') => {
+    if (!data || methodBusy || next === (data.vendor.order_method ?? '')) return
+    setMethodBusy(true)
+    try {
+      const res = await fetch(`/api/purchase-hub/${vendorId}/order-method?to=${next}`)
+      const im = await res.json().catch(() => ({}))
+      if (!res.ok) { flash(im.error ?? '영향 받는 주문을 확인하지 못했습니다'); return }
+      const label = next ? ORDER_METHOD_LABEL[next] : '자동'
+      const lines = [
+        im.to_request > 0 && `- 아직 보내지 않은 주문 ${im.to_request}건이 구매 요청(자사 메일 발송)으로 바뀝니다.`,
+        im.to_po > 0 && `- 아직 보내지 않은 주문 ${im.to_po}건이 매입처에 보내는 발주서로 바뀝니다.`,
+        im.to_none > 0 && `- 아직 보내지 않은 주문 ${im.to_none}건이 발주할 것 없음으로 바뀝니다.`,
+        im.reopened > 0 && `- 이미 끝난 주문 ${im.reopened}건이 다시 발주할 일로 돌아옵니다. 의도한 변경인지 확인하세요.`,
+      ].filter(Boolean)
+      if (!(await confirmDialog(
+        `${data.vendor.name}의 주문 방법을 '${label}'(으)로 바꿀까요?\n\n${lines.length ? lines.join('\n') : '- 지금 진행 중인 주문에는 달라지는 것이 없습니다.'}\n\n이미 발주서를 보낸 주문은 발주완료 그대로입니다. 품목이나 주문 줄에서 직접 고른 방법이 있으면 그것을 따릅니다.`,
+        { title: '매입처 기본 주문 방법', confirmLabel: '바꾸기', danger: im.reopened > 0 }))) return
+      const { ok, json } = await patch({ order_method: next || null })
+      flash(ok ? `주문 방법: ${label}(으)로 변경됨` : (json.error ?? '변경 실패'))
+      if (ok) load()
+    } finally { setMethodBusy(false) }
+  }
+
   const saveInfo = async () => {
     const { ok, json } = await patch({ name: infoForm.name, biz_number: infoForm.biz })
     flash(ok ? '거래처 정보 저장됨' : (json.error ?? '저장 실패'))
@@ -268,6 +294,8 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
   if (error) return <div className="mt-8 px-4 py-3 bg-red-50 text-red-700 rounded-lg text-sm">{error}</div>
   if (!data) return null
   const advance = data.vendor.settlement_type === 'advance'
+  const autoMethod = vendorMethodOf({ purchase_vendor_name: data.vendor.name, purchase_alias_id: 'v' },
+    { products: new Map(), vendorKind: new Map([['v', data.vendor.purchase_kind]]) }).method   // '자동'이면 무엇인지
   // 일정산(608): 남은 계산서는 '입금 필요'(입금해야 출고), 음수 잔액은 '선입금 잔액'
   const baseMeta = STATUS_META[data.status] ?? STATUS_META.normal
   const meta = advance && data.status === 'unpaid' ? { ...baseMeta, label: '입금 필요' }
@@ -314,6 +342,13 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
               className="border border-slate-400 rounded px-1.5 py-0.5 text-xs text-slate-700">
               <option value="monthly">월정산</option>
               <option value="advance">일정산 (선입금 후출고)</option>
+            </select>
+            <select value={data.vendor.order_method ?? ''} onChange={e => changeMethod(e.target.value as OrderMethod | '')} disabled={!perms.edit || methodBusy}
+              aria-label="기본 주문 방법"
+              title="이 매입처 품목의 기본 주문 방법 — 발주서 = 매입처에 발송 / 온라인 구매 · 발주서 없이 주문 = 구매 요청 발주서를 자사 메일로 발송 / 발주 없음. 미지급 잔액에는 영향이 없습니다"
+              className="border border-slate-400 rounded px-1.5 py-0.5 text-xs text-slate-700">
+              <option value="">주문 방법: 자동 ({ORDER_METHOD_LABEL[autoMethod]})</option>
+              {ORDER_METHODS.map(m => <option key={m} value={m}>주문 방법: {ORDER_METHOD_LABEL[m]}</option>)}
             </select>
           </div>
           {infoForm.open ? (

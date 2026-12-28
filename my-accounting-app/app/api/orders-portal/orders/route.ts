@@ -1,7 +1,11 @@
+import { autoRelinkAfterEdit } from '@/lib/po-revise'
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { resolveIndividualVendorForSave } from '@/lib/individual-customer'
+import { mismatchBlockMessage, vendorGroupMismatch } from '@/lib/vendor-group-mismatch'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 import { prepayReductionBlock } from '@/lib/prepay'
 import { notifyOrderRequestDone } from '@/lib/order-request'
 import { notifyOrderEntered } from '@/lib/order-reply'
@@ -66,6 +70,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, input.items, { allowBlank: false })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
+
   // 선매입 재고 (1400): 재고 출고가 남은 재고보다 많거나, 재발행으로 이미 출고된 입고분이 줄면 저장 전에 차단
   const stockBlock = await stockPrecheck(admin, input.items, reissueOf ? [reissueOf] : [])
   if (stockBlock) return NextResponse.json({ error: stockBlock }, { status: 409 })
@@ -95,6 +103,12 @@ export async function POST(req: NextRequest) {
   // 개인 고객(115): 업체 '개인'의 입력 창구로 들어오면 고객(인물)의 전용 매출처로 바꾼다
   const ind = await resolveIndividualVendorForSave(admin, { vendorId: input.vendor_id, contactId: input.contact_id, eventDate: input.order_date })
   if (ind) { input.vendor_id = ind.vendorId; input.contact_id = ind.contactId }
+
+  // 이름과 소속 업체가 어긋난 매출처로는 주문을 저장하지 않는다(2026-12-17 — 주문 표기가 다른 업체로 찍힌다)
+  {
+    const mm = await vendorGroupMismatch(admin, input.vendor_id)
+    if (mm && MISMATCH_SAVE_BLOCK) return NextResponse.json({ error: mismatchBlockMessage(mm, '주문'), group_mismatch: mm }, { status: 409 })
+  }
 
   const vendorNames = await resolveVendorNames(admin, input.vendor_id)
   if ('error' in vendorNames) return NextResponse.json({ error: vendorNames.error }, { status: 400 })
@@ -166,6 +180,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: cancelErr }, { status: 500 })
     }
     await inheritToReissued(admin, reissueSnap.order, reissueSnap.items, orderId, total)
+    // 발주서 자동 재연결 (2026-12-24 교육 트랙 점검 5번) — 당일 수정과 같게: 내용 키가 달라 승계되지 못한 줄도
+    //  발주서에 적힐 값(품번 · 품명 · 구분 · 수량 · 매입가 · 매입배송비 · 메모)이 그대로면 새 품목 줄로 옮긴다(판매가만 바꾼 경우 '주문 수정됨' 방지)
+    await autoRelinkAfterEdit(admin, orderId, reissueSnap.items.map(it => String(it.id)), editor).catch(() => 0)
     await writeEditLogs(admin, orderId, editor, [{
       field: '재등록',
       before: (reissueSnap.order.order_no as string) ?? null,

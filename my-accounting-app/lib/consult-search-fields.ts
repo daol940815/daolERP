@@ -65,14 +65,15 @@ export function decodeConsultCond(s: string): ConsultSearchCond | null {
 // 목록 한 줄(품목 행)에서 항목별 값. 품목은 그 줄의 상품명만(줄 단위), 나머지는 상담 단위.
 export interface ConsultSearchRow {
   bank_name?: string | null; branch_name?: string | null
+  old_bank_name?: string | null; old_branch_name?: string | null   // 매출처 합치기로 바뀌기 전 표기 (124) — 옛 표기로도 찾는다
   manager_name?: string | null; phone?: string | null; tel?: string | null
   writer?: string | null; assignee_name?: string | null
   item_name?: string | null; sender_name?: string | null; memo?: string | null
   order_nos?: string[] | null
 }
 const FIELD_VALUES: Record<ConsultSearchField, (r: ConsultSearchRow) => (string | null | undefined)[]> = {
-  bank: r => [r.bank_name],
-  branch: r => [r.branch_name],
+  bank: r => [r.bank_name, r.old_bank_name],
+  branch: r => [r.branch_name, r.old_branch_name],
   manager: r => [r.manager_name, r.phone, r.tel],
   writer: r => [r.writer],
   assignee: r => [r.assignee_name],

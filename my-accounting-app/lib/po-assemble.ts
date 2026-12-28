@@ -44,7 +44,7 @@ export async function loadPo(admin: SupabaseClient, id: string) {
   if (first.error && /removed_at/i.test(first.error.message)) {
     items = (await admin.from('erp_purchase_order_items').select(ITEM_COLS).eq('po_id', id).order('line_no')).data
   }
-  const baseCols = 'order_no, order_date, bank_name, branch_name, manager_name, contact, phone, consultation_id'
+  const baseCols = 'order_no, order_date, bank_name, branch_name, manager_name, contact, phone, consultation_id, canceled_at'
   // 배송지(513) 포함 조회 — 미적용 DB면 배송지 없이 재조회
   const withShip = await admin.from('erp_orders')
     .select(`${baseCols}, ship_name, ship_phone, ship_zip, ship_addr1, ship_addr2`)
@@ -52,6 +52,7 @@ export async function loadPo(admin: SupabaseClient, id: string) {
   type OrderRow = {
     order_no: string | null; order_date: string | null; bank_name: string | null; branch_name: string | null
     manager_name: string | null; contact: string | null; phone: string | null; consultation_id: string | null
+    canceled_at?: string | null   // 주문 취소(511) — 취소된 주문의 발주서는 발송 막음 (2026-12-24)
     ship_name?: string | null; ship_phone?: string | null; ship_zip?: string | null; ship_addr1?: string | null; ship_addr2?: string | null
   }
   const order = (withShip.error

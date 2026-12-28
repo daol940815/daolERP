@@ -5,6 +5,7 @@ import { can, isHrAdmin } from '@/lib/permissions'
 import { kstToday } from '@/lib/attendance'
 import { checklistItems, type ResignReason } from '@/lib/resign'
 import { loadResignContext, RESIGN_HINT } from '@/lib/resign.server'
+import { salaryAccess } from '@/lib/dc-pension.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,8 +37,11 @@ export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('employee_id') ?? ''
   const rd = req.nextUrl.searchParams.get('resign_date')
   if (!id) return NextResponse.json({ error: 'employee_id가 필요합니다.' }, { status: 400 })
-  const ctx = await loadResignContext(admin, id, isDate(rd) ? rd : null)
+  const sal = salaryAccess(g.me)
+  const ctx = await loadResignContext(admin, id, isDate(rd) ? rd : null, { withDc: sal.view })
   if ('error' in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status })
+  // 마스터 계정이 아니면 확정본의 DC 정산 금액도 내려보내지 않는다 (2026-12-21 — 급여는 마스터만)
+  if (!sal.view && ctx.record) ctx.record = { ...ctx.record, dc_settlement: null }
   const { data: emps } = await admin.from('employees').select('id, name, team, position')
     .eq('is_active', true).neq('id', id).not('auth_user_id', 'is', null).order('name')
   const rec = ctx.record
@@ -47,6 +51,7 @@ export async function GET(req: NextRequest) {
     targets: emps ?? [],
     today: kstToday(),
     can_edit: isHrAdmin(g.me),
+    dc_view: sal.view, dc_edit: sal.edit,
   })
 }
 
@@ -137,7 +142,7 @@ export async function POST(req: NextRequest) {
   if (action === 'confirm') {
     const employeeId = String(body.employee_id ?? '')
     const override = typeof body.override_note === 'string' ? body.override_note.trim() : ''
-    const ctx = await loadResignContext(admin, employeeId)
+    const ctx = await loadResignContext(admin, employeeId, null, { withDc: true })
     if ('error' in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status })
     const rec = ctx.record
     if (!rec || rec.status !== 'draft') return NextResponse.json({ error: '진행 중인 퇴사 처리가 없습니다. 먼저 퇴사 정보를 저장하세요.' }, { status: 409 })
@@ -153,16 +158,22 @@ export async function POST(req: NextRequest) {
     for (const l of ctx.futureLeaves) {
       await admin.from('attendance_leaves').update({ status: 'canceled', decided_by: me.employeeId, decided_at: now, decide_note: '퇴사 (퇴사일 이후 휴가)' }).eq('id', l.id)
     }
+    // 퇴사일 뒤에 생기는 연차 부여(예: 12/31 퇴사자의 다음 해 전환 비례 · 이월) — 지우지 않고 취소 상태로
+    for (const g of ctx.futureGrants) {
+      await admin.from('attendance_leave_grants').update({ status: 'canceled', canceled_by: me.employeeId, canceled_at: now, cancel_note: '퇴사 (퇴사일 이후 부여)' }).eq('id', g.id)
+    }
     const { error } = await admin.from('employee_resignations').update({
       status: 'done', step: 4, confirmed_by: me.employeeId, confirmed_at: now, updated_at: now,
       settlement: ctx.settlement,
       cleanup: {
         vendors: ctx.vendors.length, requests: ctx.requests.length, consultations: ctx.consultations.length,
-        futureLeavesCanceled: ctx.futureLeaves.length, approveLevel: ctx.employee.leave_approve_level ?? null,
+        futureLeavesCanceled: ctx.futureLeaves.length, futureGrantsCanceled: ctx.futureGrants.length, approveLevel: ctx.employee.leave_approve_level ?? null,
         override_note: override || null, left,
       },
     }).eq('id', rec.id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    // DC 퇴직연금 정산 스냅숏 (212 — 미적용이면 건너뜀)
+    if (ctx.dc) await admin.from('employee_resignations').update({ dc_settlement: ctx.dc }).eq('id', rec.id)
     // 퇴사일이 이미 지났으면 지금 비활성 + 로그인 차단. 아니면 퇴사일 다음 날 자동(sweepResigned)
     if (rec.resign_date < today) {
       await admin.from('employees').update({ is_active: false }).eq('id', employeeId)

@@ -13,6 +13,8 @@ import type { KpiCategory, KpiFlags, VendorFlag } from './_components/CustomerKp
 import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 import Pager, { pageSlice } from '@/components/ui/pager'
+import UnlinkedLabelsChip from './unlinked-labels'
+import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 
 // 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
 const PAGE_SIZES = [50, 100, 300]
@@ -26,6 +28,8 @@ interface Row {
   biz_number: string | null
   is_active: boolean
   individual?: boolean    // 개인 고객 전용 매출처 (115)
+  group_name?: string | null       // 소속 업체 (2026-12-17)
+  group_mismatch?: string | null   // 이름이 가리키는 다른 업체 — 있으면 '업체 불일치'(주문 · 상담 저장 불가)
   alias_names: string[]
   old_names?: string[]   // 옛 이름(별칭) — 검색용 (2026-11-19)
   parent_vendor_id?: string | null    // 상위 조직(120)
@@ -89,6 +93,7 @@ export default function SalesHubPage() {
   const [showInactive, setShowInactive] = useState(false)   // 비활성 거래처는 기본 숨김
   const [view, setView] = useState<'list' | 'tree'>('list')   // 조직도 보기 (하위 조직 120, 2026-11-20)
   const [indFilter, setIndFilter] = useState<'' | 'only' | 'exclude'>('')   // 개인 고객 (115)
+  const [mismatchOnly, setMismatchOnly] = useState(false)   // 이름과 소속 업체가 어긋난 곳만 (2026-12-17)
   // 쪽 넘김: 목록은 이미 전부 받아 와 있고 화면에서 나눠 보인다. 쪽 · 한 쪽 줄 수는 주소에 남겨 상세에 갔다 와도 그대로
   const [page, setPage] = useState(() => Math.max(parseInt(sp.get('page') ?? '1', 10) || 1, 1))
   const [pageSize, setPageSize] = useState(() => { const n = parseInt(sp.get('size') ?? '', 10); return PAGE_SIZES.includes(n) ? n : PAGE_SIZE_DEFAULT })
@@ -202,6 +207,7 @@ export default function SalesHubPage() {
     if (vipOnly && r.vip_total <= 0) return false
     if (outstandingOnly && r.outstanding <= 0) return false
     if (!showInactive && r.is_active === false) return false
+    if (mismatchOnly && !r.group_mismatch) return false
     if (indFilter === 'only' && !r.individual) return false
     if (indFilter === 'exclude' && r.individual) return false
     if (catFilter) {
@@ -209,7 +215,7 @@ export default function SalesHubPage() {
       if (!f || !matchCategory(f, catFilter)) return false
     }
     return true
-  }), [rows, search, staffFilter, statusFilter, vipOnly, outstandingOnly, showInactive, catFilter, vendorFlagMap, indFilter])
+  }), [rows, search, staffFilter, statusFilter, vipOnly, outstandingOnly, showInactive, catFilter, vendorFlagMap, indFilter, mismatchOnly])
 
   // 조직도 보기: 걸러진 행 + 그 상위들(맥락)을 트리 순서로. 하위가 있는 행은 하위 포함 합계를 함께 보인다.
   const rowById = useMemo(() => new Map(rows.map(r => [r.vendor_id, r])), [rows])
@@ -244,7 +250,7 @@ export default function SalesHubPage() {
   }, [view, hasOrg, visible, rowById])
 
   // 조건(검색 · 필터 · 기간 · 보기 · 한 쪽 줄 수)이 바뀌면 1쪽으로. 첫 조회와 staff=me 치환이 끝나기 전에는 주소의 쪽을 그대로 둔다
-  const filterKey = [search, staffFilter, statusFilter, vipOnly, outstandingOnly, showInactive, view, indFilter, catFilter ?? '', from, to, pageSize].join('|')
+  const filterKey = [search, staffFilter, statusFilter, vipOnly, outstandingOnly, showInactive, view, indFilter, mismatchOnly, catFilter ?? '', from, to, pageSize].join('|')
   const filterKeyRef = useRef<string | null>(null)
   useEffect(() => {
     if (loading || staffFilter === 'me') return
@@ -274,7 +280,8 @@ export default function SalesHubPage() {
       note={contextCount > 0 ? <span className="text-slate-500">조건에 맞는 {visible.length.toLocaleString()}곳 + 상위 조직 {contextCount.toLocaleString()}곳</span> : undefined} />
   )
 
-  const filterActive = !!(search || (staffFilter && staffFilter !== 'me') || statusFilter || vipOnly || outstandingOnly || catFilter || indFilter)
+  const filterActive = !!(search || (staffFilter && staffFilter !== 'me') || statusFilter || vipOnly || outstandingOnly || catFilter || indFilter || mismatchOnly)
+  const mismatchCount = useMemo(() => rows.filter(r => r.group_mismatch && (showInactive || r.is_active !== false)).length, [rows, showInactive])
   const individualCount = useMemo(() => rows.filter(r => r.individual && (showInactive || r.is_active !== false)).length, [rows, showInactive])
 
   // KPI는 화면에 보이는(필터 적용된) 매출처 기준으로 집계
@@ -429,7 +436,7 @@ export default function SalesHubPage() {
               <button onClick={() => setAddForm(f => ({ ...f, open: false }))}
                 className={btnCls('secondary', 'md')}>취소</button>
               {nameCheck.existing ? (
-                <button onClick={() => { const id = nameCheck.existing!.id; setAddForm(ADD_EMPTY); router.push(`/sales-hub/${id}`) }}
+                <button onClick={() => { const id = nameCheck.existing!.id; const q = nameCheck.mismatch?.kind === 'vendor_wrong' ? '?group_change=1' : ''; setAddForm(ADD_EMPTY); router.push(`/sales-hub/${id}${q}`) }}
                   className="h-9 px-3.5 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700">기존 매출처 사용</button>
               ) : (
               <button disabled={addForm.busy} onClick={async () => {
@@ -477,7 +484,7 @@ export default function SalesHubPage() {
 
       {/* 필터 — 검색창이 맨 앞 */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="매출처명 · ERP 별칭 · 사업자번호 검색"
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="매출처명 · 옛 이름 · 주문 표기 · 사업자번호 검색"
           className="border border-slate-400 rounded-lg px-3 py-1 text-xs w-72" />
         <input type="date" value={from} onChange={e => setFrom(e.target.value)}
           className="border border-slate-400 rounded px-2 py-1 text-xs" />
@@ -509,6 +516,16 @@ export default function SalesHubPage() {
             <button onClick={() => setView('tree')} className={`px-2.5 py-1 text-xs ${view === 'tree' ? 'bg-slate-900 text-white font-bold' : 'bg-white text-slate-700'}`}>조직도</button>
           </span>
         )}
+        {/* 0곳이어도 늘 보인다(2026-12-18 사용자 결정) — 안 보이면 "없는 것"인지 "기능이 없는 것"인지 알 수 없었다 */}
+        <button onClick={() => setMismatchOnly(v => !v)} disabled={mismatchCount === 0 && !mismatchOnly}
+          title={mismatchCount === 0
+            ? `이름과 소속 업체가 어긋난 매출처가 없습니다${showInactive ? '' : '(비활성 매출처는 "비활성 포함"을 켜야 셉니다)'}`
+            : `이름은 다른 업체로 시작하는데 소속 업체가 다른 매출처 — ${MISMATCH_SAVE_BLOCK ? '주문 · 상담을 저장할 수 없습니다' : '주문에 소속 업체 이름이 찍힙니다'}. 매출처 상세 › 소속 업체 변경에서 고칩니다`}
+          className={`px-2.5 py-1 rounded-full text-xs font-bold border ${mismatchOnly ? 'bg-red-600 text-white border-red-600'
+            : mismatchCount === 0 ? 'bg-white text-slate-600 border-slate-300 cursor-default' : 'bg-red-50 text-red-700 border-red-300'}`}>
+          업체 불일치 {mismatchCount}
+        </button>
+        <UnlinkedLabelsChip onChanged={() => load(from, to)} />
         {individualCount > 0 && (
           <select value={indFilter} onChange={e => setIndFilter(e.target.value as '' | 'only' | 'exclude')}
             className="border border-slate-400 rounded px-2 py-1 text-xs">
@@ -595,11 +612,13 @@ export default function SalesHubPage() {
                           {r.vendor_name}
                           {kids > 0 && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-600 align-middle">하위 {kids}</span>}
                           {r.individual && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs font-semibold bg-violet-100 text-violet-700 align-middle">개인 고객</span>}
+                          {r.group_mismatch && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700 align-middle" title={`소속 업체는 ${r.group_name ?? '-'}인데 이름이 ${r.group_mismatch}(으)로 시작합니다`}>업체 불일치</span>}
                           {r.is_active === false && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-200 text-slate-700 align-middle">비활성</span>}
                         </div>
                         <div className="text-xs text-slate-500">
+                          {r.group_name && !r.individual && <span className={r.group_mismatch ? 'text-red-700 font-bold' : 'text-slate-600'}>{r.group_name} · </span>}
                           {view === 'list' && parentName && <span className="text-slate-600">상위: {parentName} · </span>}
-                          별칭 {r.alias_count} · 카드 {r.card_count || '-'}{r.vip_total > 0 ? ` · VIP 누적 ${eok(r.vip_total)}` : ''}
+                          주문 표기 {r.alias_count} · 카드 {r.card_count || '-'}{r.vip_total > 0 ? ` · VIP 누적 ${eok(r.vip_total)}` : ''}
                         </div>
                       </Link>
                     </td>

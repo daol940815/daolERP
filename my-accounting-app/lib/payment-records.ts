@@ -9,7 +9,7 @@ import { NOT_VOID_OR, isCardSaleVoided, CARD_SALE_VOID_NOTE } from '@/lib/card-s
 import { addBankKeyword, keywordHit, learnableKeyword, loadBankKeywords } from './vendor-keywords.server'
 import { insertMatches, logUnmatch } from './match-log'
 import { syncTransactionJournal } from './journal/bank-posting'
-import { hasCancelCols, loadCancelLines, loadCancelRowIds, netRecordLinks, type CancelLine } from './payment-cancel-meta'
+import { hasCancelCols, loadCancelLines, loadCancelRowIds, loadCancelWait, netRecordLinks, type CancelLine } from './payment-cancel-meta'
 import { kindDiff, kindLabel, kindMissing, kindOfCardSale, CARD_ENTRY_LABEL, REC_VAT_LABEL, type CardEntry, type PayKind, type RecVat } from './payment-kind'
 import { loadVendorStaff } from './payment-overview'
 import { addSettledPartials, loadInvoiceSettled, loadSettledKeys, settlePartial } from './source-settle'
@@ -363,8 +363,9 @@ export async function writeLog(admin: SupabaseClient, recordId: string, action: 
 const summaryOf = (i: { method: PayMethod; pay_date: string; amount: number; card_entry?: CardEntry | null; vat_kind?: RecVat | null }, orderCount: number) =>
   `${PAY_METHOD_LABEL[i.method]}${kindLabel(i) ? `(${kindLabel(i)})` : ''} ${i.pay_date} ${won(i.amount)}원${orderCount > 1 ? ` · 주문 ${orderCount}건` : ''}`
 
-// ── 주문별 미결제 금액 = 표준 미수 − 확인 대기 기록 합 ─────────────────────
-export interface UnpaidInfo { outstanding: number; pending: number; unpaid: number }
+// ── 주문별 미결제 금액 = 표준 미수 + 취소 대기 − 확인 대기 기록 합 ─────────────────────
+//   취소 대기(2026-12-23) = 확정된 카드 · 계산서 기록의 미확정 취소 줄. 취소 확정 전에는 미수가 0원이라, 취소 후 재결제 기록을 남길 수 있게 그만큼 더한다(loadCancelWait)
+export interface UnpaidInfo { outstanding: number; pending: number; unpaid: number; cancel_wait: number }
 
 export async function unpaidOfOrders(admin: SupabaseClient, orderIds: string[], excludeRecordId?: string | null): Promise<Map<string, UnpaidInfo> | { error: string }> {
   const out = new Map<string, UnpaidInfo>()
@@ -392,12 +393,19 @@ export async function unpaidOfOrders(admin: SupabaseClient, orderIds: string[], 
       pending.set(r.order_id as string, (pending.get(r.order_id as string) ?? 0) + Number(r.amount ?? 0))
     }
   }
+  const wait = await loadCancelWait(admin, orderIds)
   for (const id of orderIds) {
     const o = recv.get(id)?.outstanding ?? 0
-    const p = pending.get(id) ?? 0
-    out.set(id, { outstanding: o, pending: p, unpaid: Math.max(0, o - p) })
+    const p = pending.get(id) ?? 0, w = wait.get(id) ?? 0
+    out.set(id, { outstanding: o, pending: p, unpaid: Math.max(0, o + w - p), cancel_wait: w })
   }
   return out
+}
+
+// 확정할 금액이 미수보다 클 때의 안내 — 취소 대기가 있으면 취소를 먼저 확정해야 미수가 되살아난다(취소 후 재결제 기록)
+async function overHint(admin: SupabaseClient, orderId: string): Promise<string> {
+  const w = (await loadCancelWait(admin, [orderId])).get(orderId) ?? 0
+  return w > 0 ? `이 주문에 취소 대기 ${won(w)}원이 있습니다 — 원 결제의 취소를 먼저 확정하세요(매칭 대기 › 취소). 그러면 미수가 되살아나 이 기록을 확정할 수 있습니다.` : '이미 다른 결제로 수금된 주문입니다.'
 }
 
 type OrderLite = { id: string; order_no: string | null; order_date: string; bank_name: string | null; branch_name: string | null; source: string | null; canceled_at: string | null; vendor_id: string | null; customer_alias_id: string | null }
@@ -1809,7 +1817,7 @@ export async function attachRecordDeposit(admin: SupabaseClient, recordId: strin
     if (!o || o.canceled_at) return { error: `취소되었거나 없는 주문(${o?.order_no ?? ''})이 들어 있습니다. 입력자에게 기록 수정을 요청하세요.` }
     const use = Math.min(room, a.amount)
     const out = recv.get(a.order_id)?.outstanding ?? 0
-    if (use > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 붙일 금액(${won(use)}원)보다 적습니다. 이미 다른 결제로 수금된 주문입니다.` }
+    if (use > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 붙일 금액(${won(use)}원)보다 적습니다. ${await overHint(admin, a.order_id)}` }
     rows.push({ order_id: a.order_id, source_type: 'bank', source_id: txId, amount: use, paid_date: String(tx.tx_date).slice(0, 10), matched_by: 'manual',
       memo: ['결제 확인 — 일부 입금', editor.employeeName].filter(Boolean).join(' · ') })
     room -= use
@@ -2016,7 +2024,7 @@ async function confirmRecordInner(admin: SupabaseClient, recordId: string, rawSo
     const o = orders.get(a.order_id)
     if (!o || o.canceled_at) return { error: `취소되었거나 없는 주문(${o?.order_no ?? ''})이 들어 있습니다. 입력자에게 기록 수정을 요청하세요.` }
     const out = recv.get(a.order_id)?.outstanding ?? 0
-    if (a.amount > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 기록 금액(${won(a.amount)}원)보다 적습니다. 이미 다른 결제로 수금된 주문입니다.` }
+    if (a.amount > out) return { error: `주문 ${o.order_no ?? ''}의 미수(${won(out)}원)가 기록 금액(${won(a.amount)}원)보다 적습니다. ${await overHint(admin, a.order_id)}` }
   }
 
   // 원본 → 주문으로 순서대로 채운다 (원본 1건이 보통. 여러 건이면 물 붓듯 배분)

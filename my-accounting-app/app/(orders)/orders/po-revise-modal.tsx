@@ -81,7 +81,9 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref, separat
 
   return (
     <Modal size="xl" title={title} onClose={onClose}
-      desc="발주서 줄을 바뀐 주문 품목에 다시 연결하고, 발주서에 적힌 수량 · 금액을 새 값으로 바꿉니다. 반영한 뒤 발송 화면에서 업체에 보냅니다."
+      desc={plan?.add_only
+        ? '이 발주서에 추가 품목을 더합니다. 발주서 번호는 그대로이고, 반영한 뒤 발송 화면에서 업체에 보냅니다.'
+        : '발주서 줄을 바뀐 주문 품목에 다시 연결하고, 발주서에 적힌 수량 · 금액을 새 값으로 바꿉니다. 반영한 뒤 발송 화면에서 업체에 보냅니다.'}
       footer={<>
         <span className="mr-auto self-center text-xs text-slate-600">주문 품목 · 매출 · 매입 집계는 바뀌지 않습니다. 발주서 연결과 발주서에 적힌 수량 · 금액만 바뀝니다.</span>
         <button onClick={onClose} className={btnCls('secondary', 'md')}>닫기</button>
@@ -91,7 +93,12 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref, separat
       {!plan && !error && <div className="text-sm text-slate-500">불러오는 중...</div>}
       {plan && (
         <div className="space-y-3">
-          {plan.basis ? (
+          {plan.add_only && !plan.po.sent_at ? (
+            // 아직 보내지 않은 발주서에 품목 추가 (2026-12-24) — 수정본이 아니라 처음 발송
+            <div className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800">
+              아직 보내지 않은 발주서입니다 — 넣은 뒤 {sendHref ? '발송 화면에서' : '이 화면에서'} 평소처럼 처음 발송하면 됩니다.
+            </div>
+          ) : plan.basis ? (
             <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-800">
               <b>수정 뒤 발송 기록 있음</b> — {kst(plan.basis.sent_at)} {plan.basis.method === 'email' ? '메일 발송' : '수동 발송'}
               {plan.basis.sender_name ? ` · ${plan.basis.sender_name}` : ''}
@@ -104,7 +111,7 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref, separat
             </div>
           )}
 
-          <div>
+          {!plan.add_only && <div>
             <div className="text-sm font-bold text-slate-800 mb-1.5">바뀐 품목 — 발주서 줄을 새 주문 품목에 연결합니다</div>
             <div className="overflow-x-auto border border-slate-300 rounded-lg">
               <table className={tbl.table}>
@@ -164,11 +171,11 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref, separat
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>}
 
           {addable.length > 0 && (
             <div>
-              <div className="text-sm font-bold text-slate-800 mb-1.5">같은 매입처의 아직 발주 안 된 품목</div>
+              <div className="text-sm font-bold text-slate-800 mb-1.5">{plan.add_only ? '이 발주서에 더할 품목 — 발주서를 만든 뒤 주문에 추가한 품목' : '같은 매입처의 아직 발주 안 된 품목'}</div>
               <div className="overflow-x-auto border border-slate-300 rounded-lg">
                 <table className={tbl.table}>
                   <thead><tr>
@@ -192,7 +199,9 @@ export default function PoReviseModal({ poId, onClose, onDone, sendHref, separat
                   </tbody>
                 </table>
               </div>
-              <div className="mt-1 text-xs text-slate-600">수정본에 이 품목도 넣어 보냈으면 체크하세요. 따로 보낼 거면 비워 두고 주문 상세에서 새 발주서를 만듭니다.</div>
+              <div className="mt-1 text-xs text-slate-600">{plan.add_only
+                ? "체크한 품목이 이 발주서에 들어갑니다. 따로 보낼 품목은 체크를 풀고, 주문 상세 발주서 카드에서 '별도 발주서로 만들기'를 누르세요."
+                : '수정본에 이 품목도 넣어 보냈으면 체크하세요. 따로 보낼 거면 비워 두고 주문 상세에서 새 발주서를 만듭니다.'}</div>
             </div>
           )}
 
