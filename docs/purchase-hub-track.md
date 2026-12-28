@@ -666,3 +666,5 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
     고객 상세 [소속 추가(겸임)] · 이동 처리는 끝낼 소속 체크 · 대표 지정 체크 — `/api/contact-manager` move · add_affiliation 이 `applyContactMove`(endIds · makeRepresentative 추가)를 써서 변경 이력이 남는다(종전 move 는 현재 소속 전부 종료 · 이력 없음) /
     `lib/contact-manager.ts` 목록 `affiliations` · 대표 소속 정렬 · `phone_dups`(휴대폰 숫자 9자리 이상 같음, 이름에 테스트 · 교육 제외, '다른 사람' 쌍 제외) — 현재 2묶음(이민숙 석계역 · 장위, 박지혜 학익 · 소속 없음) /
     `vendor-change-tabs.tsx` mode 기본 null. **611_contact_distinct_pairs.sql**('다른 사람' 기록) — **적용 2026-12-28**(검증: 표 생성 · 0행, REST 조회 정상).
+- **2026-12-28 사용자**: 정산유형 엑셀 회신 대기(아직 받은 것 없음 — 받으면 일괄 적용 · 검증 보고). 발주서 파일에 '선입금 후출고' 표시는 **필요 없음**(종결 — 화면 · 발주 현황 표시만 유지).
+  '매입처 담당자 기준 관리'는 매출처 고객 질문으로 정정되어 매입처 쪽 작업 없음(종결).
