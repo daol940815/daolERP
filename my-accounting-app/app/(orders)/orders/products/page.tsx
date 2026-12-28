@@ -1,5 +1,7 @@
 'use client'
 
+import { PurchaseVendorCell, usePurchaseVendors } from '../purchase-vendor-cell'
+import { vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { NumInput, toInt } from '../form-shared'
@@ -488,8 +490,12 @@ export default function ProductsPage() {
     return true
   }
 
+  const purchaseVendors = usePurchaseVendors()   // 매입처 = 목록에서 고르거나 등록 (2026-12-28)
+
   const save = async () => {
     if (!draft.item_name.trim()) { setError('품명을 입력해주세요.'); return }
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, [draft], () => ({ order_method: draft.order_method }), false)
+    if (vendorProblem) { setError(vendorProblem); return }
     const vendorPatch = vinfo.changes(draft.purchase_vendor_name)   // 바뀐 매입처 정보 칸 (권한 · 연결 있을 때만)
     const doneMsg = editingId === 'new' ? '품목이 등록되었습니다.' : '품목이 수정되었습니다.'
     const ok = await act(
@@ -811,8 +817,9 @@ export default function ProductsPage() {
           </div>
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">매입처</label>
-            <input value={draft.purchase_vendor_name} onChange={e => setDraft(d => ({ ...d, purchase_vendor_name: e.target.value }))}
-              className={`${inputCls} w-40`} placeholder="발주서 분리 기준" />
+            <PurchaseVendorCell value={draft.purchase_vendor_name} onChange={v => setDraft(d => ({ ...d, purchase_vendor_name: v }))}
+              vendors={purchaseVendors} placeholder="발주서 분리 기준"
+              inputCls={bad => bad ? fieldBox({ noWidth: true, invalid: true, extra: 'w-40' }) : `${inputCls} w-40`} />
           </div>
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">지점판매가</label>

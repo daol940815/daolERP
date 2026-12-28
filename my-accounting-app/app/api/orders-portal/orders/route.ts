@@ -1,4 +1,5 @@
 import { autoRelinkAfterEdit } from '@/lib/po-revise'
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -68,6 +69,10 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
   }
+
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, input.items, { allowBlank: false })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
 
   // 선매입 재고 (1400): 재고 출고가 남은 재고보다 많거나, 재발행으로 이미 출고된 입고분이 줄면 저장 전에 차단
   const stockBlock = await stockPrecheck(admin, input.items, reissueOf ? [reissueOf] : [])

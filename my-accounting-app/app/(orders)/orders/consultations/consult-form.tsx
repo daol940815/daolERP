@@ -13,6 +13,8 @@ import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import { StaffPickList, RequestHistory, RequestDialog, useWorkload, type HistoryItem } from './request-flow'
 import { isMoimVendor, orgSubLabel } from '../form-shared'
 import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from '../product-register-dialog'
+import { PurchaseVendorCell, usePurchaseVendors } from '../purchase-vendor-cell'
+import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from '../vendor-register-dialog'
 import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendor-group-names'
@@ -532,6 +534,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 미등록 상품 → 품목 관리 등록 (2026-11-19, 품목관리 트랙 부품 product-register-dialog)
   const [canRegisterProduct, setCanRegisterProduct] = useState(false)
+  const purchaseVendors = usePurchaseVendors()   // 매입처 칸 목록 · 등록 창 (2026-12-28)
   const [registerUid, setRegisterUid] = useState<number | null>(null)
   const registerRow = registerUid === null ? null : items.find(x => x.uid === registerUid) ?? null
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
@@ -802,6 +805,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   const save = async (convertAfter?: boolean): Promise<void> => {
     setError(null); setNotice(null)
+    // 매입처 = 목록에서 고르거나 등록 (2026-12-28). 상담 중에는 비워 둘 수 있다 — 주문서로 넘기면 그때 고른다
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, items, id => products.find(p => p.id === id), true)
+    if (vendorProblem) { setError(vendorProblem); return }
     // 결제 진행 요청 (713) — 주문서가 생겨야 나가므로, 정해 두었으면 '저장'만은 할 수 없다(전환하거나 주문 진행 요청으로 맡김)
     if (anyPayRequest && !convertAfter && !reqExists && !reqAssignee) {
       setError('결제 진행 요청을 정해 두었습니다 — \'저장 후 주문서로 전환\'하거나 주문 진행 요청으로 다른 직원에게 맡겨 주세요. 저장만 하려면 결제 진행 요청을 끄세요.')
@@ -1636,10 +1642,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   </div>
                 </td>
                 <td className="p-0">
-                  <input value={it.purchase_vendor_name} disabled={locked}
-                    onChange={e => setItem(i, { purchase_vendor_name: e.target.value })}
-                    title={it.purchase_vendor_name}
-                    className={cellCls('buy')} />
+                  <PurchaseVendorCell value={it.purchase_vendor_name} disabled={locked}
+                    onChange={v => setItem(i, { purchase_vendor_name: v })}
+                    vendors={purchaseVendors} exempt={vendorExempt(it)}
+                    inputCls={bad => cellCls('buy', { warn: bad ? 'red' : null })} />
                 </td>
                 <td className="p-0">
                   <NumInput decimals={2} value={it.purchase_price ? fmtPurchasePrice(it.purchase_price) : ''} disabled={locked}

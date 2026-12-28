@@ -772,3 +772,8 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
    그래도 지점 · 담당자가 연결되지 않으면 저장을 막는다(`lib/consult-parttime.ts` — 전에는 저장 뒤 본인도 못 열었다). POST · PATCH 공통.
 4. **문구 · 도움말** — 새 상담 저장 안내를 목록 화면 위에 표시(sessionStorage `daol:consult-saved-notice`), '매출처 마스터 등록' → '매출처 등록 · 변경', 복사 안내(결제 카드 · 계산서 이메일도 복사),
    도움말 FAQ(출력 평문 옵션 폐지 · 종결 · 발주 완료 = 발송 + 완료 회신 · 미연결 요청은 모든 직원 불가 · 아르바이트 저장 · '저장 후 주문서로 전환'), 출력 API 머리 주석. 도움말 변경 내역의 옛 줄은 그때 기록이라 그대로.
+
+## 다른 트랙 알림 — 매입처 칸은 매입처 목록에서 고르기 (2026-12-28, 품목관리 트랙 · 구현 완료, 배포 대기)
+
+- 상담일지 매입처 칸이 목록 선택 + '매입처 등록' 창으로 바뀜. 목록에 없는 이름은 저장이 막히고 빈칸은 허용(주문서로 넘기면 그때 고른다).
+- 규칙 `lib/purchase-vendor-pick.ts` · 서버 검사 `lib/purchase-vendor-check.ts` `checkItemVendors` · 화면 부품 `purchase-vendor-cell.tsx`. 상세 docs/product-master-track.md 미결 22.

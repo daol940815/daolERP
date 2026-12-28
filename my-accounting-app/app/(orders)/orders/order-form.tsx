@@ -22,6 +22,8 @@ import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, Summar
 import { btnCls, fieldCls, labelCls } from '@/components/ui/kit'
 import { isMoimVendor, orgSubLabel } from './form-shared'
 import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from './product-register-dialog'
+import { PurchaseVendorCell, usePurchaseVendors } from './purchase-vendor-cell'
+import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from './vendor-register-dialog'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from './inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from './bank-branch-hits'
@@ -606,6 +608,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
 
   // 미등록 상품 → 품목 관리 등록 (2026-11-19, 품목관리 트랙 부품 product-register-dialog)
   const [canRegisterProduct, setCanRegisterProduct] = useState(false)
+  const purchaseVendors = usePurchaseVendors()   // 매입처 칸 목록 · 등록 창 (2026-12-28)
   const [registerUid, setRegisterUid] = useState<number | null>(null)
   const registerRow = registerUid === null ? null : items.find(x => x.uid === registerUid) ?? null
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
@@ -771,6 +774,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     if (!payload.counselor_employee_id) { setError('다올담당을 선택해주세요.'); return }
     if (projectMode && !projectId) { setError('프로젝트를 고르거나 주문 구분을 일반 주문으로 바꿔주세요.'); return }
     if (!payload.items.length) { setError('품목을 1개 이상 입력해주세요.'); return }
+    // 매입처 = 목록에서 고르거나 등록 (2026-12-28 — 서버가 같은 검사를 다시 한다)
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, items, id => products.find(p => p.id === id) ?? { is_shipping: true }, false)   // 비활성 품목은 화면에 정보가 없어 빈칸 판정을 서버에 맡긴다
+    if (vendorProblem) { setError(vendorProblem); return }
     // 재고 출고가 남은 재고보다 많으면 저장 전에 알린다 (서버도 같은 검사로 막는다)
     const shortRow = items.find(it => it.stock_role === 'out' && (stockPreview.get(it.uid)?.short ?? 0) > 0)
     if (shortRow) {
@@ -1345,9 +1351,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     normalize={normalizeSeason} onChange={v => setItem(i, { order_season: v })} className={cellCls('item')} />
                 </td>
                 <td className="p-0">
-                  <input value={it.purchase_vendor_name} onChange={e => setItem(i, { purchase_vendor_name: e.target.value })}
-                    placeholder="품번 선택 시 자동" title={it.purchase_vendor_name}
-                    className={cellCls('buy')} />
+                  <PurchaseVendorCell value={it.purchase_vendor_name} onChange={v => setItem(i, { purchase_vendor_name: v })}
+                    vendors={purchaseVendors} exempt={vendorExempt(it)} placeholder="품번 선택 시 자동"
+                    inputCls={bad => cellCls('buy', { warn: bad ? 'red' : null })} />
                 </td>
                 <td className="p-0">
                   <NumInput value={it.sale_price ? won(it.sale_price) : ''} onChange={e => setItem(i, { sale_price: toInt(e.target.value) })}

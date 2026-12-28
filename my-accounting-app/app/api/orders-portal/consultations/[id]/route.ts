@@ -1,4 +1,5 @@
 import { loadOldLabels } from '@/lib/vendor-merge-relabel'
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { applyIndividualToConsultFields } from '@/lib/individual-customer'
@@ -288,6 +289,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (liveOrders > 0) return NextResponse.json({ error: PARTIAL_MSG }, { status: 409 })
   const parsed = parseConsultBody(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, parsed.items, { allowBlank: true })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
+
   const parttime = me.employmentType === 'parttime'
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란) — 아르바이트는 이미 있는 고객만
   await applyIndividualToConsultFields(admin, parsed.fields, { allowCreate: !parttime })
