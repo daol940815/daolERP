@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로젝트 발주서 시안</title>
+<style>
+:root{--ink:#0f172a;--ink2:#334155;--ink3:#64748b;--line:#94a3b8;--rule:#cbd5e1;--head:#e2e8f0;--soft:#f1f5f9;--page:#f8fafc;
+--red:#b91c1c;--redbg:#fee2e2;--amber:#92400e;--amberbg:#fef3c7;--green:#047857;--greenbg:#d1fae5;--blue:#1d4ed8;--bluebg:#dbeafe;--violet:#6d28d9;--violetbg:#ede9fe}
+*{box-sizing:border-box}body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+.wrap{max-width:1320px;margin:0 auto;padding:24px 16px 80px}h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--ink)}h3{font-size:15px;margin:16px 0 6px}
+.lead,.note{color:var(--ink2);font-size:13px;margin:6px 0 12px}.note b,.lead b{color:var(--ink)}
+.box{background:var(--page);border:1px solid var(--rule);border-radius:14px;padding:16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.btn{display:inline-flex;align-items:center;height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}.btn.sm{height:26px;font-size:12px;padding:0 8px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin:12px 0}.tab{padding:7px 13px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px;font-size:13px}
+.tab.on{color:var(--ink);border-color:var(--ink)}.tab .c{font-weight:400;font-size:12px;margin-left:3px}.tab.new{outline:2px dashed var(--blue);outline-offset:-3px;border-radius:6px 6px 0 0}
+.chip{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;color:var(--ink2)}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+.b-red{background:var(--redbg);color:var(--red)}.b-amber{background:var(--amberbg);color:var(--amber)}.b-green{background:var(--greenbg);color:var(--green)}
+.b-blue{background:var(--bluebg);color:var(--blue)}.b-gray{background:var(--soft);color:var(--ink2);border:1px solid var(--rule)}.b-violet{background:var(--violetbg);color:var(--violet)}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+.card .l{font-size:12px;font-weight:700;color:var(--ink2)}.card .v{font-size:19px;font-weight:800}.card .s{font-size:12px;color:var(--ink3)}
+.kpis{display:grid;gap:10px;margin:10px 0}.k4{grid-template-columns:repeat(4,1fr)}.k5{grid-template-columns:repeat(5,1fr)}.k3{grid-template-columns:repeat(3,1fr)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);font-size:13px}
+th{background:var(--head);font-weight:700;font-size:12px;text-align:left;padding:6px 9px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:6px 9px;border-bottom:1px solid var(--head);vertical-align:middle}.r{text-align:right;white-space:nowrap}.c{text-align:center}
+.sub{display:block;font-size:12px;color:var(--ink3)}
+.grp td{background:var(--soft);font-weight:700;font-size:12px;color:var(--ink2)}
+.bar{position:relative;height:12px;background:var(--soft);border:1px solid var(--rule);border-radius:6px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#3b82f6}
+.steps{display:flex;gap:0;margin:4px 0}.st{flex:1;padding:8px 10px;background:#fff;border:1px solid var(--rule);border-right:none;font-size:12px}
+.st:first-child{border-radius:10px 0 0 10px}.st:last-child{border-right:1px solid var(--rule);border-radius:0 10px 10px 0}
+.st b{display:block;font-size:13px}.st.done{background:var(--greenbg)}.st.cur{background:var(--bluebg);box-shadow:inset 0 0 0 2px var(--blue)}
+.cb{display:inline-block;width:16px;height:16px;border:1.5px solid var(--line);border-radius:4px;vertical-align:middle;background:#fff}
+.cb.on{background:#2563eb;border-color:#2563eb;position:relative}.cb.on:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.sel{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 8px;background:#eff6ff;font-size:12px}
+.pick{background:#eff6ff}
+.modal{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.15);padding:16px;max-width:760px}
+.types{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.ty{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:#fff;font-size:12px}.ty b{font-size:14px;display:block}.ty.on{border-color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue);background:#f8fbff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.q{background:#fff;border:2px dashed var(--blue);border-radius:12px;padding:12px 16px;margin-top:16px}.q li{margin:5px 0}
+.newtag{font-size:12px;font-weight:700;color:var(--blue);margin-left:6px}
+</style>
+</head>
+<body><div class="wrap">
+<h1>프로젝트 발주서 시안 — 팔지 않는 물건(카탈로그 등)</h1>
+<p class="lead">2026-12-28 품목관리 트랙에서 넘어온 주제. 카탈로그처럼 <b>매출처에 나눠 주거나 행사에 쓰는 물건</b>은 주문도 선매입도 아니어서 지금은 발주서를 만들 곳이 없다.
+프로젝트 안에서 발주서를 만들고 · 보내고 · 받은 수량과 배포 수량을 맞춰 본다. 가짜 데이터, 오늘 = 12-28. 파란 점선 = 새로 생기는 것.</p>
+
+<h2>1. 프로젝트 상세 — 새 탭 '발주'</h2>
+<p class="note">유형이 명절 운영 · 적십자바자회 · 특판이면 기본으로 켜지고, 일반은 꺼져 있다(탭 켜고 끄기에서 바꿈). 발주서마다 <b>작성 → 발송 → 입고 → 계산서 연결</b> 4단계를 데이터에서 자동으로 판정한다.</p>
+<div class="box">
+  <div class="row"><b style="font-size:17px">27설 명절 운영</b><span class="bd b-violet">명절 운영</span><span class="sp"></span><span class="btn">수정</span></div>
+  <div class="tabs">
+    <span class="tab">일정</span><span class="tab">할 일<span class="c">12</span></span><span class="tab">명단<span class="c">1</span></span><span class="tab">수금 현황</span>
+    <span class="tab on new">발주<span class="c">2</span></span><span class="tab">진행 기록</span><span class="tab">금액</span><span class="tab">파일</span><span class="tab">이전 회차</span>
+  </div>
+  <div class="row"><span class="sp"></span><span class="btn">이미 보낸 발주 기록</span><span class="btn pri">발주서 만들기</span></div>
+  <div class="kpis k4">
+    <div class="card"><div class="l">발주 합계</div><div class="v">4,620,000원</div><div class="s">2건 · 부가세 포함</div></div>
+    <div class="card"><div class="l">연결된 매입 계산서</div><div class="v">4,200,000원</div><div class="s">1건 — 금액 탭에서 연결</div></div>
+    <div class="card"><div class="l">계산서 기다리는 중</div><div class="v" style="color:var(--amber)">420,000원</div><div class="s">카탈로그 봉투 · 입고 완료</div></div>
+    <div class="card"><div class="l">카탈로그 남은 부수</div><div class="v">412부</div><div class="s">입고 3,000 − 발송 체크 2,588</div></div>
+  </div>
+  <table>
+    <tr><th>발주번호</th><th>매입처</th><th>품목</th><th class="r">수량</th><th class="r">금액</th><th>진행</th><th>할 일</th><th></th></tr>
+    <tr><td>PO261205-03<span class="sub">기록만 — 12-05 직접 보냄</span></td><td>벽호</td><td>2027 설 카탈로그 26호<span class="sub">A4 · 48p · 무선제본</span></td><td class="r">3,000부</td><td class="r">4,200,000</td>
+      <td><span class="bd b-green">발송</span> <span class="bd b-green">입고 12-19</span> <span class="bd b-green">계산서 연결</span></td><td><span class="cb on"></span> 카탈로그 인쇄 발주</td><td><span class="btn sm">보기</span></td></tr>
+    <tr><td>PO261222-01<span class="sub">메일 12-22 오철준</span></td><td>대성봉투</td><td>카탈로그 발송 봉투<span class="sub">각대봉투 B4 · 로고 1도</span></td><td class="r">3,000장</td><td class="r">420,000</td>
+      <td><span class="bd b-green">발송</span> <span class="bd b-green">입고 12-26</span> <span class="bd b-amber">계산서 전</span></td><td><span class="sub">연결 없음</span></td><td><span class="btn sm">보기</span></td></tr>
+  </table>
+  <p class="note" style="margin-top:8px">'카탈로그 남은 부수' 카드는 발주 품목에 <b>배포 명단</b>을 이어 두었을 때만 나온다(2번 창 아래). 재고 관리 화면에는 들어가지 않는다.</p>
+</div>
+
+<h2>2. 발주서 만들기 창</h2>
+<p class="note">품목 관리에 없는 물건도 그대로 적는다(품번 없어도 됨 — 카탈로그는 해마다 바뀐다). 매입처는 목록에서 고른다(옅은 파랑). 발주서 양식 · 메일 문구 · 첨부 방식은 주문 발주서와 같은 것을 쓴다.</p>
+<div class="modal" style="max-width:900px">
+  <div class="row"><b style="font-size:16px">발주서 만들기 — 27설 명절 운영</b><span class="sp"></span><span class="btn sm">닫기</span></div>
+  <div class="two" style="margin-top:10px;font-size:13px">
+    <div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">매입처</span><span class="sel" style="flex:1">대성봉투 <span style="color:var(--ink3)">· 발주 메일 ds-env@example.com</span></span></div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">발주일</span><span class="btn" style="font-weight:400">2026-12-22</span><span style="width:50px;font-size:12px;font-weight:700;color:var(--ink2);margin-left:10px">납기</span><span class="btn" style="font-weight:400">2026-12-26</span></div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">받는 곳</span><span class="sel">본사 창고</span><span style="color:var(--ink3);font-size:12px">또는 직접 입력</span></div>
+    </div>
+    <div>
+      <div class="row" style="margin-bottom:6px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">할 일 연결</span><span class="sel">카탈로그 봉투 주문 (준비 단계)</span></div>
+      <div style="font-size:12px;color:var(--ink3);margin:0 0 6px 88px">발송하면 이 할 일을 완료로 할지 묻는다.</div>
+      <div class="row"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">첨부</span><span class="btn sm">파일 올리기</span><span style="font-size:12px">봉투_인쇄시안.pdf</span></div>
+    </div>
+  </div>
+  <table style="margin-top:10px">
+    <tr><th style="width:28%">품목</th><th>규격 · 사양</th><th class="r">수량</th><th>단위</th><th class="r">단가</th><th class="r">금액</th><th>배포 명단 이어 두기</th></tr>
+    <tr><td>카탈로그 발송 봉투</td><td>각대봉투 B4 · 로고 1도</td><td class="r">3,000</td><td>장</td><td class="r">140</td><td class="r" style="background:var(--soft)">420,000</td><td><span class="sel" style="background:#fff;color:var(--ink3)">잇지 않음</span></td></tr>
+    <tr><td colspan="5" class="r"><b>합계</b> (부가세 포함)</td><td class="r" style="background:var(--soft)"><b>420,000</b></td><td></td></tr>
+  </table>
+  <p class="note">'배포 명단 이어 두기'에서 프로젝트의 명단과 그 명단의 수량 칸 · 완료 칸을 고르면(예: 지점별 발송 › 수량 · 발송) 1번의 남은 부수가 계산된다: <b>입고 수량 − 완료 체크한 줄의 수량 합</b>.</p>
+  <div class="row" style="margin-top:6px"><span class="sp"></span><span class="btn">임시 저장</span><span class="btn pri">저장하고 미리보기</span></div>
+</div>
+
+<h2>3. 미리보기 · 보내기 — 주문 발주서와 같은 방식</h2>
+<div class="two">
+  <div class="card" style="font-size:12px">
+    <div style="text-align:center;font-size:20px;font-weight:800;letter-spacing:8px;margin:6px 0 10px">발 주 서</div>
+    <div class="row"><span>발주번호 PO261222-01</span><span class="sp"></span><span>발주일 2026-12-22</span></div>
+    <div class="row"><span>수신: 대성봉투 귀하</span><span class="sp"></span><span>발신: 다올커머스 오철준 (업무용 핸드폰)</span></div>
+    <table style="margin-top:8px"><tr><th>품목</th><th>규격</th><th class="r">수량</th><th class="r">단가</th><th class="r">금액</th></tr>
+    <tr><td>카탈로그 발송 봉투</td><td>각대봉투 B4 · 로고 1도</td><td class="r">3,000</td><td class="r">140</td><td class="r">420,000</td></tr></table>
+    <div style="margin-top:6px">납기 2026-12-26 · 받는 곳 본사 창고 · 참고: 첨부 인쇄 시안대로 제작</div>
+    <div style="margin-top:4px;color:var(--ink3)">프로젝트 이름은 발주서에 찍지 않는다(내부 정보).</div>
+  </div>
+  <div>
+    <div class="card" style="font-size:13px">
+      <b>보내기</b>
+      <div class="row" style="margin-top:6px"><span class="btn pri">메일로 보내기</span><span class="btn">직접 보냄으로 기록</span><span class="btn">PDF · 엑셀 내려받기</span></div>
+      <div style="font-size:12px;color:var(--ink2);margin-top:6px">받는 메일 = 매입처의 발주 메일(고칠 수 있음). 제목 · 본문 · 수정본 올리기 · 발송 기록은 주문 발주서 발송 화면과 같다.</div>
+    </div>
+    <div class="card" style="font-size:13px;margin-top:10px;border-color:var(--amber);background:#fffbeb">
+      <b style="color:var(--amber)">두 번 보내기 막기</b>
+      <div style="font-size:12px;margin-top:4px">이미 보낸 발주서에서 [메일로 보내기]를 누르면 확인 창: “대성봉투에 12-22 오철준이 메일로 보낸 발주서입니다. 다시 보낼까요?”<br>
+      같은 매입처 · 같은 품목명 발주서가 이 프로젝트에 이미 있으면 만들 때 경고: “PO261205-03 카탈로그 26호(벽호)가 이미 있습니다.”</div>
+    </div>
+  </div>
+</div>
+
+<h2>4. 이미 보낸 발주 기록 — 이번 26호 카탈로그 같은 경우</h2>
+<p class="note">시스템 밖에서 이미 보낸 발주는 <b>보내지 않고 기록만</b> 남긴다. 발주번호는 매기지만 메일 발송 버튼이 없다. 보낸 파일은 첨부로 올린다.</p>
+<div class="modal" style="max-width:760px;font-size:13px">
+  <div class="row"><b style="font-size:16px">이미 보낸 발주 기록</b><span class="sp"></span><span class="btn sm">닫기</span></div>
+  <div class="row" style="margin-top:10px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">매입처</span><span class="sel">벽호</span>
+    <span style="width:70px;font-size:12px;font-weight:700;color:var(--ink2);margin-left:10px">보낸 날</span><span class="btn" style="font-weight:400">2026-12-05</span>
+    <span style="width:70px;font-size:12px;font-weight:700;color:var(--ink2);margin-left:10px">보낸 방법</span><span class="sel" style="background:#fff">메일(다른 곳에서)</span></div>
+  <table style="margin-top:8px"><tr><th>품목</th><th>규격</th><th class="r">수량</th><th class="r">단가</th><th class="r">금액</th></tr>
+  <tr><td>2027 설 카탈로그 26호</td><td>A4 · 48p · 무선제본</td><td class="r">3,000</td><td class="r">1,400</td><td class="r">4,200,000</td></tr></table>
+  <div class="row" style="margin-top:8px"><span style="width:80px;font-size:12px;font-weight:700;color:var(--ink2)">입고</span><span class="btn" style="font-weight:400">2026-12-19</span><span class="btn" style="font-weight:400">3,000부</span>
+    <span style="width:60px;font-size:12px;font-weight:700;color:var(--ink2);margin-left:10px">첨부</span><span style="font-size:12px">벽호_발주서_26호.pdf · 거래명세서.jpg</span></div>
+  <div class="row" style="margin-top:10px"><span class="sp"></span><span class="btn pri">기록 저장</span></div>
+</div>
+
+<h2>5. 입고 — 받은 날과 수량</h2>
+<p class="note">발주서 상세에서 [입고 기록]: 받은 날 · 받은 수량(나눠 받으면 여러 번). 발주 수량보다 적으면 '일부 입고'. 1번 표의 진행 단계와 남은 부수 카드가 이것을 읽는다.</p>
+<table style="max-width:700px">
+  <tr><th>받은 날</th><th class="r">수량</th><th>받은 사람</th><th>메모</th></tr>
+  <tr><td>2026-12-19</td><td class="r">3,000부</td><td>김승현</td><td>파손 없음</td></tr>
+</table>
+
+<h2>6. 돈은 어디에 잡히나 — 바뀌지 않는 것</h2>
+<div class="box" style="font-size:13px">
+  <ul style="margin:0;padding-left:18px">
+    <li><b>발주서는 돈을 만들지 않는다.</b> 주문 매출 · 원가 · 미수 · 월별 손익(ERP 기준)에 들어가지 않는다. 주문 표에 줄을 만들지 않기 때문.</li>
+    <li>비용은 지금처럼 <b>벽호 매입 계산서</b>가 들어와 금액 탭에 연결될 때 잡힌다(계정 = 세무사 확인, 광고선전비 5106 예상). 발주 탭은 발주 합계와 연결된 계산서를 나란히 보여 줄 뿐이다.</li>
+    <li>계산서를 연결할 때 이 프로젝트의 같은 매입처 발주서가 있으면 금액이 같은 것을 추천한다(확정은 사람).</li>
+    <li>매입처 관리 › 벽호 상세의 발주서 목록에도 이 발주서가 '프로젝트 발주 · 27설 명절 운영' 꼬리표로 보인다(매입처 쪽에서도 찾을 수 있게).</li>
+    <li>선매입 · 재고 관리 화면은 건드리지 않는다. 남은 부수는 이 프로젝트 안에서만 계산한다.</li>
+  </ul>
+</div>
+
+<h2>7. 만드는 방법 (참고 — 확정 뒤 구현)</h2>
+<div class="box" style="font-size:13px">
+  마이그레이션 1604 하나: 기존 발주서 표(<code>erp_purchase_orders</code>)의 주문 칸을 비워도 되게 하고 프로젝트 칸 · 품목 단위 · 입고 기록 표를 더한다.
+  발주번호 · 발주서 양식 · 메일 발송 · 수정본 · 발송 기록은 지금 것을 그대로 쓴다. 발주서를 읽는 기존 화면(발주 현황 등)이 '주문 없는 발주서'를 견디는지 하나씩 점검해야 한다 — 구현 때 점검표를 문서에 남긴다.
+</div>
+
+<div class="q">
+  <b>결정할 것</b>
+  <ol>
+    <li>탭 위치: 새 '발주' 탭(시안) / 금액 탭 안에 넣기.</li>
+    <li>26호 카탈로그를 4번 '이미 보낸 발주 기록'으로 옮겨 적을지(기능이 생긴 뒤), 지금처럼 진행 기록 · 파일 탭에 두고 다음 카탈로그부터 쓸지.</li>
+    <li>남은 부수: 명단에 이어 두는 방식(시안)으로 충분한지, 재고 관리(부자재)로 가야 하는지.</li>
+    <li>발주서 만들 수 있는 사람: 프로젝트 참여자 전원(시안) / 주문 · 발주 수정 권한자만.</li>
+    <li>발송하면 연결한 할 일을 자동 완료로 할지, 묻기만 할지(시안 = 묻기).</li>
+  </ol>
+</div>
+</div></body></html>
