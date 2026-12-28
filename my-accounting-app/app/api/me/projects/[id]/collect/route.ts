@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
 import { loadReceivableMap } from '@/lib/orders-portal-list'
 import { loadPayStateMap } from '@/lib/pay-state-server'
-import { inChunks } from '@/lib/projects-server'
+import { inChunks, projectOrderIds } from '@/lib/projects-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,8 +24,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     return NextResponse.json({ error: '수금 현황은 주문 · 발주 조회 권한이 있어야 볼 수 있습니다. 권한은 계정 관리 담당(마스터)에게 요청해 주세요.' }, { status: 403 })
   }
   const admin = createAdminClient()
-  const { data: links } = await admin.from('project_links').select('source_id').eq('project_id', params.id).eq('source_type', 'order')
-  const ids = (links ?? []).map(l => l.source_id as string)
+  // 직접 연결한 주문 + 주문시기(1604)로 잡히는 주문
+  const ids = await projectOrderIds(admin, params.id)
   if (!ids.length) return NextResponse.json({ orders: [], groups: [], myVendorIds: [] })
 
   const orders = await inChunks(ids, async part => ((await admin.from('erp_orders')

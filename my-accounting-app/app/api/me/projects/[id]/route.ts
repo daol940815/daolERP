@@ -7,8 +7,9 @@ import {
   addDays, elapsedRatio, kstToday, linkableTypes, progressVerdict, projectStatus, won, type ProjectKind, type ProjectRow, type RepeatKind, type SourceType,
 } from '@/lib/projects'
 import { loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
-import { HINT_1600, HINT_1603, inChunks, isMissing1600, loadMoney, loadProjectExtras, loadTodoPhases, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
+import { HINT_1600, HINT_1603, HINT_1604, inChunks, isMissing1600, loadMoney, loadProjectExtras, loadProjectSeasons, loadTodoPhases, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
 import { OPTIONAL_TABS, cleanPhases, phaseStats } from '@/lib/project-templates'
+import { SEASON_ALWAYS, normalizeSeason } from '@/lib/order-season'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +61,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const posts = (postsRes.data ?? []) as { id: string; kind: string; body: string; author_id: string | null; created_at: string }[]
   const todos0 = (todosRes.data ?? []) as { id: string; title: string; assignee_id: string | null; due_date: string | null; sort: number; done_at: string | null; done_by: string | null; created_at: string }[]
   // 단계 · 유형 · 숨긴 탭(1603) — 미적용이면 phases_ready = false
-  const [extrasMap, todoPhase] = await Promise.all([loadProjectExtras(admin, [p.id]), loadTodoPhases(admin, [p.id])])
+  const [extrasMap, todoPhase, seasonMap] = await Promise.all([loadProjectExtras(admin, [p.id]), loadTodoPhases(admin, [p.id]), loadProjectSeasons(admin, [p.id])])
   const extras = extrasMap?.get(p.id) ?? { template: null, phases: [], hidden_tabs: [] }
   const todos = todos0.map(t => ({ ...t, phase_key: todoPhase.get(t.id) ?? null }))
 
@@ -165,6 +166,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     todos: todos.map(t => ({ ...t, assignee_name: nm(t.assignee_id), done_by_name: nm(t.done_by) })),
     summary: mine.summary, lines: mine.lines, vendors, rounds, progress, lists,
     phases: phaseStats(extras.phases, todos, today), template: extras.template, hidden_tabs: extras.hidden_tabs, phases_ready: !!extrasMap,
+    order_seasons: seasonMap ? seasonMap.get(p.id) ?? [] : null,
     perms: { manage: canManageProject(v, p), write: isPart, link: canLinkProject(v, p, members), linkTypes: canLinkProject(v, p, members) ? linkableTypes(v) : [] },
   })
 }
@@ -186,8 +188,30 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const touch = () => admin.from('projects').update({ updated_at: new Date().toISOString(), updated_by: me.employeeId }).eq('id', p.id)
 
   // ── 정보 · 마감 · 삭제 · 참여 인원 (관리) ──
-  if (['update', 'close', 'reopen', 'delete', 'members', 'tabs_save'].includes(action)) {
+  if (['update', 'close', 'reopen', 'delete', 'members', 'tabs_save', 'seasons_save'].includes(action)) {
     if (!canManageProject(v, p)) return deny('프로젝트 정보 수정 · 마감 · 삭제')
+    // 연결할 주문시기(1604) — '상시' 제외, 같은 주문시기는 프로젝트 한 곳에만(두 프로젝트에 같은 돈이 잡히지 않게)
+    if (action === 'seasons_save') {
+      const want = Array.from(new Set((Array.isArray(b.order_seasons) ? b.order_seasons : []).map(x => normalizeSeason(String(x))).filter(x => x && x !== SEASON_ALWAYS))).slice(0, 10)
+      if (want.length) {
+        const { data: others, error: oe } = await admin.from('projects').select('id, name, order_seasons').overlaps('order_seasons', want).is('deleted_at', null).neq('id', p.id)
+        if (oe) return NextResponse.json({ error: /order_seasons/.test(oe.message) ? HINT_1604 : oe.message }, { status: 500 })
+        const clash = (others ?? []) as { id: string; name: string; order_seasons: string[] }[]
+        if (clash.length) {
+          const c = clash[0]
+          return NextResponse.json({ error: `주문시기 ${c.order_seasons.filter(x => want.includes(x)).join(' · ')}은(는) 이미 "${c.name}" 프로젝트에 연결되어 있습니다. 같은 주문시기는 한 프로젝트에만 연결할 수 있습니다.` }, { status: 409 })
+        }
+      }
+      const before = (await loadProjectSeasons(admin, [p.id]))?.get(p.id) ?? []
+      const { error: e } = await admin.from('projects').update({ order_seasons: want }).eq('id', p.id)
+      if (e) return NextResponse.json({ error: /order_seasons/.test(e.message) ? HINT_1604 : e.message }, { status: 500 })
+      if (before.slice().sort().join() !== want.slice().sort().join()) {
+        await systemPost(admin, p.id, me.employeeId, want.length
+          ? `${who} 님이 연결할 주문시기를 ${want.join(' · ')}(으)로 정했습니다. 품목 주문시기가 이 값인 주문이 금액 · 수금 현황에 들어갑니다.`
+          : `${who} 님이 연결할 주문시기를 비웠습니다.`)
+      }
+      return NextResponse.json({ ok: true })
+    }
     if (action === 'tabs_save') {
       const hidden = (Array.isArray(b.hidden_tabs) ? b.hidden_tabs : []).map(String).filter(t => (OPTIONAL_TABS as string[]).includes(t))
       const { error: e } = await admin.from('projects').update({ hidden_tabs: hidden }).eq('id', p.id)

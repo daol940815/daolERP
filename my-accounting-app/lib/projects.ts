@@ -58,6 +58,10 @@ export const MONEY_ROLE_LABEL: Record<MoneyRole, string> = {
   sale: '매출', cost: '매입 · 비용', pay_out: '지급', pay_in: '입금', proof_cost: '증빙(매입)', proof_sale: '증빙(매출)',
 }
 
+/** 주문시기(1604)로 잡힌 주문의 가짜 연결 id — 'season:<주문 id>'. 풀 수 없다(프로젝트의 주문시기를 빼야 빠짐) */
+export const SEASON_LINK_PREFIX = 'season:'
+export const isSeasonLinkId = (id: string | null | undefined) => String(id ?? '').startsWith(SEASON_LINK_PREFIX)
+
 export interface MoneyLine {
   link_id: string | null        // 주문 매입 줄처럼 연결 하나에서 나온 보조 줄이면 같은 link_id
   source_type: SourceType
