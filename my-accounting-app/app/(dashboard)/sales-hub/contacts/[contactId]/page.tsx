@@ -56,8 +56,11 @@ export default function ContactDetailPage() {
   // 소속 이력 직함 수정 (2026-11-13 — 승진 등, 이력을 새로 만들지 않고 현재 배정의 직함만 고친다)
   const [titleEdit, setTitleEdit] = useState<{ id: string; title: string } | null>(null)
 
-  // 이동 처리 폼
-  const [moving, setMoving] = useState(false)
+  // 이동 처리 · 소속 추가(겸임) 폼 (2026-12-28 겸임 관리 — 이동은 끝낼 소속을 고른다, 둘 다 lib/vendor-change.ts 로 이력 남김)
+  const [movingMode, setMovingMode] = useState<'move' | 'add' | null>(null)
+  const moving = movingMode !== null
+  const [endIds, setEndIds] = useState<string[]>([])
+  const [makeRep, setMakeRep] = useState(false)
   const [moveQ, setMoveQ] = useState('')
   const [moveTitle, setMoveTitle] = useState('')
   const [moveStaff, setMoveStaff] = useState('')   // 새 지점의 다올 담당 (112 — 매출처 필수)
@@ -123,7 +126,7 @@ export default function ContactDetailPage() {
         {active[0] && (
           <span className="text-sm text-slate-600">
             {active[0].vendor_name}{active[0].title ? ` · ${active[0].title}` : ''}
-            {active.length > 1 && ` 외 ${active.length - 1}곳`}
+            {active.length > 1 && <span className="ml-1 px-1.5 py-0.5 rounded text-xs font-semibold bg-violet-50 text-violet-700">겸임 {active.length}곳</span>}
           </span>
         )}
         {!active.length && <span className="px-2 py-0.5 rounded text-xs bg-red-50 text-red-600">소속 없음</span>}
@@ -171,8 +174,10 @@ export default function ContactDetailPage() {
               </div>
             )}
             {canEdit && <div className="flex gap-1.5 mt-3 flex-wrap">
-              <button onClick={() => { setMoving(m => !m); setMoveQ(''); setMoveTitle('') }}
-                className={btnCls('secondary', 'sm')}>이동 처리</button>
+              <button onClick={() => { setMovingMode(m => m === 'add' ? null : 'add'); setMoveQ(''); setMoveTitle(''); setMakeRep(false) }}
+                className={btnCls(movingMode === 'add' ? 'primary' : 'secondary', 'sm')}>소속 추가(겸임)</button>
+              <button onClick={() => { setMovingMode(m => m === 'move' ? null : 'move'); setMoveQ(''); setMoveTitle(''); setMakeRep(false); setEndIds(active.map(a => a.id)) }}
+                className={btnCls(movingMode === 'move' ? 'primary' : 'secondary', 'sm')}>이동 처리</button>
               {d.same_name.length > 0 && (
                 <button disabled={busy}
                   onClick={async () => {
@@ -193,24 +198,46 @@ export default function ContactDetailPage() {
             </div>}
             {moving && (
               <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
-                <p className="text-xs text-slate-600">현재 배정을 모두 종료하고 새 거래처로 이동합니다. 이전 거래처는 담당 공백으로 표시됩니다.</p>
-                <input autoFocus value={moveQ} onChange={e => setMoveQ(e.target.value)} placeholder="이동할 거래처 검색"
+                {movingMode === 'add' ? (
+                  <p className="text-xs text-slate-600">지금 소속{active.length ? `(${active.map(a => a.vendor_name).join(', ')})` : ''}은 그대로 두고 지점을 하나 더 붙입니다(겸임).</p>
+                ) : (
+                  <div className="space-y-1">
+                    <p className="text-xs text-slate-600">새 지점으로 옮깁니다. 끝낼 소속을 고르세요 — 고르지 않은 소속은 그대로 남습니다(겸임 계속). 끝난 지점에 다른 담당자가 없으면 담당 공백으로 잡힙니다.</p>
+                    {active.map(a => (
+                      <label key={a.id} className="flex items-center gap-2 text-sm text-slate-800">
+                        <input type="checkbox" checked={endIds.includes(a.id)}
+                          onChange={e => setEndIds(ids => e.target.checked ? [...ids, a.id] : ids.filter(x => x !== a.id))} />
+                        {a.vendor_name}{a.title ? ` · ${a.title}` : ''} <span className="text-xs text-slate-500">끝냄</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <input autoFocus value={moveQ} onChange={e => setMoveQ(e.target.value)} placeholder={movingMode === 'add' ? '추가할 지점 검색' : '옮길 지점 검색'}
                   className={fieldBox()} />
-                <input value={moveTitle} onChange={e => setMoveTitle(e.target.value)} placeholder="새 직함 (예: 지점장 — 선택)"
+                <input value={moveTitle} onChange={e => setMoveTitle(e.target.value)} placeholder="이 지점에서의 직함 (예: 지점장 — 선택)"
                   className={fieldBox()} />
                 <select value={moveStaff} onChange={e => setMoveStaff(e.target.value)}
                   className={fieldBox()}>
-                  <option value="">새 지점의 다올 담당 (매출처는 필수)</option>
+                  <option value="">이 지점의 다올 담당 (매출처는 필수)</option>
                   {d.employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
+                <label className="flex items-center gap-2 text-sm text-slate-800">
+                  <input type="checkbox" checked={makeRep} onChange={e => setMakeRep(e.target.checked)} /> 이 지점의 대표 담당자로 지정
+                </label>
                 {moveOptions.map(v => (
-                  <button key={v.id} disabled={busy}
-                    onClick={() => post({ action: 'move', contact_id: d.contact.id, to_vendor_id: v.id, title: moveTitle || undefined, staff_employee_id: moveStaff || undefined },
-                      `${v.name}(으)로 이동 처리 완료`).then(okd => okd && setMoving(false))}
-                    className="block w-full text-left px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50">
-                    → {v.name}
+                  <button key={v.id} disabled={busy || (movingMode === 'move' && active.length > 0 && !endIds.length)}
+                    onClick={() => post({
+                      action: movingMode === 'add' ? 'add_affiliation' : 'move', contact_id: d.contact.id, to_vendor_id: v.id,
+                      title: moveTitle || undefined, staff_employee_id: moveStaff || undefined, make_representative: makeRep,
+                      ...(movingMode === 'move' ? { end_ids: endIds } : {}),
+                    }, movingMode === 'add' ? `${v.name} 소속을 추가했습니다(겸임)` : `${v.name}(으)로 이동 처리 완료`).then(okd => okd && setMovingMode(null))}
+                    className="block w-full text-left px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50">
+                    {movingMode === 'add' ? '+ ' : '→ '}{v.name}
                   </button>
                 ))}
+                {movingMode === 'move' && active.length > 0 && !endIds.length && (
+                  <p className="text-xs text-amber-700">끝낼 소속이 없습니다 — 지금 소속을 모두 두려면 소속 추가(겸임)를 쓰세요.</p>
+                )}
               </div>
             )}
           </div>
@@ -266,9 +293,11 @@ export default function ContactDetailPage() {
                           className="text-xs text-blue-600 hover:underline">대표 지정</button>
                       )}
                       <button disabled={busy}
-                        onClick={async () => (await confirmDialog(`${a.vendor_name} 배정을 종료할까요? (퇴직·담당 해제)`)) &&
+                        onClick={async () => (await confirmDialog(active.length > 1
+                          ? `${a.vendor_name} 소속만 끝낼까요? 다른 현재 소속(${active.filter(x => x.id !== a.id).map(x => x.vendor_name).join(', ')})은 그대로 남습니다.`
+                          : `${a.vendor_name} 배정을 종료할까요? (퇴직·담당 해제)`)) &&
                           post({ action: 'end_assignment', assignment_id: a.id }, '배정을 종료했습니다.')}
-                        className="text-xs text-slate-500 hover:text-red-500">배정 종료</button>
+                        className="text-xs text-slate-500 hover:text-red-500">{active.length > 1 ? '이 소속만 종료' : '배정 종료'}</button>
                       <Link href={`/sales-hub/${a.vendor_id}`} className="text-xs text-slate-600 hover:underline ml-auto">허브 상세 →</Link>
                     </div>
                   )}

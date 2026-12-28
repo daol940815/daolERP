@@ -165,7 +165,12 @@ export async function previewContactMove(admin: SupabaseClient, contactId: strin
 
 export async function applyContactMove(
   admin: SupabaseClient,
-  input: { contactId: string; toVendorId: string; mode: 'move' | 'add'; title?: string | null; staffEmployeeId?: string | null },
+  input: {
+    contactId: string; toVendorId: string; mode: 'move' | 'add'; title?: string | null; staffEmployeeId?: string | null
+    // 옮김일 때 끝낼 소속(assignment_id) — 주면 그중 끝낼 수 있는 것만, 안 주면 끝낼 수 있는 소속 전부(종전 동작). 2026-12-28 겸임 관리
+    endIds?: string[]
+    makeRepresentative?: boolean   // 옮긴 곳(추가한 곳)의 대표 담당자로 지정
+  },
   actor: Actor,
 ): Promise<{ ok: true; ended: number; added: boolean; title: string | null; staff_employee_id: string | null; logged: boolean } | { error: string }> {
   const pv = await previewContactMove(admin, input.contactId, input.toVendorId)
@@ -173,6 +178,9 @@ export async function applyContactMove(
   if (pv.blockers.length) return { error: pv.blockers[0] }
   if (input.mode === 'add' && pv.already) return { error: `이미 '${pv.to.name}' 소속입니다.` }
   if (input.mode === 'move' && pv.already && !pv.ends.length) return { error: `이미 '${pv.to.name}' 소속이고 끝낼 다른 소속이 없습니다.` }
+  // 끝낼 소속을 골랐으면 그것만 (끝낼 수 있는 소속 안에서) — 겸임 중 한 곳만 옮기는 경우
+  const ends = input.mode === 'move' && input.endIds ? pv.ends.filter(id => input.endIds!.includes(id)) : pv.ends
+  if (input.mode === 'move' && input.endIds && !ends.length) return { error: '끝낼 소속을 하나 이상 골라 주세요 — 지금 소속을 모두 두려면 소속 추가(겸임)를 쓰세요.' }
   const title = cleanContactTitle(input.title ?? null)
   const at = pv.current.find(a => a.vendor_id === input.toVendorId) ?? null
   const staff = (input.staffEmployeeId ?? '').trim() || at?.staff_employee_id || null
@@ -191,13 +199,20 @@ export async function applyContactMove(
   }
   // ② 옮김이면 이전 소속 종료
   let ended = 0
-  if (input.mode === 'move' && pv.ends.length) {
-    const { error } = await admin.from('contact_assignments').update({ ended_at: today(), is_representative: false }).in('id', pv.ends)
+  if (input.mode === 'move' && ends.length) {
+    const { error } = await admin.from('contact_assignments').update({ ended_at: today(), is_representative: false }).in('id', ends)
     if (error) return { error: `옮긴 곳 소속은 만들었지만 이전 소속을 끝내지 못했습니다: ${error.message}` }
-    ended = pv.ends.length
+    ended = ends.length
+  }
+  // 대표 담당자 지정 — 그 지점의 다른 대표는 내린다(거래처당 대표 1명)
+  if (input.makeRepresentative) {
+    await admin.from('contact_assignments').update({ is_representative: false })
+      .eq('vendor_id', input.toVendorId).eq('is_representative', true).is('ended_at', null).neq('contact_id', input.contactId)
+    await admin.from('contact_assignments').update({ is_representative: true })
+      .eq('vendor_id', input.toVendorId).eq('contact_id', input.contactId).is('ended_at', null)
   }
   // ③ 이력 — 옮긴 곳과 떠난 곳 양쪽에(123 미적용이면 남지 않는다)
-  const fromRows = pv.current.filter(a => pv.ends.includes(a.assignment_id))
+  const fromRows = pv.current.filter(a => ends.includes(a.assignment_id))
   const label = contactLabel(pv.contact.name, title ?? at?.title ?? fromRows[0]?.title ?? null)
   const base = {
     field: 'contact_move', old_name: input.mode === 'move' ? (fromRows.map(a => a.vendor_name).join(', ') || null) : null,
