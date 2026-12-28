@@ -1,3 +1,4 @@
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { applyIndividualToConsultFields } from '@/lib/individual-customer'
@@ -253,6 +254,10 @@ export async function POST(req: NextRequest) {
 
   const parsed = parseConsultBody(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, parsed.items, { allowBlank: true })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
+
 
   const parttime = me.employmentType === 'parttime'
   // 개인 고객(115): 업체 '개인'이면 고객 전용 매출처로 (지점 공란) — 일반 판별보다 먼저

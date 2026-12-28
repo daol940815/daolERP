@@ -1,3 +1,4 @@
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -79,7 +80,14 @@ export async function POST(req: NextRequest) {
     if (action === 'create' && !itemName) {
       return NextResponse.json({ error: '품명이 필요합니다.' }, { status: 400 })
     }
-    const purchaseName = String(body.purchase_vendor_name ?? '').trim() || null
+    // 매입처 = 매입처 목록에 있는 곳만, 비용 품목 · '발주 없음' 품목만 빈칸 허용 (2026-12-28)
+    const vendorItem = {
+      item_name: itemName || '품목', purchase_vendor_name: String(body.purchase_vendor_name ?? '').trim() || null,
+      is_shipping: body.is_shipping === true || body.order_method === 'none',
+    }
+    const vendorProblem = await checkItemVendors(admin, [vendorItem], { allowBlank: false })
+    if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
+    const purchaseName = vendorItem.purchase_vendor_name
     const fields: Record<string, unknown> = {
       item_code: normalizeItemCode(body.item_code),   // 빈칸 · '-' = 품번 없음 (2026-11-20)
       item_name: itemName,

@@ -7,6 +7,8 @@ import { ORDER_METHODS, ORDER_METHOD_LABEL, type OrderMethod } from '@/lib/order
 
 import { useVendorInfo } from './products/vendor-info-panel'
 import { btnCls, labelCls } from '@/components/ui/kit'
+import { PurchaseVendorCell, usePurchaseVendors } from './purchase-vendor-cell'
+import { vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 // 미등록 상품 → 품목 관리 등록 (2026-11-19 사용자 승인 "제안대로", 시안 docs/mockups/미등록품목_등록_시안.html)
 // 품목관리 트랙(docs/product-master-track.md) 소유 부품 — 상담일지 · 주문서 품목 행과 품목 관리 '미등록 품목' 목록이 같이 쓴다.
 //  - 품번 검색에서 고르지 않고 품명을 직접 쓴 행에 '미등록 품목' 표시 + (품목 등록 권한자만) '품목 등록' 버튼
@@ -111,6 +113,7 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
     order_method: '' as OrderMethod | '',   // '' = 매입처 기본값 (1005) — 매입처 관리의 주문 방법을 따름
   })
   const { info: vendorInfo } = useVendorInfo(f.purchase_vendor_name, true)   // 매입처 기본값이 무엇인지 보여 주기
+  const purchaseVendors = usePurchaseVendors()   // 매입처 = 목록에서 고르거나 등록 (2026-12-28)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (patch: Partial<typeof f>) => setF(prev => ({ ...prev, ...patch }))
@@ -123,6 +126,8 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
 
   const save = async () => {
     if (missing.length) { setError(`${missing.join(' · ')}을(를) 입력해 주세요.`); return }
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, [f], () => null, false)
+    if (vendorProblem) { setError(vendorProblem); return }
     setSaving(true); setError(null)
     const res = await fetch('/api/orders-portal/products', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -153,7 +158,8 @@ export default function ProductRegisterDialog({ seed, products, onClose, onDone 
           <div className="col-span-2"><label className={label}>품명 {req}</label>
             <input value={f.item_name} onChange={e => set({ item_name: e.target.value })} className={`${cls} ${pre(!!seed.item_name.trim())}`} /></div>
           <div><label className={label}>매입처 {req}</label>
-            <input value={f.purchase_vendor_name} onChange={e => set({ purchase_vendor_name: e.target.value })} className={`${cls} ${pre(!!seed.purchase_vendor_name.trim())}`} /></div>
+            <PurchaseVendorCell value={f.purchase_vendor_name} onChange={v => set({ purchase_vendor_name: v })} vendors={purchaseVendors}
+              inputCls={bad => `${cls} ${bad ? 'border-red-600 bg-red-100 text-red-700' : pre(!!seed.purchase_vendor_name.trim())}`} /></div>
           <div><label className={label}>지점판매가 {req}<span className="text-slate-500"> (개별과 둘 중 하나)</span></label>
             <NumInput value={f.sale_price ? f.sale_price.toLocaleString('ko-KR') : ''} onChange={e => set({ sale_price: toInt(e.target.value) })}
               placeholder="0" className={`${cls} ${num} ${pre(!indiv && !sample && seed.sale_price > 0)}`} /></div>

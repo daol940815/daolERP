@@ -1,5 +1,6 @@
 import { autoRelinkAfterEdit } from '@/lib/po-revise'
 import { loadOrderRequesters } from '@/lib/order-people'
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { loadOrderProjects, setOrderProject } from '@/lib/projects-server'
 import { reopenConsultAfterOrderCancel } from '@/lib/order-request'
@@ -318,6 +319,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const body: unknown = await req.json().catch(() => null)
   const parsed = validateOrderInput(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, parsed.input.items, { allowBlank: false })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
 
   // 개인 고객(115): 업체 '개인' 입력 창구 → 고객 전용 매출처
   const ind = await resolveIndividualVendorForSave(admin, { vendorId: parsed.input.vendor_id, contactId: parsed.input.contact_id, eventDate: parsed.input.order_date })

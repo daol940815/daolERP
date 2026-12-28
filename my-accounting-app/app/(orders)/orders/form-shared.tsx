@@ -58,7 +58,7 @@ export interface Product {
   purchase_vendor_name: string | null; category: string | null
   sale_price: number; individual_sale_price: number; purchase_price: number
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
-  is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
+  is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean; order_method?: string | null
   status_note?: string | null   // 원가표 상태 메모 원문 (512)
 }
 
@@ -474,7 +474,7 @@ export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft
 // 2) 방향키 ↑↓로 항목 이동, Tab · Enter로 선택 확정, Esc로 닫기. Tab은 선택 후 다음 칸으로 그대로 넘어간다.
 type FloatPos = { left: number; top?: number; bottom?: number; minWidth: number; maxWidth: number; maxHeight: number }
 
-function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>, opts: { maxRem: number; wide: boolean }) {
+export function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>, opts: { maxRem: number; wide: boolean }) {
   const [pos, setPos] = useState<FloatPos | null>(null)
   const { maxRem, wide } = opts
   useLayoutEffect(() => {
@@ -507,7 +507,7 @@ function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>,
   return pos
 }
 
-function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<HTMLDivElement>,
+export function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<HTMLDivElement>,
   handlers: { pick: (o: T) => void; openList: () => void; close: () => void }) {
   const [active, setActive] = useState(-1)
   useEffect(() => { if (!open) setActive(-1) }, [open])
@@ -549,7 +549,7 @@ function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<
   return { active, setActive, onKeyDown, resetActive: () => setActive(-1) }
 }
 
-function FloatingList({ pos, listRef, children }: {
+export function FloatingList({ pos, listRef, children }: {
   pos: FloatPos | null; listRef: React.RefObject<HTMLDivElement>; children: React.ReactNode
 }) {
   if (!pos || typeof document === 'undefined') return null
@@ -563,7 +563,7 @@ function FloatingList({ pos, listRef, children }: {
   )
 }
 
-function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement>[], close: () => void) {
+export function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement>[], close: () => void) {
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
