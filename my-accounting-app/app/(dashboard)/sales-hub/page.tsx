@@ -14,6 +14,7 @@ import { btnCls, fieldBox, kpiCls, kpiLabelCls } from '@/components/ui/kit'
 import { confirmDialog, alertDialog } from '@/components/ui/confirm-dialog'
 import Pager, { pageSlice } from '@/components/ui/pager'
 import UnlinkedLabelsChip from './unlinked-labels'
+import { deleteVendorFlow } from './vendor-delete-flow'
 import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
 
 // 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
@@ -676,20 +677,9 @@ export default function SalesHubPage() {
                             className="px-2 py-0.5 border border-emerald-200 text-emerald-700 rounded text-xs hover:bg-emerald-50">재활성</button>
                         ) : (
                           <button onClick={async () => {
-                            if (!(await confirmDialog(`'${r.vendor_name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.`))) return
-                            const res = await fetch(`/api/vendor-hub/${r.vendor_id}`, { method: 'DELETE' })
-                            const json = await res.json().catch(() => ({}))
-                            if (res.ok) { load(from, to); return }
-                            if (res.status === 409) {
-                              const summary = Object.entries(json.linked ?? {}).map(([k, v]) => `${k} ${v}건`).join(' · ')
-                              if (await confirmDialog(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
-                                const r2 = await fetch(`/api/vendor-hub/${r.vendor_id}`, {
-                                  method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ is_active: false }),
-                                })
-                                if (r2.ok) load(from, to)
-                              }
-                            } else await alertDialog(json.error ?? '삭제 실패')
+                            // 먼저 지울 수 있는지 확인하고, '매출처 삭제' 창에서 한 번 더 받는다(vendor-delete-flow.ts)
+                            const out = await deleteVendorFlow(r.vendor_id, r.vendor_name)
+                            if (out !== 'none') load(from, to)
                           }}
                             className={btnCls('danger', 'sm')}>삭제</button>
                         )}

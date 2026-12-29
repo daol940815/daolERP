@@ -8,6 +8,7 @@ import { buildBillingDetail } from '@/lib/billing'
 import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
 import { logNameChange } from '@/lib/vendor-names'
+import { contactLabel } from '@/lib/contact-label'
 import { keepEndedContactTrace, loadEndedContacts, vendorLinkedCounts } from '@/lib/vendor-delete-guard'
 import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
 import { displayOf } from '@/lib/vendor-group-change'
@@ -42,6 +43,27 @@ export async function GET(
 ) {
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
+  // 삭제 전 미리보기 (2026-12-29) — 지울 수 있는가(막는 연결)와 함께 지워지는 것. 화면이 삭제 확인 창에 그대로 보여 준다
+  if (sp.get('delete_preview') === '1') {
+    try {
+      const [{ data: v }, linked, ended, staff, links] = await Promise.all([
+        admin.from('vendors').select('name').eq('id', params.vendorId).maybeSingle(),
+        vendorLinkedCounts(admin, params.vendorId),
+        loadEndedContacts(admin, params.vendorId),
+        admin.from('vendor_staff').select('id', { count: 'exact', head: true }).eq('vendor_id', params.vendorId).not('ended_at', 'is', null),
+        admin.from('contact_name_links').select('id', { count: 'exact', head: true }).eq('vendor_id', params.vendorId),
+      ])
+      if (!v) return NextResponse.json({ error: '매출처를 찾을 수 없습니다.' }, { status: 404 })
+      return NextResponse.json({
+        name: v.name, linked,
+        ended_contacts: ended.map(e => contactLabel(e.name, e.title)),
+        ended_staff: staff.error ? 0 : staff.count ?? 0,
+        name_links: links.error ? 0 : links.count ?? 0,
+      })
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 })
+    }
+  }
   // 정보 수정 저장 전 미리보기 (126) — 새 이름과, 함께 바뀔 주문 · 상담일지 글자 건수
   //   ?rename_preview=1&branch=<새 지점명>  (업체에 속한 매출처 — 새 이름 = 업체명 + 지점명)
   //   ?rename_preview=1&name=<새 이름>[&body=1]  (업체 없는 매출처 · 개인 고객 / body=1 = 지점명을 비운 업체 본체)
