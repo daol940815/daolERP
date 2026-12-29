@@ -534,7 +534,7 @@ export interface ContactDetail {
     id: string; activity_date: string; activity_type: string; content: string
     next_action: string | null; employee_name: string | null; vendor_name: string | null
   }[]
-  same_name: { contact_id: string; name: string; vendor_name: string | null }[]
+  same_name: { contact_id: string; name: string; vendor_name: string | null; code: string | null; phone: string | null; title: string | null; last_vendor: { name: string | null; ended_at: string } | null }[]
   employees: { id: string; name: string }[]
   migration105: boolean
 }
@@ -713,23 +713,32 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
     }
   }
 
-  // 동명이인 후보 (병합용)
-  const { data: sameRaw } = await admin.from('contacts')
-    .select('id, name, contact_assignments(vendor_id, ended_at)')
+  // 동명이인 후보 (병합용) — 소속 없는 사람이 여럿이면 구분이 안 돼 고객코드 · 핸드폰 · 마지막(끝난) 소속을 함께 준다(2026-12-29)
+  type SameAsg = { vendor_id: string; title: string | null; ended_at: string | null }
+  type SameRow = { id: string; name: string; code?: string | null; phone: string | null; contact_assignments: unknown }
+  let sameQ = await admin.from('contacts')
+    .select('id, name, code, phone, contact_assignments(vendor_id, title, ended_at)')
     .eq('name', contact.name).neq('id', contactId).is('merged_into_id', null).limit(10)
-  const sameVendorIds = Array.from(new Set((sameRaw ?? []).flatMap(s =>
-    ((s.contact_assignments as unknown as { vendor_id: string; ended_at: string | null }[]) ?? [])
-      .filter(a => !a.ended_at).map(a => a.vendor_id))))
+  if (sameQ.error && /code/.test(sameQ.error.message)) {   // 110 미적용 — 고객코드 없이
+    sameQ = await admin.from('contacts')
+      .select('id, name, phone, contact_assignments(vendor_id, title, ended_at)')
+      .eq('name', contact.name).neq('id', contactId).is('merged_into_id', null).limit(10) as unknown as typeof sameQ
+  }
+  const sameRaw = (sameQ.data ?? []) as unknown as SameRow[]
+  const asgOf = (s: SameRow) => (s.contact_assignments as SameAsg[] | null) ?? []
+  const sameVendorIds = Array.from(new Set(sameRaw.flatMap(s => asgOf(s).map(a => a.vendor_id))))
   const svNames = new Map<string, string>()
-  if (sameVendorIds.length) {
-    const { data } = await admin.from('vendors').select('id, name').in('id', sameVendorIds)
+  for (let i = 0; i < sameVendorIds.length; i += 150) {
+    const { data } = await admin.from('vendors').select('id, name').in('id', sameVendorIds.slice(i, i + 150))
     for (const v of data ?? []) svNames.set(v.id, v.name)
   }
-  const same_name = (sameRaw ?? []).map(s => {
-    const act = ((s.contact_assignments as unknown as { vendor_id: string; ended_at: string | null }[]) ?? [])
-      .find(a => !a.ended_at)
-    return { contact_id: s.id as string, name: s.name as string,
-      vendor_name: act ? (svNames.get(act.vendor_id) ?? null) : null }
+  const same_name = sameRaw.map(s => {
+    const act = asgOf(s).find(a => !a.ended_at)
+    const last = asgOf(s).filter(a => a.ended_at).sort((x, y) => y.ended_at!.localeCompare(x.ended_at!))[0]
+    return { contact_id: s.id, name: s.name,
+      vendor_name: act ? (svNames.get(act.vendor_id) ?? null) : null,
+      code: s.code ?? null, phone: s.phone ?? null, title: act?.title ?? null,
+      last_vendor: !act && last ? { name: svNames.get(last.vendor_id) ?? null, ended_at: last.ended_at as string } : null }
   })
 
   const totalSales = live.reduce((s, o) => s + (o.total_amount || 0), 0)

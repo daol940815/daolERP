@@ -34,7 +34,7 @@ interface Detail {
   has_staff_column?: boolean
   me_employee_id?: string | null
   activities: { id: string; activity_date: string; activity_type: string; content: string; next_action: string | null; employee_name: string | null; vendor_name: string | null }[]
-  same_name: { contact_id: string; name: string; vendor_name: string | null }[]
+  same_name: { contact_id: string; name: string; vendor_name: string | null; code?: string | null; phone?: string | null; title?: string | null; last_vendor?: { name: string | null; ended_at: string } | null }[]
   employees: { id: string; name: string }[]
   migration105: boolean
 }
@@ -248,8 +248,14 @@ export default function ContactDetailPage() {
                     // 번호를 타이핑하던 것을 목록에서 고르는 창으로 (2026-12-07)
                     const pick = await askDlg.ask({
                       title: '동명이인 병합', label: '합칠 인물', required: true, danger: true, confirmLabel: '병합',
-                      desc: `고른 인물의 이력이 현재 인물(${d.contact.name})로 합쳐집니다. 되돌리기 어려우니 같은 사람인지 확인하세요.`,
-                      choices: d.same_name.map(sn => ({ value: sn.contact_id, label: `${sn.name}${sn.vendor_name ? ` (${sn.vendor_name})` : ' (소속 없음)'}` })),
+                      desc: `고른 인물의 이력이 현재 인물(${d.contact.name}${d.contact.code ? ` ${d.contact.code}` : ''})로 합쳐집니다. 되돌리기 어려우니 같은 사람인지 확인하세요.`,
+                      // 소속 없는 동명이인이 여럿이면 구분이 안 됐다 — 고객코드 · 소속(없으면 마지막 소속) · 핸드폰을 함께(2026-12-29)
+                      choices: d.same_name.map(sn => ({ value: sn.contact_id, label: [
+                        sn.name, sn.code,
+                        sn.vendor_name ? `${sn.vendor_name}${sn.title ? ` ${sn.title}` : ''}`
+                          : sn.last_vendor ? `소속 없음(전 ${sn.last_vendor.name ?? '알 수 없는 소속'} ~${sn.last_vendor.ended_at})` : '소속 없음(이력 없음)',
+                        sn.phone,
+                      ].filter(Boolean).join(' · ') })),
                     })
                     if (!pick) return
                     post({ action: 'merge', source_id: pick, target_id: d.contact.id },
