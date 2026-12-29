@@ -1309,3 +1309,10 @@
 - 화면: 주문 상세 결제 기록 — [결제 기록 추가]가 취소 대기가 있으면 켜지고, 입력 칸 위에 "취소 대기 N원 … 다시 결제한 기록을 남길 수 있습니다" 안내.
 - 분개 점검: 영향 없음(결제 기록 · 매칭은 분개를 만들지 않는다. 카드 취소 · 재결제의 분개는 카드 내역 업로드에서).
 - 검증: 빌드 통과. **실데이터 미검증.**
+
+## 다른 트랙 알림 — 결제 상태 조회 함수 분리 (2026-12-29, 주문시스템 트랙 · 주문내역 속도 개선 · main 배포)
+
+- `lib/pay-state-server.ts`: `loadPayStateMap` 이 읽기 `loadPayFacts`(기록 · 매칭 · 계산서 — 미수 맵 불필요) + 계산 `payStatesFrom` 으로 나뉨. `loadPayStateMap(admin, orders, recv)` 는 그대로 쓸 수 있고 결과도 같다(가상 데이터 비교 — 취소 줄 · 계산서 금액 차이 포함).
+  결제 기록은 `id, method, confirmed_at, cancel_of` 를 한 번에 읽어 취소 줄을 뺀다(1305 미적용이면 `cancel_of` 없이 다시 읽음).
+- `lib/payment-cancel-meta.ts`: `netRecordLinks` 의 계산 부분을 `netLinksWith(links, cancelOf)` 로 분리(순수 함수). `netRecordLinks` 동작은 그대로.
+- 결제 상태 규칙을 고칠 때는 `loadPayFacts` · `payStatesFrom` 을 고치면 된다. 자세한 내용 docs/order-system-track.md '주문내역 로딩 속도'.

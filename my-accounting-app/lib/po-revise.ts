@@ -354,24 +354,30 @@ export async function loadReviseWaits(admin: SupabaseClient, orderId: string): P
 export async function loadUnsentRevisions(admin: SupabaseClient, poIds: string[]): Promise<Set<string>> {
   const out = new Set<string>()
   const ids = Array.from(new Set(poIds.filter(Boolean)))
-  for (let i = 0; i < ids.length; i += 150) {
-    const ch = ids.slice(i, i + 150)
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150))
+  // 150개 묶음을 함께 읽는다 (2026-12-29 주문내역 속도 개선 — 전에는 묶음마다 차례로). 묶음 안의 판정은 그대로
+  const parts = await Promise.all(chunks.map(async (ch): Promise<{ failed: boolean; unsent: string[] }> => {
     const { data: revs, error } = await admin.from('erp_po_revisions')
       .select('po_id, revised_at, basis_send_log_id').in('po_id', ch).order('revised_at', { ascending: false })
-    if (error) return out
+    if (error) return { failed: true, unsent: [] }
     const latest = new Map<string, { revised_at: string; basis: string | null }>()
     for (const r of revs ?? []) if (!latest.has(r.po_id as string)) latest.set(r.po_id as string, { revised_at: r.revised_at as string, basis: (r.basis_send_log_id as string | null) ?? null })
     const noBasis = Array.from(latest.entries()).filter(([, v]) => !v.basis)
-    if (!noBasis.length) continue
+    if (!noBasis.length) return { failed: false, unsent: [] }
     const { data: logs, error: lErr } = await admin.from('erp_po_send_logs')
       .select('po_id, sent_at').in('po_id', noBasis.map(([id]) => id)).eq('ok', true)
-    if (lErr) continue
+    if (lErr) return { failed: false, unsent: [] }
     const lastSend = new Map<string, string>()
     for (const l of logs ?? []) {
       const t = l.sent_at as string, k = l.po_id as string
       if (!lastSend.has(k) || t > lastSend.get(k)!) lastSend.set(k, t)
     }
-    for (const [id, v] of noBasis) { const t = lastSend.get(id); if (!t || t <= v.revised_at) out.add(id) }
+    return { failed: false, unsent: noBasis.filter(([id, v]) => { const t = lastSend.get(id); return !t || t <= v.revised_at }).map(([id]) => id) }
+  }))
+  for (const p of parts) {
+    if (p.failed) return out   // 519 미적용 등 — 전과 같이 그 앞 묶음까지만
+    for (const id of p.unsent) out.add(id)
   }
   return out
 }

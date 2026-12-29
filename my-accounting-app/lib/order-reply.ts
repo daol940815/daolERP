@@ -37,7 +37,7 @@ export interface ReplyInfo {
   last_memo: string | null
 }
 
-interface OrderMeta {
+export interface OrderMeta {
   id: string
   source: string | null
   created_at: string
@@ -61,19 +61,32 @@ export async function has515(admin: SupabaseClient): Promise<boolean> {
 }
 
 // 회신 대상 주문의 상태 · 받는 사람. 대상이 아닌 주문은 맵에 없다. 515 미적용이면 빈 맵.
-export async function loadReplyMap(admin: SupabaseClient, orderIds: string[]): Promise<Map<string, ReplyInfo>> {
+// known: 호출 쪽이 이미 읽은 주문 정보(주문내역 목록, 2026-12-29 속도 개선) — 주면 주문을 다시 읽지 않고(적용 시작 이후 주문만 넘길 것),
+//  최신 회신도 받는 사람 확인과 함께 읽는다(대상이 아닌 주문의 회신까지 읽지만 결과는 같다). 알림처럼 자주 도는 곳은 주지 않는다.
+export async function loadReplyMap(admin: SupabaseClient, orderIds: string[], known?: OrderMeta[]): Promise<Map<string, ReplyInfo>> {
   const map = new Map<string, ReplyInfo>()
   if (!orderIds.length) return map
 
   const metas: OrderMeta[] = []
-  const ores = await Promise.all(chunk(orderIds, 150).map(ch =>
-    admin.from('erp_orders')
-      .select('id, source, created_at, canceled_at, created_by_employee_id, counselor_employee_id, consultation_id')
-      .in('id', ch).gte('created_at', REPLY_START),
-  ))
-  for (const r of ores) { if (r.error) return map; metas.push(...((r.data ?? []) as OrderMeta[])) }
+  if (known) {
+    const want = new Set(orderIds), startMs = Date.parse(REPLY_START)
+    metas.push(...known.filter(o => want.has(o.id) && Date.parse(o.created_at) >= startMs))
+  } else {
+    const ores = await Promise.all(chunk(orderIds, 150).map(ch =>
+      admin.from('erp_orders')
+        .select('id, source, created_at, canceled_at, created_by_employee_id, counselor_employee_id, consultation_id')
+        .in('id', ch).gte('created_at', REPLY_START),
+    ))
+    for (const r of ores) { if (r.error) return map; metas.push(...((r.data ?? []) as OrderMeta[])) }
+  }
   const cands = metas.filter(o => (o.source ?? 'upload') === 'direct' && !o.canceled_at)
   if (!cands.length) return map
+  const readReplies = (ids: string[]) => Promise.all(chunk(ids, 150).map(ch =>
+    admin.from('erp_order_replies').select('order_id, result, memo, employee_name, created_at')
+      .in('order_id', ch).order('created_at', { ascending: false }),
+  ))
+  const earlyReplies = known ? readReplies(cands.map(o => o.id)) : null
+  earlyReplies?.catch(() => undefined)
 
   // 상담 주문 진행 요청자
   const consultIds = uniq(cands.map(o => o.consultation_id))
@@ -106,10 +119,7 @@ export async function loadReplyMap(admin: SupabaseClient, orderIds: string[]): P
 
   // 최신 회신
   const latest = new Map<string, { result: ReplyResult; created_at: string; employee_name: string | null; memo: string | null }>()
-  const rres = await Promise.all(chunk(targets.map(o => o.id), 150).map(ch =>
-    admin.from('erp_order_replies').select('order_id, result, memo, employee_name, created_at')
-      .in('order_id', ch).order('created_at', { ascending: false }),
-  ))
+  const rres = earlyReplies ? await earlyReplies : await readReplies(targets.map(o => o.id))
   for (const r of rres) {
     if (r.error) return map   // 515 미적용 — 기능 꺼짐
     for (const x of r.data ?? []) {
