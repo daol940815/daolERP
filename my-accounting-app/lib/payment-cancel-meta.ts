@@ -83,8 +83,12 @@ export async function loadCancelWait(admin: SupabaseClient, orderIds: string[]):
 // 원 기록과 취소 줄이 같은 주문에 걸려 있으므로 함께 읽힌다는 점을 쓴다.
 export async function netRecordLinks<T extends { record_id: string; order_id: string; amount: number }>(admin: SupabaseClient, links: T[]): Promise<T[]> {
   if (!links.length) return links
-  const cancelOf = await loadCancelRowIds(admin, links.map(l => l.record_id))
-  if (!cancelOf.size) return links
+  return netLinksWith(links, await loadCancelRowIds(admin, links.map(l => l.record_id)))
+}
+
+/** netRecordLinks 의 계산 부분 — 취소 줄 맵(취소 줄 id → 원 기록 id)을 이미 읽었을 때 (2026-12-29, 결제 상태 조회가 기록을 한 번에 읽으려고 분리) */
+export function netLinksWith<T extends { record_id: string; order_id: string; amount: number }>(links: T[], cancelOf: Map<string, string>): T[] {
+  if (!links.length || !cancelOf.size) return links
   const minus = new Map<string, number>()
   for (const l of links) {
     const orig = cancelOf.get(l.record_id); if (!orig) continue

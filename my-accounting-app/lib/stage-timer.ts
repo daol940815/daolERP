@@ -21,6 +21,7 @@ export function stageTimer() {
 /** Server-Timing 헤더 값 — sum = 구간 시간의 합(차례로 돌았다면 걸렸을 시간), total = 실제 걸린 시간 */
 export function serverTimingHeader(marks: StageMark[], totalMs: number): string {
   const r = (n: number) => Math.round(n * 10) / 10
-  const sum = marks.reduce((s, m) => s + m.ms, 0)
+  // po_* 는 po 안쪽의 세부 시간(po 에 이미 들어 있다) — 합계에는 넣지 않는다
+  const sum = marks.filter(m => !m.name.startsWith('po_')).reduce((s, m) => s + m.ms, 0)
   return [...marks.map(m => `${m.name};dur=${r(m.ms)}`), `sum;dur=${r(sum)}`, `total;dur=${r(totalMs)}`].join(', ')
 }

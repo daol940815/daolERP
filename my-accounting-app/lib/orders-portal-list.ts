@@ -6,8 +6,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CurrentUser } from './user-role'
 import { fetchAllRows } from './fetch-all-rows'
 import type { PayState } from './pay-state'
-import { loadPayStateMap } from './pay-state-server'
-import { loadReplyMap, REPLY_START, type ReplyInfo } from './order-reply'
+import { loadPayFacts, loadPayStateMap, payStatesFrom } from './pay-state-server'
+import { loadReplyMap, REPLY_START, type OrderMeta, type ReplyInfo } from './order-reply'
 import { lineStage, needsAction, resolveMethod, type MethodItem } from './order-method'
 import { loadMethodContext, METHOD_ITEM_COLS } from './order-method-server'
 import { stageTimer, type StageMark } from './stage-timer'
@@ -107,34 +107,36 @@ const chunk = <T,>(arr: T[], n: number): T[][] => {
 export async function loadPoStatusMap(
   admin: SupabaseClient,
   orderIds: string[],
+  timer?: { run<T>(name: string, fn: () => Promise<T> | PromiseLike<T>): Promise<T> },   // 안쪽 조회별 시간 (주문내역 속도 점검용, 없어도 됨)
 ): Promise<Map<string, PoStatus>> {
   const map = new Map<string, PoStatus>()
   if (!orderIds.length) return map
   const chunks = chunk(orderIds, 150)
+  const timed = <T,>(name: string, fn: () => Promise<T>): Promise<T> => timer ? timer.run(name, fn) : fn()
 
   // 발주서 쪽(발주서 → 수정본 발송 전 · 발주서 줄)과 주문 품목 쪽(품목 → 주문 방법)은 서로 무관 — 함께 읽는다 (2026-12-29 속도 개선 1단계)
   // 유효 발주서 (507 마이그레이션 미적용이면 전부 미발주로 표시 — null)
   const poBranch = (async (): Promise<Map<string, boolean> | null> => {
     const poIds: string[] = []
     const poSent = new Set<string>()             // 보낸 발주서 (메일 발송 · 수동 발송 기록) — '발송까지 해야 완료' (2026-12-03)
-    const poResults = await Promise.all(chunks.map(ch =>
+    const poResults = await timed('po_list', () => Promise.all(chunks.map(ch =>
       admin.from('erp_purchase_orders').select('id, order_id, sent_at').eq('status', 'active').in('order_id', ch),
-    ))
+    )))
     for (const r of poResults) {
       if (r.error) return null
       for (const p of r.data ?? []) { poIds.push(p.id as string); if (p.sent_at) poSent.add(p.id as string) }
     }
     const [unsent, linkRows] = await Promise.all([
       // 수정 반영 뒤 아직 안 보낸 발주서는 '발송 전' (2026-12-10 — lib/po-revise.ts loadUnsentRevisions)
-      poSent.size ? loadUnsentRevisions(admin, Array.from(poSent)) : Promise.resolve(new Set<string>()),
+      poSent.size ? timed('po_unsent', () => loadUnsentRevisions(admin, Array.from(poSent))) : Promise.resolve(new Set<string>()),
       // 발주서에 연결된 주문 품목 id (주문 수정으로 연결이 끊긴 행은 제외 → 미발주로 복귀)
-      Promise.all(chunk(poIds, 150).map(async ch => {
+      timed('po_links', () => Promise.all(chunk(poIds, 150).map(async ch => {
         const r = await fetchAllRows<{ po_id: string; order_item_id: string }>((pf, pt) =>
           admin.from('erp_purchase_order_items').select('po_id, order_item_id')
             .in('po_id', ch).not('order_item_id', 'is', null).range(pf, pt),
         )
         return 'error' in r ? [] : r.data
-      })),
+      }))),
     ])
     for (const id of Array.from(unsent)) poSent.delete(id)
     const linked = new Map<string, boolean>()   // 주문 품목 id → 담긴 발주서가 발송됐는지
@@ -148,7 +150,7 @@ export async function loadPoStatusMap(
   type Row = MethodItem & { id: string; order_id: string; is_canceled: boolean; bought_at?: string | null }
   const itemBranch = (async () => {
     const rows: Row[] = []
-    await Promise.all(chunks.map(async ch => {
+    await timed('po_items', () => Promise.all(chunks.map(async ch => {
       for (const cols of METHOD_ITEM_COLS) {
         const r = await fetchAllRows<Row>((pf, pt) =>
           admin.from('erp_order_items').select(cols).in('order_id', ch).range(pf, pt) as unknown as PromiseLike<{ data: Row[] | null; error: { message: string } | null }>,
@@ -157,8 +159,8 @@ export async function loadPoStatusMap(
         rows.push(...r.data)
         return
       }
-    }))
-    const ctx = await loadMethodContext(admin, rows.filter(it => !it.is_canceled))
+    })))
+    const ctx = await timed('po_ctx', () => loadMethodContext(admin, rows.filter(it => !it.is_canceled)))
     return { rows, ctx }
   })()
   const [linked, { rows, ctx }] = await Promise.all([poBranch, itemBranch])
@@ -227,6 +229,8 @@ export function collectStatusFrom(rawStatus: string | null, r: ReceivableInfo): 
 
 // 발주 · 회신 상태를 결제 상태와 함께 읽는 한도(주문 수). 넘으면 전처럼 차례로 — 동시에 나가는 요청 수가 지금의 최대치를 넘지 않게 (2026-12-29)
 const PARALLEL_MAX = 1000
+// 결제 상태 조회를 미수 조회와 함께 시작하는 한도 — 결제 조회가 주문 150건마다 3개씩 나가므로 조금 더 낮게 (2단계)
+const PAY_EARLY_MAX = 700
 
 // 필터를 적용한 주문 집합 (정렬: 주문일·입력시각 내림차순)
 export async function loadFilteredOrders(
@@ -387,11 +391,25 @@ export async function loadFilteredOrders(
   const REPLY_START_MS = Date.parse(REPLY_START)
   const poTarget = (o: OrderListRow) => (o.source ?? 'upload') === 'direct' && !o.canceled_at
   const replyTarget = (o: OrderListRow) => poTarget(o) && Date.parse(o.created_at) >= REPLY_START_MS
-  const loadPo = (rows: OrderListRow[]) => timer.run('po', () => loadPoStatusMap(admin, rows.filter(poTarget).map(o => o.id)))
-  const loadReply = (rows: OrderListRow[]) => timer.run('reply', () => loadReplyMap(admin, rows.filter(replyTarget).map(o => o.id)))
+  const loadPo = (rows: OrderListRow[]) => timer.run('po', () => loadPoStatusMap(admin, rows.filter(poTarget).map(o => o.id), timer))
+  //  회신: 목록이 이미 읽은 주문 정보를 넘겨 주문을 다시 읽지 않는다 (2단계, 2026-12-29) — 취소 칸까지 읽힌 경우(511 적용)만
+  const hasCancelCol = base.data.length > 0 && 'canceled_at' in base.data[0]
+  const metaOf = (o: OrderListRow): OrderMeta => ({
+    id: o.id, source: o.source, created_at: o.created_at, canceled_at: o.canceled_at ?? null,
+    created_by_employee_id: o.created_by_employee_id ?? null, counselor_employee_id: o.counselor_employee_id ?? null, consultation_id: o.consultation_id ?? null,
+  })
+  const loadReply = (rows: OrderListRow[]) => timer.run('reply', () => {
+    const tg = rows.filter(replyTarget)
+    return loadReplyMap(admin, tg.map(o => o.id), hasCancelCol ? tg.map(metaOf) : undefined)
+  })
   const early = filtered.length <= PARALLEL_MAX && f.collect !== 'canceled'
     ? { po: loadPo(filtered), reply: loadReply(filtered) } : null
   early?.po.catch(() => undefined); early?.reply.catch(() => undefined)   // 결제 쪽이 먼저 실패해도 처리 안 된 거부로 남지 않게
+
+  // 결제 상태에 쓰는 조회(기록 · 매칭 · 계산서)는 미수 금액이 없어도 읽을 수 있다 — 미수 조회와 함께 시작한다 (2단계, 2026-12-29)
+  const payOrders = filtered.map(o => ({ id: o.id, canceled: !!o.canceled_at }))
+  const earlyPay = filtered.length <= PAY_EARLY_MAX ? timer.run('pay', () => loadPayFacts(admin, payOrders)) : null
+  earlyPay?.catch(() => undefined)
 
   // 3-1) 미수·수금 상태를 표준 미수(매칭 반영)로 교체한 뒤 수금 필터 적용. 취소 주문은 미수 0·상태 유지
   const recv = await timer.run('recv', () => loadReceivableMap(admin, filtered.filter(o => !o.canceled_at).map(o => o.id)))
@@ -405,7 +423,7 @@ export async function loadFilteredOrders(
     }
   }
   // 결제 상태(1차 기록 · 2차 매칭을 한 칸으로) — 미수 숫자는 위의 매칭 기준 그대로
-  const payMap = await timer.run('pay', () => loadPayStateMap(admin, filtered.map(o => ({ id: o.id, canceled: !!o.canceled_at })), recv))
+  const payMap = earlyPay ? payStatesFrom(payOrders, recv, await earlyPay) : await timer.run('pay', () => loadPayStateMap(admin, payOrders, recv))
   for (const o of filtered) o.pay = payMap.get(o.id)
   // 취소만 칩 (2026-11-10) — 숫자(canceledCount)는 위에서 수금 필터 적용 전 기준으로 셌다
   if (f.collect === 'canceled') filtered = filtered.filter(o => o.canceled_at)
