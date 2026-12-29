@@ -22,6 +22,7 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { usePrepayLegacy } from './prepay-legacy'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { deleteVendorFlow } from '../vendor-delete-flow'
 import { vendorBranchOf } from '@/lib/vendor-group-names'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
@@ -284,25 +285,10 @@ export default function SalesHubDetailPage() {
                 )}
                 {data.vendor.is_active ? (
                   <button onClick={async () => {
-                    // 끝난 거래처 담당자 소속은 삭제를 막지 않는다(2026-12-29) — 누구의 이력이 지워지는지 먼저 알린다
-                    const endedNames = data.contacts.filter(c => c.ended_at).map(c => contactLabel(c.name, c.title))
-                    const endedNote = endedNames.length
-                      ? `\n\n이전 거래처 담당자 ${endedNames.length}명(${endedNames.slice(0, 5).join(', ')}${endedNames.length > 5 ? ' 외' : ''})의 이 매출처 소속 이력도 함께 지워집니다.\n고객 기록은 남고, 고객 메모에 '이전 소속: ${data.vendor.name}'이 적힙니다.`
-                      : ''
-                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.${endedNote}`))) return
-                    const res = await fetch(`/api/vendor-hub/${vendorId}`, { method: 'DELETE' })
-                    const json = await res.json()
-                    if (res.ok) { flash('삭제되었습니다.'); router.push('/sales-hub'); return }
-                    if (res.status === 409) {
-                      const summary = Object.entries(json.linked ?? {}).map(([k, v]) => `${k} ${v}건`).join(' · ')
-                      if (await confirmDialog(`연결된 데이터가 있어 삭제할 수 없습니다 (${summary}).\n대신 비활성 처리할까요? 이력·회계 연결은 보존됩니다.`)) {
-                        const r2 = await fetch(`/api/vendor-hub/${vendorId}`, {
-                          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ is_active: false }),
-                        })
-                        flash(r2.ok ? '비활성 처리되었습니다.' : '비활성 처리 실패'); if (r2.ok) load()
-                      }
-                    } else flash(json.error ?? '삭제 실패')
+                    // 먼저 지울 수 있는지 확인하고, '매출처 삭제' 창에서 한 번 더 받는다(vendor-delete-flow.ts)
+                    const out = await deleteVendorFlow(vendorId, data.vendor.name)
+                    if (out === 'deleted') { flash('삭제되었습니다.'); router.push('/sales-hub') }
+                    else if (out === 'deactivated') { flash('비활성 처리되었습니다.'); load() }
                   }}
                     className={btnCls('danger', 'sm')}>삭제</button>
                 ) : (
