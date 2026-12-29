@@ -305,7 +305,7 @@ export default function DashboardSummary() {
             </thead>
             <tbody>
               {work.rows.slice(0, 5).map(w => (
-                <tr key={w.id} className="border-b border-slate-200 align-top">
+                <tr key={w.id} className="border-b border-slate-200 align-middle">
                   <td className="py-1.5 pr-3 tabular-nums text-xs text-slate-600">{w.work_date}</td>
                   <td className="py-1.5 pr-3 text-xs">{w.category ?? w.action}</td>
                   <td className="py-1.5 text-slate-700">{w.content ?? '-'}</td>
@@ -337,7 +337,7 @@ export default function DashboardSummary() {
             </thead>
             <tbody>
               {data.recentJournal.map(a => (
-                <tr key={a.id} className="border-b border-slate-200 align-top">
+                <tr key={a.id} className="border-b border-slate-200 align-middle">
                   <td className="py-1.5 pr-3 tabular-nums text-xs text-slate-600">{a.activity_date}</td>
                   <td className="py-1.5 pr-3 text-xs">{a.activity_type}</td>
                   <td className="py-1.5 pr-3">

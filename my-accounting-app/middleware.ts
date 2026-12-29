@@ -19,7 +19,7 @@ async function loadSubject(userId: string): Promise<(PermSubject & { employmentT
       `${url}/rest/v1/employees?auth_user_id=eq.${userId}&select=*&limit=1`,
       { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' },
     )
-    if (!res.ok) return null   // 109 미적용 등 — 검사 생략(레거시 동작)
+    if (!res.ok) return null   // 조회 실패 — 저장은 거부, 조회는 통과(아래 권한 검사)
     const rows = await res.json() as Array<Record<string, unknown>>
     if (!rows.length) return { role: 'admin', isMaster: false, permissions: {}, canApprove: false, employmentType: 'regular' }
     const e = rows[0]
@@ -126,12 +126,20 @@ export async function middleware(request: NextRequest) {
   if (user && pathname.startsWith('/api') && pathname !== '/api/area/select') {
     const owners = apiOwnersOf(pathname)   // 여러 그룹이면 하나라도 통과하면 허용
     const method = request.method.toUpperCase()
-    const subject = await loadSubject(user.id)
+    const isWrite = !(method === 'GET' || method === 'HEAD')
+    let subject = await loadSubject(user.id)
+    // 권한을 확인하지 못하면 저장 · 수정 · 삭제는 거부한다 (2026-12-29 사용자 승인) — 전에는 검사를 건너뛰어 조회 계정의 저장도 통과했다.
+    // 순간 장애일 수 있어 한 번 더 확인한다. 조회(GET)는 지금처럼 통과.
+    if (!subject && isWrite) {
+      subject = await loadSubject(user.id)
+      if (!subject) {
+        return NextResponse.json({ error: '권한을 확인하지 못해 저장하지 않았습니다. 잠시 후 다시 시도해 주세요.' }, { status: 503 })
+      }
+    }
     if (subject) {
       if (subject.expired) {
         return NextResponse.json({ error: '근무 기간이 종료된 계정입니다.' }, { status: 403 })
       }
-      const isWrite = !(method === 'GET' || method === 'HEAD')
       if (owners.length && !owners.includes('my')) {
         const ok = owners.some(o => o === 'my' ? true : o === 'team'
           ? (subject.isMaster || subject.canApprove)

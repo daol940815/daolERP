@@ -110,7 +110,7 @@ export default function ReviewView() {
           </thead>
           <tbody>
             {d.newBuy.map(r => (
-              <tr key={r.item_id} className="border-b border-slate-200 align-top">
+              <tr key={r.item_id} className="border-b border-slate-200 align-middle">
                 <Td><Link href={`/orders/${r.order_id}`} className="text-blue-700 hover:underline tabular-nums">{r.order_no} #{r.line_no}</Link></Td>
                 <Td>{mmdd(r.order_date)}</Td>
                 <Td>{r.customer || '-'}</Td>

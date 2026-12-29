@@ -1,3 +1,5 @@
+import { autoRelinkAfterEdit } from '@/lib/po-revise'
+import { checkItemVendors } from '@/lib/purchase-vendor-check'
 import { NextRequest, NextResponse } from 'next/server'
 import { setOrderProject } from '@/lib/projects-server'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -67,6 +69,10 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
   }
+
+  // 매입처 = 매입처 목록에 있는 곳만 (2026-12-28)
+  const vendorProblem = await checkItemVendors(admin, input.items, { allowBlank: false })
+  if (vendorProblem) return NextResponse.json({ error: vendorProblem }, { status: 400 })
 
   // 선매입 재고 (1400): 재고 출고가 남은 재고보다 많거나, 재발행으로 이미 출고된 입고분이 줄면 저장 전에 차단
   const stockBlock = await stockPrecheck(admin, input.items, reissueOf ? [reissueOf] : [])
@@ -175,6 +181,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: cancelErr }, { status: 500 })
     }
     await inheritToReissued(admin, reissueSnap.order, reissueSnap.items, orderId, total)
+    // 발주서 자동 재연결 (2026-12-24 교육 트랙 점검 5번) — 당일 수정과 같게: 내용 키가 달라 승계되지 못한 줄도
+    //  발주서에 적힐 값(품번 · 품명 · 구분 · 수량 · 매입가 · 매입배송비 · 메모)이 그대로면 새 품목 줄로 옮긴다(판매가만 바꾼 경우 '주문 수정됨' 방지)
+    await autoRelinkAfterEdit(admin, orderId, reissueSnap.items.map(it => String(it.id)), editor).catch(() => 0)
     await writeEditLogs(admin, orderId, editor, [{
       field: '재등록',
       before: (reissueSnap.order.order_no as string) ?? null,

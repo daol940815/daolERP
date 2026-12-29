@@ -110,7 +110,7 @@ export function BankMatchPreview(p: MatchPreviewProps) {
     const multi = s.options.length > 1 || s.default_option == null
     const shownInv = s.kind === 'pick' || s.kind === 'guess' ? s.invoices : s.invoices.filter(i => s.editable ? amtByInv.has(i.id) : true)
     return (
-      <tr key={s.key} className="border-b border-slate-200 align-top">
+      <tr key={s.key} className="border-b border-slate-200 align-middle">
         <td className="px-2 py-2"><input type="checkbox" className="h-4 w-4" disabled={!canCheck(s)} checked={checked.has(s.key) && canCheck(s)} onChange={e => toggle(s.key, e.target.checked)} /></td>
         <td className="px-2 py-2 whitespace-nowrap"><Badge tone={KIND[s.kind].tone}>{KIND[s.kind].label}</Badge></td>
         <td className="px-2 py-2">

@@ -32,7 +32,16 @@ export async function rosterCandidates(admin: SupabaseClient, key: RosterKey): P
   if (key.orderId) {
     const data = await selectItems(admin, 'erp_order_items',
       'product_id, item_code, item_name, order_kind, quantity, parent_line_no, is_canceled, memo, order_season', 'order_id', key.orderId)
-    return data.filter(r => !r.parent_line_no && !r.is_canceled && r.item_name).map(r => map(r, r.memo))
+    // 주문 품목에는 배송비 표시 칸이 없어(상담 품목에만 is_shipping) 품목 관리의 '비용 품목'으로 거른다 (2026-12-23 점검)
+    const pids = Array.from(new Set(data.map(r => r.product_id).filter(Boolean))) as string[]
+    const feeIds = new Set<string>()
+    for (let i = 0; i < pids.length; i += 150) {
+      const { data: prods, error } = await admin.from('erp_products').select('id, is_shipping').in('id', pids.slice(i, i + 150))
+      if (error) break   // 703 미적용 — 거르지 않는다
+      for (const p of (prods ?? []) as { id: string; is_shipping?: boolean }[]) if (p.is_shipping) feeIds.add(p.id)
+    }
+    return data.filter(r => !r.parent_line_no && !r.is_canceled && r.item_name && !(r.product_id && feeIds.has(r.product_id as string)))
+      .map(r => map(r, r.memo))
   }
   return []
 }

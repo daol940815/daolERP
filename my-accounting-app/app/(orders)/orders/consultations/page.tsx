@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -98,11 +99,20 @@ const chip = (on: boolean) =>
 
 export default function ConsultationsPage() {
   const router = useRouter()
+  const canWrite = useCanEdit('orders')   // 조회 계정에는 작성 · 요청 · 전환을 숨긴다 (2026-12-29)
   const [rows, setRows] = useState<Row[]>([])
   const [manager, setManager] = useState(false)      // 관리자급(isManagerLike) — 전체 보기 토글
   const [isParttime, setIsParttime] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 새 상담 저장 직후 상세 화면이 남긴 안내 (2026-12-24 — 전에는 띄우자마자 목록으로 넘어가 보이지 않았다)
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  useEffect(() => {
+    try {
+      const m = sessionStorage.getItem('daol:consult-saved-notice')
+      if (m) { setSavedNotice(m); sessionStorage.removeItem('daol:consult-saved-notice') }
+    } catch { /* 안내만 생략 */ }
+  }, [])
   // 검색 (2026-12-02 — 주문내역과 같은 방식): 항목 선택 + Enter → 조건 칩(모두 만족). 기간 = 상담일, 기본 당년
   const [qInput, setQInput] = useState('')
   const [field, setField] = useState<ConsultSearchField | 'all'>('all')
@@ -222,13 +232,13 @@ export default function ConsultationsPage() {
     <div>
       <PageHeader title="상담일지" desc="상담을 기록하고, 주문이 확정되면 주문서로 전환합니다. 품목마다 한 줄로 보입니다(같은 상담은 하나의 일지)."
         actions={<>
-          {checked.size > 0 && (
+          {canWrite && checked.size > 0 && (
             <button onClick={copySelected}
               className="h-9 px-3.5 border border-blue-300 text-blue-700 bg-blue-50 rounded-lg text-sm font-semibold hover:bg-blue-100">
               선택 {checked.size}건 복사해 새 상담
             </button>
           )}
-          <Link href="/orders/consultations/new" className={btnCls('primary', 'md')}>+ 상담 기록</Link>
+          {canWrite && <Link href="/orders/consultations/new" className={btnCls('primary', 'md')}>+ 상담 기록</Link>}
         </>} />
 
       {/* 기간 (상담일, 기본 당년 — 오래 진행 중인 상담도 첫 화면에 남도록, 2026-12-02 사용자 결정) */}
@@ -297,6 +307,12 @@ export default function ConsultationsPage() {
         </div>
       </div>
 
+      {savedNotice && (
+        <div className="mt-3 px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-lg flex items-center gap-3">
+          <span>{savedNotice}</span>
+          <button type="button" onClick={() => setSavedNotice(null)} className="ml-auto text-xs text-emerald-800 hover:underline">닫기</button>
+        </div>
+      )}
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg whitespace-pre-line">{error}</div>}
 
       <div className="bg-white border border-slate-300 rounded-xl mt-3 overflow-x-auto">
@@ -337,7 +353,7 @@ export default function ConsultationsPage() {
                   className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.deleted_at ? 'opacity-60' : ''}`}>
                   <td className="py-2 pl-3 pr-1" onClick={e => e.stopPropagation()}>
                     {r.line_no != null && (
-                      <input type="checkbox" checked={checked.has(key)} onChange={() => toggleCheck(key)} />
+                      <input type="checkbox" disabled={!canWrite} checked={checked.has(key)} onChange={() => toggleCheck(key)} />
                     )}
                   </td>
                   <td className="py-2 px-3 tabular-nums text-xs font-semibold">{r.consult_date}</td>
@@ -422,11 +438,11 @@ export default function ConsultationsPage() {
                   <td className="py-2 px-3 whitespace-nowrap">
                     {/* 행 "요청" — 작성자 · 관리자급 (요청받은 직원에게는 안 보임) */}
                     {/* 새 요청만 — 이미 요청한 상담의 재요청 · 취소는 상세에서 사유와 함께 (711) */}
-                    {r.status === '진행중' && !r.deleted_at && (r.is_owner || manager) && !r.assigned_to_me && !r.assignee_name && r.req_state !== 'returned' && (
+                    {canWrite && r.status === '진행중' && !r.deleted_at && (r.is_owner || manager) && !r.assigned_to_me && !r.assignee_name && r.req_state !== 'returned' && (
                       <button onClick={e => { e.stopPropagation(); openRequest(r) }}
                         className="text-xs text-slate-700 hover:underline mr-2" title="다른 직원에게 주문 진행을 요청">요청</button>
                     )}
-                    {r.status === '진행중' && !r.deleted_at && (
+                    {canWrite && r.status === '진행중' && !r.deleted_at && (
                       r.master_linked ? (
                         <button onClick={e => { e.stopPropagation(); router.push(`/orders/new?consult=${r.id}`) }}
                           className="text-xs text-blue-700 hover:underline"
@@ -442,7 +458,7 @@ export default function ConsultationsPage() {
               })}
               {!rows.length && (
                 <tr><td colSpan={all ? 15 : 14} className="text-center py-12 text-slate-500 text-sm">
-                  상담 기록이 없습니다. 상단의 상담 기록 버튼으로 시작하세요.
+                  {canWrite ? '상담 기록이 없습니다. 상단의 상담 기록 버튼으로 시작하세요.' : '상담 기록이 없습니다.'}
                 </td></tr>
               )}
             </tbody>

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>사이드바 아래 내용 표시 시안</title>
+<style>
+body{margin:0;padding:24px;background:#f1f5f9;font-family:-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#0f172a}
+h1{font-size:20px;margin:0 0 4px} .lead{font-size:13px;color:#475569;margin:0 0 20px}
+.row{display:flex;flex-wrap:wrap;gap:20px}
+.col{width:256px} .cap{font-size:14px;font-weight:700;margin-bottom:2px} .sub{font-size:12px;color:#475569;margin-bottom:8px;min-height:50px;line-height:1.4}
+.sb{background:#0f172a;border-radius:10px;height:520px;display:flex;flex-direction:column;overflow:hidden}
+.wrap{position:relative;flex:1;min-height:0}
+.nav{height:100%;overflow-y:auto;padding:14px 12px;box-sizing:border-box;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.foot{border-top:1px solid #334155;padding:10px 12px;color:#cbd5e1;font-size:14px}
+.foot div{padding:7px 12px}
+.g{padding:10px 0 8px;border-top:1px solid #64748b} .g:first-child{border-top:0;padding-top:0}
+.gh{display:flex;justify-content:space-between;align-items:center;padding-left:12px;font-size:14px;font-weight:700;color:#fff;height:28px}
+.it{padding:8px 12px;border-radius:8px;font-size:14px;color:#cbd5e1;margin-bottom:2px}
+.it.on{background:#334155;color:#fff;font-weight:600}
+svg{width:16px;height:16px}
+/* A 흐림 */
+.fade{position:absolute;left:0;right:0;bottom:0;height:44px;background:linear-gradient(to bottom,rgba(15,23,42,0),#0f172a);pointer-events:none;transition:opacity .15s}
+/* B 화살표 버튼 */
+.more{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:32px;height:32px;border-radius:999px;background:#334155;border:1px solid #64748b;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+/* D 띠 */
+.bar{position:absolute;left:0;right:0;bottom:0;height:28px;background:#1e293b;border-top:1px solid #475569;color:#e2e8f0;font-size:12px;display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;transition:opacity .15s}
+/* E 얇은 막대 */
+.thin .nav{scrollbar-width:thin;scrollbar-color:#64748b transparent}
+.thin .nav::-webkit-scrollbar{display:block;width:6px}
+.thin .nav::-webkit-scrollbar-thumb{background:#64748b;border-radius:3px}
+.hide{opacity:0;pointer-events:none}
+table{border-collapse:collapse;margin-top:28px;font-size:13px;background:#fff}
+td,th{border:1px solid #cbd5e1;padding:7px 10px;text-align:left;vertical-align:top} th{background:#e2e8f0}
+</style></head><body>
+<h1>사이드바 — 아래에 메뉴가 더 있다는 표시</h1>
+<p class="lead">각 사이드바는 실제로 스크롤됩니다(휠). 맨 아래까지 내리면 표시가 사라지는 것까지 확인해 보세요.</p>
+<div class="row" id="row"></div>
+<table>
+<tr><th>방안</th><th>눈에 띔</th><th>메뉴 가림</th><th>누르면</th><th>비고</th></tr>
+<tr><td>현재</td><td>없음</td><td>없음</td><td>-</td><td>잘린 항목만이 단서</td></tr>
+<tr><td>A 아래 흐림</td><td>약함</td><td>마지막 한 줄이 흐려짐</td><td>-</td><td>가장 조용함. 뜻을 모르는 사람은 지나침</td></tr>
+<tr><td>B 화살표 버튼</td><td>좋음</td><td>버튼 크기만큼</td><td>아래로 내려감</td><td>마우스로도 조작 가능</td></tr>
+<tr><td>C 흐림 + 화살표</td><td>가장 좋음</td><td>마지막 한 줄</td><td>아래로 내려감</td><td>권장</td></tr>
+<tr><td>D 안내 띠</td><td>좋음</td><td>한 줄 높이를 항상 차지</td><td>아래로 내려감</td><td>글로 알려 줌 — 다소 무거움</td></tr>
+<tr><td>E 얇은 막대</td><td>보통</td><td>없음</td><td>끌어서 이동</td><td>막대를 숨기기 전의 얇은 버전 — 숨김 결정과 반대</td></tr>
+</table>
+<script>
+const chev='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l6 6 6-6"/></svg>';
+const groups=[['내 업무',['내 대시보드','업무 요청','프로젝트 내역','일지']],['거래처 관리',['매출처 관리','매입처 관리']],['주문 · 발주',['상담일지','주문 진행 요청','*주문내역','신규 주문','발주서','배송 확인','결제 확인','품목 관리','재고 관리']],['보고자료',['매출정산','매입정산']]];
+const nav=groups.map(([n,its])=>`<div class="g"><div class="gh"><span>${n}</span><span style="width:28px;display:flex;justify-content:center;color:#cbd5e1">${chev}</span></div>${its.map(i=>`<div class="it ${i[0]=='*'?'on':''}">${i.replace('*','')}</div>`).join('')}</div>`).join('');
+const ind={cur:'',A:'<div class="fade ind"></div>',B:`<div class="more ind" title="아래에 메뉴가 더 있습니다">${chev}</div>`,C:`<div class="fade ind"></div><div class="more ind" title="아래에 메뉴가 더 있습니다">${chev}</div>`,D:`<div class="bar ind">아래에 메뉴 더 있음 ${chev}</div>`,E:''};
+const opts=[['cur','현재','표시 없음(막대 숨김)'],['A','A. 아래 흐림','아래 끝이 서서히 어두워져 이어진다는 느낌'],['B','B. 화살표 버튼','아래 가운데에 둥근 화살표 — 누르면 내려감'],['C','C. 흐림 + 화살표','A와 B를 함께'],['D','D. 안내 띠','아래에 "메뉴 더 있음" 한 줄 띠'],['E','E. 얇은 막대','가는 스크롤 막대만 다시 보이게']];
+document.getElementById('row').innerHTML=opts.map(([c,t,s])=>`<div class="col"><div class="cap">${t}</div><div class="sub">${s}</div><div class="sb ${c=='E'?'thin':''}"><div class="wrap"><div class="nav">${nav}</div>${ind[c]}</div><div class="foot"><div>이 화면 도움말</div><div>로그아웃</div></div></div></div>`).join('');
+document.querySelectorAll('.wrap').forEach(w=>{const n=w.querySelector('.nav');const up=()=>{const end=n.scrollTop+n.clientHeight>=n.scrollHeight-4;w.querySelectorAll('.ind').forEach(e=>e.classList.toggle('hide',end))};n.addEventListener('scroll',up);up();w.querySelectorAll('.more,.bar').forEach(b=>b.onclick=()=>n.scrollBy({top:n.clientHeight*0.8,behavior:'smooth'}))});
+</script></body></html>

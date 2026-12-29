@@ -28,6 +28,8 @@ export interface MenuItem {
   leaveViewer?: boolean
   // 마스터 계정에게만 보이는 항목 (2026-12-21, 212 급여 · 퇴직연금 — 사용자 결정: 마스터 외 접근 불가). 숨기기만 — 화면 · API가 salaryAccess 로 따로 막는다.
   masterOnly?: boolean
+  // 작성 전용 화면 — 그 그룹의 수정 권한자에게만 보인다 (2026-12-29). 숨기기만 하고, 화면은 page.tsx 의 RequireEdit 가 막는다
+  editOnly?: boolean
   salaryOnly?: boolean   // 급여 · 퇴직연금 — 마스터 또는 급여 담당만(lib/salary-access.ts, 214)
 }
 
@@ -79,7 +81,7 @@ export const MENU: MenuGroup[] = [
     // 주문 진행 요청 — 상담일지에서 주고받은 요청만 (내가 받은 | 내가 보낸 탭, 2026-12-02 실무자 요청 · 상담일지 요청 카드에서 분리)
     { label: '주문 진행 요청', href: '/orders/requests' },
     { label: '주문내역', href: '/orders', exact: true },   // 2026-11-12 '주문 현황'에서 이름 변경(사용자 결정)
-    { label: '신규 주문', href: '/orders/new' },
+    { label: '신규 주문', href: '/orders/new', editOnly: true },
     { label: '발주서', href: '/orders/purchase' },
     { label: '배송 관리', href: '/orders/delivery', wip: true },
     { label: '품목 관리', href: '/orders/products' },

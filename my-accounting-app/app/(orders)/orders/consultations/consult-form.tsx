@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,8 +12,10 @@ import type { ContactOpt, IndividualCustomerOpt, ItemDraft, Product, Vendor, Ven
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldBox, fieldCls, labelCls } from '@/components/ui/kit'
 import { StaffPickList, RequestHistory, RequestDialog, useWorkload, type HistoryItem } from './request-flow'
-import { isMoimVendor, orgSubLabel } from '../form-shared'
-import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from '../product-register-dialog'
+import { useStockOnHand, isMoimVendor, orgSubLabel } from '../form-shared'
+import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from '../product-register-dialog'
+import { PurchaseVendorCell, usePurchaseVendors } from '../purchase-vendor-cell'
+import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from '../vendor-register-dialog'
 import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupKey, groupSearchKeywords, standardizeGroupName } from '@/lib/vendor-group-names'
@@ -61,7 +64,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const [groups, setGroups] = useState<VendorGroup[]>([])
   const [inactiveVendors, setInactiveVendors] = useState<InactiveVendor[]>([])   // 지점 검색 때만 회색으로 (2026-11-19)
   const [reactivating, setReactivating] = useState(false)
+  const stockOnHand = useStockOnHand()   // 품목 검색의 선매입 재고 표시 (2026-12-28)
   const [products, setProducts] = useState<Product[]>([])
+  const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [contacts, setContacts] = useState<ContactOpt[]>([])
   const [usedSeasons, setUsedSeasons] = useState<string[]>([])   // 주문시기(708) 드롭다운 — 이미 쓴 값
 
@@ -121,6 +126,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 주문 진행 요청 (705, 2026-11-05): 요청받은 직원은 열람 · 전환만 — canEdit=false면 읽기 전용
   const [canEdit, setCanEdit] = useState(true)
+  const canWrite = useCanEdit('orders')   // 주문 · 발주 수정 권한 — 조회 계정은 읽기 전용(저장 · 종결 · 요청 · 전환 숨김, 2026-12-29)
   const [isAssignee, setIsAssignee] = useState(false)
   const [orderRequest, setOrderRequest] = useState<{ assignee_id: string; assignee_name: string | null; requested_by_name: string | null; requested_at: string | null; memo: string | null } | null>(null)
   const [employees, setEmployees] = useState<{ id: string; name: string; team: string | null; position: string | null; employment_type?: string | null }[]>([])
@@ -182,7 +188,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const closed = status === '종결'
   const deleted = !!deleteInfo
   // 전환 후 수정 잠금(이력 보존) · 종결 · 삭제된 상담 잠금 · 요청받은 직원 읽기 전용
-  const locked = converted || partial || (isEdit && (closed || deleted || !canEdit))
+  const locked = converted || partial || (isEdit && (closed || deleted || !canEdit || !canWrite))
 
   // 품목별 배송명단 (712) — 본 상품 줄(부자재 · 배송비 행 제외)에 붙는다
   const rosterLines = useMemo<RosterLine[]>(() => items
@@ -233,6 +239,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         setGroups(m.groups ?? [])
         const p = await pRes.json()
         if (pRes.ok) setProducts((p.products ?? []).filter((x: Product) => x.is_active))
+        if (pRes.ok) setSalePoVendors(new Set((p.sale_po_vendors ?? []) as string[]))
         setCanRegisterProduct(p.can_edit === true)   // 품목 등록 권한(영업 · 주문 수정) — '품목 등록' 버튼 노출용
 
         if (consultId) {
@@ -421,7 +428,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               })
             }))
           }
-          setNotice('이전 상담을 복사했습니다 — 내용 확인 후 저장해주세요. (결제정보는 복사되지 않습니다)')
+          setNotice('이전 상담을 복사했습니다 — 결제 카드 · 계산서 이메일도 함께 복사됐으니 내용 확인 후 저장해주세요.')
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : '조회 실패')
@@ -530,6 +537,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 미등록 상품 → 품목 관리 등록 (2026-11-19, 품목관리 트랙 부품 product-register-dialog)
   const [canRegisterProduct, setCanRegisterProduct] = useState(false)
+  const purchaseVendors = usePurchaseVendors()   // 매입처 칸 목록 · 등록 창 (2026-12-28)
   const [registerUid, setRegisterUid] = useState<number | null>(null)
   const registerRow = registerUid === null ? null : items.find(x => x.uid === registerUid) ?? null
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
@@ -800,6 +808,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   const save = async (convertAfter?: boolean): Promise<void> => {
     setError(null); setNotice(null)
+    // 매입처 = 목록에서 고르거나 등록 (2026-12-28). 상담 중에는 비워 둘 수 있다 — 주문서로 넘기면 그때 고른다
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, items, id => products.find(p => p.id === id), true)
+    if (vendorProblem) { setError(vendorProblem); return }
     // 결제 진행 요청 (713) — 주문서가 생겨야 나가므로, 정해 두었으면 '저장'만은 할 수 없다(전환하거나 주문 진행 요청으로 맡김)
     if (anyPayRequest && !convertAfter && !reqExists && !reqAssignee) {
       setError('결제 진행 요청을 정해 두었습니다 — \'저장 후 주문서로 전환\'하거나 주문 진행 요청으로 다른 직원에게 맡겨 주세요. 저장만 하려면 결제 진행 요청을 끄세요.')
@@ -835,7 +846,9 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
         router.push(multiGroup ? `/orders/consultations/${id}/split` : `/orders/new?consult=${id}`)
         return
       }
-      if (!isEdit && json.work_logged) setNotice('저장 완료 — 업무일지에 기재되었습니다.')
+      if (!isEdit && json.work_logged) {
+        try { sessionStorage.setItem('daol:consult-saved-notice', '상담일지를 저장했습니다 — 업무일지에 기재되었습니다.') } catch { /* 안내만 생략 */ }
+      }
       router.push('/orders/consultations')
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장 실패')
@@ -909,7 +922,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               <button onClick={() => openEnd('delete')} className={btnCls('danger', 'md')}>삭제</button>
             </>
           )}
-          {isEdit && canEdit && closed && !deleted && (
+          {isEdit && canEdit && canWrite && closed && !deleted && (
             <button onClick={() => act('reopen')} disabled={endBusy}
               title="다시 진행중으로 돌립니다 — 종결 기록은 업무일지에 남습니다"
               className={btnCls('secondary', 'md')}>재개</button>
@@ -923,7 +936,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           <div className="text-sm font-bold text-slate-900">{endMode === 'close' ? '종결 사유' : '상담일지 삭제 사유'}</div>
           {orderRequest && (
             <div className="text-[0.8125rem] px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고, {orderRequest.assignee_name ?? '요청받은 직원'}에게 사유와 함께 알림이 갑니다.
+              이 상담은 <b>{orderRequest.assignee_name ?? ''}</b>에게 주문 진행을 요청해 둔 상태입니다. {endMode === 'close' ? '종결' : '삭제'}하면 요청이 끝나고(진행 이력에 사유가 남습니다), {orderRequest.assignee_name ?? '요청받은 직원'}의 알림 센터에 사유가 3일간 보입니다.{endMode === 'close' ? ' 나중에 재개해도 요청은 되살아나지 않으니 필요하면 다시 요청하세요.' : ''}
             </div>
           )}
           <ReasonPicker options={endMode === 'close' ? CONSULT_CLOSE_REASONS : CONSULT_DELETE_REASONS}
@@ -1024,8 +1037,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {history.length > 1 && (
             <div className="mt-2 p-2.5 bg-white rounded-lg border border-blue-200"><RequestHistory items={history} /></div>
           )}
-          {!canEdit && <div className="mt-1 text-xs text-blue-700">상담 내용은 수정할 수 없고, 아래 &lsquo;주문서로 전환&rsquo;으로 주문을 입력합니다. 고칠 부분은 주문서에서 바꾸세요. 주문 입력 후 주문 상세에서 &lsquo;완료 회신&rsquo;을 보내야 요청이 완료됩니다.</div>}
-          {canTransfer && (
+          {!canEdit && canWrite && <div className="mt-1 text-xs text-blue-700">상담 내용은 수정할 수 없고, 아래 &lsquo;주문서로 전환&rsquo;으로 주문을 입력합니다. 고칠 부분은 주문서에서 바꾸세요. 주문 입력 후 주문 상세에서 &lsquo;완료 회신&rsquo;을 보내야 요청이 완료됩니다.</div>}
+          {canTransfer && canWrite && (
             <div className="mt-2 flex justify-end gap-1.5">
               <button type="button" onClick={() => setReqDialog('transfer')}
                 className={btnCls('secondary', 'sm')}>다른 직원에게 전달</button>
@@ -1046,7 +1059,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 {requestedByName && <> · 요청 {requestedByName}</>}</span>
             )}
             <span className="flex-1" />
-            {canRerequest && (
+            {canRerequest && canWrite && (
               <>
                 <button type="button" onClick={() => setReqDialog('rerequest')} className={btnCls('secondary', 'sm')}>다른 직원에게 재요청</button>
                 {/* 처리 불가로 되돌아온 요청도 거둘 수 있다 (2026-11-30) — 상담은 진행중으로 남는다 */}
@@ -1135,8 +1148,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 placeholder="마스터 검색 · 신규명 자유 입력" />
             )}
             {mergedLabel && (
-              <div className="mt-1 text-xs text-slate-600" title="매출처를 합치면서 업체 · 지점 표기를 남은 매출처로 바꿨습니다. 이 표기로도 검색됩니다.">
-                합치기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
+              <div className="mt-1 text-xs text-slate-600" title="매출처 이름을 바꾸거나 합치면서 업체 · 지점 표기가 지금 이름으로 바뀌었습니다. 이 표기로도 검색됩니다.">
+                바뀌기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
               </div>
             )}
             {/* 비슷한 업체 안내 (2026-11-18 — 오타 업체 방지, 막지 않음) */}
@@ -1539,6 +1552,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                           sub: [p.category, p.purchase_vendor_name].filter(Boolean).join(' · '),
                           soldout: !!p.is_soldout,
                           note: p.status_note ?? undefined,
+                          stock: stockOnHand[p.id],   // 선매입 재고 표시 · '선매입' 검색 (2026-12-28)
                         }))}
                         onSelect={id => pickProduct(i, id)}
                         placeholder="품번·품명 검색" inputClassName={cellCls('item')} />
@@ -1552,8 +1566,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !locked && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
+                  {!locked && it.purchase_vendor_name && salePoVendors.has(it.purchase_vendor_name) && !(it.sale_price > 0) && it.stock_role !== 'in'
+                    && (it.is_shipping || products.find(x => x.id === it.product_id)?.is_shipping) && <SalePoFeeHint />}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">
                       → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
@@ -1630,10 +1646,10 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                   </div>
                 </td>
                 <td className="p-0">
-                  <input value={it.purchase_vendor_name} disabled={locked}
-                    onChange={e => setItem(i, { purchase_vendor_name: e.target.value })}
-                    title={it.purchase_vendor_name}
-                    className={cellCls('buy')} />
+                  <PurchaseVendorCell value={it.purchase_vendor_name} disabled={locked}
+                    onChange={v => setItem(i, { purchase_vendor_name: v })}
+                    vendors={purchaseVendors} exempt={vendorExempt(it)}
+                    inputCls={bad => cellCls('buy', { warn: bad ? 'red' : null })} />
                 </td>
                 <td className="p-0">
                   <NumInput decimals={2} value={it.purchase_price ? fmtPurchasePrice(it.purchase_price) : ''} disabled={locked}
@@ -1922,7 +1938,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {ptBlock && (
                 <div className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
                   이 상담은 주문처 · 담당자가 마스터에 연결되지 않았습니다. 요청받은 직원은 상담을 고칠 수 없어 주문서로 전환하지 못합니다 —
-                  위에서 지점 · 담당자를 마스터에서 고르거나 &lsquo;매출처 마스터 등록&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
+                  위에서 지점 · 담당자를 목록에서 고르거나 &lsquo;매출처 등록 · 변경&rsquo;으로 등록한 뒤 저장하면 요청됩니다.
                 </div>
               )}
               {reqAssignee && !ptBlock && (
@@ -1988,7 +2004,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               {/* (b) 정책: 지점·담당자 마스터 연결이 끝난 상담만 주문 전환 */}
               <button disabled={saving || !vendorId || !contactId} onClick={() => save(true)}
                 title={!vendorId || !contactId
-                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위의 매출처 마스터 등록 또는 마스터 선택 후 전환해주세요'
+                  ? '마스터 미연결 상담은 전환할 수 없습니다 — 위에서 지점 · 담당자를 목록에서 고르거나 매출처 등록 · 변경으로 등록한 뒤 전환해주세요'
                   : undefined}
                 className="px-5 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">
                 {saving ? '저장 중...' : multiGroup ? `저장 후 주문서로 전환 (${sGroups.length}건)` : '저장 후 주문서로 전환'}
@@ -1998,7 +2014,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {/* 요청받은 직원 (읽기 전용) — 저장 없이 바로 전환 */}
           {locked && !converted && (
             <span className="flex gap-2">
-              {status === '진행중' && !deleted && (
+              {canWrite && status === '진행중' && !deleted && (
                 <button disabled={!vendorId || !contactId} onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
                   title={!vendorId || !contactId ? '마스터 미연결 상담은 전환할 수 없습니다 — 요청한 직원에게 연결을 부탁하세요' : undefined}
                   className="px-5 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">{multiGroup ? '보내는분별 주문서 작성' : '주문서로 전환'}</button>
@@ -2009,8 +2025,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           )}
           {converted && (
             <span className="flex gap-2">
-              <button onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
-                className="px-4 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm">{multiGroup ? '보내는분별 주문서 화면' : '주문서로 추가 전환 (분할 주문)'}</button>
+              {(canWrite || multiGroup) && <button onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
+                className="px-4 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm">{multiGroup ? '보내는분별 주문서 화면' : '주문서로 추가 전환 (분할 주문)'}</button>}
               <button onClick={() => router.push('/orders/consultations')}
                 className={btnCls('secondary', 'md')}>목록으로</button>
             </span>

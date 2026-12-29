@@ -15,6 +15,13 @@ const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase()
 const auto = fieldBox({ kind: 'auto', extra: 'flex items-center' })
 const requestHref = (title: string, lines: string[]) =>
   `/me/requests/new?title=${encodeURIComponent(title)}&content=${encodeURIComponent(lines.join('\n'))}`
+// 이름을 바꾸며 함께 바꾼 주문 · 상담일지 글자 안내 (126)
+const relabelNote = (x: unknown): string => {
+  const r = x as { orders?: number; consultations?: number; skipped?: string | null } | null
+  if (!r || r.skipped || !((r.orders ?? 0) + (r.consultations ?? 0))) return ''
+  return ` · ${[r.orders ? `주문 ${r.orders}건` : '', r.consultations ? `상담일지 ${r.consultations}건` : ''].filter(Boolean).join(' · ')}의 글자도 새 이름으로 바꿨습니다`
+}
+
 const post = async (body: Record<string, unknown>) => {
   const res = await fetch('/api/orders-portal/vendor-change', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   return { ok: res.ok, json: await res.json().catch(() => ({})) as Record<string, unknown> }
@@ -76,7 +83,8 @@ export function MoveTab({ source, vendors, groups, employees, canEdit, person: p
   const search = useCustomerSearch(q, !person)
   const [to, setTo] = useState<Vendor | null>(vendors.find(v => v.id === toVendorId && !v.individual_contact_id) ?? null)
   const [pv, setPv] = useState<MovePreview | null>(null)
-  const [mode, setMode] = useState<'move' | 'add'>('move')
+  // 기본 선택 없음 — 옮김 · 겸임 중 하나를 꼭 고른다(2026-12-28 사용자 확정: 그대로 눌러 소속이 끝나는 실수 방지)
+  const [mode, setMode] = useState<'move' | 'add' | null>(null)
   const [title, setTitle] = useState(newTitle ?? '')
   const [titleTouched, setTitleTouched] = useState(!!newTitle)
   const [staff, setStaff] = useState('')
@@ -106,14 +114,14 @@ export function MoveTab({ source, vendors, groups, employees, canEdit, person: p
 
   const leaving = pv ? pv.current.filter(a => pv.ends.includes(a.assignment_id)) : []
   const block = !person ? '옮긴 담당자를 고르세요.' : !to ? '옮긴 곳(지점)을 고르세요.' : !pv ? (err ? err : '확인하는 중입니다.')
-    : pv.blockers[0] ?? (mode === 'add' && pv.already ? `이미 ${pv.to.name} 소속입니다.` : mode === 'move' && !leaving.length ? '끝낼 이전 소속이 없습니다 — 겸임을 고르세요.' : !pv.already && !staff ? '다올 담당을 고르세요.' : null)
+    : pv.blockers[0] ?? (!mode ? '옮김 · 겸임 중 하나를 골라 주세요.' : mode === 'add' && pv.already ? `이미 ${pv.to.name} 소속입니다.` : mode === 'move' && !leaving.length ? '끝낼 이전 소속이 없습니다 — 겸임을 고르세요.' : !pv.already && !staff ? '다올 담당을 고르세요.' : null)
   const label = person ? contactLabel(person.name, title.trim() || null) : ''
   const summary = block || !pv || !to ? null : mode === 'move'
     ? `${label} → ${pv.to.name} 소속으로 옮깁니다. ${leaving.map(a => a.vendor_name).join(', ')} 소속은 오늘 날짜로 끝나고 이력에 남습니다. 이 ${where}의 지점 · 담당자도 ${pv.to.name} · ${label}(으)로 바뀝니다. 이미 저장된 주문은 그때의 지점 주문으로 그대로 남습니다.`
     : `${label} — ${pv.to.name} 소속을 하나 더 붙입니다(겸임). 지금 소속은 그대로입니다. 이 ${where}의 지점 · 담당자가 ${pv.to.name} · ${label}(으)로 바뀝니다.`
 
   const submit = async () => {
-    if (block || !person || !to || !pv) return
+    if (block || !person || !to || !pv || !mode) return
     setBusy(true); setErr(null)
     const r = await post({ action: 'move_contact', contact_id: person.contact_id, to_vendor_id: to.id, mode, title: title.trim(), staff_employee_id: staff })
     setBusy(false)
@@ -214,6 +222,7 @@ export function MoveTab({ source, vendors, groups, employees, canEdit, person: p
 interface RenamePreview {
   vendor: { id: string; name: string }; group_name: string | null; old_branch: string | null; new_name: string; orders: number
   existing: { id: string; name: string } | null; relink: { id: string; display_name: string } | null; children: number; blockers: string[]
+  relabel?: { available: boolean; to_label: string; orders: number; consultations: number } | null   // 함께 바뀔 주문 · 상담일지 글자 (126)
 }
 
 export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranch, onClose, onDone }: {
@@ -259,7 +268,7 @@ export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranc
     if (!r.ok) { setErr(String(r.json.error ?? '이름을 바꾸지 못했습니다.')); return }
     onDone({
       group_id: v.group_id ?? null, group_name: gName, vendor_id: v.id, vendor_name: String(r.json.name), individual: false, vendor_created: true, contact: null, keep_contact: true,
-      notice: `지점 이름 변경: ${r.json.old_name} → ${r.json.name} — 주문 · 담당자 · 선결제 잔액은 그대로 이어집니다`
+      notice: `지점 이름 변경: ${r.json.old_name} → ${r.json.name} — 주문 · 담당자 · 선결제 잔액은 그대로 이어집니다${relabelNote(r.json.relabel)}`
         + (r.json.relinked ? ` · 은행 점포 목록의 '${r.json.relinked}'에 다시 연결했습니다` : '') + (r.json.logged === false ? ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)' : ''),
     })
   }
@@ -295,7 +304,9 @@ export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranc
               <thead><tr><th className={tbl.th}>항목</th><th className={tbl.th}>바뀐 뒤</th></tr></thead>
               <tbody>
                 <tr className={tbl.tr}><td className={tbl.td}>앞으로 쓰는 주문</td><td className={tbl.td}><b>{pv.group_name ? `${pv.group_name} / ${branchLabel(pv.new_name, pv.group_name) || pv.new_name}` : pv.new_name}</b></td></tr>
-                <tr className={tbl.tr}><td className={tbl.td}>이미 저장된 주문 {pv.orders}건</td><td className={tbl.td}>그때의 이름 그대로 — 매출처 상세에서는 한 매출처로 모여 보인다</td></tr>
+                <tr className={tbl.tr}><td className={tbl.td}>이미 저장된 주문 {pv.orders}건</td><td className={tbl.td}>{pv.relabel?.available
+                  ? <>업체 · 지점 글자가 새 이름으로 바뀐다{pv.relabel.orders + pv.relabel.consultations > 0 ? <> — <b>{[pv.relabel.orders ? `주문 ${pv.relabel.orders}건` : '', pv.relabel.consultations ? `상담일지 ${pv.relabel.consultations}건` : ''].filter(Boolean).join(' · ')}</b></> : ' (바뀔 건 없음)'}. 취소한 주문은 그대로, 옛 글자로도 검색된다</>
+                  : '그때의 이름 그대로 — 매출처 상세에서는 한 매출처로 모여 보인다(126 적용 뒤부터 글자도 함께 바뀐다)'}</td></tr>
                 {pv.relink && <tr className={tbl.tr}><td className={tbl.td}>은행 점포 목록 연결</td><td className={tbl.td}>은행연합회 목록의 &ldquo;{pv.relink.display_name}&rdquo;(으)로 다시 연결</td></tr>}
                 {pv.children > 0 && <tr className={tbl.tr}><td className={tbl.td}>하위 조직 {pv.children}곳</td><td className={tbl.td}>이름은 그대로(필요하면 각 매출처에서 고친다)</td></tr>}
               </tbody>

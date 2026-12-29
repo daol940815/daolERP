@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fmtPurchasePrice, purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { shipBoxes } from '@/lib/ship-boxes'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { isLegalTail, vendorBranchOf } from '@/lib/vendor-group-names'
 import { cellCls, type CellGroup } from '@/components/ui/cell-grid'
 import { fieldBox } from '@/components/ui/kit'
 
@@ -58,7 +58,7 @@ export interface Product {
   purchase_vendor_name: string | null; category: string | null
   sale_price: number; individual_sale_price: number; purchase_price: number
   carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
-  is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean
+  is_addon: boolean; is_active: boolean; is_soldout?: boolean; is_shipping?: boolean; order_method?: string | null
   status_note?: string | null   // 원가표 상태 메모 원문 (512)
 }
 
@@ -145,10 +145,20 @@ function quantityPatchBase(it: ItemDraft, qty: number): Partial<ItemDraft> {
     quantity: qty,
     ...(it.discount_mode === '단가' ? { discount_amount: (it.discount_unit || 0) * qty } : {}),
     ...(it.purchase_discount_mode === '단가' ? { purchase_discount: (it.purchase_discount_unit || 0) * qty } : {}),
-    ...(it.carton_unit > 0
-      ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, qty) }
-      : {}),
+    ...autoShipPatch({ ...it, quantity: qty }),
   }
+}
+
+// 매입배송비 자동값 (2026-12-24 교육 트랙 점검 2번 — 개별 · 샘플 중복 수정)
+//  - 개별 · 샘플: 매입가에 카톤외택배비가 이미 들어 있으므로(지점매입가 + 카톤외택배비) 매입배송비는 0
+//  - 그 밖(지점): 원가표 카톤 정보가 있으면 카톤단위/카톤외 자동 구분, 없으면 손대지 않음
+//  칸은 언제든 직접 고칠 수 있고, 다음 수량 · 구분 · 품목 변경 때 다시 자동값으로 돌아간다
+export const isLooseKind = (kind: string) => kind === '개별' || kind === '샘플'
+export function autoShipPatch(it: Pick<ItemDraft, 'order_kind' | 'carton_unit' | 'carton_shipping_fee' | 'loose_shipping_fee' | 'quantity'>): Partial<ItemDraft> {
+  if (isLooseKind(it.order_kind)) return { purchase_shipping: 0 }
+  return it.carton_unit > 0
+    ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, it.quantity) }
+    : {}
 }
 
 // 매입배송비 자동 계산 내역 설명 (툴팁용)
@@ -306,16 +316,12 @@ export function CustomerShipInput({ it, disabled, onChange, className }: {
 // "하나은행 경영지원실" + 업체 "하나은행" → "경영지원실". 접두가 없으면 전체 이름 그대로.
 // 법인 접두("(주)", "㈜", "주식회사")는 양쪽에서 무시하고 매칭한다 —
 // "(주)하나은행오류동지점" + "하나은행" → "오류동지점" (2026-08-18 보정, 702와 동일 규칙)
-const stripCorpPrefix = (s: string) => s.replace(/^\s*(\(주\)|㈜|주식회사)\s*/, '')
 // 단독 매출처(이름 = 업체명, 예: '푸본현대생명')는 지점이 없으므로 빈 문자열 — 화면에는 NO_BRANCH로 보인다
 // (2026-11-19 사용자 요청: 지점 칸에 업체명이 반복돼 '없는 지점'으로 오해).
 export const NO_BRANCH = '지점 없음'
 export const branchLabel = (vendorName: string, groupName?: string | null): string => {
   if (!groupName) return vendorName
-  const vn = stripCorpPrefix(vendorName)
-  const gn = stripCorpPrefix(groupName)
-  if (vn.startsWith(gn)) { const rest = vn.slice(gn.length).trim(); return isLegalTail(rest) ? '' : rest }
-  return vendorName
+  return vendorBranchOf(vendorName, groupName) ?? ''   // 규칙은 vendorBranchOf 한 곳 — 저장되는 글자와 같다(2026-12-29)
 }
 // 목록 · 표시용 — 단독 매출처는 '지점 없음'
 export const branchText = (vendorName: string, groupName?: string | null): string =>
@@ -402,6 +408,7 @@ export function priceRule(
         ? it.individual_sale_price
         : it.branch_sale_price + it.loose_shipping_fee,
       purchase_price: toPurchasePrice(it.branch_purchase_price + it.loose_shipping_fee),
+      purchase_shipping: 0,   // 매입가에 카톤외택배비 포함 — 매입배송비를 또 넣으면 두 번 잡힌다 (2026-12-24)
       shipping_fee: 0,
     }
   }
@@ -411,6 +418,7 @@ export function priceRule(
     return {
       sale_price: it.branch_sale_price,
       purchase_price: it.branch_purchase_price,
+      ...autoShipPatch({ ...it, quantity: qty }),   // 개별 → 지점으로 바꾸면 카톤 기준 매입배송비가 다시 들어간다
     }
   }
   if (it.order_kind === '샘플') {
@@ -418,6 +426,7 @@ export function priceRule(
       sale_price: 0,
       shipping_fee: 0,
       purchase_price: toPurchasePrice(it.branch_purchase_price + it.loose_shipping_fee),
+      purchase_shipping: 0,   // 개별과 같음 — 매입가에 카톤외택배비 포함
     }
   }
   return {}
@@ -447,10 +456,8 @@ export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft
     shipping_fee: 0, ship_unit: null, ship_total: false,   // 품목을 새로 고르면 고객 택배비는 기본 0원 (2026-11-12)
     ...master,
     ...priceRule({ ...base, ...master }, base.quantity || 1),
-    // 매입배송비 자동 (704 확정): 카톤 정보가 있으면 수량 기준 카톤단위/카톤외 자동 구분
-    ...(master.carton_unit > 0
-      ? { purchase_shipping: cartonShipping(master.carton_unit, master.carton_shipping_fee, master.loose_shipping_fee, base.quantity || 1) }
-      : {}),
+    // 매입배송비 자동 (704 확정): 카톤 정보가 있으면 수량 기준 카톤단위/카톤외 자동 구분 — 개별 · 샘플은 0 (2026-12-24)
+    ...autoShipPatch({ ...master, quantity: base.quantity || 1 }),
   }
   // 배송비 품목(703): 판매가 0 기본 — 배송비는 판매가에 녹이는 경우가 대부분 (수정 가능)
   if (p.is_shipping) draft.sale_price = 0
@@ -463,7 +470,7 @@ export function draftFromProduct(p: Product, base: ItemDraft): Partial<ItemDraft
 // 2) 방향키 ↑↓로 항목 이동, Tab · Enter로 선택 확정, Esc로 닫기. Tab은 선택 후 다음 칸으로 그대로 넘어간다.
 type FloatPos = { left: number; top?: number; bottom?: number; minWidth: number; maxWidth: number; maxHeight: number }
 
-function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>, opts: { maxRem: number; wide: boolean }) {
+export function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>, opts: { maxRem: number; wide: boolean }) {
   const [pos, setPos] = useState<FloatPos | null>(null)
   const { maxRem, wide } = opts
   useLayoutEffect(() => {
@@ -496,7 +503,7 @@ function useFloatingList(open: boolean, anchorRef: React.RefObject<HTMLElement>,
   return pos
 }
 
-function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<HTMLDivElement>,
+export function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<HTMLDivElement>,
   handlers: { pick: (o: T) => void; openList: () => void; close: () => void }) {
   const [active, setActive] = useState(-1)
   useEffect(() => { if (!open) setActive(-1) }, [open])
@@ -538,7 +545,7 @@ function useComboKeys<T>(open: boolean, filtered: T[], listRef: React.RefObject<
   return { active, setActive, onKeyDown, resetActive: () => setActive(-1) }
 }
 
-function FloatingList({ pos, listRef, children }: {
+export function FloatingList({ pos, listRef, children }: {
   pos: FloatPos | null; listRef: React.RefObject<HTMLDivElement>; children: React.ReactNode
 }) {
   if (!pos || typeof document === 'undefined') return null
@@ -552,7 +559,7 @@ function FloatingList({ pos, listRef, children }: {
   )
 }
 
-function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement>[], close: () => void) {
+export function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement>[], close: () => void) {
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
@@ -569,13 +576,31 @@ function useOutsideClose(open: boolean, refs: React.RefObject<HTMLElement>[], cl
 export type ComboFooter = React.ReactNode | ((ctx: { q: string; close: () => void }) => React.ReactNode)
 // 검색은 이름(label)과 옛 이름 별칭(keywords)만 본다(2026-11-23 사용자 결정 — 업체명은 업체명만, 지점명은 지점명만, 고객명은 고객명만).
 // 보조 줄(sub — 상위 조직 경로 · 담당 직원 · 전화 · 품목 분류 · 매입처 등)은 보여 주기만 한다. 보조 줄도 찾아야 하는 칸이 생기면 searchSub(지금은 쓰는 곳 없음).
-const comboMatch = (o: { label: string; sub?: string; keywords?: string }, q: string, searchSub: boolean) =>
+// 선매입 재고 검색어 (2026-12-28) — '선매입' · '재고'(두 글자 이상 앞부분)를 치면 재고가 남은 품목(o.stock > 0)이 나온다
+const STOCK_WORDS = ['선매입', '재고']
+export const isStockQuery = (q: string) => q.length >= 2 && STOCK_WORDS.some(w => w.startsWith(q))
+const comboMatch = (o: { label: string; sub?: string; keywords?: string; stock?: number }, q: string, searchSub: boolean) =>
   o.label.toLowerCase().includes(q) || (o.keywords ?? '').toLowerCase().includes(q) || (searchSub && (o.sub ?? '').toLowerCase().includes(q))
+  || ((o.stock ?? 0) > 0 && isStockQuery(q))
+
+/** 선매입 재고가 남은 품목의 수량 { product_id: 수량 } — 품목 검색 목록 표시용(오늘 기준, 화면 열 때 한 번). 실패하면 빈 값 */
+export function useStockOnHand(): Record<string, number> {
+  const [m, setM] = useState<Record<string, number>>({})
+  useEffect(() => {
+    fetch('/api/stock/available?all=1').then(r => r.ok ? r.json() : null)
+      .then(j => { if (j?.on_hand) setM(j.on_hand) }).catch(() => { /* 안내용 */ })
+  }, [])
+  return m
+}
+const StockBadge = ({ n }: { n: number }) => (
+  <span className="ml-1.5 inline-block whitespace-nowrap px-1 py-0.5 rounded text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 align-middle tabular-nums"
+    title="사무실에 남은 선매입 재고 — 재고 칸 '재고 출고'로 쓸 수 있음">선매입 재고 {n.toLocaleString('ko-KR')}</span>
+)
 
 export function Combo({ value, display, options, onSelect, placeholder, required, footer, onQuery, searchSub = false, inputClassName, strict = false }: {
   value: string | null
   display: string
-  options: { id: string; label: string; sub?: string; soldout?: boolean; note?: string; keywords?: string }[]
+  options: { id: string; label: string; sub?: string; soldout?: boolean; note?: string; keywords?: string; stock?: number }[]
   onSelect: (id: string | null) => void
   placeholder: string
   required?: boolean
@@ -602,9 +627,13 @@ export function Combo({ value, display, options, onSelect, placeholder, required
   useOutsideClose(open, [boxRef, listRef], () => setOpen(false))
 
   const q = text.trim().toLowerCase()
+  const stockQ = isStockQuery(q) && options.some(o => (o.stock ?? 0) > 0)
   const filtered = useMemo(() => {
     if (!q) return options.slice(0, 50)
-    return options.filter(o => comboMatch(o, q, searchSub)).slice(0, 50)
+    const hit = options.filter(o => comboMatch(o, q, searchSub))
+    // '선매입' · '재고' 검색이면 재고 있는 품목을 위로
+    if (isStockQuery(q)) hit.sort((a, b) => Number((b.stock ?? 0) > 0) - Number((a.stock ?? 0) > 0))
+    return hit.slice(0, 50)
   }, [options, q, searchSub])
 
   // 행 길이 확대(실무자 요청): 입력칸보다 넓게 펼쳐 긴 품명이 잘리지 않게 한다(최대 34rem)
@@ -627,6 +656,7 @@ export function Combo({ value, display, options, onSelect, placeholder, required
       />
       {open && (
         <FloatingList pos={pos} listRef={listRef}>
+          {stockQ && <div className="px-3 py-1.5 text-xs text-slate-600 bg-slate-50 border-b border-slate-200">선매입 재고가 남은 품목 {options.filter(o => (o.stock ?? 0) > 0).length}개 — 재고 수량은 오늘 기준</div>}
           {filtered.map((o, idx) => (
             <button type="button" key={o.id} data-idx={idx} tabIndex={-1}
               role="option" aria-selected={idx === keys.active}
@@ -637,6 +667,7 @@ export function Combo({ value, display, options, onSelect, placeholder, required
                 idx === keys.active ? 'bg-blue-100' : 'hover:bg-blue-50'
               }`}>
               {o.label}
+              {(o.stock ?? 0) > 0 && <StockBadge n={o.stock!} />}
               {o.soldout && (
                 <span className="ml-1.5 inline-block whitespace-nowrap px-1 py-0.5 rounded text-xs font-medium bg-red-50 text-red-600 align-middle">품절</span>
               )}

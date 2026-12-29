@@ -10,6 +10,7 @@ import { Button, Field, fieldBox, tbl } from '@/components/ui/kit'
 interface GroupLite { id: string; name: string }
 interface Preview {
   vendor: { id: string; name: string }
+  relabel?: { available: boolean; to_label: string; orders: number; consultations: number } | null   // 함께 바뀔 주문 · 상담일지 글자 (126)
   from: GroupLite | null; to: GroupLite | null; suggested: GroupLite | null
   new_name: string
   before: { bank: string; branch: string | null }
@@ -23,7 +24,7 @@ interface Preview {
   child_count: number
   children: { id: string; name: string; new_name: string; blockers: string[] }[]
 }
-export interface GroupChangeDone { name: string; group: GroupLite; logged: boolean; live_orders: string[]; children_moved?: string[]; children_failed?: string[] }
+export interface GroupChangeDone { name: string; group: GroupLite; logged: boolean; live_orders: string[]; children_moved?: string[]; children_failed?: string[]; relabel?: { orders: number; consultations: number; to_label: string; skipped: string | null } }
 
 const shown = (d: { bank: string; branch: string | null } | null) => (d ? [d.bank, d.branch ?? '(지점 없음)'].join(' / ') : '-')
 
@@ -166,10 +167,17 @@ export default function GroupChangeDialog({ vendorId, initialTo, initialName, on
             </div>
           )}
 
-          {pv.orders.total > 0 && (
+          {/* 2026-12-29 (126): 저장된 주문 · 상담일지의 글자도 새 업체 · 새 이름을 따라간다 — 전에는 "바뀌지 않습니다"였다 */}
+          {pv.relabel?.available ? (
+            (pv.relabel.orders + pv.relabel.consultations > 0) && (
+              <div className="mt-3 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-800 leading-relaxed">
+                <b>저장된 {[pv.relabel.orders ? `주문 ${pv.relabel.orders}건` : '', pv.relabel.consultations ? `상담일지 ${pv.relabel.consultations}건` : ''].filter(Boolean).join(' · ')}의 업체 · 지점 글자도 &lsquo;{pv.relabel.to_label}&rsquo;(으)로 바뀝니다.</b>
+                {' '}취소한 주문 · 지운 상담일지는 그대로 두고, 옛 글자는 기록에 남아 그 글자로도 검색됩니다. 지난 기간 보고서를 다시 뽑으면 새 이름으로 나옵니다.
+              </div>
+            )
+          ) : pv.orders.total > 0 && (
             <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 leading-relaxed">
-              <b>이미 저장된 주문 {pv.orders.total}건의 표기는 바뀌지 않습니다</b>(저장 당시 글자).
-              {pv.orders.live.length > 0 && <> 진행 중인 주문 <b>{pv.orders.live.join(', ')}</b>은(는) 주문 상세에서 수정 저장(입력 당일) 또는 취소 · 재등록하면 새 표기로 찍힙니다.</>}
+              <b>이미 저장된 주문 {pv.orders.total}건의 표기는 바뀌지 않습니다</b>(126 마이그레이션 적용 전 — 적용 뒤부터 함께 바뀝니다).
             </div>
           )}
 

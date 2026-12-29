@@ -2,9 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { branchKey, linkBranchToVendor } from '@/lib/bank-branches'
 import { cleanContactTitle, contactLabel } from '@/lib/contact-label'
 import { displayOf } from '@/lib/vendor-group-change'
-import { stripGroupPrefix } from '@/lib/vendor-group-names'
+import { stripGroupPrefix, vendorBranchOf } from '@/lib/vendor-group-names'
 import { foreignGroupOf, loadGroups } from '@/lib/vendor-group-mismatch'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
+import { previewLabelSync, syncVendorLabels, type SyncPreview, type SyncResult } from '@/lib/vendor-relabel'
 
 // ─────────────────────────────────────────────────────────
 // 매출처 등록 · 변경 창 2차 (2026-12-18, 개편 4단계 — 기획서 docs/mockups/매출처_담당자_별칭_개편_기획서.html 2 · 3장)
@@ -12,7 +13,8 @@ import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 //   나. 지점 이름 변경 — 같은 매출처의 이름만 바꾼다(옛 이름 보존). 새 이름의 매출처가 이미 있으면 합치기로 안내
 //   라. 직함 변경 — 담당자를 고를 때 직함이 다르면 함께 바꾼다(117 이력)
 //   은행 점포 대조 — 은행 업체에 없는 지점명인데 다른 은행에 같은 이름의 점포가 있으면 경고(막지 않음)
-// 모두 연결 · 해석 정보만 바꾼다 — 주문 · 계산서 · 통장 원본, 이미 저장된 주문의 표기는 건드리지 않는다.
+// 모두 연결 · 해석 정보만 바꾼다 — 주문 · 계산서 · 통장 원본은 건드리지 않는다.
+// 단 지점 이름을 바꾸면 그 매출처 주문 · 상담일지의 업체 · 지점 글자가 새 이름을 따라간다(126, 2026-12-29 사용자 결정 — lib/vendor-relabel.ts).
 // 변경 조작은 거래처 관리 수정 권한자만(부르는 API가 확인). 이력: vendor_org_changes(name · contact_move, 123) · contact_assignment_changes(117).
 // ─────────────────────────────────────────────────────────
 
@@ -46,9 +48,12 @@ export interface RenamePreview {
   relink: { id: string; display_name: string } | null   // 은행 점포 목록에 새 이름의 점포가 있으면 그 점포로 다시 연결
   children: number
   blockers: string[]
+  relabel: SyncPreview | null      // 함께 바뀔 주문 · 상담일지 글자(126) — 막힌 변경이면 null
 }
 
-export async function previewBranchRename(admin: SupabaseClient, vendorId: string, newBranchIn: string): Promise<RenamePreview | { error: string }> {
+// opts.compose(매출처 상세 › 정보 수정의 업체 / 지점명 두 칸, 2026-12-29): 새 이름을 항상 '업체명 + 지점명'으로 만든다.
+//   기본(주문서 · 상담일지의 지점 이름 변경)은 업체명 없이 쓰던 매출처('EMC실')의 이름을 업체명 없이 둔다(2026-12-18 결정 그대로).
+export async function previewBranchRename(admin: SupabaseClient, vendorId: string, newBranchIn: string, opts: { compose?: boolean } = {}): Promise<RenamePreview | { error: string }> {
   const v = await loadVendor(admin, vendorId)
   if (!v || v.status === 'merged') return { error: '매출처를 찾을 수 없습니다.' }
   const groups = await loadGroups(admin)
@@ -58,7 +63,8 @@ export async function previewBranchRename(admin: SupabaseClient, vendorId: strin
   const typed = (newBranchIn ?? '').replace(/\s+/g, ' ').trim()
   // 지점명 앞에 업체명을 함께 적었으면 뗀다. 업체명 없이 쓰던 매출처('EMC실')는 새 이름도 업체명 없이 둔다
   const branch = own ? stripGroupPrefix(own.name, typed, own.name).branch : typed
-  const hadPrefix = !!own && v.name.startsWith(own.name)
+  // 이름이 업체명을 따르는가 — 글자 그대로 시작하거나, 법인 표기 · 띄어쓰기만 다른 업체 본체('주식회사 기프트넷')이거나(규칙 vendorBranchOf)
+  const hadPrefix = !!own && (!!opts.compose || v.name.startsWith(own.name) || vendorBranchOf(v.name, own.name) !== v.name.trim())
   const new_name = own && hadPrefix ? [own.name, branch].filter(Boolean).join(' ') : branch
   const old_branch = own ? displayOf(v.name, own.name).branch : null
   if (!typed) blockers.push('새 지점명을 적어 주세요.')
@@ -90,18 +96,22 @@ export async function previewBranchRename(admin: SupabaseClient, vendorId: strin
       if (hits.length === 1) relink = { id: hits[0].id as string, display_name: hits[0].display_name as string }
     }
   }
+  // 함께 바뀔 주문 · 상담일지 글자 (126) — 새 이름이 주문에 찍힐 모양으로 센다
+  const relabel = !blockers.length && new_name
+    ? await previewLabelSync(admin, v.id, (({ bank, branch: br }) => ({ bank, branch: br }))(displayOf(new_name, own?.name ?? null)))
+    : null
   return {
     vendor: { id: v.id, name: v.name }, group_name: own?.name ?? null, old_branch, new_name,
-    orders: orders ?? 0, existing, relink, children: kids.error ? 0 : kids.count ?? 0, blockers,
+    orders: orders ?? 0, existing, relink, children: kids.error ? 0 : kids.count ?? 0, blockers, relabel,
   }
 }
 
 export async function applyBranchRename(
-  admin: SupabaseClient, vendorId: string, newBranch: string, reasonIn: string, actor: Actor,
-): Promise<{ ok: true; name: string; old_name: string; relinked: string | null; logged: boolean } | { error: string }> {
+  admin: SupabaseClient, vendorId: string, newBranch: string, reasonIn: string, actor: Actor, opts: { compose?: boolean } = {},
+): Promise<{ ok: true; name: string; old_name: string; relinked: string | null; logged: boolean; relabel: SyncResult } | { error: string }> {
   const reason = (reasonIn ?? '').trim()
   if (reason.length < 2) return { error: '변경 사유를 적어 주세요.' }
-  const pv = await previewBranchRename(admin, vendorId, newBranch)
+  const pv = await previewBranchRename(admin, vendorId, newBranch, opts)
   if ('error' in pv) return pv
   if (pv.blockers.length) return { error: pv.blockers[0] }
   const v = await loadVendor(admin, vendorId)
@@ -117,7 +127,9 @@ export async function applyBranchRename(
     if (!('error' in r)) relinked = pv.relink.display_name
   }
   const logged = await logChange(admin, { vendor_id: vendorId, field: 'name', old_name: v.name, new_name: pv.new_name, reason, detail: { via: 'register_dialog', relinked } }, actor)
-  return { ok: true, name: pv.new_name, old_name: v.name, relinked, logged }
+  // 주문 · 상담일지의 업체 · 지점 글자를 새 이름으로 (126)
+  const relabel = await syncVendorLabels(admin, vendorId, { name: actor.name, employeeId: actor.id }, 'name')
+  return { ok: true, name: pv.new_name, old_name: v.name, relinked, logged, relabel }
 }
 
 // ── 가. 담당자 이동 ──────────────────────────────────────
@@ -165,7 +177,12 @@ export async function previewContactMove(admin: SupabaseClient, contactId: strin
 
 export async function applyContactMove(
   admin: SupabaseClient,
-  input: { contactId: string; toVendorId: string; mode: 'move' | 'add'; title?: string | null; staffEmployeeId?: string | null },
+  input: {
+    contactId: string; toVendorId: string; mode: 'move' | 'add'; title?: string | null; staffEmployeeId?: string | null
+    // 옮김일 때 끝낼 소속(assignment_id) — 주면 그중 끝낼 수 있는 것만, 안 주면 끝낼 수 있는 소속 전부(종전 동작). 2026-12-28 겸임 관리
+    endIds?: string[]
+    makeRepresentative?: boolean   // 옮긴 곳(추가한 곳)의 대표 담당자로 지정
+  },
   actor: Actor,
 ): Promise<{ ok: true; ended: number; added: boolean; title: string | null; staff_employee_id: string | null; logged: boolean } | { error: string }> {
   const pv = await previewContactMove(admin, input.contactId, input.toVendorId)
@@ -173,6 +190,9 @@ export async function applyContactMove(
   if (pv.blockers.length) return { error: pv.blockers[0] }
   if (input.mode === 'add' && pv.already) return { error: `이미 '${pv.to.name}' 소속입니다.` }
   if (input.mode === 'move' && pv.already && !pv.ends.length) return { error: `이미 '${pv.to.name}' 소속이고 끝낼 다른 소속이 없습니다.` }
+  // 끝낼 소속을 골랐으면 그것만 (끝낼 수 있는 소속 안에서) — 겸임 중 한 곳만 옮기는 경우
+  const ends = input.mode === 'move' && input.endIds ? pv.ends.filter(id => input.endIds!.includes(id)) : pv.ends
+  if (input.mode === 'move' && input.endIds && !ends.length) return { error: '끝낼 소속을 하나 이상 골라 주세요 — 지금 소속을 모두 두려면 소속 추가(겸임)를 쓰세요.' }
   const title = cleanContactTitle(input.title ?? null)
   const at = pv.current.find(a => a.vendor_id === input.toVendorId) ?? null
   const staff = (input.staffEmployeeId ?? '').trim() || at?.staff_employee_id || null
@@ -191,13 +211,20 @@ export async function applyContactMove(
   }
   // ② 옮김이면 이전 소속 종료
   let ended = 0
-  if (input.mode === 'move' && pv.ends.length) {
-    const { error } = await admin.from('contact_assignments').update({ ended_at: today(), is_representative: false }).in('id', pv.ends)
+  if (input.mode === 'move' && ends.length) {
+    const { error } = await admin.from('contact_assignments').update({ ended_at: today(), is_representative: false }).in('id', ends)
     if (error) return { error: `옮긴 곳 소속은 만들었지만 이전 소속을 끝내지 못했습니다: ${error.message}` }
-    ended = pv.ends.length
+    ended = ends.length
+  }
+  // 대표 담당자 지정 — 그 지점의 다른 대표는 내린다(거래처당 대표 1명)
+  if (input.makeRepresentative) {
+    await admin.from('contact_assignments').update({ is_representative: false })
+      .eq('vendor_id', input.toVendorId).eq('is_representative', true).is('ended_at', null).neq('contact_id', input.contactId)
+    await admin.from('contact_assignments').update({ is_representative: true })
+      .eq('vendor_id', input.toVendorId).eq('contact_id', input.contactId).is('ended_at', null)
   }
   // ③ 이력 — 옮긴 곳과 떠난 곳 양쪽에(123 미적용이면 남지 않는다)
-  const fromRows = pv.current.filter(a => pv.ends.includes(a.assignment_id))
+  const fromRows = pv.current.filter(a => ends.includes(a.assignment_id))
   const label = contactLabel(pv.contact.name, title ?? at?.title ?? fromRows[0]?.title ?? null)
   const base = {
     field: 'contact_move', old_name: input.mode === 'move' ? (fromRows.map(a => a.vendor_name).join(', ') || null) : null,

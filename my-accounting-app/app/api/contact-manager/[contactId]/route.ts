@@ -25,5 +25,6 @@ export async function GET(_req: NextRequest, { params }: { params: { contactId: 
   const me = await getCurrentUser()
   // 고객 개인 선결제 원장(1320) — 미적용 환경이면 ready: false
   const prepay = await loadContactPrepayLedger(admin, params.contactId)
-  return NextResponse.json({ ...detail, doc_sales: docSales, prepay, can_edit: !!me && can(me, 'customers', 'edit') })
+  // me_employee_id: 영업일지 직원 칸의 기본값(로그인한 직원, 2026-12-29)
+  return NextResponse.json({ ...detail, doc_sales: docSales, prepay, can_edit: !!me && can(me, 'customers', 'edit'), me_employee_id: me?.employeeId ?? null })
 }

@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { vendorBranchOf } from '@/lib/vendor-group-names'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 import { foreignGroupOf, loadGroups, swapGroupPrefix, type GroupLite } from '@/lib/vendor-group-mismatch'
+import { previewLabelSync, syncVendorLabels, type SyncPreview, type SyncResult } from '@/lib/vendor-relabel'
 
 // ─────────────────────────────────────────────────────────
 // 매출처 소속 업체 변경 (2026-12-17, 시안 docs/mockups/매출처_소속업체_재발방지_시안.html 3번 탭)
@@ -11,7 +12,7 @@ import { foreignGroupOf, loadGroups, swapGroupPrefix, type GroupLite } from '@/l
 // 바꾸는 것(모두 연결 · 해석 정보 — 주문 · 계산서 · 통장 원본은 건드리지 않는다):
 //   ① vendors.group_id ② 매출처 이름(옛 업체명으로 시작하면 새 업체명으로) ③ 옛 이름(match_aliases) 중 고른 것 제거
 //   ④ 주문 표기(erp_vendor_aliases) 하나를 새 표기로 ⑤ 상담일지의 업체 연결 ⑥ 옛 업체 쪽을 가리키는 상위 조직 · 위치 · 청구처 · 은행 점포 연결
-// 이미 저장된 주문의 업체 · 지점 글자는 저장 당시 것 그대로다(다시 저장 · 재등록해야 바뀐다).
+// 저장된 주문 · 상담일지의 업체 · 지점 글자도 새 이름으로 따라간다(126, 2026-12-29 사용자 결정 — lib/vendor-relabel.ts. 전에는 저장 당시 글자 그대로였다).
 // 이력: vendor_org_changes(field 'group', 123) — 123 미적용이면 변경은 되고 이력만 남지 않는다.
 // ─────────────────────────────────────────────────────────
 
@@ -20,10 +21,9 @@ const squash = (s: string) => s.replace(/^\s*(\(주\)|㈜|주식회사)\s*/, '')
 // 주문에 찍히는 업체 / 지점 (lib/orders-portal.ts resolveVendorNames 와 같은 규칙)
 export function displayOf(name: string, groupName: string | null): { bank: string; branch: string | null; alias: string } {
   if (!groupName) return { bank: name, branch: null, alias: name }
-  let branch = name
-  if (name.startsWith(groupName)) branch = name.slice(groupName.length).trim()
-  if (name.startsWith(groupName) && isLegalTail(branch)) return { bank: groupName, branch: null, alias: name }
-  return { bank: groupName, branch: branch || null, alias: [groupName, branch].filter(Boolean).join(' ') }
+  const branch = vendorBranchOf(name, groupName)   // 규칙 한 곳(2026-12-29)
+  if (!branch) return { bank: groupName, branch: null, alias: name }
+  return { bank: groupName, branch, alias: [groupName, branch].filter(Boolean).join(' ') }
 }
 
 export interface GroupChangePreview {
@@ -42,6 +42,7 @@ export interface GroupChangePreview {
   blockers: string[]
   child_count: number                    // 하위 조직(아래 단계 모두) 수 — 있으면 "하위 조직도 함께" 를 켜야 바꿀 수 있다
   children: { id: string; name: string; new_name: string; blockers: string[] }[]   // 함께 옮길 하위 조직(켰을 때만)
+  relabel: SyncPreview | null            // 함께 바뀔 주문 · 상담일지 글자(126, 이 매출처분 — 하위 조직은 실행 결과에 합산)
 }
 
 // 하위 조직 전체(아래 단계 모두, 위에서 아래 순서) — 120 미적용이면 없음
@@ -188,6 +189,7 @@ export async function previewGroupChange(
     orders: { total: ords.length, live: ords.filter(o => !o.canceled_at).map(o => o.order_no ?? '').filter(Boolean).slice(0, 8) },
     blockers,
     child_count: desc.length, children,
+    relabel: afterDisp && !blockers.length ? await previewLabelSync(admin, v.id, { bank: afterDisp.bank, branch: afterDisp.branch }) : null,
   }
 }
 
@@ -201,7 +203,7 @@ export async function applyGroupChange(
   opts: { reason: string; removeNames?: string[] | null; newName?: string | null; withChildren?: boolean },
   actor: { id: string | null; name: string | null },
   scope: ChangeScope = {},
-): Promise<{ error: string } | { ok: true; name: string; group: GroupLite; renamed_alias: string | null; removed_names: string[]; logged: boolean; live_orders: string[]; children_moved: string[]; children_failed: string[] }> {
+): Promise<{ error: string } | { ok: true; name: string; group: GroupLite; renamed_alias: string | null; removed_names: string[]; logged: boolean; live_orders: string[]; children_moved: string[]; children_failed: string[]; relabel: SyncResult }> {
   const reason = (opts.reason ?? '').trim()
   if (reason.length < 2) return { error: '변경 사유를 적어 주세요.' }
   const pv = await previewGroupChange(admin, vendorId, toGroupId, opts.newName, scope.subtree ? scope : { withChildren: !!opts.withChildren })
@@ -244,6 +246,8 @@ export async function applyGroupChange(
     changed_by: actor.id, changed_by_name: actor.name, reason,
     detail: { name_before: v.name, name_after: pv.new_name, removed_names: removed, renamed_alias: ra ? { from: ra.erp_name, to: ra.new_name } : null, cleared: pv.clears },
   })
+  // ⑤-2 주문 · 상담일지의 업체 · 지점 글자를 새 소속 · 새 이름으로 (126)
+  const relabel = await syncVendorLabels(admin, vendorId, { name: actor.name, employeeId: actor.id }, 'group')
   // ⑥ 하위 조직 — 위에서 아래 순서로 같은 변경(상위가 먼저 옮겨져 있어 상위 조직 연결은 그대로 남는다)
   const childrenMoved: string[] = [], childrenFailed: string[] = []
   const liveOrders = [...pv.orders.live]
@@ -253,8 +257,8 @@ export async function applyGroupChange(
       if (c.new_name === c.name && !(await needsMove(admin, c.id, pv.to.id))) continue
       const r = await applyGroupChange(admin, c.id, pv.to.id, { reason: `${reason} (상위 조직 ${pv.new_name}과 함께)` }, actor, { subtree })
       if ('error' in r) childrenFailed.push(`${c.name}: ${r.error}`)
-      else { childrenMoved.push(r.name); liveOrders.push(...r.live_orders) }
+      else { childrenMoved.push(r.name); liveOrders.push(...r.live_orders); relabel.orders += r.relabel.orders; relabel.consultations += r.relabel.consultations }
     }
   }
-  return { ok: true, name: pv.new_name, group: pv.to, renamed_alias: renamedAlias, removed_names: removed, logged: !le, live_orders: liveOrders, children_moved: childrenMoved, children_failed: childrenFailed }
+  return { ok: true, name: pv.new_name, group: pv.to, renamed_alias: renamedAlias, removed_names: removed, logged: !le, live_orders: liveOrders, children_moved: childrenMoved, children_failed: childrenFailed, relabel }
 }

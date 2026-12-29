@@ -1,4 +1,5 @@
 import { loadOrderRequesters } from '@/lib/order-people'
+import { serverTimingHeader } from '@/lib/stage-timer'
 import { NextRequest, NextResponse } from 'next/server'
 import { isManagerLike } from '@/lib/permissions'
 import { createAdminClient } from '@/lib/supabase-server'
@@ -18,7 +19,9 @@ export const dynamic = 'force-dynamic'
 const PER_PAGE = 50
 
 export async function GET(req: NextRequest) {
+  const startedAt = performance.now()
   const me = await getCurrentUser()
+  const authMs = performance.now() - startedAt   // 로그인 · 직원 확인 (이 앞의 미들웨어 확인은 여기서 잴 수 없다)
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
@@ -31,7 +34,8 @@ export async function GET(req: NextRequest) {
   // 취소 주문(511)은 금액·수금 KPI에서 제외 — 목록에는 취소 배지로 표시 (상계 효과)
   const active = filtered.filter(o => !o.canceled_at)
   const kpi = {
-    count: filtered.length,
+    count: active.length,   // 기간 주문 건수 — 취소 제외 (2026-12-23), 취소는 canceled_cnt 로 별도
+    rows_cnt: filtered.length,   // 목록 줄 수 (전체 목록에는 취소 주문이 줄 그은 채 남음) — 쪽 나눔 표시용
     total: active.reduce((s, o) => s + (o.total_amount ?? 0), 0),
     outstanding: active.reduce((s, o) => s + (o.outstanding_amount ?? 0), 0),
     // 결제 상태(lib/pay-state.ts) — 요약 카드 보조 문구용
@@ -44,6 +48,7 @@ export async function GET(req: NextRequest) {
     // 발주 상태 (direct 주문만 집계 — 업로드 주문은 대상 아님)
     po_none_cnt: filtered.filter(o => poStatus.get(o.id) === 'none').length,
     po_partial_cnt: filtered.filter(o => poStatus.get(o.id) === 'partial').length,
+    po_unsent_cnt: filtered.filter(o => poStatus.get(o.id) === 'unsent').length,   // '발송 전' 칩 숫자 (빠져 있어 늘 0이던 것, 2026-12-23)
     po_full_cnt: filtered.filter(o => poStatus.get(o.id) === 'full').length,
     // 완료 회신 (515) — 회신 필터 적용 전 숫자
     reply: replyCounts,
@@ -54,9 +59,11 @@ export async function GET(req: NextRequest) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const pageRows = filtered.slice((page - 1) * PER_PAGE, page * PER_PAGE)
 
+  // 이번 쪽 줄의 부가 정보 4가지는 서로 무관 — 함께 읽는다 (2026-12-29 속도 개선 1단계)
   // 페이지 행의 품목 수·상담자 (첫 품목 channel)
   const itemInfo = new Map<string, { count: number; channel: string | null }>()
-  if (pageRows.length) {
+  const loadItemInfo = async () => {
+    if (!pageRows.length) return
     const { data } = await admin.from('erp_order_items')
       .select('order_id, channel, line_no')
       .in('order_id', pageRows.map(r => r.id))
@@ -71,7 +78,8 @@ export async function GET(req: NextRequest) {
   // 거래처 담당자 고객코드 (2026-11-13 — 같은 사람 · 동명이인 구분, 목록에 항상 표시)
   const contactIds = Array.from(new Set(pageRows.map(o => o.contact_id).filter((v): v is string => !!v)))
   const contactCode = new Map<string, string | null>()
-  if (contactIds.length) {
+  const loadContactCodes = async () => {
+    if (!contactIds.length) return
     const { data } = await admin.from('contacts').select('id, code, merged_into_id').in('id', contactIds)
     const merged: string[] = []
     for (const c of data ?? []) {
@@ -90,13 +98,18 @@ export async function GET(req: NextRequest) {
   // 취소한 직원 이름 (목록 취소 배지의 사유 창)
   const cancelerIds = Array.from(new Set(pageRows.map(o => o.canceled_by).filter((v): v is string => !!v)))
   const cancelerName = new Map<string, string>()
-  if (cancelerIds.length) {
+  const loadCancelers = async () => {
+    if (!cancelerIds.length) return
     const { data } = await admin.from('employees').select('id, name').in('id', cancelerIds)
     for (const e of data ?? []) cancelerName.set(e.id as string, e.name as string)
   }
 
   // 주문내역 '진행 / 요청 / 담당'의 요청 (2026-12-02, lib/order-people.ts)
-  const requester = await loadOrderRequesters(admin, pageRows)
+  const pageStart = performance.now()
+  const [requester] = await Promise.all([loadOrderRequesters(admin, pageRows), loadItemInfo(), loadContactCodes(), loadCancelers()])
+  // 구간별 시간 — 브라우저 개발자 도구 › 네트워크 › 타이밍, 화면 콘솔에도 한 줄 (lib/stage-timer.ts)
+  const timings = [{ name: 'auth', ms: authMs }, ...result.timings, { name: 'page', ms: performance.now() - pageStart }]
+  const serverTiming = serverTimingHeader(timings, performance.now() - startedAt)
 
   return NextResponse.json({
     rows: pageRows.map(o => ({
@@ -122,5 +135,5 @@ export async function GET(req: NextRequest) {
     per: PER_PAGE,
     total_pages: totalPages,
     role: isManagerLike(me) ? (me.role === 'sales' ? 'manager' : me.role) : 'sales',
-  })
+  }, { headers: { 'Server-Timing': serverTiming } })
 }

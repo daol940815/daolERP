@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>담당자 상세 개선 전후 비교</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="매출처 관리의 담당자 상세 화면을 고치기 전과 고친 뒤로 나란히 보여 주는 시안입니다. 미수, 누적 매출, 상담 직원 커넥션 숫자가 어떻게 달라지는지와 다올 담당 지정 칸이 어디에 생기는지를 번호로 짚어 봅니다. 가상 데이터로 그린 화면 비교이며 ERP 화면 시안, 전후 비교, before after 로도 찾을 수 있습니다.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 배치: 위에 보기 전환 → 전 · 후 화면을 같은 뼈대로 나란히 → 아래에 번호별 변경 목록(번호를 누르면 화면의 같은 번호가 강조) */
+:root {
+  --bg: #f1f5f9; --surface: #ffffff; --sunken: #f8fafc;
+  --line: #cbd5e1; --line-soft: #e2e8f0;
+  --fg: #0f172a; --fg-2: #334155; --fg-3: #64748b;
+  --head-bg: #e2e8f0;
+  --primary: #0f172a; --on-primary: #ffffff;
+  --link: #1d4ed8;
+  --bad: #dc2626; --bad-bg: #fef2f2; --bad-line: #fecaca;
+  --good: #15803d; --good-bg: #f0fdf4; --good-line: #bbf7d0;
+  --warn: #b45309; --warn-bg: #fffbeb; --warn-line: #fcd34d;
+  --bar: #2563eb; --bar-track: #e2e8f0;
+  --hl: #facc15;
+  --font: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1220; --surface: #131c2e; --sunken: #0f1727;
+    --line: #334155; --line-soft: #243044;
+    --fg: #e8eef7; --fg-2: #c3cedd; --fg-3: #93a1b5;
+    --head-bg: #1c2740;
+    --primary: #e8eef7; --on-primary: #0b1220;
+    --link: #8ab4ff;
+    --bad: #f87171; --bad-bg: #2a1518; --bad-line: #5b2327;
+    --good: #4ade80; --good-bg: #11261a; --good-line: #1f4a31;
+    --warn: #fbbf24; --warn-bg: #2a2110; --warn-line: #5c4712;
+    --bar: #60a5fa; --bar-track: #243044;
+    --hl: #eab308;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1220; --surface: #131c2e; --sunken: #0f1727;
+  --line: #334155; --line-soft: #243044;
+  --fg: #e8eef7; --fg-2: #c3cedd; --fg-3: #93a1b5;
+  --head-bg: #1c2740;
+  --primary: #e8eef7; --on-primary: #0b1220;
+  --link: #8ab4ff;
+  --bad: #f87171; --bad-bg: #2a1518; --bad-line: #5b2327;
+  --good: #4ade80; --good-bg: #11261a; --good-line: #1f4a31;
+  --warn: #fbbf24; --warn-bg: #2a2110; --warn-line: #5c4712;
+  --bar: #60a5fa; --bar-track: #243044;
+  --hl: #eab308;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 0.875rem; line-height: 1.55; }
+.wrap { max-width: 90rem; margin: 0 auto; padding-block: 1.5rem 3rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 1.5rem; }
+h1 { font-size: 1.5rem; line-height: 1.3; margin: 0; text-wrap: balance; }
+h2 { font-size: 1.0625rem; margin: 0; text-wrap: balance; }
+h3 { font-size: 0.875rem; margin: 0; }
+p { margin: 0; }
+.lead { color: var(--fg-2); max-width: 46rem; margin-top: 0.375rem; }
+.note { color: var(--fg-3); font-size: 0.8125rem; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 보기 전환 */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+.switch { display: inline-flex; border: 1px solid var(--line); border-radius: 0.5rem; overflow: hidden; background: var(--surface); }
+.switch button { font: inherit; font-weight: 500; padding: 0.4375rem 0.875rem; border: 0; background: transparent; color: var(--fg-2); cursor: pointer; }
+.switch button + button { border-left: 1px solid var(--line); }
+.switch button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+.switch button:focus-visible, .chg button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; color: var(--fg-2); font-size: 0.8125rem; align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 0.375rem; }
+
+/* 번호 표시 */
+.mk { display: inline-flex; align-items: center; justify-content: center; min-width: 1.25rem; height: 1.25rem; padding: 0 0.3125rem;
+  border-radius: 999px; font-size: 0.6875rem; font-weight: 700; line-height: 1; vertical-align: middle; font-variant-numeric: tabular-nums; flex: none; }
+.before .mk, .mk.b { background: var(--bad); color: #fff; }
+.after .mk, .mk.a { background: var(--good); color: #fff; }
+:root[data-theme="dark"] .mk, .mk { color: #fff; }
+.mk.hl { box-shadow: 0 0 0 3px var(--hl); }
+@media (prefers-reduced-motion: no-preference) { .mk { transition: box-shadow .15s; } }
+
+/* 전 · 후 틀 */
+.compare { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 68rem) { .compare[data-mode="both"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.compare[data-mode="before"] .after, .compare[data-mode="after"] .before { display: none; }
+.pane { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.pane > header { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.tag { font-size: 0.75rem; font-weight: 700; padding: 0.125rem 0.5rem; border-radius: 0.375rem; border: 1px solid; }
+.before .tag { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+.after .tag { color: var(--good); background: var(--good-bg); border-color: var(--good-line); }
+
+/* 화면 시안 (앱 화면을 줄여 그린 것) */
+.scr { container-type: inline-size; background: var(--sunken); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.875rem; font-size: 0.75rem; line-height: 1.5;
+  display: flex; flex-direction: column; gap: 0.625rem; }
+.scr-h { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.scr-h .back { color: var(--fg-3); }
+.scr-h .name { font-size: 1.125rem; font-weight: 700; }
+.pill { padding: 0.0625rem 0.4375rem; border-radius: 999px; background: var(--head-bg); color: var(--fg-2); font-weight: 600; font-size: 0.6875rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.0625rem 0.4375rem; border-radius: 0.375rem; border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); font-size: 0.6875rem; white-space: nowrap; }
+.chip.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 0.625rem; padding: 0.75rem; min-width: 0; }
+.card h3 { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
+.card h3 small { font-weight: 400; color: var(--fg-3); font-size: 0.6875rem; }
+.cols { display: grid; gap: 0.625rem; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 34rem) { .cols { grid-template-columns: minmax(0, 5fr) minmax(0, 9fr); } }
+.stack { display: flex; flex-direction: column; gap: 0.625rem; min-width: 0; container-type: inline-size; }
+.kv { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.375rem; }
+.kv div { display: flex; justify-content: space-between; gap: 0.75rem; }
+.kv dt, .kv .k { color: var(--fg-3); flex: none; }
+.btns { display: flex; gap: 0.375rem; flex-wrap: wrap; margin-top: 0.5rem; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 0.375rem; padding: 0.1875rem 0.5rem; font-weight: 500; white-space: nowrap; }
+.btn.pri { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.sel { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 0.375rem; padding: 0.125rem 0.375rem; white-space: nowrap; display: inline-flex; gap: 0.375rem; align-items: center; }
+.sel::after { content: "▾"; color: var(--fg-3); font-size: 0.625rem; }
+.sel.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+.inp { border: 1px solid var(--line); background: var(--surface); color: var(--fg-3); border-radius: 0.375rem; padding: 0.125rem 0.375rem; flex: 1 1 8rem; min-width: 0; }
+.kpis { display: grid; gap: 0.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 32rem) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* 좁은 칸에서는 거래처 칸을 접어 금액 · 미수가 잘리지 않게 한다 */
+.cv { display: none; }
+@container (min-width: 32rem) { .cv { display: table-cell; } }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.5rem 0.625rem; min-width: 0; }
+.kpi .l { color: var(--fg-3); display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
+.kpi .v { font-size: 0.9375rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .s { color: var(--fg-3); font-size: 0.6875rem; }
+.red { color: var(--bad); }
+.muted { color: var(--fg-3); }
+.aff { border-left: 2px solid var(--bar); padding-left: 0.5rem; margin-top: 0.375rem; display: flex; flex-direction: column; gap: 0.1875rem; }
+.aff .line { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; }
+.links { display: flex; gap: 0.5rem; flex-wrap: wrap; color: var(--fg-2); }
+.links .go { margin-left: auto; color: var(--link); }
+.conn { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.375rem; flex-wrap: wrap; }
+.conn .track { flex: 1 1 6rem; height: 0.5rem; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
+.conn .track i { display: block; height: 100%; width: 100%; background: var(--bar); border-radius: 999px; }
+.tw { overflow-x: auto; margin-top: 0.375rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 700; background: var(--head-bg); color: var(--fg); padding: 0.25rem 0.375rem; white-space: nowrap; }
+td { padding: 0.3125rem 0.375rem; border-bottom: 1px solid var(--line-soft); white-space: nowrap; vertical-align: middle; }
+td.r, th.r { text-align: right; }
+td .ono { font-family: var(--mono); }
+tr.cx td { color: var(--fg-3); }
+tr.cx .amt { text-decoration: line-through; }
+.badge { display: inline-block; padding: 0 0.3125rem; border-radius: 0.25rem; font-size: 0.6875rem; font-weight: 600; border: 1px solid; }
+.badge.cx { color: var(--fg-3); border-color: var(--line); background: var(--sunken); }
+.badge.ok { color: var(--good); border-color: var(--good-line); background: var(--good-bg); }
+.badge.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
+.more { margin-top: 0.375rem; color: var(--link); display: flex; gap: 0.375rem; align-items: center; }
+.hint { margin-top: 0.375rem; padding: 0.375rem 0.5rem; border-radius: 0.375rem; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--fg-2); display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; }
+
+/* 변경 목록 */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.125rem; display: flex; flex-direction: column; gap: 0.875rem; }
+.groups { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.grp { min-width: 0; display: flex; flex-direction: column; gap: 0.375rem; }
+.grp h3 { color: var(--fg-2); letter-spacing: 0.02em; }
+.chg { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.chg button { width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 0.5rem; padding: 0.4375rem 0.5rem; cursor: pointer;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.125rem 0.5rem; align-items: start; }
+.chg button:hover, .chg button.on { background: var(--sunken); border-color: var(--line); }
+.chg b { font-weight: 700; }
+.chg .d { grid-column: 2; color: var(--fg-2); font-size: 0.8125rem; }
+.chg .ba { grid-column: 2; font-size: 0.8125rem; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+.chg .ba s { color: var(--bad); text-decoration-thickness: 1px; }
+.chg .ba strong { color: var(--good); }
+.sum { width: 100%; }
+.sum td, .sum th { font-size: 0.8125rem; }
+.sum td.was { color: var(--bad); }
+.sum td.now { color: var(--good); font-weight: 700; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>담당자 상세 — 개선 적용 전과 후</h1>
+    <p class="lead">매출처 관리 › 고객 기준 › 담당자 상세 화면을 같은 고객으로 두 번 그렸습니다. 왼쪽은 지금 화면, 오른쪽은 검토에서 나온 개선을 모두 넣은 화면입니다. 화면 속 번호는 아래 변경 목록의 번호와 같습니다.</p>
+    <p class="note" style="margin-top:0.375rem">이름 · 금액 · 주문번호는 모두 가상 데이터입니다. 아직 구현 전 시안이며, 확인해 주시면 이대로 만듭니다.</p>
+  </header>
+
+  <div class="bar">
+    <div class="switch" role="group" aria-label="보기 전환">
+      <button type="button" id="view-both" data-mode="both" aria-pressed="true">나란히</button>
+      <button type="button" id="view-before" data-mode="before" aria-pressed="false">적용 전만</button>
+      <button type="button" id="view-after" data-mode="after" aria-pressed="false">적용 후만</button>
+    </div>
+    <div class="legend">
+      <span><span class="mk b">1</span> 지금 화면에서 문제인 곳</span>
+      <span><span class="mk a">1</span> 고친 뒤 같은 곳</span>
+    </div>
+  </div>
+
+  <section class="compare" id="compare" data-mode="both" aria-label="화면 비교">
+    <!-- ───────── 적용 전 ───────── -->
+    <article class="pane before">
+      <header><span class="tag">적용 전</span><h2>지금 화면</h2></header>
+      <div class="scr">
+        <div class="scr-h">
+          <span class="back">← 담당자 목록 <span class="mk" data-n="10">10</span></span>
+          <span class="name">이예시</span><span class="pill num">C-000123</span>
+          <span class="muted">가상은행 봄내지점 · 과장</span>
+        </div>
+
+        <div class="card">
+          <h3>이 고객의 카드 <small>카드 0개</small> <span class="mk" data-n="8">8</span><span class="btn" style="margin-left:auto">카드 등록</span></h3>
+          <p style="margin-top:0.5rem">등록된 카드가 없습니다.</p>
+          <p class="muted">기본은 가려서 보입니다. "전체 보기"를 누르면 30초 동안 전체 번호 · 유효기간이 보이고, 누가 언제 봤는지 기록이 남습니다.</p>
+        </div>
+
+        <div class="cols">
+          <div class="stack">
+            <div class="card">
+              <h3>담당자 정보 <span class="muted" style="margin-left:auto;font-weight:400">정보 수정</span></h3>
+              <div class="kv">
+                <div><span class="k">핸드폰</span><span class="num">010-0000-1234</span></div>
+                <div><span class="k">유선</span><span>-</span></div>
+                <div><span class="k">이메일</span><span>-</span></div>
+                <div><span class="k">메모</span><span>-</span></div>
+                <div><span class="k">마지막 주문 <span class="mk" data-n="9">9</span></span><span class="num">2026-12-24</span></div>
+              </div>
+              <div class="btns"><span class="btn">소속 추가(겸임)</span><span class="btn">이동 처리</span></div>
+            </div>
+            <div class="card">
+              <h3>소속 이력</h3>
+              <div class="aff">
+                <div class="line"><b>가상은행 봄내지점</b> · 과장</div>
+                <div class="muted num">2026-11-02 ~ 현재</div>
+                <div class="line muted">다올 담당 · 지점 담당이 보이지 않음 <span class="mk" data-n="4">4</span><span class="mk" data-n="5">5</span></div>
+                <div class="links"><span>직함 수정</span><span>대표 지정</span><span>배정 종료</span><span class="go">허브 상세 →</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="kpis">
+              <div class="kpi"><div class="l">누적 매출 (귀속 주문) <span class="mk" data-n="2">2</span></div><div class="v">68,902,000원</div></div>
+              <div class="kpi"><div class="l">미수 <span class="mk" data-n="1">1</span></div><div class="v red">64,526,000원</div></div>
+              <div class="kpi"><div class="l">귀속 주문 수 <span class="mk" data-n="2">2</span></div><div class="v">4건</div></div>
+              <div class="kpi"><div class="l">마지막 주문 <span class="mk" data-n="9">9</span></div><div class="v">2026-12-24</div></div>
+            </div>
+            <div class="card">
+              <h3>상담 직원 커넥션 <span class="mk" data-n="3">3</span></h3>
+              <p class="muted">이 담당자에게 귀속된 주문의 상담자(채널) 자동 집계 — 수동 입력 없음</p>
+              <div class="conn"><span>김가상</span><span class="track"><i></i></span><span class="num">주문 4건 · 79,052,000원</span></div>
+            </div>
+            <div class="card">
+              <h3>영업 이력 (영업일지) <span class="mk" data-n="6">6</span></h3>
+              <div class="btns"><span class="inp">활동 내용</span><span class="sel">방문</span><span class="sel num">2026-12-29</span><span class="sel">직원 선택</span><span class="btn pri">기록</span></div>
+              <p class="muted" style="margin-top:0.375rem">기록된 영업 이력이 없습니다. 첫 기록을 남겨보세요.</p>
+            </div>
+            <div class="card">
+              <h3>주문 이력 <small>담당자 표기 기준 귀속 · 최근 100건 · 클릭 시 ERP 주문내역</small> <span class="mk" data-n="10">10</span><span class="mk" data-n="7">7</span></h3>
+              <div class="tw"><table>
+                <thead><tr><th>주문일</th><th>주문번호</th><th class="cv">거래처</th><th class="r">금액</th><th class="r">미수</th></tr></thead>
+                <tbody>
+                  <tr><td>2026-12-24</td><td><span class="ono">D261224-021</span></td><td class="cv">가상은행 봄내지점</td><td class="r">50,000,000원</td><td class="r red">50,000,000원</td></tr>
+                  <tr><td>2026-12-24</td><td><span class="ono">D261224-029</span></td><td class="cv">가상은행 봄내지점</td><td class="r">10,150,000원</td><td class="r red">10,150,000원</td></tr>
+                  <tr><td>2026-11-27</td><td><span class="ono">D261127-015</span></td><td class="cv">가상은행 봄내지점</td><td class="r">4,376,000원</td><td class="r red">4,376,000원 <span class="mk" data-n="1">1</span></td></tr>
+                  <tr><td>2026-11-20</td><td><span class="ono">D261120-008</span></td><td class="cv">가상은행 봄내지점</td><td class="r">4,376,000원 <span class="mk" data-n="2">2</span></td><td class="r muted">0원</td></tr>
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ───────── 적용 후 ───────── -->
+    <article class="pane after">
+      <header><span class="tag">적용 후</span><h2>고친 화면</h2></header>
+      <div class="scr">
+        <div class="scr-h">
+          <span class="back">← 매출처 관리 (고객 기준) <span class="mk" data-n="10">10</span></span>
+          <span class="name">이예시</span><span class="pill num">C-000123</span>
+          <span class="muted">가상은행 봄내지점 · 과장</span>
+          <span class="chip warn">다올 담당 미기입 <span class="mk" data-n="4">4</span></span>
+        </div>
+
+        <div class="cols">
+          <div class="stack">
+            <div class="card">
+              <h3>담당자 정보 <span class="muted" style="margin-left:auto;font-weight:400">정보 수정</span></h3>
+              <div class="kv">
+                <div><span class="k">핸드폰</span><span class="num">010-0000-1234</span></div>
+                <div><span class="k">유선</span><span>-</span></div>
+                <div><span class="k">이메일</span><span>-</span></div>
+                <div><span class="k">메모</span><span>-</span></div>
+              </div>
+              <div class="btns"><span class="btn">소속 추가(겸임)</span><span class="btn">이동 처리</span></div>
+            </div>
+            <div class="card">
+              <h3>소속 이력</h3>
+              <div class="aff">
+                <div class="line"><b>가상은행 봄내지점</b> · 과장</div>
+                <div class="muted num">2026-11-02 ~ 현재</div>
+                <div class="line"><span class="muted">다올 담당</span><span class="sel warn">미기입 — 선택</span><span class="mk" data-n="4">4</span></div>
+                <div class="hint"><span>추천 <b>김가상</b> · 이 고객 주문 3건의 상담자</span><span class="btn">김가상으로 지정</span></div>
+                <div class="line"><span class="muted">지점 담당</span><span>김가상(주) · 박가상</span><span class="mk" data-n="5">5</span></div>
+                <div class="links"><span>직함 수정</span><span>대표 지정</span><span>배정 종료</span><span class="go">매출처 상세 →</span></div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>이 고객의 카드 <small>0개</small> <span class="mk" data-n="8">8</span><span class="btn" style="margin-left:auto">카드 등록</span></h3>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="kpis">
+              <div class="kpi"><div class="l">누적 매출 <span class="mk" data-n="2">2</span></div><div class="v">64,526,000원</div><div class="s">취소 주문 제외</div></div>
+              <div class="kpi"><div class="l">미수 <span class="mk" data-n="1">1</span></div><div class="v red">60,150,000원</div><div class="s">결제 확인 반영</div></div>
+              <div class="kpi"><div class="l">주문 수 <span class="mk" data-n="2">2</span></div><div class="v">3건</div><div class="s">취소 1건 별도</div></div>
+              <div class="kpi"><div class="l">마지막 주문 <span class="mk" data-n="9">9</span></div><div class="v">2026-12-24</div><div class="s">한 곳에만</div></div>
+            </div>
+            <div class="card">
+              <h3>상담 직원 커넥션 <span class="mk" data-n="3">3</span></h3>
+              <p class="muted">이 고객 주문의 품목 상담자 집계 — 취소된 주문 · 취소된 품목 줄 제외</p>
+              <div class="conn"><span>김가상</span><span class="track"><i></i></span><span class="num">주문 3건 · 64,526,000원</span></div>
+            </div>
+            <div class="card">
+              <h3>영업 이력 (영업일지) <span class="mk" data-n="6">6</span></h3>
+              <div class="btns"><span class="inp">활동 내용</span><span class="sel">방문</span><span class="sel num">2026-12-29</span><span class="sel">홍예시 (나)</span><span class="btn pri">기록</span></div>
+              <p class="muted" style="margin-top:0.375rem">직원 칸은 로그인한 직원으로 채워집니다. 소속이 둘 이상인 고객은 어느 소속의 기록인지 고르는 칸이 함께 나옵니다.</p>
+            </div>
+            <div class="card">
+              <h3>주문 이력 <small>주문에 저장된 고객 기준 · 최근 100건 · 줄을 누르면 주문 상세</small> <span class="mk" data-n="10">10</span></h3>
+              <div class="tw"><table>
+                <thead><tr><th>주문일</th><th>주문번호</th><th class="cv">거래처</th><th class="r">금액</th><th class="r">미수</th></tr></thead>
+                <tbody>
+                  <tr><td>2026-12-24</td><td><span class="ono">D261224-021</span></td><td class="cv">가상은행 봄내지점</td><td class="r">50,000,000원</td><td class="r red">50,000,000원</td></tr>
+                  <tr><td>2026-12-24</td><td><span class="ono">D261224-029</span></td><td class="cv">가상은행 봄내지점</td><td class="r">10,150,000원</td><td class="r red">10,150,000원</td></tr>
+                  <tr><td>2026-11-27</td><td><span class="ono">D261127-015</span></td><td class="cv">가상은행 봄내지점</td><td class="r">4,376,000원</td><td class="r"><span class="badge ok">결제 확인</span> 0원 <span class="mk" data-n="1">1</span></td></tr>
+                  <tr class="cx"><td>2026-11-20</td><td><span class="ono">D261120-008</span> <span class="badge cx">취소</span></td><td class="cv">가상은행 봄내지점</td><td class="r"><span class="amt">4,376,000원</span> <span class="mk" data-n="7">7</span></td><td class="r">-</td></tr>
+                </tbody>
+              </table></div>
+              <div class="more"><span>주문내역에서 이 고객 주문 모두 보기 →</span><span class="mk" data-n="7">7</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- 숫자 요약 -->
+  <section class="panel" aria-label="숫자 비교">
+    <h2>같은 고객인데 숫자가 이렇게 달라집니다</h2>
+    <p class="note">이 예시 고객은 주문 4건 중 1건이 취소 후 재등록됐고(008 → 015), 1건은 결제 확인이 끝났으며(015), 1건은 수정하면서 품목 줄이 취소 · 재등록됐습니다(029).</p>
+    <div class="tw"><table class="sum">
+      <thead><tr><th>항목</th><th class="r">적용 전</th><th class="r">적용 후</th><th>차이가 나는 이유</th></tr></thead>
+      <tbody>
+        <tr><td>미수</td><td class="r was">64,526,000원</td><td class="r now">60,150,000원</td><td style="white-space:normal">결제 확인이 끝난 4,376,000원이 지금은 빠지지 않음</td></tr>
+        <tr><td>누적 매출</td><td class="r was">68,902,000원</td><td class="r now">64,526,000원</td><td style="white-space:normal">취소된 주문 4,376,000원이 지금은 더해짐</td></tr>
+        <tr><td>주문 수</td><td class="r was">4건</td><td class="r now">3건</td><td style="white-space:normal">취소된 주문 1건이 지금은 세어짐</td></tr>
+        <tr><td>커넥션 금액</td><td class="r was">79,052,000원</td><td class="r now">64,526,000원</td><td style="white-space:normal">취소된 주문 4,376,000원 + 취소된 품목 줄 10,150,000원이 지금은 더해짐</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">같은 계산을 쓰는 고객 목록과 고객 기준 엑셀의 누적 매출 · 미수도 함께 바뀝니다.</p>
+  </section>
+
+  <!-- 변경 목록 -->
+  <section class="panel" aria-label="변경 목록">
+    <h2>무엇이 바뀌나 <span class="note" style="font-weight:400">— 항목을 누르면 화면의 같은 번호가 강조됩니다</span></h2>
+    <div class="groups">
+      <div class="grp">
+        <h3>숫자</h3>
+        <ol class="chg">
+          <li><button type="button" data-n="1"><span class="mk a">1</span><b>미수에 결제 확인 반영</b><span class="d">주문을 저장할 때의 금액이 아니라, 주문내역 · 결제 화면과 같은 미수를 씁니다.</span></button></li>
+          <li><button type="button" data-n="2"><span class="mk a">2</span><b>취소 주문을 매출 · 주문 수에서 제외</b><span class="d">취소 후 재등록한 주문이 두 번 세어지지 않습니다.</span></button></li>
+          <li><button type="button" data-n="3"><span class="mk a">3</span><b>커넥션에서 취소된 품목 줄 제외</b><span class="d">주문을 수정해 줄이 다시 만들어져도 금액이 부풀지 않습니다.</span></button></li>
+        </ol>
+      </div>
+      <div class="grp">
+        <h3>기능</h3>
+        <ol class="chg" start="4">
+          <li><button type="button" data-n="4"><span class="mk a">4</span><b>다올 담당 표시와 지정</b><span class="d">소속마다 다올 담당을 보여 주고 그 자리에서 바꿉니다. 비어 있으면 주문 상담자를 추천만 하고, 지정은 사람이 누릅니다.</span></button></li>
+          <li><button type="button" data-n="5"><span class="mk a">5</span><b>지점 담당 표시</b><span class="d">그 지점을 맡은 직원 전원(주담당 먼저)을 함께 보여 줍니다.</span></button></li>
+          <li><button type="button" data-n="6"><span class="mk a">6</span><b>영업일지 직원 기본값</b><span class="d">로그인한 직원으로 채우고, 겸임 고객은 소속을 고릅니다.</span></button></li>
+          <li><button type="button" data-n="7"><span class="mk a">7</span><b>주문 이력의 취소 표시 · 모두 보기</b><span class="d">취소 주문은 흐리게 표시하고, 100건을 넘으면 주문내역으로 넘어가는 길을 둡니다.</span></button></li>
+        </ol>
+      </div>
+      <div class="grp">
+        <h3>구성과 문구</h3>
+        <ol class="chg" start="8">
+          <li><button type="button" data-n="8"><span class="mk a">8</span><b>카드 칸을 아래로</b><span class="d">카드가 없으면 한 줄로 줄여, 소속 · 매출 · 미수가 먼저 보입니다.</span></button></li>
+          <li><button type="button" data-n="9"><span class="mk a">9</span><b>'마지막 주문' 한 곳만</b><span class="d">왼쪽 정보에서 빼고 요약 카드에만 둡니다.</span></button></li>
+          <li><button type="button" data-n="10"><span class="mk a">10</span><b>낡은 문구 정리</b><span class="d">"담당자 표기 기준 귀속", "ERP 주문내역", "담당자 목록", "허브 상세"를 지금 동작 · 메뉴 이름에 맞춥니다.</span></button></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- 고객 목록 -->
+  <section class="panel" aria-label="고객 목록 비교">
+    <h2>고객 목록 — 다올 담당 미기입 줄 <span class="mk a">11</span></h2>
+    <p class="note">'다올 담당 미기입' 카드로 걸러 본 목록입니다. 지금은 표시만 있고, 고친 뒤에는 줄에서 바로 지정합니다.</p>
+    <div class="compare" data-mode="both">
+      <article class="pane before">
+        <header><span class="tag">적용 전</span></header>
+        <div class="scr"><div class="tw"><table>
+          <thead><tr><th>담당자</th><th>소속 거래처</th><th>주 상담 직원</th><th class="r">미수</th></tr></thead>
+          <tbody>
+            <tr><td>이예시 과장님</td><td>가상은행 봄내지점</td><td>김가상 · 박가상 <span class="badge warn">다올 담당 미기입</span></td><td class="r red">64,526,000</td></tr>
+            <tr><td>최샘플 대리님</td><td>가상은행 다온지점</td><td>- <span class="badge warn">다올 담당 미기입</span></td><td class="r red">295,400</td></tr>
+          </tbody>
+        </table></div>
+        <p class="muted">지정하려면 줄을 눌러 담당자 상세 → 허브 상세 → 거래처 담당자 줄까지 가야 합니다.</p></div>
+      </article>
+      <article class="pane after">
+        <header><span class="tag">적용 후</span></header>
+        <div class="scr"><div class="tw"><table>
+          <thead><tr><th>담당자</th><th>소속 거래처</th><th>다올 담당</th><th>지점 담당</th><th class="r">미수</th></tr></thead>
+          <tbody>
+            <tr><td>이예시 과장님</td><td>가상은행 봄내지점</td><td><span class="sel warn">미기입 — 선택</span></td><td>김가상 · 박가상</td><td class="r red">60,150,000</td></tr>
+            <tr><td>최샘플 대리님</td><td>가상은행 다온지점</td><td><span class="sel warn">미기입 — 선택</span></td><td>-</td><td class="r red">295,400</td></tr>
+          </tbody>
+        </table></div>
+        <p class="muted">칸 이름도 엑셀과 같게 '다올 담당' · '지점 담당' 둘로 나눕니다.</p></div>
+      </article>
+    </div>
+  </section>
+
+  <p class="note">이 시안에 없는 것: 과거 매출 칸(바뀌지 않음), 이동 처리 · 소속 추가 창(바뀌지 않음).</p>
+</div>
+
+<script>
+(function () {
+  var compare = document.getElementById('compare');
+  var views = document.querySelectorAll('.switch button');
+  views.forEach(function (b) {
+    b.addEventListener('click', function () {
+      compare.setAttribute('data-mode', b.getAttribute('data-mode'));
+      views.forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    });
+  });
+  var items = document.querySelectorAll('.chg button');
+  function mark(n, on) {
+    document.querySelectorAll('.scr .mk[data-n="' + n + '"]').forEach(function (m) { m.classList.toggle('hl', on); });
+  }
+  var pinned = null;
+  items.forEach(function (b) {
+    var n = b.getAttribute('data-n');
+    b.addEventListener('mouseenter', function () { mark(n, true); });
+    b.addEventListener('mouseleave', function () { if (pinned !== n) mark(n, false); });
+    b.addEventListener('focus', function () { mark(n, true); });
+    b.addEventListener('blur', function () { if (pinned !== n) mark(n, false); });
+    b.addEventListener('click', function () {
+      if (pinned) { mark(pinned, false); items.forEach(function (x) { x.classList.remove('on'); }); }
+      if (pinned === n) { pinned = null; return; }
+      pinned = n; mark(n, true); b.classList.add('on');
+      var mode = compare.getAttribute('data-mode');
+      var side = mode === 'before' ? '.before' : '.after';
+      var target = compare.querySelector(side + ' .mk[data-n="' + n + '"]');
+      if (target) target.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  });
+})();
+</script>
+
+</body>
+</html>

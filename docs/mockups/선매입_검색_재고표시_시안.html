@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>선매입 검색 시안</title>
+<style>
+  :root { --s50:#f8fafc; --s100:#f1f5f9; --s200:#e2e8f0; --s300:#cbd5e1; --s400:#94a3b8; --s500:#64748b; --s600:#475569; --s700:#334155; --s900:#0f172a;
+          --blue50:#eff6ff; --blue100:#dbeafe; --teal50:#f0fdfa; --teal200:#99f6e4; --teal800:#115e59; --red50:#fef2f2; --red600:#dc2626; --amber600:#d97706; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--s100); color: var(--s900); font: 14px/1.5 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--s700); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .card { background: #fff; border: 1px solid var(--s300); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card .where { color: var(--s600); font-size: 12px; margin-bottom: 12px; }
+  .lbl { font-size: 12px; color: var(--s700); font-weight: 600; margin-bottom: 4px; }
+  .inp { border: 1px solid var(--s400); border-radius: 8px; padding: 6px 10px; background: var(--blue50); width: 100%; font-size: 14px; }
+  .inp.free { background: #fff; }
+  .list { margin-top: 4px; border: 1px solid var(--s300); border-radius: 8px; box-shadow: 0 6px 18px rgba(15,23,42,.12); background: #fff; overflow: hidden; }
+  .opt { padding: 8px 12px; border-bottom: 1px solid var(--s200); line-height: 1.4; }
+  .opt:last-child { border-bottom: 0; }
+  .opt.act { background: var(--blue100); }
+  .sub { font-size: 12px; color: var(--s500); margin-left: 6px; }
+  .badge { display: inline-block; white-space: nowrap; padding: 1px 6px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-left: 6px; vertical-align: middle; }
+  .b-stock { background: var(--teal50); color: var(--teal800); border: 1px solid var(--teal200); }
+  .b-sold { background: var(--red50); color: var(--red600); }
+  .hint { padding: 6px 12px; font-size: 12px; color: var(--s600); background: var(--s50); border-bottom: 1px solid var(--s200); }
+  .note { margin-top: 12px; font-size: 12px; color: var(--s700); background: var(--s50); border: 1px solid var(--s200); border-radius: 8px; padding: 8px 10px; }
+  .note b { color: var(--s900); }
+  .rules { margin-top: 20px; }
+  .rules ul { margin: 6px 0 0; padding-left: 18px; color: var(--s700); }
+  .rules li { margin: 3px 0; }
+  .tag { font-size: 11px; font-weight: 700; color: var(--s600); border: 1px solid var(--s300); border-radius: 999px; padding: 0 8px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>선매입 재고 검색 — 시안</h1>
+  <p class="lead">품번 · 품명 검색창에 <b>'선매입'</b>(또는 '재고')을 치면 지금 사무실에 재고가 남은 품목만 나옵니다. 평소 검색에서도 재고가 있는 품목에는 청록 표시가 붙습니다. 별도 코드 없이 선매입 재고에서 자동 계산합니다. (가상 데이터)</p>
+
+  <div class="grid">
+    <!-- ① 주문 입력: '선매입' -->
+    <div class="card">
+      <h2>① 주문 입력 — '선매입' 검색 <span class="tag">새로</span></h2>
+      <div class="where">주문 입력 › 상품 표 › 품번 칸</div>
+      <div class="lbl">품번</div>
+      <input class="inp" value="선매입" readonly>
+      <div class="list">
+        <div class="hint">선매입 재고가 남은 품목 4개 — 재고 수량은 오늘 기준</div>
+        <div class="opt act">25-07-02-01<span class="badge b-stock">선매입 재고 80</span><span class="sub">타이틀리스트 PRO V1 6구 화이트 · GB컴퍼니</span></div>
+        <div class="opt">HS-030<span class="badge b-stock">선매입 재고 20</span><span class="sub">[가상] 홍삼 스틱 30포 · 가나상사</span></div>
+        <div class="opt">TW-112<span class="badge b-stock">선매입 재고 145</span><span class="sub">[가상] 호텔 타월 세트 · 다라섬유</span></div>
+        <div class="opt">BG-005<span class="badge b-stock">선매입 재고 300</span><span class="sub">[가상] 쇼핑백 중형 · 마바포장</span></div>
+      </div>
+      <div class="note">고르면 지금처럼 <b>"재고 있음"</b> 안내가 뜨고, 재고 칸을 <b>재고 출고</b>로 바꿔 씁니다. 재고를 다 쓰면 이 목록에서 저절로 빠집니다.</div>
+    </div>
+
+    <!-- ② 주문 입력: 평소 검색 -->
+    <div class="card">
+      <h2>② 주문 입력 — 평소 검색 '홍삼'</h2>
+      <div class="where">주문 입력 › 상품 표 › 품번 칸</div>
+      <div class="lbl">품번</div>
+      <input class="inp" value="홍삼" readonly>
+      <div class="list">
+        <div class="opt act">HS-030<span class="badge b-stock">선매입 재고 20</span><span class="sub">[가상] 홍삼 스틱 30포 · 가나상사</span></div>
+        <div class="opt">HS-060<span class="sub">[가상] 홍삼 스틱 60포 · 가나상사</span></div>
+        <div class="opt">HS-101<span class="badge b-sold">품절</span><span class="sub">[가상] 홍삼 정과 선물세트 · 사아식품</span></div>
+        <div class="opt">HS-120<span class="sub">[가상] 홍삼 진액 골드 · 사아식품</span></div>
+      </div>
+      <div class="note">재고가 있는 품목에만 청록 표시. 같은 상품을 새로 매입하기 전에 사무실 재고가 눈에 들어옵니다. 표시는 '품절'과 같은 자리.</div>
+    </div>
+
+    <!-- ③ 상담일지 -->
+    <div class="card">
+      <h2>③ 상담일지 — '선매입' 검색</h2>
+      <div class="where">상담일지 › 상담 품목 › 품명 칸</div>
+      <div class="lbl">품명</div>
+      <input class="inp free" value="선매입" readonly>
+      <div class="list">
+        <div class="opt act">타이틀리스트 PRO V1 6구 화이트<span class="badge b-stock">선매입 재고 80</span><span class="sub">25-07-02-01</span></div>
+        <div class="opt">[가상] 홍삼 스틱 30포<span class="badge b-stock">선매입 재고 20</span><span class="sub">HS-030</span></div>
+        <div class="opt">[가상] 호텔 타월 세트<span class="badge b-stock">선매입 재고 145</span><span class="sub">TW-112</span></div>
+        <div class="opt">[가상] 쇼핑백 중형<span class="badge b-stock">선매입 재고 300</span><span class="sub">BG-005</span></div>
+      </div>
+      <div class="note">상담에서는 재고 칸을 쓰지 않습니다 — <b>보고 안내하는 용도</b>. 주문으로 넘어가면 주문 입력에서 재고 출고로 씁니다. 품명 칸에 '선매입'을 친 채 고르지 않고 나가면 품명은 그대로 '선매입'이 남으니 목록에서 골라야 합니다.</div>
+    </div>
+  </div>
+
+  <div class="card rules">
+    <h2>규칙</h2>
+    <ul>
+      <li>재고 수량 = 선매입 재고 탭의 '재고'와 같은 값(입고 − 출고 ± 조정, 오늘 기준). 저장하지 않고 화면을 열 때 계산합니다.</li>
+      <li>'선매입' · '재고' 두 낱말이 검색어입니다. 품번 · 품명에 이 글자가 들어간 품목이 있으면 함께 나옵니다.</li>
+      <li>적용: 주문 입력 · 상담일지 품목 검색. 선매입 발주 창은 적용하지 않습니다(새로 살 품목을 찾는 곳).</li>
+      <li>재고 0 · 취소된 선매입 문서의 품목은 나오지 않습니다. 같은 주문을 수정할 때 그 주문이 이미 쓴 재고는 지금처럼 따로 셉니다(저장 때 서버가 다시 확인).</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

@@ -197,7 +197,7 @@ export default function JournalTab() {
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.id} className="border-b border-slate-200 align-top">
+                <tr key={r.id} className="border-b border-slate-200 align-middle">
                   <td className="py-2 px-3 tabular-nums text-xs text-slate-600">{r.activity_date}</td>
                   <td className="py-2 px-3 text-xs">{r.activity_type}</td>
                   <td className="py-2 px-3 font-medium">{contactLabel(r.contact_name) || '-'}</td>

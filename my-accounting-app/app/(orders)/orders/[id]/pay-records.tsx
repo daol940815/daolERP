@@ -679,7 +679,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                 const cancelTip = (r.cancels ?? []).map(c => `취소 ${c.pay_date} −${won(c.amount)}원 · ${c.reason_text ?? '사유 없음'} · ${c.created_by_name ?? ''}`).join('\n')
                 return (
                   <Fragment key={r.id}>
-                  <tr className={`border-b border-slate-200 align-top ${dead ? 'text-slate-500' : ''}`}>
+                  <tr className={`border-b border-slate-200 align-middle ${dead ? 'text-slate-500' : ''}`}>
                     <td className="py-1.5 pr-2 tabular-nums whitespace-nowrap">{r.pay_date}</td>
                     <td className="py-1.5 pr-2">
                       <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${BADGE[r.method]}`}>{SHORT[r.method]}</span>
@@ -747,7 +747,7 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
                     const cMine = c.orders.find(o => o.order_id === orderId)?.amount ?? 0
                     const tip = `취소 사유: ${c.reason_text ?? '없음'}\n기록: ${c.created_by_name ?? ''} ${stamp(c.created_at)}${c.confirmed_at ? `\n매칭: ${c.confirmed_by_name ?? ''} ${stamp(c.confirmed_at)}` : ''}`
                     return (
-                      <tr key={c.id} className="border-b border-slate-200 align-top bg-orange-50/60">
+                      <tr key={c.id} className="border-b border-slate-200 align-middle bg-orange-50/60">
                         <td className="py-1.5 pr-2 pl-3 tabular-nums whitespace-nowrap text-slate-700">└ {c.pay_date}</td>
                         <td className="py-1.5 pr-2"><span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-semibold bg-orange-100 text-orange-800">취소</span></td>
                         {kinds && <td className="py-1.5 pr-2"></td>}

@@ -5,8 +5,8 @@
 import type { ProjectKind } from '@/lib/projects'
 
 export interface Phase { key: string; name: string; start?: string | null; end?: string | null }
-export type TemplateId = 'holiday' | 'bazaar' | 'special' | 'general'
-export const TEMPLATE_IDS: TemplateId[] = ['holiday', 'bazaar', 'special', 'general']
+export type TemplateId = 'holiday' | 'bazaar' | 'special' | 'gift' | 'party' | 'expo' | 'print' | 'general'
+export const TEMPLATE_IDS: TemplateId[] = ['holiday', 'bazaar', 'special', 'gift', 'party', 'expo', 'print', 'general']
 
 /** 숨길 수 있는 탭(일정 · 할 일은 늘 보임) */
 export type OptionalTab = 'lists' | 'collect' | 'posts' | 'money' | 'vendors' | 'files' | 'rounds'
@@ -21,6 +21,7 @@ export interface ProjectTemplate {
   todos: { title: string; phase: number }[]
   lists: string[]          // LIST_PRESETS id
   hidden_tabs: OptionalTab[]
+  account?: string         // 비용 기본 계정 추천(계정 코드) — 없으면 성격 기본(KIND_ACCOUNT_CODE)
 }
 
 export const TEMPLATES: ProjectTemplate[] = [
@@ -75,9 +76,66 @@ export const TEMPLATES: ProjectTemplate[] = [
     lists: ['candidates'],
     hidden_tabs: [],
   },
+  // ── 2026-12-29 사용자 "나머지도 시안대로" (docs/mockups/프로젝트_성격_유형_정리_시안.html 2절) ──
+  {
+    id: 'gift', name: '거래처 명절 선물', short: '대상 · 발주 · 발송 · 정산', kind: 'internal', account: '5107',   // 접대비 — 세무사 확인 대상
+    phases: ['대상 정하기', '발주 · 발송', '정산'],
+    todos: [
+      { title: '선물 대상 확정', phase: 0 },
+      { title: '선물 품목 · 단가 정하기', phase: 0 },
+      { title: '품목 발주', phase: 1 },
+      { title: '발송 확인', phase: 1 },
+      { title: '비용 정산', phase: 2 },
+    ],
+    lists: ['gift_targets'],
+    hidden_tabs: ['vendors'],
+  },
+  {
+    id: 'party', name: '송년회 · 워크숍', short: '장소 · 참석 인원 · 정산', kind: 'internal',
+    phases: ['준비', '행사', '정산'],
+    todos: [
+      { title: '장소 예약', phase: 0 },
+      { title: '참석 인원 확정', phase: 0 },
+      { title: '행사 진행', phase: 1 },
+      { title: '비용 정산', phase: 2 },
+    ],
+    lists: ['attendees'],
+    hidden_tabs: ['vendors'],
+  },
+  {
+    id: 'expo', name: '박람회 · 전시', short: '신청 · 부스 · 반출 · 회수', kind: 'promo',
+    phases: ['신청', '준비', '행사', '정산'],
+    todos: [
+      { title: '참가 신청', phase: 0 },
+      { title: '부스 제작', phase: 1 },
+      { title: '물품 반출', phase: 1 },
+      { title: '행사 운영', phase: 2 },
+      { title: '물품 회수', phase: 3 },
+      { title: '비용 정산', phase: 3 },
+    ],
+    lists: ['expo_items'],
+    hidden_tabs: [],
+  },
+  {
+    id: 'print', name: '카탈로그 · 인쇄물', short: '원고 · 시안 · 인쇄 · 배포', kind: 'promo',
+    phases: ['제작', '인쇄 발주', '배포'],
+    todos: [
+      { title: '원고 · 시안 확정', phase: 0 },
+      { title: '인쇄 발주', phase: 1 },
+      { title: '입고 확인', phase: 1 },
+      { title: '배포', phase: 2 },
+    ],
+    lists: ['distribute'],
+    hidden_tabs: ['vendors'],
+  },
   { id: 'general', name: '일반', short: '빈 구성(지금과 같음)', kind: null, phases: [], todos: [], lists: [], hidden_tabs: [] },
 ]
 export const templateOf = (id: string | null | undefined) => TEMPLATES.find(t => t.id === id) ?? null
+/** 유형이 정하는 성격과 지금 성격이 다르면 그 성격(알림용). 일반 · 유형 없음이면 null */
+export const kindMismatch = (template: string | null | undefined, kind: ProjectKind): ProjectKind | null => {
+  const t = templateOf(template)
+  return t?.kind && t.kind !== kind ? t.kind : null
+}
 
 export const newPhaseKey = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/

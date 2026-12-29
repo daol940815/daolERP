@@ -43,7 +43,9 @@ export async function GET(req: NextRequest) {
     '대표담당자': c.is_representative ? 'Y' : '',
     '연락처': c.phone ?? '',
     '담당 거래처 수': c.vendor_count,
-    '주 상담 직원': c.staff_names.join(' · '),
+    // 2026-12-29: 전에는 '주 상담 직원' 한 칸에 지점 담당 전원을 내보내 화면 목록(고객별 다올 담당)과 값이 달랐다 — 두 칸으로 나눈다
+    '다올 담당': c.daol_staff ?? '',                   // 고객별 담당(contact_assignments.staff_employee_id, 첫 소속 기준) — 고객 한 명에 한 명
+    '지점 담당': c.staff_names.join(' · '),            // 현재 소속 지점의 지점 담당 전원(vendor_staff, 주담당 먼저) — 화면 담당직원 필터의 기준
     '누적 매출': c.total_sales,
     '미수': c.outstanding,
     '최근 주문일': c.last_order_date ?? '',
@@ -54,7 +56,7 @@ export async function GET(req: NextRequest) {
   const ws = XLSX.utils.json_to_sheet(out)
   ws['!cols'] = [
     { wch: 16 }, { wch: 10 }, { wch: 28 }, { wch: 10 }, { wch: 9 }, { wch: 15 },
-    { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
+    { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
   ]
   XLSX.utils.book_append_sheet(wb, ws, '매출처 관리(고객)')
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Uint8Array

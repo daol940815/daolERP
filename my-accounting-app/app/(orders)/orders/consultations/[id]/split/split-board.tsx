@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Badge, Page, PageHeader, TableCard, btnCls, tbl } from '@/components/ui/kit'
@@ -21,6 +22,7 @@ interface Data {
 const won = (n: number) => n.toLocaleString('ko-KR')
 
 export default function SplitBoard({ consultId }: { consultId: string }) {
+  const canWrite = useCanEdit('orders')
   const router = useRouter()
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -100,7 +102,7 @@ export default function SplitBoard({ consultId }: { consultId: string }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     {g.converted && <Badge tone="green">전환 완료</Badge>}
                     {g.orders.map(o => <a key={o.id} href={`/orders/${o.id}`} className="text-blue-700 hover:underline tabular-nums">{o.order_no ?? '주문'}</a>)}
-                    {!g.converted && !closedOrDeleted && (
+                    {canWrite && !g.converted && !closedOrDeleted && (
                       <button type="button" disabled={!linked}
                         onClick={() => router.push(`/orders/new?consult=${consultId}&group=${encodeURIComponent(g.sender)}`)}
                         className={btnCls('primary', 'sm')}>이 그룹 주문서 작성</button>
@@ -122,7 +124,7 @@ export default function SplitBoard({ consultId }: { consultId: string }) {
                 ? ` — 모든 그룹의 주문서를 써야 상담이 '주문전환'이 됩니다. 지금 나가도 상담일지 목록에 '부분 전환 ${gs.done}/${gs.groups.length}'로 남습니다.`
                 : ' — 전환 마감된 상담입니다. 필요하면 남은 그룹의 주문서를 지금 써도 됩니다.'}
             </span>
-            {gs.partial && (
+            {canWrite && gs.partial && (
               <button type="button" disabled={busy} onClick={finish} className={btnCls('secondary', 'sm', 'ml-auto')}>남은 그룹은 주문하지 않음 — 전환 마감</button>
             )}
           </div>

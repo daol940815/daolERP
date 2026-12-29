@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { contactLabel } from '@/lib/contact-label'
 import { existingCardId } from '@/lib/customer-cards'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { vendorBranchOf } from '@/lib/vendor-group-names'
 import { hasShip, shipText, type ShipInput } from './ship-address'
 import { MIGRATION_708_HINT, parsePurchaseDiscount, toLineKey } from './consultations'
 import { moveRosterToOrder } from './delivery-roster-server'
@@ -229,11 +229,10 @@ export async function resolveVendorNames(
 
   if (!groupName) return { vendorName: name, bankName: name, branchName: null, aliasName: name }
   if (individual) return { vendorName: name, bankName: groupName, branchName: null, aliasName: name }
-  let branch = name
-  if (name.startsWith(groupName)) branch = name.slice(groupName.length).trim()
-  // 업체명 + 법인 표기뿐인 이름(법인 메인 — 'NH농협생명보험')은 지점이 없는 것으로 본다
-  if (name.startsWith(groupName) && isLegalTail(branch)) return { vendorName: name, bankName: groupName, branchName: null, aliasName: name }
-  return { vendorName: name, bankName: groupName, branchName: branch || null, aliasName: [groupName, branch].filter(Boolean).join(' ') }
+  // 지점명 규칙은 vendorBranchOf 한 곳(2026-12-29) — 업체 본체(이름 = 업체명 · 법인 표기 · 띄어쓰기만 다름 — 'NH농협생명보험' · '주식회사 기프트넷')는 지점 없음
+  const branch = vendorBranchOf(name, groupName)
+  if (!branch) return { vendorName: name, bankName: groupName, branchName: null, aliasName: name }
+  return { vendorName: name, bankName: groupName, branchName: branch, aliasName: [groupName, branch].filter(Boolean).join(' ') }
 }
 
 // 별칭 확보: alias_type+erp_name 으로 upsert 후 id 조회. vendor_id 미연결이면 연결.

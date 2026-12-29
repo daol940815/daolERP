@@ -21,7 +21,9 @@ import type { ContactOpt, Employee, IndividualCustomerOpt, ItemDraft, Product, V
 import { cellTableCls, cellBlankTh, cellCls, calcCls, CellBand, CellHead, SummaryPill } from '@/components/ui/cell-grid'
 import { btnCls, fieldCls, labelCls } from '@/components/ui/kit'
 import { isMoimVendor, orgSubLabel } from './form-shared'
-import ProductRegisterDialog, { UnregisteredTag, isUnregisteredRow, linkPatch } from './product-register-dialog'
+import ProductRegisterDialog, { UnregisteredTag, SalePoFeeHint, isUnregisteredRow, linkPatch } from './product-register-dialog'
+import { PurchaseVendorCell, usePurchaseVendors } from './purchase-vendor-cell'
+import { vendorExempt, vendorSaveProblem } from '@/lib/purchase-vendor-pick'
 import VendorRegisterDialog, { type RegisterInitial, type RegisterResult } from './vendor-register-dialog'
 import { InactiveVendorHits, matchInactiveVendors, reactivateVendor, type InactiveVendor } from './inactive-vendor-hits'
 import { BankBranchHits, type RegisteredBranch } from './bank-branch-hits'
@@ -29,7 +31,7 @@ import { VendorMismatchNote } from '@/components/vendors/vendor-name-hints'
 import { groupSearchKeywords } from '@/lib/vendor-group-names'
 import { contactLabel } from '@/lib/contact-label'
 import { STOCK_ROLE_LABEL, previewFifo } from '@/lib/stock-cost'
-import { cartonShipping } from './form-shared'
+import { useStockOnHand, autoShipPatch } from './form-shared'
 
 import { alertDialog } from '@/components/ui/confirm-dialog'
 import PayRequestBox from '@/components/orders/pay-request-box'
@@ -80,7 +82,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   const [reactivating, setReactivating] = useState(false)
   const [groups, setGroups] = useState<VendorGroup[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
+  const stockOnHand = useStockOnHand()   // 품목 검색의 선매입 재고 표시 (2026-12-28)
   const [products, setProducts] = useState<Product[]>([])
+  const [salePoVendors, setSalePoVendors] = useState<Set<string>>(new Set())   // 판매가 발주 매입처(요아럽) — 비용 품목 0원 안내용
   const [meName, setMeName] = useState('')
   const [isParttime, setIsParttime] = useState(false)   // 아르바이트 — 신규 담당자 인라인 등록 숨김 ((b) 정책)
   const [contacts, setContacts] = useState<ContactOpt[]>([])
@@ -196,6 +200,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
         setCanEditCustomers(m.me?.can_edit_customers === true)
         const p = await pRes.json()
         if (pRes.ok) setProducts((p.products ?? []).filter((x: Product) => x.is_active))
+        if (pRes.ok) setSalePoVendors(new Set((p.sale_po_vendors ?? []) as string[]))
         setCanRegisterProduct(p.can_edit === true)   // 품목 등록 권한(영업 · 주문 수정) — '품목 등록' 버튼 노출용
 
         if (orderId || reissueId) {
@@ -611,6 +616,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
 
   // 미등록 상품 → 품목 관리 등록 (2026-11-19, 품목관리 트랙 부품 product-register-dialog)
   const [canRegisterProduct, setCanRegisterProduct] = useState(false)
+  const purchaseVendors = usePurchaseVendors()   // 매입처 칸 목록 · 등록 창 (2026-12-28)
   const [registerUid, setRegisterUid] = useState<number | null>(null)
   const registerRow = registerUid === null ? null : items.find(x => x.uid === registerUid) ?? null
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
@@ -654,7 +660,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
     if (role) { setItem(i, { stock_role: role, stock_dismissed: false }); return }
     const restore: Partial<ItemDraft> = it.product_id ? {
       ...priceRule(it, it.quantity),
-      ...(it.carton_unit > 0 ? { purchase_shipping: cartonShipping(it.carton_unit, it.carton_shipping_fee, it.loose_shipping_fee, it.quantity) } : {}),
+      ...autoShipPatch(it),
     } : {}
     setItem(i, { stock_role: null, ...restore })
   }
@@ -773,10 +779,13 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
       })(),
     }
     if (!payload.vendor_id) { setError('주문처를 선택해주세요.'); return }
-    if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (없으면 "+ 신규 담당자"로 등록)'); return }
+    if (!payload.contact_id) { setError('거래처 담당자를 선택해주세요. (목록에 없으면 담당자 칸 목록 아래 "+ 담당자 추가 · 교체" 또는 위의 "매출처 등록 · 변경"으로 등록)'); return }
     if (!payload.counselor_employee_id) { setError('다올담당을 선택해주세요.'); return }
     if (projectMode && !projectId) { setError('프로젝트를 고르거나 주문 구분을 일반 주문으로 바꿔주세요.'); return }
     if (!payload.items.length) { setError('품목을 1개 이상 입력해주세요.'); return }
+    // 매입처 = 목록에서 고르거나 등록 (2026-12-28 — 서버가 같은 검사를 다시 한다)
+    const vendorProblem = vendorSaveProblem(purchaseVendors.picks, items, id => products.find(p => p.id === id) ?? { is_shipping: true }, false)   // 비활성 품목은 화면에 정보가 없어 빈칸 판정을 서버에 맡긴다
+    if (vendorProblem) { setError(vendorProblem); return }
     // 재고 출고가 남은 재고보다 많으면 저장 전에 알린다 (서버도 같은 검사로 막는다)
     const shortRow = items.find(it => it.stock_role === 'out' && (stockPreview.get(it.uid)?.short ?? 0) > 0)
     if (shortRow) {
@@ -995,11 +1004,14 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     onPick={v => { close(); pickInactiveVendor(v) }} />
                   <BankBranchHits q={q} groupName={groups.find(g => g.id === groupId)?.name ?? null} parttime={isParttime}
                     onError={setError} onRegistered={r => { close(); pickRegisteredBranch(r) }} />
-                  <button type="button" onMouseDown={e => e.preventDefault()}
-                    onClick={() => { close(); openRegister('branch', { branchName: q.trim() }) }}
-                    className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
-                    + 매출처 등록 · 변경
-                  </button>
+                  {/* 아르바이트에게는 숨긴다((b) 정책 — 이 화면의 다른 등록 버튼과 같게, 2026-12-24 누락 보완) */}
+                  {!isParttime && (
+                    <button type="button" onMouseDown={e => e.preventDefault()}
+                      onClick={() => { close(); openRegister('branch', { branchName: q.trim() }) }}
+                      className="w-full text-left px-3 py-1.5 text-blue-700 font-medium hover:bg-blue-50">
+                      + 매출처 등록 · 변경
+                    </button>
+                  )}
                 </>
               )}
             />
@@ -1053,7 +1065,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                       heading={vendorId
                         ? (localNameMatch ? '다른 지점에서 찾은 담당자' : `이 지점에 "${nameKey}" 없음 — 다른 지점에서 찾은 결과`)
                         : `"${nameKey}" 담당자 — 고르면 업체 · 지점 · 핸드폰 · 다올담당이 함께 채워집니다`}
-                      emptyText="마스터에 없는 담당자입니다 — 지점을 고른 뒤 신규 담당자로 등록하세요"
+                      emptyText={isParttime ? '목록에 없는 담당자입니다 — 담당 직원에게 등록을 요청해주세요' : "목록에 없는 담당자입니다 — 지점을 고른 뒤 '+ 담당자 추가 · 교체'로 등록하세요"}
                       onPick={(h, a) => { applyCustomer(h, a); close() }} />
                   ))}
                   {vendorId && !isParttime && (
@@ -1169,13 +1181,20 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             </div>
             <div className="col-span-2 md:col-span-4 self-end text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
               {projectOpts.find(x => x.id === projectId)?.kind === 'client'
-                ? <>프로젝트 주문(고객 의뢰) — 고객 매출이라 주문 현황 기본 목록에 그대로 남고, &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에도 모입니다. 발주서 · 결제 처리는 평소와 같습니다.</>
-                : <>프로젝트 주문 — 내부 행사 · 홍보 · 판촉 프로젝트면 저장 후 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다(고객 의뢰 프로젝트는 기본 목록에 남음). 발주서 · 결제 처리는 평소와 같습니다.</>}
+                ? <>프로젝트 주문(성격 ‘매출’) — 고객 매출이라 주문 현황 기본 목록에 그대로 남고, &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에도 모입니다. 발주서 · 결제 처리는 평소와 같습니다.</>
+                : <>프로젝트 주문 — 성격이 ‘행사’ · ‘홍보’인 프로젝트면 저장 후 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다(성격 ‘매출’ 프로젝트는 기본 목록에 남음). 발주서 · 결제 처리는 평소와 같습니다.</>}
             </div>
           </div>
         )}
         <VendorMismatchNote vendor={selVendor} ownGroup={selGroup?.name ?? groups.find(g => g.id === selVendor?.group_id)?.name} />
-        {regDlg && (
+        {/* 아르바이트는 매출처 · 담당자를 등록할 수 없다(미들웨어 차단) — 상담 전환 등에서 자동으로 열리던 등록 창 대신 안내 (2026-12-24 교육 트랙 점검 7번) */}
+        {regDlg && isParttime && (
+          <div className="mt-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg flex items-center gap-3">
+            <span>목록에 없는 지점 · 담당자입니다{[regDlg.groupName, regDlg.branchName, regDlg.contactName].filter(Boolean).length ? ` (${[regDlg.groupName, regDlg.branchName, regDlg.contactName].filter(Boolean).join(' ')})` : ''}. 아르바이트 계정은 등록할 수 없으니 담당 직원에게 등록을 요청해주세요.</span>
+            <button type="button" onClick={() => setRegDlg(null)} className={btnCls('secondary', 'sm', 'ml-auto')}>닫기</button>
+          </div>
+        )}
+        {regDlg && !isParttime && (
           <VendorRegisterDialog source="주문서" groups={groups} vendors={vendors} employees={employees} canEditCustomers={canEditCustomers}
             initial={regDlg} onClose={() => setRegDlg(null)} onDone={onRegistered} />
         )}
@@ -1250,9 +1269,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           </thead>
           <tbody>
             {items.map((it, i) => {
-              // 옵션 추가 후보: 같은 매입처의 부가상품 (본 상품 행에만 노출)
+              // 옵션 추가 후보: 같은 매입처의 부가상품 + 비용 품목(703) — 본 상품 행에만 노출.
+              // 상담일지와 같은 기준 (2026-12-23 점검 — 주문서엔 비용 품목 칩이 빠져 있었음)
               const addonCands = !it.parent_uid && it.purchase_vendor_name
-                ? products.filter(p => p.is_addon && p.purchase_vendor_name === it.purchase_vendor_name)
+                ? products.filter(p => (p.is_addon || p.is_shipping) && p.purchase_vendor_name === it.purchase_vendor_name)
                 : []
               return (
               <Fragment key={it.uid}>
@@ -1281,6 +1301,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                           sub: [p.category, p.purchase_vendor_name].filter(Boolean).join(' · '),
                           soldout: !!p.is_soldout,
                           note: p.status_note ?? undefined,
+                          stock: stockOnHand[p.id],   // 선매입 재고 표시 · '선매입' 검색 (2026-12-28)
                         }))}
                         onSelect={id => pickProduct(i, id)}
                         placeholder="품번·품명 검색"
@@ -1296,8 +1317,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     placeholder="마스터에 없으면 직접 입력"
                     className={cellCls('item', { auto: true, extra: 'resize-none overflow-hidden leading-snug' })} />
                   {isUnregisteredRow(it) && !(isEdit && !canEdit) && (
-                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} />
+                    <UnregisteredTag canRegister={canRegisterProduct} onRegister={() => setRegisterUid(it.uid)} name={it.item_name} />
                   )}
+                  {!(isEdit && !canEdit) && it.purchase_vendor_name && salePoVendors.has(it.purchase_vendor_name) && !(it.sale_price > 0) && it.stock_role !== 'in'
+                    && (it.is_shipping || products.find(x => x.id === it.product_id)?.is_shipping) && <SalePoFeeHint />}
                   {it.parent_uid != null && (
                     <div className="px-1.5 pb-1 text-xs text-slate-600">
                       → <b>{items.find(x => x.uid === it.parent_uid)?.item_name || '위 본 상품'}</b>의 부자재 · 배송명단 제외
@@ -1306,7 +1329,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                 </td>
                 <td className="p-0">
                   <select value={it.order_kind} onChange={e => setKind(i, e.target.value)}
-                    title="지점: 지점판매가+카톤 배송비 자동 / 개별: 개별판매가(배송비 포함) / 샘플: 판매가·배송비 0, 매입가만 발생"
+                    title="지점: 지점판매가 (택배비(판매)는 기본 0원 — 받을 때 직접 입력, 매입배송비는 카톤 기준 자동) / 개별: 개별판매가(배송비 포함) / 샘플: 판매가·배송비 0, 매입가만 발생"
                     className={cellCls('item', { tight: true })}>
                     <option>지점</option><option>개별</option><option>샘플</option>
                   </select>
@@ -1338,9 +1361,9 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                     normalize={normalizeSeason} onChange={v => setItem(i, { order_season: v })} className={cellCls('item')} />
                 </td>
                 <td className="p-0">
-                  <input value={it.purchase_vendor_name} onChange={e => setItem(i, { purchase_vendor_name: e.target.value })}
-                    placeholder="품번 선택 시 자동" title={it.purchase_vendor_name}
-                    className={cellCls('buy')} />
+                  <PurchaseVendorCell value={it.purchase_vendor_name} onChange={v => setItem(i, { purchase_vendor_name: v })}
+                    vendors={purchaseVendors} exempt={vendorExempt(it)} placeholder="품번 선택 시 자동"
+                    inputCls={bad => cellCls('buy', { warn: bad ? 'red' : null })} />
                 </td>
                 <td className="p-0">
                   <NumInput value={it.sale_price ? won(it.sale_price) : ''} onChange={e => setItem(i, { sale_price: toInt(e.target.value) })}
@@ -1479,8 +1502,13 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
                       <span className="text-xs text-slate-500">옵션 추가 ({it.purchase_vendor_name})</span>
                       {addonCands.map(p => (
                         <button key={p.id} type="button" onClick={() => addAddon(i, p)}
-                          className="px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100">
-                          + {p.item_name}{p.sale_price > 0 ? ` (${won(p.sale_price)})` : ''}
+                          className={p.is_shipping
+                            ? 'px-2 py-0.5 border border-amber-300 bg-amber-50 text-amber-800 rounded-full text-xs hover:bg-amber-100'
+                            : 'px-2 py-0.5 border border-violet-200 bg-violet-50/60 text-violet-700 rounded-full text-xs hover:bg-violet-100'}>
+                          + {p.item_name}
+                          {p.is_shipping
+                            ? (p.purchase_price > 0 ? ` (매입 ${won(p.purchase_price)})` : '')
+                            : (p.sale_price > 0 ? ` (${won(p.sale_price)})` : '')}
                         </button>
                       ))}
                     </div>

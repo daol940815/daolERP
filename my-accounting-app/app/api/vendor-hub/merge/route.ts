@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 // GET ?undo_preview=<기록 id>  → 취소하면 돌아갈 건수 · 막는 이유
 // POST { action: 'undo', snapshot_id } → 병합 취소 실행
 // 주문 · 상담일지 표기 바꾸기 (124, 2026-12-22 — lib/vendor-merge-relabel.ts):
-// POST { from_id, into_id, relabel: true }  → 합치면서 흡수되는 쪽 건의 업체 · 지점 표기도 남는 쪽으로
+// POST { from_id, into_id }                 → 합치면서 흡수되는 쪽 건의 업체 · 지점 표기도 남는 쪽으로(2026-12-29부터 항상 — 전에는 선택 칸)
 // GET ?relabel_preview=<기록 id>            → 이미 합친 병합에서 표기가 다른 건수
 // POST { action: 'relabel', snapshot_id }   → 이미 합친 병합의 표기 맞추기
 export async function GET(req: NextRequest) {
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(r)
   }
   const r = await executeVendorMerge(admin, body.from_id ?? '', body.into_id ?? '', `${me.employeeName ?? me.email ?? ''}(매출처 합치기)`,
-    { relabel: body.relabel === true, employeeId: me.employeeId ?? null })
+    { relabel: body.relabel !== false, employeeId: me.employeeId ?? null })   // 2026-12-29: 항상 따라간다(끄려면 relabel: false 를 명시)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   return NextResponse.json(r)
 }

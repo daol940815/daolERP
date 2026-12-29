@@ -91,7 +91,7 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   // ── <총괄표> (년정산) ──
   let r = 8
   merge(`B${r}:D${r}`, '<총괄표>', { sz: 26, b: true, al: 'left' }); r++
-  const sameLabel = sameTo ? `1~${sameTo}월 합계 (같은 범위)` : '같은 범위'
+  const sameLabel = `1~${sameTo}월 합계`
   const yearBlock = (isCur: boolean) => {
     const pick = (m: (typeof months)[number]) => (isCur ? m.cur : m.prev)
     height(r, 69.95)
@@ -150,7 +150,7 @@ export async function buildDailySalesXlsx(rep: DailySalesReport): Promise<Buffer
   height(r, 48)
   const srcNote = months.filter(m => m.curSrc === 'fixed').length || months.filter(m => m.prevSrc === 'fixed').length
     ? 'ERP 이전 달 = 이전 엑셀 실적(고정값), 그 뒤는 ERP 주문 원본 계산. ' : ''
-  merge(`B${r}:X${r}`, `${srcNote}이번 달은 진행 중 — 작년 같은 달 전체와 비교. 같은 범위 합계 = 두 해 모두 1월 ~ 지난달. 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제.`, { sz: 18, al: 'left' })
+  merge(`B${r}:X${r}`, `${srcNote}이번 달은 진행 중 — 작년 같은 달 전체와 비교. 1~${sameTo}월 합계의 올해 ${sameTo}월은 ${lastDay}일까지. 집계 제외: 상품권 · 샘플 · 선매입 입고 · 취소 · VIP · 선결제.`, { sz: 18, al: 'left' })
   r += 2
 
   // ── <월 누적> · <일 누적> — 가로 배열(양식과 같은 칸: 첫 묶음 B:C 합친 매출 + D E F, 다음 묶음부터 4칸씩, 합계 S:T · U:V · W · X) ──

@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import PageTabs from '@/components/ui/PageTabs'
@@ -52,6 +53,7 @@ const inCard = (r: ReqListRow, c: Card, monthStart: string) => {
 }
 
 export default function RequestsBoard({ tab, initialCard }: { tab: ReqTab; initialCard: string | null }) {
+  const canWrite = useCanEdit('orders')   // 조회 계정에는 전환 · 회신 · 재요청을 숨긴다
   const router = useRouter()
   const [rows, setRows] = useState<ReqListRow[] | null>(null)
   const [counts, setCounts] = useState<{ inbox: number; outbox: number }>({ inbox: 0, outbox: 0 })
@@ -163,15 +165,15 @@ export default function RequestsBoard({ tab, initialCard }: { tab: ReqTab; initi
                       {r.orders.length ? r.orders.map(o => <div key={o.id}><OrderNoLink id={o.id} no={o.order_no} /></div>) : <span className="text-slate-400">-</span>}
                     </td>
                     <td className={`${tbl.td} whitespace-nowrap`} onClick={e => e.stopPropagation()}>
-                      {inbox && r.group === 'requested' && r.status === '진행중' && (
+                      {canWrite && inbox && r.group === 'requested' && r.status === '진행중' && (
                         <button onClick={() => router.push(`/orders/new?consult=${r.id}`)} disabled={!r.master_linked}
                           title={r.master_linked ? '이 상담의 전체 품목이 주문서로 넘어갑니다' : '마스터 미연결 상담은 전환할 수 없습니다 — 요청자에게 연결을 부탁하세요'}
                           className={btnCls('secondary', 'sm', 'text-blue-700')}>주문서로 전환</button>
                       )}
-                      {inbox && r.group === 'waiting' && r.orders[0] && (
+                      {canWrite && inbox && r.group === 'waiting' && r.orders[0] && (
                         <a href={`/orders/${r.orders[0].id}`} className={btnCls('secondary', 'sm')} title="주문 상세의 완료 회신 카드에서 회신합니다">완료 회신</a>
                       )}
-                      {!inbox && r.group === 'unable' && (
+                      {canWrite && !inbox && r.group === 'unable' && (
                         <a href={`/orders/consultations/${r.id}`} className={btnCls('secondary', 'sm')} title="상담일지 상세에서 다시 요청 · 요청 취소">다시 요청 · 취소</a>
                       )}
                     </td>

@@ -104,6 +104,13 @@ export default function ReportPrintPage() {
 
   const pick = (f: string, t: string) => { setFrom(f); setTo(t); load(f, t) }
   const groups = (data?.groups ?? []).filter(g => only === 'all' || g.key === only)
+  // 요약 카드 · 집계 제외 내역은 묶음 필터를 따른다(2026-12-24 사용자 요청 — 조회한 필터 내용으로만 집계)
+  const sel = only === 'all' ? null : (data?.groups ?? []).find(g => g.key === only) ?? null
+  const kDay = sel ? sel.day : data?.day
+  const kMtd = sel ? sel.mtd : data?.mtd
+  const kGift = sel ? sel.lines.filter(l => l.flag === 'gift').length : data?.gift.count ?? 0
+  const kExcluded = (data?.excluded ?? []).filter(l => !sel || l.group === sel.key)
+  const kTag = sel ? ` · ${sel.label}` : ''
   const period = data ? (data.from === data.to ? dayLabel(data.to) : `${dayLabel(data.from)} ~ ${dayLabel(data.to)}`) : ''
   const dayHead = data ? (data.from === data.to ? `당일 (${shortDay(data.to)})` : `기간 (${shortDay(data.from)} ~ ${shortDay(data.to)})`) : ''
 
@@ -132,7 +139,7 @@ export default function ReportPrintPage() {
               <option value="summary">년 · 월 · 일정산만</option>
             </Select>
           </label>
-          <label className="text-xs font-bold text-slate-700">묶음 (내역)
+          <label className="text-xs font-bold text-slate-700" title="요약 카드 · 내역 · 집계 제외 내역이 이 묶음으로만 나옵니다(년 · 월 · 일정산 표는 전체)">묶음
             <Select value={only} onChange={e => setOnly(e.target.value)} className="mt-1 w-36">
               <option value="all">전체</option>
               {(data?.groups ?? []).map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
@@ -146,11 +153,11 @@ export default function ReportPrintPage() {
 
       {data && !loading && <>
         <KpiGrid cols={5}>
-          <KpiCard label={data.from === data.to ? '당일 매출' : '기간 매출'} value={won(data.day.sales)} sub={`${data.day.count}줄`} />
-          <KpiCard label="이익 · 마진" value={won(data.day.sales - data.day.cost)} sub={pctText(marginOf(data.day))} />
-          <KpiCard label="월 누적 매출" value={won(data.mtd.sales)} sub={`${shortDay(data.monthStart)} ~ ${shortDay(data.to)}`} />
-          <KpiCard label="월 누적 이익 · 마진" value={won(data.mtd.sales - data.mtd.cost)} sub={pctText(marginOf(data.mtd))} />
-          <KpiCard label="집계 제외" value={`${data.gift.count + data.excluded.length}줄`} sub={`상품권 ${data.gift.count} · 그 외 ${data.excluded.length}`} />
+          <KpiCard label={`${data.from === data.to ? '당일 매출' : '기간 매출'}${kTag}`} value={won(kDay!.sales)} sub={`${kDay!.count}줄`} />
+          <KpiCard label={`이익 · 마진${kTag}`} value={won(kDay!.sales - kDay!.cost)} sub={pctText(marginOf(kDay!))} />
+          <KpiCard label={`월 누적 매출${kTag}`} value={won(kMtd!.sales)} sub={`${shortDay(data.monthStart)} ~ ${shortDay(data.to)}`} />
+          <KpiCard label={`월 누적 이익 · 마진${kTag}`} value={won(kMtd!.sales - kMtd!.cost)} sub={pctText(marginOf(kMtd!))} />
+          <KpiCard label={`집계 제외${kTag}`} value={`${kGift + kExcluded.length}줄`} sub={`상품권 ${kGift} · 그 외 ${kExcluded.length}`} />
         </KpiGrid>
 
         <div id="report-print" className="mt-3 space-y-4">
@@ -181,7 +188,7 @@ export default function ReportPrintPage() {
                 <b className="text-base text-slate-900">4. 일정산 내역 · {period}</b>
                 <span className="text-xs text-slate-600 rp-noprint">주문번호를 누르면 주문 상세가 새 창으로 열립니다(인쇄본엔 링크 없음). 잘린 글자는 마우스를 올리면 전체가 보입니다.</span>
               </div>
-              <DetailBlocks groups={groups} excluded={only === 'all' ? data.excluded : []} />
+              <DetailBlocks groups={groups} excluded={kExcluded} />
             </section>
           )}
         </div>
@@ -231,8 +238,8 @@ function MonthlyTable({ data }: { data: Resp }) {
           {isCur && m.cur && !m.partial && <div className="text-xs font-normal">{srcText(m.curSrc)}</div>}
         </TH>
       ))}
-      <TH className={TOTAL_TH} style={sameAt} title="두 해 모두 1월 ~ 지난달">
-        {sameTo ? `1~${sameTo}월` : '-'}<div className="text-xs font-normal">같은 범위</div>
+      <TH className={TOTAL_TH} style={sameAt} title={isCur ? `1월 ~ ${sameTo}월 ${lastDay}일 (이번 달 진행 중)` : `1월 ~ ${sameTo}월 전체`}>
+        {`1~${sameTo}월`}<div className="text-xs font-normal">{isCur ? `~${sameTo}/${lastDay}` : '합계'}</div>
       </TH>
       <TH className={TOTAL_TH} style={allAt} title="연 합계">
         연 합계{isCur && <div className="text-xs font-normal">~{data.to.slice(5, 7)}/{data.to.slice(8)}</div>}
@@ -275,7 +282,7 @@ function MonthlyTable({ data }: { data: Resp }) {
       </FixedTable>
       <p className="text-xs text-slate-600 mt-1">
         월 머리의 &apos;고정&apos; = ERP 이전 엑셀 실적(고정값), &apos;ERP&apos; = 주문 원본 계산. 이번 달은 진행 중 — 작년 같은 달 전체와 비교합니다.
-        직전 대비 · 증감율의 합계는 &apos;같은 범위&apos;(두 해 모두 1월 ~ 지난달)로 봅니다.
+        1~{sameTo}월 합계는 올해는 {sameTo}월 {lastDay}일까지, 작년은 {sameTo}월 전체입니다 — 이번 달이 끝나기 전에는 직전 대비가 작게 나옵니다.
       </p>
     </div>
   )

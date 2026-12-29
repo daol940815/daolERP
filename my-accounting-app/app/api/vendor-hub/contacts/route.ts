@@ -178,6 +178,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
+  // 끝난 소속을 다시 배정 (2026-12-29 — 매출처 상세의 이전 담당자 줄 [다시 배정]).
+  // 끝난 줄을 되살린다(종료일을 지움) — 새 줄을 만들면 같은 사람이 '지금 1줄 + 이전 1줄'로 남아 사용자가 "동일인이라 깔끔하지 않다"고 했다.
+  // 시작일 · 직함 · 역할 메모는 그 줄 그대로, 다올 담당만 고른 값으로. 종료했다가 되살렸다는 사실은 매출처 변경 이력(123)에 남긴다.
+  if (action === 'reassign') {
+    const id = String(body.assignment_id ?? '')
+    const { data: row, error: e1 } = await admin.from('contact_assignments')
+      .select('*, contacts(name, merged_into_id)').eq('id', id).maybeSingle()
+    if (e1) return NextResponse.json({ error: e1.message }, { status: 500 })
+    if (!row) return NextResponse.json({ error: '소속 기록을 찾을 수 없습니다.' }, { status: 404 })
+    if (!row.ended_at) return NextResponse.json({ error: '이미 지금 소속입니다.' }, { status: 400 })
+    const person = row.contacts as { name?: string; merged_into_id?: string | null } | null
+    if (person?.merged_into_id) {
+      return NextResponse.json({ error: '다른 고객에 합쳐진 기록입니다 — 합쳐진 고객으로 [담당자 추가]를 해 주세요.' }, { status: 400 })
+    }
+    const st = await requireStaff(admin, row.vendor_id as string, body.staff_employee_id ?? (row.staff_employee_id as string | null) ?? undefined)
+    if ('error' in st) return NextResponse.json({ error: st.error }, { status: 400 })
+    const { data: dup } = await admin.from('contact_assignments').select('id')
+      .eq('vendor_id', row.vendor_id).eq('contact_id', row.contact_id).is('ended_at', null).maybeSingle()
+    if (dup) return NextResponse.json({ error: '이미 배정된 담당자입니다.' }, { status: 400 })
+    const { error } = await admin.from('contact_assignments')
+      .update({ ended_at: null, ...(st.staff ? { staff_employee_id: st.staff } : {}) }).eq('id', id)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    // 이력 (123 미적용이면 남지 않는다 — 조작은 유지)
+    const me = await getCurrentUser()
+    await admin.from('vendor_org_changes').insert({
+      vendor_id: row.vendor_id, field: 'contact_move',
+      old_name: `${person?.name ?? ''} 종료 ${row.ended_at}`, new_name: `${person?.name ?? ''} 다시 배정`,
+      reason: '다시 배정', detail: { kind: 'reassign', contact_id: row.contact_id, assignment_id: id, ended_at_was: row.ended_at },
+      changed_by: me?.employeeId ?? null, changed_by_name: me?.employeeName ?? null,
+    }).then(() => null, () => null)
+    return NextResponse.json({ ok: true })
+  }
+
   if (action === 'end_assignment') {
     const id = String(body.assignment_id ?? '')
     const { error } = await admin.from('contact_assignments')

@@ -221,7 +221,7 @@ export default function StockDocDialog({ docId, initial, lastShip, today, onClos
           </thead>
           <tbody>
             {rows.map(r => (
-              <tr key={r.key} className="border-b border-slate-200 align-top">
+              <tr key={r.key} className="border-b border-slate-200 align-middle">
                 <td className="px-2 py-1">
                   <Combo value={r.product_id} display={r.item_code} options={codeOptions} onSelect={id => { if (id) pick(r.key, id) }} placeholder="품번 검색" />
                 </td>

@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { displayOf } from '@/lib/vendor-group-change'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 import { foreignGroupOf, loadGroups, type GroupLite } from '@/lib/vendor-group-mismatch'
+import { syncVendorLabels, type SyncResult } from '@/lib/vendor-relabel'
 
 // ─────────────────────────────────────────────────────────
 // 매출처 상세 › 이름 · 연결 (2026-12-17, 기획서 docs/mockups/매출처_담당자_별칭_개편_기획서.html 6장 — 개편 2단계)
@@ -14,7 +15,7 @@ import { foreignGroupOf, loadGroups, type GroupLite } from '@/lib/vendor-group-m
 //                        매출 · 미수 집계(hub_vendor_summary · v_erp_order_receivable)와 선결제 원장(erp_prepayments.alias_id)이 여기에 매달린다.
 // 조작: 다른 이름 추가 · 지우기 / 주문 표기 지우기(주문 · 원장이 하나도 없을 때만) / 다른 매출처로 옮기기(미리보기 + 사유).
 //   해제(어디에도 안 붙임)는 없다 — 주문이 붙은 표기는 항상 어느 매출처에든 붙어 있어야 한다.
-// 옮기기가 바꾸는 것(모두 연결 정보 — 주문의 업체 · 지점 글자 · 금액은 건드리지 않는다):
+// 옮기기가 바꾸는 것(연결 정보 — 금액 · 품목은 건드리지 않는다. 옮겨 간 주문의 업체 · 지점 글자는 옮긴 매출처의 이름을 따라간다 — 126, 2026-12-29):
 //   ① 표기의 매출처 연결 ② 그 표기를 쓰는 주문 중 주문처가 옮기기 전 매출처(또는 비어 있음)인 것의 주문처
 //   → 그 주문의 매출 · 미수와 표기에 달린 선결제 원장(잔액)이 옮긴 매출처로 넘어간다.
 // 이력: vendor_org_changes(field alias_move · alias_delete · alias_add · name, 123) — 미적용이면 조작은 되고 이력만 남지 않는다.
@@ -303,7 +304,7 @@ export async function previewLabelMove(admin: SupabaseClient, aliasId: string, t
 
 export async function applyLabelMove(
   admin: SupabaseClient, aliasId: string, toVendorId: string, reasonIn: string, actor: Actor,
-): Promise<{ ok: true; logged: boolean; moved_orders: number; preview: LabelMovePreview } | { error: string }> {
+): Promise<{ ok: true; logged: boolean; moved_orders: number; preview: LabelMovePreview; relabel: SyncResult | null } | { error: string }> {
   const reason = (reasonIn ?? '').trim()
   if (reason.length < 2) return { error: '옮기는 사유를 적어 주세요.' }
   const pv = await previewLabelMove(admin, aliasId, toVendorId)
@@ -332,7 +333,9 @@ export async function applyLabelMove(
   const base = { field: 'alias_move', old_vendor_id: pv.from?.id ?? null, new_vendor_id: pv.to.id, old_name: pv.from?.name ?? '(미연결)', new_name: `${pv.to.name} ← ${pv.label.erp_name}`, reason, detail }
   let logged = await log(admin, { ...base, vendor_id: pv.to.id }, actor)
   if (pv.from) logged = (await log(admin, { ...base, vendor_id: pv.from.id }, actor)) && logged
-  return { ok: true, logged, moved_orders: moved, preview: pv }
+  // ④ 옮겨 간 주문의 업체 · 지점 글자를 옮긴 매출처의 이름으로 (126)
+  const relabel = moved ? await syncVendorLabels(admin, toVendorId, { name: actor.name, employeeId: actor.id }, 'alias_move') : null
+  return { ok: true, logged, moved_orders: moved, preview: pv, relabel }
 }
 
 export async function deleteLabel(admin: SupabaseClient, aliasId: string, actor: Actor): Promise<{ ok: true; logged: boolean } | { error: string }> {

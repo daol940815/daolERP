@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고객 겸임 관리 시안</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; background:#eef1f5; color:#1e293b; font-size:13px; }
+  .frame { max-width:1180px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:20px; color:#0f172a; }
+  h2 { font-size:15px; color:#0f172a; margin:32px 0 4px; }
+  h3 { font-size:13.5px; color:#0f172a; margin-bottom:8px; }
+  .desc { font-size:12.5px; color:#475569; margin:4px 0 14px; line-height:1.75; }
+  .panel { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px 18px; margin-bottom:12px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+  .chips { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .chip { border-radius:8px; padding:5px 11px; font-size:12.5px; color:#334155; background:#f1f5f9; border:1px solid transparent; }
+  .chip.on { background:#0f172a; color:#fff; }
+  .chip.new { border-color:#3b82f6; box-shadow:0 0 0 2px rgba(59,130,246,.15); }
+  .chip.red { color:#b91c1c; }
+  .search { border:1px solid #94a3b8; border-radius:8px; padding:6px 10px; width:260px; color:#64748b; font-size:12.5px; background:#fff; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; color:#0f172a; font-weight:bold; font-size:12px; padding:8px 10px; background:#f1f5f9; border-bottom:1px solid #cbd5e1; white-space:nowrap; }
+  td { padding:9px 10px; border-bottom:1px solid #e2e8f0; vertical-align:middle; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .aff { display:block; line-height:1.65; }
+  .aff .t { color:#475569; }
+  .b { display:inline-block; padding:1px 7px; border-radius:5px; font-size:11.5px; font-weight:bold; white-space:nowrap; vertical-align:middle; }
+  .b-blue { background:#dbeafe; color:#1d4ed8; }
+  .b-violet { background:#ede9fe; color:#6d28d9; }
+  .b-amber { background:#fef3c7; color:#92400e; }
+  .b-slate { background:#f1f5f9; color:#475569; }
+  .b-green { background:#dcfce7; color:#166534; }
+  .new-tag { background:#dbeafe; color:#1d4ed8; font-size:10.5px; font-weight:bold; padding:1px 6px; border-radius:4px; margin-left:4px; white-space:nowrap; }
+  .old { color:#64748b; text-decoration:line-through; }
+  .btn { display:inline-block; border-radius:7px; padding:5px 11px; font-size:12px; border:1px solid #94a3b8; background:#fff; color:#334155; white-space:nowrap; }
+  .btn.pri { background:#0f172a; color:#fff; border-color:#0f172a; }
+  .btn.sm { padding:2px 8px; font-size:11.5px; }
+  .btn.hl { outline:2px solid #3b82f6; outline-offset:2px; }
+  .cols { display:grid; grid-template-columns: 340px 1fr; gap:14px; }
+  @media (max-width: 860px) { .cols { grid-template-columns:1fr; } }
+  .tl { border-left:3px solid #3b82f6; padding:6px 0 6px 12px; margin-bottom:10px; }
+  .tl.end { border-left-color:#cbd5e1; color:#64748b; }
+  .tl .top { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .tl .sub { font-size:12px; color:#475569; margin-top:2px; }
+  .tl .act { margin-top:5px; display:flex; gap:5px; flex-wrap:wrap; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .modal { border:1px solid #cbd5e1; border-radius:12px; background:#fff; box-shadow:0 14px 36px rgba(15,23,42,.18); overflow:hidden; }
+  .modal .mh { padding:12px 16px; font-weight:bold; border-bottom:1px solid #e2e8f0; font-size:14px; }
+  .modal .mb { padding:14px 16px; line-height:1.75; }
+  .modal .mf { padding:10px 16px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:6px; background:#f8fafc; }
+  .f { margin-bottom:10px; }
+  .f label { display:block; font-size:12px; color:#475569; margin-bottom:4px; }
+  .in { border:1px solid #94a3b8; border-radius:8px; padding:7px 10px; font-size:12.5px; background:#fff; color:#0f172a; }
+  .in.pick { background:#eff6ff; }
+  .in.ph { color:#64748b; }
+  .opt { display:flex; gap:8px; align-items:flex-start; border:1px solid #cbd5e1; border-radius:9px; padding:8px 10px; margin-bottom:6px; }
+  .opt.on { border-color:#0f172a; box-shadow:0 0 0 1px #0f172a; }
+  .opt small { display:block; color:#475569; font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:14px; }
+  .note { background:#fefce8; border:1px dashed #eab308; border-radius:8px; padding:10px 13px; font-size:12px; color:#713f12; margin-top:12px; line-height:1.85; }
+  .note b { color:#422006; }
+  .q { background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 13px; font-size:12.5px; color:#1e3a8a; margin-top:12px; line-height:1.85; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:12px; }
+  .kpi { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; }
+  .kpi .l { font-size:12px; color:#475569; }
+  .kpi .v { font-size:18px; font-weight:bold; margin-top:2px; }
+  .kpi.new { border:2px solid #3b82f6; }
+  .mut { color:#64748b; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <h1>고객 겸임 관리 — 시안</h1>
+  <p class="desc">2026-12-28. 매출처 관리의 고객(거래처 담당자) 한 사람이 여러 지점에 동시에 소속되는 경우(겸임)를 한 인물로 관리한다.
+    저장 구조는 이미 겸임을 지원하므로 <b>DB 변경 없이 화면만</b> 보완한다. 파란 테두리 · '새로' 표시가 바뀌는 곳. (가상 데이터)</p>
+
+  <!-- ① 목록 -->
+  <h2>① 고객 목록 (매출처 관리 › 거래처 담당자)</h2>
+  <p class="desc">지금은 현재 소속을 하나만 보여 주고 나머지는 'N곳 · 복수' 배지뿐이다. → <b>현재 소속을 모두 줄마다</b> 보여 주고, 겸임 고객만 모아 보는 칩과
+    '같은 번호 다른 고객' 확인 칸을 더한다.</p>
+  <div class="kpis">
+    <div class="kpi"><div class="l">고객</div><div class="v">2,547명</div></div>
+    <div class="kpi"><div class="l">미주문 90일 초과</div><div class="v" style="color:#b91c1c">312명</div></div>
+    <div class="kpi new"><div class="l">겸임 고객 <span class="new-tag">새로</span></div><div class="v">2명</div></div>
+    <div class="kpi new"><div class="l">같은 번호 다른 고객 <span class="new-tag">새로</span></div><div class="v" style="color:#92400e">4묶음</div></div>
+  </div>
+  <div class="panel">
+    <div class="chips">
+      <span class="search">이름 · 지점 · 번호 검색</span>
+      <span class="chip on">전체</span><span class="chip">정상</span><span class="chip">최근 이동</span>
+      <span class="chip red">미주문 90일 초과</span><span class="chip red">소속 없음</span>
+      <span class="chip new">겸임</span><span class="new-tag">새로</span>
+    </div>
+    <table>
+      <thead><tr><th>고객</th><th>고객코드</th><th>현재 소속 (지점 · 직함)</th><th>연락처</th><th>지점 담당(다올)</th><th class="n">누적 매출</th><th>최근 주문</th><th>상태</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>이민숙 님</b> <span class="b b-violet">겸임</span><span class="new-tag">새로</span></td>
+          <td class="mut">C-01234</td>
+          <td>
+            <span class="aff">우리은행 석계역지점 <span class="t">· 팀장</span> <span class="b b-blue">대표</span></span>
+            <span class="aff">우리은행 장위지점 <span class="t">· 팀장</span></span>
+          </td>
+          <td class="mut">010-1234-5678</td>
+          <td>김승현 · 홍창의</td>
+          <td class="n">12,480,000</td><td class="mut">2026-12-11</td><td><span class="b b-green">정상</span></td>
+        </tr>
+        <tr>
+          <td><b>박형주 팀장님</b></td>
+          <td class="mut">C-00871</td>
+          <td><span class="aff">하나은행 아산금융센터 <span class="t">· 팀장</span></span></td>
+          <td class="mut">010-2222-3333</td><td>김승현</td>
+          <td class="n">504,000</td><td class="mut">2026-09-08</td><td><span class="b b-amber">미주문 90일</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note"><b>바뀌는 점</b> — 지금: <span class="old">우리은행 석계역지점 · 팀장 &nbsp; 2곳 복수</span> → 바꾼 뒤: 현재 소속을 한 줄씩(대표 표시 포함).
+      지점 담당(다올)은 현재 소속 지점 모두의 담당을 보여 준다(이미 그렇게 집계 중).</div>
+  </div>
+
+  <!-- ② 상세 -->
+  <h2>② 고객 상세 — 소속 칸</h2>
+  <p class="desc">지금은 '이동 처리' 버튼 하나뿐이고, 누르면 현재 소속을 <b>모두</b> 끝낸다(변경 이력도 안 남음). →
+    <b>[소속 추가(겸임)]</b> 버튼을 더하고, '이동 처리'는 <b>끝낼 소속을 고르게</b> 바꾼다. 소속마다 직함 · 대표 · 종료를 따로 다룬다.
+    두 버튼 모두 지점 등록 창의 담당자 이동과 같은 처리(변경 이력 남김)를 쓴다.</p>
+  <div class="cols">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h3 style="margin:0">이민숙 님 <span class="b b-violet">겸임 2곳</span></h3>
+        <span class="mut" style="font-size:12px">010-1234-5678</span>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <span class="btn hl">소속 추가(겸임)</span><span class="new-tag">새로</span>
+        <span class="btn">이동 처리</span>
+        <span class="btn">동명이인 병합</span>
+      </div>
+      <h3>소속</h3>
+      <div class="tl">
+        <div class="top"><b>우리은행 석계역지점</b> <span class="b b-blue">대표</span> <span class="b b-slate">현재</span></div>
+        <div class="sub">팀장 · 2025-03-02 ~ 현재 · 지점 담당 김승현</div>
+        <div class="act"><span class="btn sm">직함 수정</span><span class="btn sm">이 소속만 종료</span><span class="new-tag">새로</span></div>
+      </div>
+      <div class="tl">
+        <div class="top"><b>우리은행 장위지점</b> <span class="b b-slate">현재</span> <span class="b b-violet">겸임</span></div>
+        <div class="sub">팀장 · 2026-12-28 ~ 현재 · 지점 담당 홍창의</div>
+        <div class="act"><span class="btn sm">직함 수정</span><span class="btn sm">대표로 지정</span><span class="btn sm">이 소속만 종료</span></div>
+      </div>
+      <div class="tl end">
+        <div class="top"><b>우리은행 월계동지점</b> <span class="b b-slate">이전</span></div>
+        <div class="sub">대리 · 2022-01-03 ~ 2025-03-01</div>
+      </div>
+    </div>
+
+    <div class="grid2" style="align-content:start">
+      <div class="modal">
+        <div class="mh">소속 추가(겸임) <span class="new-tag">새로</span></div>
+        <div class="mb">
+          <div class="f"><label>추가할 지점</label><div class="in pick">우리은행 장위지점</div></div>
+          <div class="f"><label>이 지점에서의 직함</label><div class="in">팀장</div></div>
+          <div class="f"><label>이 지점의 다올 담당 (필수)</label><div class="in pick">홍창의</div></div>
+          <div class="f"><label><input type="checkbox"> 이 지점의 대표 담당자로 지정</label></div>
+          <div style="font-size:12px;color:#475569">지금 소속(우리은행 석계역지점)은 그대로 둡니다.</div>
+        </div>
+        <div class="mf"><span class="btn">취소</span><span class="btn pri">소속 추가</span></div>
+      </div>
+
+      <div class="modal">
+        <div class="mh">이동 처리 <span class="new-tag">바뀜</span></div>
+        <div class="mb">
+          <div class="f"><label>옮길 지점</label><div class="in pick">우리은행 노원역지점</div></div>
+          <div class="f"><label>끝낼 소속 (현재 소속 중에서 고름)</label>
+            <div class="opt on"><input type="checkbox" checked><span>우리은행 석계역지점 · 팀장<small>오늘 날짜로 끝내고 이력에 남김</small></span></div>
+            <div class="opt"><input type="checkbox"><span>우리은행 장위지점 · 팀장<small>체크하지 않으면 그대로 유지(겸임 계속)</small></span></div>
+          </div>
+          <div class="f"><label>새 직함 · 다올 담당</label><div class="row"><div class="in ph">지점장</div><div class="in pick">김승현</div></div></div>
+        </div>
+        <div class="mf"><span class="btn">취소</span><span class="btn pri">이동</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ 같은 번호 -->
+  <h2>③ 같은 번호인데 다른 고객으로 등록된 경우 — 확인</h2>
+  <p class="desc">같은 사람이 지점마다 따로 등록된 흔적이다(현재 4묶음). 목록의 '같은 번호 다른 고객' 칸을 누르면 아래처럼 묶음별로 보여 주고,
+    사람이 판단한다 — 자동으로 합치지 않는다.</p>
+  <div class="panel">
+    <table>
+      <thead><tr><th>번호</th><th>고객 A</th><th>고객 B</th><th>판단</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mut">010-1234-5678</td>
+          <td><b>이민숙 님</b><span class="aff mut">우리은행 석계역지점 · 팀장 · 주문 18건</span></td>
+          <td><b>이민숙 님</b><span class="aff mut">우리은행 장위지점 · 팀장 · 주문 3건</span></td>
+          <td class="row"><span class="btn sm pri">같은 사람 — 합치고 둘 다 현재 소속(겸임)</span><span class="btn sm">같은 사람 — 합치고 이동</span><span class="btn sm">다른 사람</span></td>
+        </tr>
+        <tr>
+          <td class="mut">010-5555-6666</td>
+          <td><b>박지혜 님</b><span class="aff mut">하나은행 학익금융센터 · 주문 2건</span></td>
+          <td><b>박지혜 님</b><span class="aff mut">소속 없음 · 주문 0건</span></td>
+          <td class="row"><span class="btn sm pri">같은 사람 — 합치기</span><span class="btn sm">다른 사람</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note">
+      <b>합치기</b> — 기존 '동명이인 병합'과 같은 처리(주문 · 상담 · 영업일지 · 카드 이력이 남는 쪽으로 모임). '다른 사람'을 고르면 다시 묻지 않는다.<br>
+      <b>교육용 데이터</b>('교육테스트용 담당자' 등)는 이 목록에서 뺀다.
+    </div>
+  </div>
+
+  <!-- ④ 지점 등록 창 -->
+  <h2>④ 상담 · 주문의 지점 등록 창 › 담당자 이동 탭</h2>
+  <p class="desc">지금은 기본 선택이 '옮김'이라 그대로 누르면 이전 소속이 끝난다. → <b>기본 선택 없음</b>(둘 중 하나를 꼭 고르게).</p>
+  <div class="panel" style="max-width:560px">
+    <div class="opt"><input type="radio"><span><b>우리은행 장위지점(으)로 옮김</b><small>우리은행 석계역지점 소속은 오늘 날짜로 끝내고 이력에 남긴다</small></span></div>
+    <div class="opt"><input type="radio"><span><b>두 지점을 함께 담당(겸임)</b><small>지금 소속은 그대로 두고 장위지점 소속을 하나 더 붙인다</small></span></div>
+    <div style="font-size:12px;color:#b45309;margin-top:4px">옮김 · 겸임 중 하나를 골라 주세요. <span class="new-tag">바뀜</span></div>
+  </div>
+
+  <div class="q">
+    <b>정해 주실 것</b><br>
+    1. 겸임 고객의 <b>대표 소속</b> — 목록 맨 위 · 주문서에서 먼저 보일 지점. 시안은 '대표 담당자로 지정된 소속 → 가장 최근 주문 지점' 순.<br>
+    2. ③의 같은 번호 고객을 합칠 때 기본 버튼 — 시안은 '합치고 겸임'(두 지점 다 현재 소속 유지).<br>
+    3. ④ 기본 선택 없음으로 바꾸는 것 — 매번 한 번 더 눌러야 하는 대신 실수로 소속이 끝나는 일이 없어진다.
+  </div>
+  <div class="note">
+    <b>바뀌지 않는 것</b> — DB 구조(이미 겸임 저장 가능) · 고객 카드 자동 연결(겸임 고객은 어느 지점 결제인지 하나로 정해지지 않아 지금처럼 자동으로 붙이지 않음) ·
+    상담 · 주문의 고객 검색(이미 현재 소속마다 한 줄씩 골라짐).
+  </div>
+</div>
+</body>
+</html>

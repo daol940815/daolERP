@@ -248,7 +248,7 @@ export default function StatementPage() {
           </thead>
           <tbody>
             {lines.map((l, i) => (
-              <tr key={l.uid} className={`border-b border-slate-200 align-top ${sel.has(l.uid) ? 'bg-blue-50/50' : ''}`}>
+              <tr key={l.uid} className={`border-b border-slate-200 align-middle ${sel.has(l.uid) ? 'bg-blue-50/50' : ''}`}>
                 <td className="py-2 px-2"><input type="checkbox" checked={sel.has(l.uid)} disabled={!canEdit} onChange={() => toggle(l.uid)} className="mt-2" /></td>
                 <td className="py-2 px-2 pt-3.5 text-slate-600">{i + 1}</td>
                 <td className="py-2 px-2">

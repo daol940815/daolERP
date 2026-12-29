@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import { useParams } from 'next/navigation'
@@ -124,6 +125,7 @@ export default function OrderDetailPage() {
   const [showLogs, setShowLogs] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [canReissue, setCanReissue] = useState(false)
+  const canWrite = useCanEdit('orders')   // 주문 · 발주 수정 권한 — 조회 계정에는 수정 · 취소 · 명단 입력을 숨긴다 (2026-12-29)
   const [canceled, setCanceled] = useState(false)
   const [reissuedToNo, setReissuedToNo] = useState<string | null>(null)
   const [reissuedFromNo, setReissuedFromNo] = useState<string | null>(null)
@@ -245,6 +247,10 @@ export default function OrderDetailPage() {
     if (!res.ok) { setError(json.error); return }
     setAskingCancel(false); setCancelReason(''); setCancelPick(null)
     // 상담에서 전환한 주문이 모두 취소되면 상담이 진행중으로 돌아간다 (2026-12-02)
+    // 이미 보낸 발주서는 남는다 — 매입처에 취소를 알려야 한다 (2026-12-24)
+    if (Array.isArray(json.sent_pos) && json.sent_pos.length) {
+      await alertDialog(`이미 보낸 발주서 ${json.sent_pos.length}건은 이력으로 남습니다 — 매입처에 주문 취소를 알려주세요.\n${json.sent_pos.map((p: { po_no: string; vendor_name: string }) => `${p.po_no} ${p.vendor_name}`).join('\n')}\n\n알린 뒤 발주서 이력에서 그 발주서를 열어 [발주 취소]로 정리하면 됩니다. 취소된 주문의 발주서는 다시 보낼 수 없습니다.`)
+    }
     if (json.consult_reopened) await alertDialog('이 주문의 상담일지가 진행중으로 돌아갔습니다. 상담일지에서 종결 · 수정 · 다시 전환할 수 있습니다. 주문 진행 요청이 있던 상담은 진행자의 \'나에게 요청됨\'에 다시 올라갑니다.')
     load()
   }
@@ -259,7 +265,7 @@ export default function OrderDetailPage() {
   const roster = useRoster({
     orderId: order && order.source === 'direct' ? String(id) : null,
     lines: rosterLines, docSender: typeof order?.sender_name === 'string' && order.sender_name.trim() ? order.sender_name.trim() : null,
-    disabled: canceled,
+    disabled: canceled || !canWrite,
   })
 
   if (loading) return <div className="text-center py-16 text-slate-500">로딩 중...</div>
@@ -305,16 +311,16 @@ export default function OrderDetailPage() {
             className="px-3.5 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-sm hover:bg-emerald-50">
             거래명세서
           </Link>
-          {isDirect && canEdit && (
+          {isDirect && canWrite && canEdit && (
             <Link href={`/orders/${id}/edit`}
               className={btnCls('primary', 'md')}>수정</Link>
           )}
-          {isDirect && !canEdit && canReissue && (
+          {isDirect && canWrite && !canEdit && canReissue && (
             <Link href={`/orders/new?reissue=${id}`}
               className={btnCls('primary', 'md')}
               title="원본을 취소 처리하고 내용을 프리필해 새 주문으로 등록합니다">취소·재등록</Link>
           )}
-          {isDirect && canReissue && (
+          {isDirect && canWrite && canReissue && (
             <button onClick={() => setAskingCancel(v => !v)}
               className={btnCls('danger', 'md')}>주문 취소</button>
           )}
@@ -354,7 +360,8 @@ export default function OrderDetailPage() {
               className="px-3.5 py-1.5 bg-red-600 text-white rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed">주문 취소 확정</button>
             <button onClick={() => setAskingCancel(false)} className={btnCls('secondary', 'md')}>닫기</button>
             <span className="text-xs text-slate-600">
-              사유를 고르거나 적어야 취소됩니다. 삭제 대신 취소로 처리되어 원본은 보존되고 집계에서만 빠집니다 (되돌리려면 재등록)
+              사유를 고르거나 적어야 취소됩니다. 삭제 대신 취소로 처리되어 원본은 보존되고 집계에서만 빠집니다 (되돌리려면 재등록).
+              아직 보내지 않은 발주서는 함께 취소되고, 이미 보낸 발주서는 남으니 매입처에 따로 알려야 합니다
             </span>
           </div>
         </div>
@@ -811,7 +818,7 @@ export default function OrderDetailPage() {
               </thead>
               <tbody>
                 {editLogs.map(l => (
-                  <tr key={l.id} className="border-b border-slate-200 align-top">
+                  <tr key={l.id} className="border-b border-slate-200 align-middle">
                     <td className="py-1.5 pr-3 tabular-nums text-slate-500 whitespace-nowrap">
                       {l.created_at.slice(0, 16).replace('T', ' ')}
                     </td>

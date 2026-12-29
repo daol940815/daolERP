@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프로젝트 성격 · 유형 정리 시안</title>
+<style>
+:root{--ink:#0f172a;--ink2:#334155;--ink3:#64748b;--line:#94a3b8;--rule:#cbd5e1;--head:#e2e8f0;--soft:#f1f5f9;--page:#f8fafc;
+--red:#b91c1c;--redbg:#fee2e2;--amber:#92400e;--amberbg:#fef3c7;--green:#047857;--greenbg:#d1fae5;--blue:#1d4ed8;--bluebg:#dbeafe;--violet:#6d28d9;--violetbg:#ede9fe}
+*{box-sizing:border-box}body{margin:0;background:#e2e8f0;color:var(--ink);font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",Arial,sans-serif;word-break:keep-all}
+.wrap{max-width:1320px;margin:0 auto;padding:24px 16px 80px}h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:36px 0 6px;padding-top:12px;border-top:3px solid var(--ink)}h3{font-size:15px;margin:16px 0 6px}
+.lead,.note{color:var(--ink2);font-size:13px;margin:6px 0 12px}.note b,.lead b{color:var(--ink)}
+.box{background:var(--page);border:1px solid var(--rule);border-radius:14px;padding:16px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+.btn{display:inline-flex;align-items:center;height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}.btn.sm{height:26px;font-size:12px;padding:0 8px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin:12px 0}.tab{padding:7px 13px;font-weight:700;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px;font-size:13px}
+.tab.on{color:var(--ink);border-color:var(--ink)}.tab .c{font-weight:400;font-size:12px;margin-left:3px}.tab.new{outline:2px dashed var(--blue);outline-offset:-3px;border-radius:6px 6px 0 0}
+.chip{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;color:var(--ink2)}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.bd{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:700;white-space:nowrap}
+.b-red{background:var(--redbg);color:var(--red)}.b-amber{background:var(--amberbg);color:var(--amber)}.b-green{background:var(--greenbg);color:var(--green)}
+.b-blue{background:var(--bluebg);color:var(--blue)}.b-gray{background:var(--soft);color:var(--ink2);border:1px solid var(--rule)}.b-violet{background:var(--violetbg);color:var(--violet)}
+.card{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:10px 12px}
+.card .l{font-size:12px;font-weight:700;color:var(--ink2)}.card .v{font-size:19px;font-weight:800}.card .s{font-size:12px;color:var(--ink3)}
+.kpis{display:grid;gap:10px;margin:10px 0}.k4{grid-template-columns:repeat(4,1fr)}.k5{grid-template-columns:repeat(5,1fr)}.k3{grid-template-columns:repeat(3,1fr)}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--rule);font-size:13px}
+th{background:var(--head);font-weight:700;font-size:12px;text-align:left;padding:6px 9px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:6px 9px;border-bottom:1px solid var(--head);vertical-align:middle}.r{text-align:right;white-space:nowrap}.c{text-align:center}
+.sub{display:block;font-size:12px;color:var(--ink3)}
+.grp td{background:var(--soft);font-weight:700;font-size:12px;color:var(--ink2)}
+.bar{position:relative;height:12px;background:var(--soft);border:1px solid var(--rule);border-radius:6px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#3b82f6}
+.steps{display:flex;gap:0;margin:4px 0}.st{flex:1;padding:8px 10px;background:#fff;border:1px solid var(--rule);border-right:none;font-size:12px}
+.st:first-child{border-radius:10px 0 0 10px}.st:last-child{border-right:1px solid var(--rule);border-radius:0 10px 10px 0}
+.st b{display:block;font-size:13px}.st.done{background:var(--greenbg)}.st.cur{background:var(--bluebg);box-shadow:inset 0 0 0 2px var(--blue)}
+.cb{display:inline-block;width:16px;height:16px;border:1.5px solid var(--line);border-radius:4px;vertical-align:middle;background:#fff}
+.cb.on{background:#2563eb;border-color:#2563eb;position:relative}.cb.on:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.sel{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 8px;background:#eff6ff;font-size:12px}
+.pick{background:#eff6ff}
+.modal{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.15);padding:16px;max-width:760px}
+.types{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.ty{border:1px solid var(--rule);border-radius:10px;padding:8px 10px;background:#fff;font-size:12px}.ty b{font-size:14px;display:block}.ty.on{border-color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue);background:#f8fbff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.q{background:#fff;border:2px dashed var(--blue);border-radius:12px;padding:12px 16px;margin-top:16px}.q li{margin:5px 0}
+.newtag{font-size:12px;font-weight:700;color:var(--blue);margin-left:6px}
+.grpt{font-size:12px;font-weight:800;color:var(--ink2);margin:10px 0 4px}.ty .k{font-size:12px;color:var(--ink3)}.kind3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.warn{background:var(--amberbg);border:1px solid #f59e0b;color:var(--amber);border-radius:10px;padding:8px 12px;font-size:13px}.old{text-decoration:line-through;color:var(--ink3)}
+</style>
+</head>
+<body><div class="wrap">
+<h1>프로젝트 성격 · 유형 정리 시안</h1>
+<p class="lead">2026-12-29 사용자 "성격을 우리 회사에 맞게 변경 · 추가". 27설 명절 운영이 '홍보 · 판촉'으로 만들어져 수금 현황 · 주문시기 연결이 안 보인 일이 계기.
+<b>성격 = 돈 흐름(3개, 이름만 쉽게)</b>, <b>유형 = 회사 업무 종류(늘림)</b>, <b>유형을 고르면 성격이 자동</b>. 가짜 데이터. 파란 점선 = 새로 생기는 것.</p>
+
+<h2>1. 성격 — 돈 흐름 3개, 이름 · 설명만 바꿈</h2>
+<p class="note">성격이 정하는 것은 세 가지뿐: (1) 수금 현황 탭 · 주문시기 연결을 보여 줄지 (2) 주문 화면에서 이 프로젝트로 지정한 주문을 주문내역 기본 목록에 남길지 (3) 비용 기본 계정 추천. DB 값(client · internal · promo)은 그대로라 마이그레이션 없음.</p>
+<table>
+<tr><th style="width:16%">지금 이름</th><th style="width:18%">바꿀 이름</th><th>설명(창에 보이는 글)</th><th>수금 현황 · 주문시기</th><th>비용 계정 추천</th></tr>
+<tr><td class="old">고객 의뢰</td><td><b>매출</b></td><td>고객 주문 · 수금이 있는 일. 카탈로그 · 아르바이트 같은 비용도 여기서 함께 잡힙니다. 예: 명절 운영 · 바자회 · 특판</td><td><span class="bd b-green">보임</span></td><td>광고선전비(5106)</td></tr>
+<tr><td class="old">내부 행사</td><td><b>행사</b></td><td>우리 돈만 나가는 일. 예: 송년회 · 워크숍 · 거래처 선물</td><td><span class="bd b-gray">없음</span></td><td>복리후생비(5102) · 거래처 선물은 접대비(5107)</td></tr>
+<tr><td class="old">홍보 · 판촉</td><td><b>홍보</b></td><td>우리 돈만 나가는 홍보. 예: 박람회 · 부스 · 따로 하는 카탈로그 제작</td><td><span class="bd b-gray">없음</span></td><td>광고선전비(5106)</td></tr>
+</table>
+
+<h2>2. 유형 — 회사에서 반복하는 일 (4개 → 8개 예시)</h2>
+<p class="note">유형마다 단계 · 할 일 · 명단 · 켜 둘 탭 · 성격 · 비용 계정 추천을 정해 둔다(만든 뒤 자유롭게 고침). 목록은 사용자 확인 후 확정 — 빼거나 더할 유형을 알려 주세요. 코드로 정의하므로 마이그레이션 없음.</p>
+<table>
+<tr><th>유형</th><th>성격(자동)</th><th>단계</th><th>미리 깔리는 할 일(예)</th><th>명단</th><th>켜 둘 탭</th></tr>
+<tr class="grp"><td colspan="6">매출</td></tr>
+<tr><td><b>명절 운영</b></td><td>매출</td><td>준비 → 배포 · 아웃콜 → 주문기간 → 수금 · 정산</td><td>카탈로그 인쇄 발주 · 아르바이트 구인 · 폐쇄몰 오픈 …</td><td>배송 대상 아웃콜</td><td>수금 현황 · 명단 · 파일</td></tr>
+<tr><td><b>적십자바자회</b></td><td>매출</td><td>제안 → 준비 · 발송 → 행사 → 정산 · 수금</td><td>제안서 · 지점별 목록 받기 · 가구 회수 …</td><td>지점별 발송 · 사무가구</td><td>수금 현황 · 명단</td></tr>
+<tr><td><b>특판</b></td><td>매출</td><td>품목 선정 → 배송 → 정산</td><td>후보 품목 · 견적 · 배송 일정 …</td><td>후보 품목</td><td>수금 현황 · 명단</td></tr>
+<tr class="grp"><td colspan="6">행사</td></tr>
+<tr class="pick"><td><b>거래처 명절 선물</b> <span class="newtag">새 유형</span></td><td>행사<span class="sub">계정 접대비(5107)</span></td><td>대상 정하기 → 발주 · 발송 → 정산</td><td>선물 대상 확정 · 품목 발주 · 발송 확인</td><td>선물 대상(매출처 · 수량 · 발송)</td><td>명단 · 금액</td></tr>
+<tr class="pick"><td><b>송년회 · 워크숍</b> <span class="newtag">새 유형</span></td><td>행사</td><td>준비 → 행사 → 정산</td><td>장소 예약 · 참석 인원 · 정산</td><td>참석자(자유 명단)</td><td>금액 · 파일</td></tr>
+<tr class="grp"><td colspan="6">홍보</td></tr>
+<tr class="pick"><td><b>박람회 · 전시</b> <span class="newtag">새 유형</span></td><td>홍보</td><td>신청 → 준비 → 행사 → 정산</td><td>참가 신청 · 부스 제작 · 물품 반출 · 회수</td><td>반출 물품(수량 · 반출 · 회수)</td><td>명단 · 금액 · 파일</td></tr>
+<tr class="pick"><td><b>카탈로그 · 인쇄물</b> <span class="newtag">새 유형</span></td><td>홍보</td><td>제작 → 인쇄 발주 → 배포</td><td>원고 · 시안 확정 · 인쇄 발주 · 배포</td><td>지점별 배포(수량 · 발송)</td><td>명단 · 파일</td></tr>
+<tr class="grp"><td colspan="6">어느 쪽이든</td></tr>
+<tr><td><b>일반</b></td><td>직접 고름</td><td>없음</td><td>없음</td><td>없음</td><td>전부</td></tr>
+</table>
+<p class="note">명절 카탈로그는 명절 운영 안의 할 일로 두는 것을 권합니다(같은 명절 비용 · 매출을 한 곳에서). '카탈로그 · 인쇄물' 유형은 명절과 상관없이 따로 만드는 인쇄물용.</p>
+
+<h2>3. 새 프로젝트 창 — 유형 먼저, 성격은 자동</h2>
+<div class="modal" style="max-width:900px">
+  <div class="row"><b style="font-size:16px">새 프로젝트</b><span class="sp"></span><span class="btn sm">닫기</span></div>
+  <div class="grpt">유형 — 무슨 일인가요?</div>
+  <div class="grpt" style="margin-top:4px;font-weight:700;color:var(--ink3)">매출</div>
+  <div class="types"><div class="ty on"><b>명절 운영</b><span class="k">카탈로그 · 아웃콜 · 주문기간 · 수금</span></div><div class="ty"><b>적십자바자회</b><span class="k">지점별 발송 · 가구 · 수금</span></div><div class="ty"><b>특판</b><span class="k">품목 선정 · 배송 · 정산</span></div><div></div></div>
+  <div class="grpt" style="font-weight:700;color:var(--ink3)">행사</div>
+  <div class="types"><div class="ty"><b>거래처 명절 선물</b><span class="k">대상 · 발송 · 접대비</span></div><div class="ty"><b>송년회 · 워크숍</b><span class="k">장소 · 인원 · 정산</span></div><div></div><div></div></div>
+  <div class="grpt" style="font-weight:700;color:var(--ink3)">홍보</div>
+  <div class="types"><div class="ty"><b>박람회 · 전시</b><span class="k">부스 · 반출 · 회수</span></div><div class="ty"><b>카탈로그 · 인쇄물</b><span class="k">시안 · 인쇄 · 배포</span></div><div class="ty"><b>일반</b><span class="k">빈 구성 · 성격 직접</span></div><div></div></div>
+  <div class="row" style="margin-top:10px;font-size:13px;background:var(--soft);border:1px solid var(--rule);border-radius:10px;padding:8px 12px">
+    <b>성격</b><span class="bd b-green">매출</span><span style="color:var(--ink2)">유형에서 정해짐 — 수금 현황 · 주문시기 연결이 켜집니다</span><span class="sp"></span><span class="btn sm">바꾸기</span>
+  </div>
+  <div class="row" style="margin-top:8px;font-size:13px"><span style="width:110px;font-size:12px;font-weight:700;color:var(--ink2)">연결할 주문시기</span><span class="chip on">27설</span><span class="chip">27추석</span><span class="chip">28설</span><span style="font-size:12px;color:var(--ink3)">이름의 '27설'로 미리 고름</span></div>
+  <p class="note">[바꾸기]를 누르면 1번의 성격 카드 3개가 펼쳐진다. '일반'은 처음부터 펼쳐져 있다.</p>
+</div>
+
+<h2>4. 이미 있는 프로젝트 — 유형과 성격이 어긋나면 알림</h2>
+<p class="note">이미 만든 프로젝트는 자동으로 바꾸지 않는다(기존 값 존중). 상세 위와 수정 창에 알림만 띄우고, 누르면 성격을 맞춘다. 유형이 비어 있는 옛 프로젝트는 수정 창에서 유형을 고를 수 있게 한다(유형은 기록용 — 단계 · 할 일을 다시 깔지 않음).</p>
+<div class="box">
+  <div class="row"><b style="font-size:17px">2027년 설 명절 운영</b><span class="bd b-violet">명절 운영</span><span class="bd b-gray">홍보</span><span class="sp"></span><span class="btn">수정</span></div>
+  <div class="warn" style="margin-top:10px">유형은 <b>명절 운영</b>인데 성격이 <b>홍보</b>입니다. 명절 주문 · 수금을 보려면 '매출'이어야 합니다(수금 현황 탭 · 주문시기 연결). <span class="btn sm" style="margin-left:6px">매출로 바꾸기</span></div>
+</div>
+
+<div class="q">
+  <b>결정할 것</b>
+  <ol>
+    <li>성격 이름: 매출 · 행사 · 홍보 — 2026-12-29 확정.</li>
+    <li>유형 목록: 새로 넣을 4개(거래처 명절 선물 · 송년회 · 워크숍 · 박람회 · 전시 · 카탈로그 · 인쇄물)를 그대로 둘지, 빼거나 더할 것.</li>
+    <li>거래처 명절 선물의 비용 계정 추천 = 접대비(5107) — 세무사 확인 필요.</li>
+    <li>4번 알림의 [바꾸기] 버튼을 담당자만 누를 수 있게(시안) 할지.</li>
+  </ol>
+</div>
+</div></body></html>

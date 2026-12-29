@@ -24,7 +24,8 @@ interface Data {
   invoice_email?: string | null; billing?: { id: string; name: string; invoice_email: string | null } | null
   contacts?: { id: string; label: string }[]; individual?: boolean; contact_label?: string
 }
-type Props = { mode: 'vendor'; vendorId: string; vendorName: string } | { mode: 'contact'; contactId: string }
+// compactEmpty: 카드가 없으면 제목 줄만 그린다(담당자 상세 — 카드 없는 고객이 대부분이라 자리를 줄임, 2026-12-29)
+type Props = { mode: 'vendor'; vendorId: string; vendorName: string } | { mode: 'contact'; contactId: string; compactEmpty?: boolean }
 
 const REVEAL_MS = 30_000
 
@@ -104,6 +105,7 @@ export default function CardPanel(props: Props) {
   if (!data) return <div id="pay-info" className={`${cardCls} p-4 mt-4 text-sm text-slate-500`}>{err ?? '결제 · 계산서 정보를 불러오는 중…'}</div>
   const { view, can_edit: canEdit } = data
   const active = data.cards.filter(c => c.is_active), stopped = data.cards.length - active.length
+  const compact = props.mode === 'contact' && !!props.compactEmpty && data.cards.length === 0
   const ownerChoice = (cur: 'vendor' | 'contact' | null, set: (o: 'vendor' | 'contact') => void, contactId: string, setContact: (id: string) => void) => (
     <div className="space-y-1.5">
       {props.mode === 'vendor' && !data.individual && (
@@ -197,9 +199,9 @@ export default function CardPanel(props: Props) {
             </tbody>
           </table>
         </div>
-      ) : data.ready && <div className="mt-3 text-sm text-slate-500">등록된 카드가 없습니다.</div>}
+      ) : data.ready && !compact && <div className="mt-3 text-sm text-slate-500">등록된 카드가 없습니다.</div>}
 
-      <div className="mt-2 text-xs text-slate-500 leading-relaxed">
+      <div className={`mt-2 text-xs text-slate-500 leading-relaxed ${compact ? 'hidden' : ''}`}>
         {view === 'full' ? '기본은 가려서 보입니다. "전체 보기"를 누르면 30초 동안 전체 번호 · 유효기간이 보이고, 누가 언제 봤는지 기록이 남습니다.'
           : view === 'masked' ? '앞 6 · 뒤 4자리만 보입니다. 전체 번호는 "카드 정보 보기"가 전체인 계정만 볼 수 있습니다.'
           : '이 계정은 카드번호가 보이지 않습니다(이름만 표시).'}

@@ -246,7 +246,7 @@ export function LabelMoveDialog({ label, fixedTo, excludeVendorId, onClose, onDo
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setErr(json.error ?? '옮기지 못했습니다.'); return }
-    onDone(`주문 표기 '${label.erp_name}'을(를) ${to.name}${pv.from ? '(으)로 옮겼습니다' : '에 연결했습니다'}${json.moved_orders ? ` — 주문 ${json.moved_orders}건의 주문처도 함께 바뀌었습니다` : ''}${json.logged === false ? ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)' : ''}`)
+    onDone(`주문 표기 '${label.erp_name}'을(를) ${to.name}${pv.from ? '(으)로 옮겼습니다' : '에 연결했습니다'}${json.moved_orders ? ` — 주문 ${json.moved_orders}건의 주문처도 함께 바뀌었습니다` : ''}${json.relabel && !json.relabel.skipped && (json.relabel.orders || json.relabel.consultations) ? ` · 주문 ${json.relabel.orders}건의 업체 · 지점 글자도 '${json.relabel.to_label}'(으)로 바꿨습니다` : ''}${json.logged === false ? ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)' : ''}`)
   }
 
   const blocked = !!pv?.blockers.length
@@ -293,7 +293,8 @@ export function LabelMoveDialog({ label, fixedTo, excludeVendorId, onClose, onDo
                 <tr className={tbl.tr}><td className={tbl.td}>선결제 원장</td>
                   <td className={tbl.td}>{pv.ledger_lines ? `${pv.ledger_lines}줄 · 잔액 ${won(pv.prepay_balance)}` : '없음'}</td>
                   <td className={tbl.td}>{pv.ledger_lines ? <>잔액 <b>{won(pv.prepay_balance)}</b>이 {pv.to.name}(으)로 넘어감</> : '-'}</td></tr>
-                <tr className={tbl.tr}><td className={tbl.td}>주문의 업체 · 지점 글자 · 담당자 · 금액</td><td className={tbl.td} colSpan={2}>그대로</td></tr>
+                <tr className={tbl.tr}><td className={tbl.td}>주문의 업체 · 지점 글자</td><td className={tbl.td} colSpan={2}>옮겨 가는 주문은 <b>{pv.to.name}</b>의 이름으로 바뀜(직접 입력 · 취소 안 된 주문 — 옛 글자는 기록에 남음)</td></tr>
+                <tr className={tbl.tr}><td className={tbl.td}>담당자 · 금액</td><td className={tbl.td} colSpan={2}>그대로</td></tr>
               </tbody>
             </table>
           </div>

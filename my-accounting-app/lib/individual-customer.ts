@@ -300,10 +300,11 @@ export async function followContactMerge(admin: SupabaseClient, sourceId: string
 export async function applyIndividualToConsultFields(admin: SupabaseClient, f: {
   vendor_group_id: string | null; vendor_id: string | null; contact_id: string | null
   branch_name: string | null; manager_name: string | null; phone: string | null; consult_date: string
-}) {
+}, opts: { allowCreate?: boolean } = {}) {
+  // allowCreate=false: 이미 있는 고객만 연결(아르바이트 — 마스터 등록 불가, 2026-12-24)
   const r = await resolveIndividualVendorForSave(admin, {
     vendorId: f.vendor_id, groupId: f.vendor_group_id, contactId: f.contact_id,
-    rawName: f.manager_name, phone: f.phone, eventDate: f.consult_date, allowCreate: true,
+    rawName: f.manager_name, phone: f.phone, eventDate: f.consult_date, allowCreate: opts.allowCreate ?? true,
   })
   if (!r) return false
   f.vendor_id = r.vendorId

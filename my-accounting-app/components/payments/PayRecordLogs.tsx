@@ -63,7 +63,7 @@ export default function PayRecordLogs({ src, foldable = true, limit, moreHref, r
           </thead>
           <tbody>
             {list.map(r => (
-              <tr key={r.id} className="border-b border-slate-200 align-top">
+              <tr key={r.id} className="border-b border-slate-200 align-middle">
                 <td className="py-1.5 pr-3 tabular-nums text-slate-600 whitespace-nowrap">{kst(r.at)}</td>
                 <td className="py-1.5 pr-3 whitespace-nowrap">{r.by ?? '-'}</td>
                 <td className="py-1.5 pr-3"><span className={`inline-block px-1.5 py-0.5 rounded font-semibold whitespace-nowrap ${TONE[r.action] ?? TONE.release}`}>{LABEL[r.action] ?? r.action}</span></td>

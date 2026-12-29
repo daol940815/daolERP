@@ -203,6 +203,46 @@ export async function listBillingEntities(admin: SupabaseClient, q: string): Pro
     .map(v => ({ id: v.id as string, name: v.name as string, biz_number: (v.biz_number as string | null) ?? null }))
 }
 
+// 청구처 법인 화면에서 '소속 부서 추가' — 이 법인을 청구처로 지정할 매출처 검색 (2026-12-29)
+//   전에는 부서 쪽 화면에서만 지정할 수 있어, 법인 화면에서는 소속 부서를 늘릴 방법이 없었다.
+//   block 이 있으면 고를 수 없다(이미 소속 · 다른 매출처의 청구처 — 두 단계가 되므로). billing 은 지금 가리키는 다른 청구처(바꾸게 됨).
+export interface MemberCandidate {
+  id: string; name: string; biz_number: string | null; is_active: boolean
+  billing: { id: string; name: string } | null
+  block: string | null
+}
+export async function listMemberCandidates(admin: SupabaseClient, entityId: string, q: string): Promise<MemberCandidate[]> {
+  const term = q.trim()
+  if (term.replace(/\s+/g, '').length < 2) return []
+  type Row = { id: string; name: string; biz_number: string | null; is_active: boolean | null; billing_vendor_id: string | null }
+  const base = () => admin.from('vendors').select('id, name, biz_number, is_active, billing_vendor_id')
+    .in('type', ['customer', 'both']).neq('status', 'merged').neq('id', entityId)
+  const safe = term.replace(/[%_,()]/g, ' ').trim()
+  const [byName, byAlias] = await Promise.all([
+    base().ilike('name', `%${safe.split(/\s+/).join('%')}%`).order('name').limit(40),
+    base().contains('match_aliases', [term]).limit(5),
+  ])
+  if (byName.error) return []
+  const seen = new Set<string>()
+  const rows = ([...(byAlias.data ?? []), ...(byName.data ?? [])] as Row[]).filter(v => !seen.has(v.id) && seen.add(v.id))
+  if (!rows.length) return []
+  const ids = rows.map(r => r.id)
+  const rootIds = Array.from(new Set(rows.map(r => r.billing_vendor_id).filter((x): x is string => !!x && x !== entityId)))
+  const [kids, roots] = await Promise.all([
+    admin.from('vendors').select('billing_vendor_id').in('billing_vendor_id', ids).neq('status', 'merged'),
+    rootIds.length ? admin.from('vendors').select('id, name').in('id', rootIds) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+  ])
+  const hasKids = new Set(((kids.data ?? []) as { billing_vendor_id: string }[]).map(k => k.billing_vendor_id))
+  const rootName = new Map(((roots.data ?? []) as { id: string; name: string }[]).map(r => [r.id, r.name]))
+  return rows.map(r => ({
+    id: r.id, name: r.name, biz_number: r.biz_number ?? null, is_active: r.is_active !== false,
+    billing: r.billing_vendor_id && r.billing_vendor_id !== entityId
+      ? { id: r.billing_vendor_id, name: rootName.get(r.billing_vendor_id) ?? '다른 청구처' } : null,
+    block: r.billing_vendor_id === entityId ? '이미 소속 부서입니다'
+      : hasKids.has(r.id) ? '다른 매출처의 청구처로 쓰이는 곳입니다(소속 부서가 있음)' : null,
+  }))
+}
+
 // ── 360° 상세용 청구처 데이터 ─────────────────────────────
 // 부서(청구처 지정됨): 이 부서 주문에 연결된 청구처 법인 계산서 목록 + 그 주문 id
 // 청구처 법인(소속 있음): 법인 계산서별 연결 부서 · 주문, 소속 부서별 기간 요약

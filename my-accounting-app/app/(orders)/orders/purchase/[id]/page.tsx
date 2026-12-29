@@ -1,5 +1,7 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
+import { wrapResendMail } from '@/lib/po-resend-note'
 import { useCallback, useEffect, useState } from 'react'
 import { REQUEST_MAIL_BODY, REQUEST_MAIL_SUBJECT, REQUEST_PO_EMAIL } from '@/lib/order-method'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
@@ -24,6 +26,8 @@ interface Po {
   uses_custom_po?: boolean; po_use_sale_price?: boolean
   is_request?: boolean   // 구매 요청(온라인 구매) — 업체 발송 대신 사내 서버 보고 (2026-12-03)
   revision_unsent?: boolean   // 수정 반영 뒤 아직 안 보냄 (2026-12-10)
+  order_canceled?: boolean    // 주문이 취소됨 — 발송 막음 (2026-12-24)
+  resend_note?: string | null // 이미 보낸 발주서를 다시 보낼 때 본문 첫머리 문구(삭제 요청 + 변경 내용) — lib/po-resend-note.ts
 }
 interface Preset {
   id: string; name: string; subject: string; body: string
@@ -54,6 +58,7 @@ export default function PoSendPage() {
   const [order, setOrder] = useState<{ order_no: string | null } | null>(null)
   const [form, setForm] = useState<PoExcelData | null>(null)
   const [itemCount, setItemCount] = useState(0)
+  const canWrite = useCanEdit('orders')   // 조회 계정은 내용 · 이력 보기와 내려받기만 (2026-12-29)
   const [smtpReady, setSmtpReady] = useState(false)
   const [logs, setLogs] = useState<SendLog[]>([])
   // 수정 내용 반영 (519): 주문 수정으로 바뀐 발주서 줄 수 · 반영 이력 · 창
@@ -91,10 +96,12 @@ export default function PoSendPage() {
   const applyPreset = useCallback(async (p: Preset, force?: boolean) => {
     if (!force && mailTouched && !(await confirmDialog('작성 중인 제목·본문을 프리셋 내용으로 덮어쓸까요?'))) return
     setPresetId(p.id)
-    setSubject(fillMailTemplate(p.subject, vars))
-    setMailBody(fillMailTemplate(p.body, vars))
+    // 이미 보낸 발주서를 다시 보낼 때는 제목 [수정] · 본문 첫머리 자동 문구 (2026-12-24)
+    const m = wrapResendMail(po?.resend_note, fillMailTemplate(p.subject, vars), fillMailTemplate(p.body, vars))
+    setSubject(m.subject)
+    setMailBody(m.body)
     setMailTouched(false)
-  }, [mailTouched, vars])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mailTouched, vars, po?.resend_note])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPresets = useCallback(async () => {
     const res = await fetch('/api/orders-portal/po-presets')
@@ -137,8 +144,9 @@ export default function PoSendPage() {
       if (def) {
         const v = poMailVars(json.form, json.order?.order_no ?? null)
         setPresetId(def.id)
-        setSubject(s => s || fillMailTemplate(def.subject, v))
-        setMailBody(b => b || fillMailTemplate(def.body, v))
+        const m = wrapResendMail(json.po?.resend_note, fillMailTemplate(def.subject, v), fillMailTemplate(def.body, v))
+        setSubject(s => s || m.subject)
+        setMailBody(b => b || m.body)
       }
     }
     await loadAttachments()
@@ -239,6 +247,7 @@ export default function PoSendPage() {
   if (!po) return null
 
   const active = po.status === 'active'
+  const act = active && canWrite   // 발송 · 첨부 · 취소 조작을 보일지
   const badge = (cls: string, label: string, title?: string) => (
     <span title={title} className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${cls}`}>{label}</span>
   )
@@ -266,7 +275,7 @@ export default function PoSendPage() {
           : po.sent_at
             ? badge('bg-emerald-100 text-emerald-700', po.is_request ? '자사 메일 발송됨' : po.send_method === 'email' ? '메일 발송됨' : '수동 발송됨')
             : badge('bg-amber-100 text-amber-800', '미발송')}
-        {active && (
+        {act && (
           <button onClick={cancelPo} disabled={busy}
             className={btnCls('danger', 'md', 'ml-auto')}>발주 취소</button>
         )}
@@ -274,23 +283,35 @@ export default function PoSendPage() {
 
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
       {notice && <div className="mt-3 px-4 py-2.5 bg-emerald-50 text-emerald-700 text-sm rounded-lg">{notice}</div>}
+      {active && po.order_canceled && (
+        <div className="mt-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">
+          이 발주서의 주문은 취소되었습니다 — 다시 보낼 수 없습니다. {po.sent_at ? '이미 보낸 발주서이니 매입처에 주문 취소를 알리고 [발주 취소]로 정리하세요.' : '[발주 취소]로 정리하세요.'}
+        </div>
+      )}
       {active && po.revision_unsent && revisions[0] && (
         <div className="mt-3 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 text-sm rounded-lg">
           수정 내용을 반영했습니다({new Date(revisions[0].revised_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}{revisions[0].reviser_name ? ` · ${revisions[0].reviser_name}` : ''}) — {revisions[0].summary}
           {revisions[0].total_before !== revisions[0].total_after ? ` · 합계 ${revisions[0].total_before.toLocaleString('ko-KR')} → ${revisions[0].total_after.toLocaleString('ko-KR')}원` : ''}.
-          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> 메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.
+          {' '}<b>아래 자동 생성 발주서에 고친 내용이 들어 있습니다.</b> {po.is_request
+            ? <>구매 요청 발주서라 자사 메일({REQUEST_PO_EMAIL})로 다시 발송하세요.</>
+            : <>메일로 보내거나, 카톡 · 전화로 알렸으면 &lsquo;수동 발송 기록&rsquo;을 남기세요.</>}
         </div>
       )}
       {active && brokenCount > 0 && (
         <div className="mt-3 flex items-center gap-2 flex-wrap px-4 py-2.5 bg-red-50 rounded-lg">
           <span className="text-sm font-semibold text-red-700">주문 수정됨 — 품목 {brokenCount}건 바뀜</span>
-          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 업체에 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
-          <button onClick={() => setRevising(true)} className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-sm font-semibold">수정 내용 반영</button>
+          <span className="text-sm text-slate-700">&lsquo;수정 내용 반영&rsquo;을 누르면 발주서가 고친 내용으로 바뀌고, 이 화면에서 {po.is_request ? '자사 메일로' : '업체에'} 다시 보냅니다. 다시 보내지 않을 거면 발주 취소 후 재발주.</span>
+          {canWrite && <button onClick={() => setRevising(true)} className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-sm font-semibold">수정 내용 반영</button>}
         </div>
       )}
-      {!smtpReady && active && (
+      {!canWrite && active && (
+        <div className="mt-3 px-4 py-2.5 bg-slate-100 text-slate-700 text-sm rounded-lg">보기 전용 — 발송 · 첨부 · 발주 취소는 주문 · 발주 수정 권한이 필요합니다.</div>
+      )}
+      {!smtpReady && act && (
         <div className="mt-3 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg">
-          메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.
+          {po.is_request
+            ? '메일 발송 미설정(SMTP 환경변수) — 구매 요청 발주서는 수동 기록이 안 되니 관리자에게 메일 설정을 요청하세요.'
+            : '메일 발송 미설정(SMTP 환경변수) — 엑셀 다운로드 후 수동 발송 기록으로 처리하세요.'}
         </div>
       )}
 
@@ -374,14 +395,14 @@ export default function PoSendPage() {
                 <span className="ml-auto flex gap-1.5">
                   <a href={`/api/orders-portal/purchase-orders/${po.id}/attachments?download=${a.id}`}
                     className={btnCls('secondary', 'sm')}>다운로드</a>
-                  {active && (
+                  {act && (
                     <button onClick={() => removeAttachment(a)} disabled={busy}
                       className={btnCls('danger', 'sm')}>제거</button>
                   )}
                 </span>
               </div>
             ))}
-            {active && (
+            {act && (
               <div className="flex items-center gap-2 flex-wrap pt-1">
                 <label className="px-3.5 py-1.5 border border-blue-300 text-blue-700 rounded-lg text-xs cursor-pointer hover:bg-blue-50">
                   발주서 수정본 업로드 (자동 생성본 대체)
@@ -417,13 +438,13 @@ export default function PoSendPage() {
         <div className="grid md:grid-cols-2 gap-3 mt-3">
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">받는 이메일</label>
-            <input value={to} onChange={e => setTo(e.target.value)} disabled={!active} type="email"
-              placeholder="매입처 발주 이메일" className={inputCls} />
+            <input value={to} onChange={e => setTo(e.target.value)} disabled={!act}
+              placeholder="매입처 발주 이메일 — 여러 개는 쉼표로 구분" className={inputCls} />
           </div>
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">프리셋</label>
             <div className="flex items-center gap-1.5">
-              <select value={presetId ?? ''} disabled={!active}
+              <select value={presetId ?? ''} disabled={!act}
                 onChange={e => { const p = presets.find(x => x.id === e.target.value); if (p) applyPreset(p) }}
                 className={fieldBox({ noWidth: true, extra: 'flex-1' })}>
                 {!presets.length && <option value="">프리셋 없음</option>}
@@ -431,24 +452,24 @@ export default function PoSendPage() {
                   <option key={p.id} value={p.id}>{p.name}{p.is_default ? ' (기본)' : ''}</option>
                 ))}
               </select>
-              {active && (
+              {act && (
                 <button onClick={() => setEditing({ id: null, name: '', subject, body: mailBody })}
                   title="현재 제목·본문을 새 프리셋으로 저장"
                   className={btnCls('secondary', 'sm', 'whitespace-nowrap')}>프리셋 저장</button>
               )}
-              <button onClick={() => setManaging(true)}
-                className={btnCls('secondary', 'sm', 'whitespace-nowrap')}>프리셋 관리</button>
+              {canWrite && <button onClick={() => setManaging(true)}
+                className={btnCls('secondary', 'sm', 'whitespace-nowrap')}>프리셋 관리</button>}
             </div>
           </div>
         </div>
         <div className="mt-3">
           <label className="block text-xs text-slate-600 mb-0.5">제목</label>
-          <input value={subject} disabled={!active}
+          <input value={subject} disabled={!act}
             onChange={e => { setSubject(e.target.value); setMailTouched(true) }} className={inputCls} />
         </div>
         <div className="mt-3">
           <label className="block text-xs text-slate-600 mb-0.5">본문</label>
-          <textarea value={mailBody} rows={7} disabled={!active}
+          <textarea value={mailBody} rows={7} disabled={!act}
             onChange={e => { setMailBody(e.target.value); setMailTouched(true) }}
             className={fieldBox({ area: true })} />
         </div>
@@ -462,7 +483,7 @@ export default function PoSendPage() {
       {/* 4. 발송 */}
       <div className="bg-white border border-slate-300 rounded-xl p-4 mt-3">
         <div className={secTitle}><span className={stepNo}>4</span>발송</div>
-        {active && (
+        {act && !po.order_canceled && (
           <div className="flex items-center gap-2 mt-3 flex-wrap">
             <button onClick={sendMail} disabled={busy || !smtpReady}
               title={smtpReady ? undefined : 'SMTP 환경변수 설정 후 사용 가능'}

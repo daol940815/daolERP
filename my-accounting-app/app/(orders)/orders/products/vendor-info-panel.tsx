@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import type { OrderMethod } from '@/lib/order-method'
 import { contactLabel, honorify } from '@/lib/contact-label'
 
 // 품목 수정 화면의 매입처 담당자 · 연락처 · 이메일 (2026-11-10 사용자 확정)
@@ -14,6 +15,7 @@ type Source = 'vendor' | 'contact' | null
 export interface VendorInfo {
   name: string                   // 조회한 매입처명 (저장 시 화면 입력과 같은지 확인)
   linked: boolean
+  default_method?: OrderMethod   // 매입처를 따르면 어떤 주문 방법인지 (1005)
   reason?: 'no_name' | 'vendor_unlinked' | 'no_alias'
   vendor?: { id: string; name: string }
   rep_title?: string | null
@@ -26,7 +28,7 @@ export type VendorDraft = Record<Key, string>
 const KEYS: [Key, string, string][] = [
   ['contact_name', '매입처 담당자', 'w-36'],
   ['contact_phone', '매입처 연락처', 'w-36'],
-  ['email', '매입처 이메일', 'w-56'],
+  ['email', '매입처 이메일', 'w-80'],   // 여러 개는 쉼표로 구분 (2026-12-29)
 ]
 const EMPTY: VendorDraft = { contact_name: '', contact_phone: '', email: '' }
 
@@ -132,7 +134,7 @@ export default function VendorInfoPanel({ info, draft, setDraft, loading, inputC
                 {editable ? (
                   <input value={draft[k]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}
                     className={`${inputCls} ${w} ${fromContact && !changed ? 'border-sky-300 bg-sky-50' : ''}`}
-                    placeholder="미입력" />
+                    placeholder={k === 'email' ? '미입력 — 여러 개는 쉼표로 구분' : '미입력'} />
                 ) : (
                   <div className={`${w} px-2.5 py-1.5 text-sm rounded-lg border ${fromContact ? 'border-sky-200 bg-sky-50' : 'border-slate-300 bg-slate-50'} truncate`}
                     title={shown}>

@@ -59,6 +59,27 @@ const byHire = (a: Emp, b: Emp) =>
   || (a.created_at ?? '').localeCompare(b.created_at ?? '')
   || a.name.localeCompare(b.name, 'ko')
 
+// 탭마다 정렬 — 화면 표와 엑셀 시트가 같은 순서
+function sortTab(list: Emp[], t: Tab, today: string): Emp[] {
+  if (t === 'staff') return [...list].sort((a, b) => Number((a.company ?? 'daol') === 'yoalab') - Number((b.company ?? 'daol') === 'yoalab')
+    || teamRank(a.team) - teamRank(b.team) || (a.team ?? '').localeCompare(b.team ?? '', 'ko') || byHire(a, b))
+  if (t === 'gone') return [...list].sort((a, b) => Number(!a.resign_date) - Number(!b.resign_date) || (b.resign_date ?? '').localeCompare(a.resign_date ?? '') || a.name.localeCompare(b.name, 'ko'))
+  if (t === 'nologin') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+  if (t === 'parttime') {
+    const st = (r: Emp) => (r.work_end && r.work_end < today ? 2 : r.work_start && r.work_start > today ? 1 : 0)
+    return [...list].sort((a, b) => st(a) - st(b) || (a.work_start ?? '').localeCompare(b.work_start ?? '') || a.name.localeCompare(b.name, 'ko'))
+  }
+  return [...list].sort(byHire)
+}
+
+// 상태 글 — 화면 상태 칸과 같은 판정(엑셀용)
+function statusText(e: Emp, today: string): string {
+  if (!e.is_active) return e.resign_date ? `퇴사 ${e.resign_date}` : '비활성'
+  if (e.resign_date) return e.resign_date < today ? `퇴사일 지남 (${e.resign_date}) · ${e.resign_status === 'done' ? '정리 중' : '미확정'}` : `퇴사 예정 ${e.resign_date}${e.resign_status === 'done' ? ' · 확정' : ''}`
+  if (e.employment_type === 'parttime') return e.work_end && e.work_end < today ? '근무 종료' : e.work_start && e.work_start > today ? '근무 예정' : '근무 중'
+  return '재직'
+}
+
 const TEAMS = ['영업팀', '영업지원팀', '경영지원팀']
 const EMPTY = { name: '', company: 'daol', team: '', position: '', phone: '', work_phone: '', hire_date: '', birth_date: '', role: 'sales', login_id: '', password: '' }
 
@@ -211,15 +232,7 @@ export default function EmployeesPage() {
       .filter(r => teamF === 'all' || (r.team ?? '') === teamF)
       .filter(r => !checkOnly || needsCheck(r).length > 0)
       .filter(r => !kw || r.name.toLowerCase().includes(kw) || (r.login_id ?? '').toLowerCase().includes(kw))
-    if (tab === 'staff') return [...list].sort((a, b) => Number((a.company ?? 'daol') === 'yoalab') - Number((b.company ?? 'daol') === 'yoalab')
-      || teamRank(a.team) - teamRank(b.team) || (a.team ?? '').localeCompare(b.team ?? '', 'ko') || byHire(a, b))
-    if (tab === 'gone') return [...list].sort((a, b) => Number(!a.resign_date) - Number(!b.resign_date) || (b.resign_date ?? '').localeCompare(a.resign_date ?? '') || a.name.localeCompare(b.name, 'ko'))
-    if (tab === 'nologin') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    if (tab === 'parttime') {
-      const st = (r: Emp) => (r.work_end && r.work_end < today ? 2 : r.work_start && r.work_start > today ? 1 : 0)
-      return [...list].sort((a, b) => st(a) - st(b) || (a.work_start ?? '').localeCompare(b.work_start ?? '') || a.name.localeCompare(b.name, 'ko'))
-    }
-    return list
+    return sortTab(list, tab, today)
     // needsCheck 는 today 만 본다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inTab, companyF, teamF, checkOnly, q, tab, today])
@@ -234,6 +247,42 @@ export default function EmployeesPage() {
   const deletable = shown.filter(r => !(resignReady && r.has_records))
   const allSelected = deletable.length > 0 && deletable.every(r => selected.has(r.id))
   const toggleSelectAll = () => setSelected(allSelected ? new Set() : new Set(deletable.map(r => r.id)))
+
+  // 엑셀 내려받기 (2026-12-29 사용자 요청) — 화면에 불러온 목록 그대로. 시트 = 전체(분류 칸) + 탭마다 1장, 화면 정렬과 같은 순서.
+  // 비밀번호는 어디에도 저장하지 않으므로 들어가지 않는다. 검색 · 칩 필터와 무관하게 전원.
+  const downloadExcel = async () => {
+    const XLSX = await import('xlsx')
+    const head = ['분류', '법인', '팀', '직급', '이름', '로그인 ID', '로그인 계정', '권한', '휴가 결재', '고용 형태', '근무 기간(아르바이트)',
+      '입사일', '생일', '업무용 핸드폰', '개인 연락처', '상태', '퇴사일', '확인 필요', '쓰인 곳(계정 없음)']
+    const line = (e: Emp) => [
+      TAB_LABEL[tabOf(e)],
+      companyReady ? COMPANY_LABEL[e.company ?? 'daol'] : '',
+      e.team ?? '', e.position ?? '', e.name, e.login_id ?? '',
+      e.auth_user_id ? '발급' : e.login_id ? 'ID만 있음' : '없음',
+      permSummary(e) + (e.can_approve && !e.is_master ? ' · 승인' : ''),
+      e.leave_approve_level ? `${e.leave_approve_level}차` : '',
+      e.employment_type === 'parttime' ? '아르바이트' : '정규 · 계약',
+      e.employment_type === 'parttime' ? [e.work_start, e.work_end].filter(Boolean).join(' ~ ') : '',
+      e.hire_date ?? '', e.birth_date ?? '', e.work_phone ?? '', e.phone ?? '',
+      statusText(e, today), e.resign_date ?? '',
+      needsCheck(e).join(', '),
+      e.usage ? (e.usage.vendors + e.usage.consults + e.usage.journals === 0 ? '없음'
+        : `담당 지점 ${e.usage.vendors} · 상담일지 ${e.usage.consults} · 영업일지 ${e.usage.journals}${e.usage.last ? ` · 마지막 ${e.usage.last}` : ''}`) : '',
+    ]
+    const widths = [8, 14, 11, 9, 10, 12, 10, 16, 8, 10, 22, 11, 11, 14, 14, 24, 11, 18, 40].map(w => ({ wch: w }))
+    const wb = XLSX.utils.book_new()
+    const order: Tab[] = ['staff', 'master', 'parttime', 'nologin', 'gone']
+    const all = order.flatMap(t => sortTab(rows.filter(r => tabOf(r) === t), t, today))
+    const add = (name: string, list: Emp[]) => {
+      const ws = XLSX.utils.aoa_to_sheet([head, ...list.map(line)])
+      ws['!cols'] = widths
+      ws['!autofilter'] = { ref: `A1:S${list.length + 1}` }
+      XLSX.utils.book_append_sheet(wb, ws, name)
+    }
+    add(`전체 ${all.length}명`, all)
+    for (const t of order) { const list = sortTab(rows.filter(r => tabOf(r) === t), t, today); if (list.length) add(`${TAB_LABEL[t]} ${list.length}명`, list) }
+    XLSX.writeFile(wb, `계정관리_${today}.xlsx`)
+  }
 
   const bulkRemove = async () => {
     if (!selected.size) return
@@ -330,6 +379,7 @@ export default function EmployeesPage() {
             선택 {selected.size}명 삭제
           </button>
         )}
+        <button onClick={downloadExcel} disabled={loading || !rows.length} className={btnCls('secondary', 'md')}>엑셀 내려받기</button>
         <button onClick={() => setShowForm(s => !s)}
           className={btnCls('primary', 'md')}>
           {showForm ? '입력 닫기' : '+ 직원 등록'}
