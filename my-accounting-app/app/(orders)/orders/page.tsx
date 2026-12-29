@@ -226,6 +226,9 @@ export default function OrdersHomePage() {
     p.set('page', String(page))
     const res = await fetch(`/api/orders-portal?${p}`)
     const json = await res.json()
+    // 조회 구간별 시간(ms) — 속도 점검용, 화면에는 안 나온다 (2026-12-29, lib/stage-timer.ts). sum = 차례로 돌았다면 걸렸을 시간
+    const st = res.headers.get('Server-Timing')
+    if (st) console.info('[주문내역 조회 시간 ms]', st.replace(/;dur=/g, ' ').replace(/, /g, ' | '))
     if (!res.ok) setError(json.error ?? '조회 실패')
     else {
       setRows(json.rows); setKpi(json.kpi)
