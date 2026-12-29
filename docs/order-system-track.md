@@ -1830,3 +1830,5 @@
 
 - 주문서 매입처 칸이 목록 선택 + '매입처 등록' 창으로 바뀜. 목록에 없는 이름 · 빈칸은 저장이 막힌다(재고 출고 · 선결제 · VIP · 비용 품목 · '발주 없음' 품목 예외). 주문 신규 · 수정 · 취소 재등록 모두 적용 — 주문 품목을 저장하는 새 경로를 만들면 `checkItemVendors` 를 거칠 것.
 - 규칙 `lib/purchase-vendor-pick.ts` · 서버 검사 `lib/purchase-vendor-check.ts` `checkItemVendors` · 화면 부품 `purchase-vendor-cell.tsx`. 상세 docs/product-master-track.md 미결 22.
+
+- 2026-12-29 (프로젝트 내역 트랙): 프로젝트 성격 이름 변경(고객 의뢰 → 매출, 내부 행사 → 행사, 홍보 · 판촉 → 홍보)에 맞춰 `order-form.tsx` 프로젝트 주문 안내 문구만 고침. 기본 목록 제외 기준은 그대로.

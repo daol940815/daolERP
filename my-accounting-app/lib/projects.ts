@@ -3,13 +3,14 @@
 
 export type ProjectKind = 'client' | 'internal' | 'promo'
 export const PROJECT_KINDS: ProjectKind[] = ['client', 'internal', 'promo']
-export const PROJECT_KIND_LABEL: Record<ProjectKind, string> = { client: '고객 의뢰', internal: '내부 행사', promo: '홍보 · 판촉' }
+// 성격 = 돈 흐름(2026-12-29 사용자 결정 — 이름 매출 · 행사 · 홍보, DB 값 client · internal · promo 는 그대로)
+// 무슨 일인지(명절 · 바자회 · 송년회 …)는 유형(lib/project-templates.ts)이 나타내고, 유형을 고르면 성격이 정해진다.
+export const PROJECT_KIND_LABEL: Record<ProjectKind, string> = { client: '매출', internal: '행사', promo: '홍보' }
 export const PROJECT_KIND_HINT: Record<ProjectKind, string> = {
-  client: '고객사가 돈을 낸다. 매출 · 미수 · 계산서가 평소처럼 생긴다.',
-  internal: '우리 돈만 나간다(송년회 · 워크숍 · 거래처 선물). 매출 없음.',
-  promo: '불특정 다수 대상 홍보(박람회 · 부스). 매출 없음.',
+  client: '고객 주문 · 수금이 있는 일. 카탈로그 같은 비용도 함께 잡힙니다(명절 운영 · 바자회 · 특판).',
+  internal: '우리 돈만 나가는 사내 · 거래처 행사(송년회 · 워크숍 · 거래처 선물).',
+  promo: '우리 돈만 나가는 홍보(박람회 · 부스 · 인쇄물).',
 }
-// 성격별 비용 기본 계정 추천(계정 코드) — 계정 마스터 006: 5102 복리후생비 · 5107 접대비 · 5106 광고선전비
 export const KIND_ACCOUNT_CODE: Record<ProjectKind, string> = { client: '5106', internal: '5102', promo: '5106' }
 
 export type RepeatKind = 'none' | 'yearly' | 'quarterly' | 'irregular'

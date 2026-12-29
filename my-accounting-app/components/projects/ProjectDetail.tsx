@@ -23,7 +23,8 @@ import LinkModal from '@/components/projects/LinkModal'
 import ScheduleTab from '@/components/projects/ScheduleTab'
 import ListsTab from '@/components/projects/ListsTab'
 import CollectTab from '@/components/projects/CollectTab'
-import { cleanPhases, newPhaseKey, templateOf, type PhaseStat } from '@/lib/project-templates'
+import { cleanPhases, kindMismatch, newPhaseKey, templateOf, type PhaseStat } from '@/lib/project-templates'
+import { confirmDialog } from '@/components/ui/confirm-dialog'
 import EventDetailModal from '@/components/schedule/EventDetailModal'
 import { eventWhen } from '@/lib/schedule-events'
 import type { Tone } from '@/components/ui/kit'
@@ -150,6 +151,18 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
       </p>
       {p.memo && <p className="text-sm text-slate-900 mb-2 whitespace-pre-wrap">{p.memo}</p>}
       {msg && <div className={`${errBox} mb-2`}>{msg}</div>}
+      {(() => {
+        const want = kindMismatch(d.template, p.kind as ProjectKind)
+        if (!want || !tpl) return null
+        return (
+          <div className="mb-2 flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg border border-amber-400 bg-amber-50 text-sm text-amber-900">
+            <span>유형은 <b>{tpl.name}</b>인데 성격이 <b>{PROJECT_KIND_LABEL[p.kind as ProjectKind]}</b>입니다.{want === 'client' ? ' 고객 주문 · 수금을 보려면 ‘매출’이어야 합니다(수금 현황 탭 · 연결할 주문시기).' : ''}</span>
+            {d.perms.manage
+              ? <Button size="sm" onClick={async () => { if (await confirmDialog(`성격을 "${PROJECT_KIND_LABEL[want]}"(으)로 바꿀까요?`)) act({ action: 'kind_save', kind: want }) }}>{PROJECT_KIND_LABEL[want]}(으)로 바꾸기</Button>
+              : <span className="text-xs">담당자가 바꿀 수 있습니다.</span>}
+          </div>
+        )
+      })()}
 
       {!!d.phases?.length && <PhaseBar phases={d.phases} onPick={k => { setPhaseFocus(k); setTab('todos') }} />}
       {d.progress && <ProgressPanel d={d} onTab={setTab} onEvent={setEventId} />}
@@ -203,7 +216,7 @@ export default function ProjectDetail({ id, myId, initialTab }: { id: string; my
           id: p.id, name: p.name, kind: p.kind as ProjectKind, customer_vendor_id: p.customer_vendor_id, customer_name: p.customer_name, customer_label: p.customer_label,
           expense_account_id: p.expense_account_id, start_date: p.start_date, end_date: p.end_date, owner_id: p.owner_id, repeat_kind: p.repeat_kind, memo: p.memo,
           member_ids: d.members.map(m => m.id), hidden_tabs: d.phases_ready ? d.hidden_tabs ?? [] : undefined,
-          order_seasons: d.order_seasons ?? undefined,
+          order_seasons: d.order_seasons ?? undefined, template: d.template ?? null,
         }} />}
       {linkOpen && <LinkModal projectId={p.id} types={d.perms.linkTypes}
         defaultFrom={addDays(p.start_date, -14)} defaultTo={addDays(p.end_date ?? p.start_date, 14)}

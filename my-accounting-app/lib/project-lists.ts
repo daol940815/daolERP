@@ -120,6 +120,39 @@ export const LIST_PRESETS: ListPreset[] = [
     ],
   },
   {
+    id: 'gift_targets', name: '선물 대상', row_kind: 'vendor', done_key: 'sent', hint: '거래처 선물 — 보낼 매출처 · 품목 · 수량과 발송',
+    columns: [
+      { key: 'item', label: '품목', type: 'text' },
+      { key: 'qty', label: '수량', type: 'number' },
+      { key: 'sent', label: '발송', type: 'check' },
+      { key: 'memo', label: '메모', type: 'text' },
+    ],
+  },
+  {
+    id: 'attendees', name: '참석자', row_kind: 'free', done_key: 'attend', hint: '송년회 · 워크숍 — 참석 여부',
+    columns: [
+      { key: 'attend', label: '참석', type: 'check' },
+      { key: 'memo', label: '메모', type: 'text' },
+    ],
+  },
+  {
+    id: 'expo_items', name: '반출 물품', row_kind: 'free', done_key: 'back', hint: '박람회 · 전시 — 부스 물품 반출과 회수',
+    columns: [
+      { key: 'qty', label: '수량', type: 'number' },
+      { key: 'out', label: '반출', type: 'check' },
+      { key: 'back', label: '회수', type: 'check' },
+      { key: 'memo', label: '메모', type: 'text' },
+    ],
+  },
+  {
+    id: 'distribute', name: '지점별 배포', row_kind: 'vendor', done_key: 'sent', hint: '카탈로그 · 인쇄물 — 지점별 배포 수량과 발송',
+    columns: [
+      { key: 'qty', label: '수량', type: 'number' },
+      { key: 'sent', label: '발송', type: 'check' },
+      { key: 'memo', label: '메모', type: 'text' },
+    ],
+  },
+  {
     id: 'candidates', name: '후보 품목', row_kind: 'free', done_key: 'picked', hint: '특판 — 제안할 품목과 선정 결과',
     columns: [
       { key: 'proposed', label: '제안', type: 'check' },

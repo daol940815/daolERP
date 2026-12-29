@@ -3,12 +3,12 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { getCurrentUser } from '@/lib/user-role'
 import {
-  PROJECT_COLS, PROJECT_KINDS, REPEAT_KINDS, SOURCE_LABEL, SOURCE_TYPES, canLinkProject, canManageProject, canWriteProject,
+  PROJECT_COLS, PROJECT_KINDS, PROJECT_KIND_LABEL, REPEAT_KINDS, SOURCE_LABEL, SOURCE_TYPES, canLinkProject, canManageProject, canWriteProject,
   addDays, elapsedRatio, kstToday, linkableTypes, progressVerdict, projectStatus, won, type ProjectKind, type ProjectRow, type RepeatKind, type SourceType,
 } from '@/lib/projects'
 import { loadEvents, viewerOf as scheduleViewerOf } from '@/lib/schedule-events-server'
 import { HINT_1600, HINT_1603, HINT_1604, inChunks, isMissing1600, loadMoney, loadProjectExtras, loadProjectSeasons, loadTodoPhases, systemPost, vendorsFromLines, viewerOf, type RelatedVendor } from '@/lib/projects-server'
-import { OPTIONAL_TABS, cleanPhases, phaseStats } from '@/lib/project-templates'
+import { OPTIONAL_TABS, cleanPhases, phaseStats, templateOf } from '@/lib/project-templates'
 import { SEASON_ALWAYS, normalizeSeason } from '@/lib/order-season'
 
 export const dynamic = 'force-dynamic'
@@ -188,8 +188,29 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const touch = () => admin.from('projects').update({ updated_at: new Date().toISOString(), updated_by: me.employeeId }).eq('id', p.id)
 
   // ── 정보 · 마감 · 삭제 · 참여 인원 (관리) ──
-  if (['update', 'close', 'reopen', 'delete', 'members', 'tabs_save', 'seasons_save'].includes(action)) {
+  if (['update', 'close', 'reopen', 'delete', 'members', 'tabs_save', 'seasons_save', 'template_save', 'kind_save'].includes(action)) {
     if (!canManageProject(v, p)) return deny('프로젝트 정보 수정 · 마감 · 삭제')
+    // 유형(기록용, 1603) — 단계 · 할 일을 다시 깔지 않는다
+    if (action === 'template_save') {
+      const t = b.template ? templateOf(String(b.template)) : null
+      if (b.template && !t) return NextResponse.json({ error: '유형이 올바르지 않습니다.' }, { status: 400 })
+      const { error: e } = await admin.from('projects').update({ template: t?.id ?? null }).eq('id', p.id)
+      if (e) return NextResponse.json({ error: /template/.test(e.message) ? HINT_1603 : e.message }, { status: 500 })
+      await systemPost(admin, p.id, me.employeeId, `${who} 님이 유형을 ${t ? `"${t.name}"(으)로` : '비우도록'} 바꿨습니다.`)
+      return NextResponse.json({ ok: true })
+    }
+    // 유형과 성격이 어긋날 때 알림의 [바꾸기] — 성격만 바꾼다(매출이 아니면 고객사 · 주문시기 연결을 비움)
+    if (action === 'kind_save') {
+      const kind = String(b.kind ?? '') as ProjectKind
+      if (!PROJECT_KINDS.includes(kind)) return NextResponse.json({ error: '성격이 올바르지 않습니다.' }, { status: 400 })
+      const { error: e } = await admin.from('projects').update({
+        kind, ...(kind !== 'client' ? { customer_vendor_id: null } : {}), updated_at: new Date().toISOString(), updated_by: me.employeeId,
+      }).eq('id', p.id)
+      if (e) return NextResponse.json({ error: e.message }, { status: 500 })
+      if (kind !== 'client') await admin.from('projects').update({ order_seasons: [] }).eq('id', p.id)   // 1604 미적용이면 무시
+      await systemPost(admin, p.id, me.employeeId, `${who} 님이 성격을 "${PROJECT_KIND_LABEL[p.kind as ProjectKind] ?? p.kind}"에서 "${PROJECT_KIND_LABEL[kind]}"(으)로 바꿨습니다.`)
+      return NextResponse.json({ ok: true })
+    }
     // 연결할 주문시기(1604) — '상시' 제외, 같은 주문시기는 프로젝트 한 곳에만(두 프로젝트에 같은 돈이 잡히지 않게)
     if (action === 'seasons_save') {
       const want = Array.from(new Set((Array.isArray(b.order_seasons) ? b.order_seasons : []).map(x => normalizeSeason(String(x))).filter(x => x && x !== SEASON_ALWAYS))).slice(0, 10)
