@@ -8,6 +8,7 @@ import { buildBillingDetail } from '@/lib/billing'
 import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
 import { logNameChange } from '@/lib/vendor-names'
+import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
 import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
 import { displayOf } from '@/lib/vendor-group-change'
 import { previewLabelSync, syncVendorLabels, type SyncResult } from '@/lib/vendor-relabel'
@@ -144,7 +145,7 @@ export async function PATCH(
 }
 
 // DELETE — 연결 데이터가 전혀 없을 때만 완전 삭제. 있으면 409 + 연결 요약을 돌려주고,
-// 화면이 비활성 처리(PATCH is_active=false)를 제안한다 (이력 보존 원칙).
+// 화면이 비활성 처리(PATCH is_active=false)를 제안한다 (이력 보존 원칙). 검사 기준은 lib/vendor-delete-guard.ts 한 곳.
 export async function DELETE(
   _req: NextRequest,
   { params }: { params: { vendorId: string } },
@@ -152,27 +153,12 @@ export async function DELETE(
   const admin = createAdminClient()
   const vid = params.vendorId
 
-  const count = async (table: string, col: string) => {
-    const { count: n, error } = await admin.from(table).select('id', { count: 'exact', head: true }).eq(col, vid)
-    if (error) throw new Error(`${table}: ${error.message}`)
-    return n ?? 0
-  }
   try {
-    const [aliases, taxInvoices, journal, transactions, assignments, staff, links] = await Promise.all([
-      count('erp_vendor_aliases', 'vendor_id'),
-      count('tax_invoices', 'vendor_id'),
-      count('journal_lines', 'vendor_id'),
-      count('transactions', 'vendor_id'),
-      count('contact_assignments', 'vendor_id'),
-      count('vendor_staff', 'vendor_id'),
-      count('contact_name_links', 'vendor_id'),
-    ])
-    const linked = { 주문별칭: aliases, 계산서: taxInvoices, 분개: journal, 통장거래: transactions, 담당자배정: assignments, 담당직원: staff, 표기연결: links }
-    const total = Object.values(linked).reduce((s, n) => s + n, 0)
-    if (total > 0) {
+    const linked = await vendorLinkedCounts(admin, vid)
+    if (Object.keys(linked).length) {
       return NextResponse.json({
         error: '연결된 데이터가 있어 삭제할 수 없습니다. 비활성 처리를 사용하세요.',
-        linked: Object.fromEntries(Object.entries(linked).filter(([, n]) => n > 0)),
+        linked,
       }, { status: 409 })
     }
   } catch (e) {

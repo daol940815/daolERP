@@ -105,7 +105,9 @@ export async function DELETE(
   {
     const { data: v } = await admin.from('vendors').select('type').eq('id', id).maybeSingle()
     if (v && (v.type === 'customer' || v.type === 'both')) {
-      const linked = await vendorLinkedCounts(admin, id)
+      let linked: Record<string, number>
+      try { linked = await vendorLinkedCounts(admin, id) }
+      catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 }) }
       if (Object.keys(linked).length) {
         const summary = Object.entries(linked).map(([k, n]) => `${k} ${n}건`).join(' · ')
         return NextResponse.json({ error: `연결된 데이터가 있어 삭제할 수 없습니다(${summary}). 비활성 처리를 쓰거나, 같은 곳이 둘이면 매출처 관리에서 합치기를 쓰세요.`, linked }, { status: 409 })

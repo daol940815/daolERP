@@ -676,7 +676,7 @@ export default function SalesHubPage() {
                             className="px-2 py-0.5 border border-emerald-200 text-emerald-700 rounded text-xs hover:bg-emerald-50">재활성</button>
                         ) : (
                           <button onClick={async () => {
-                            if (!(await confirmDialog(`'${r.vendor_name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`))) return
+                            if (!(await confirmDialog(`'${r.vendor_name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.`))) return
                             const res = await fetch(`/api/vendor-hub/${r.vendor_id}`, { method: 'DELETE' })
                             const json = await res.json().catch(() => ({}))
                             if (res.ok) { load(from, to); return }
