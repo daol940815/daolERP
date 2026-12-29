@@ -18,7 +18,8 @@ import { stockCancelBlock, stockPrecheck, syncOrderStock } from '@/lib/stock'
 import { recordWorkLog, orderContent } from '@/lib/work-log'
 import { loadReceivableMap, collectStatusFrom } from '@/lib/orders-portal-list'
 import { can } from '@/lib/permissions'
-import { prepayBalanceOf, prepayUsedOf, vendorOfOrder, prepayReductionBlock } from '@/lib/prepay'
+import { prepayBalanceOf, prepayUsedOf, vendorOfOrder, prepayReductionBlock, personalPrepayOf } from '@/lib/prepay'
+import { contactLabel } from '@/lib/contact-label'
 import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
 import { loadOrderReplyDetail } from '@/lib/order-reply'
 import { loadRecordsOfOrder } from '@/lib/payment-records'
@@ -64,8 +65,15 @@ async function loadPayments(admin: SupabaseClient, orderId: string) {
   const ids = (t: string) => matches.filter(m => m.source_type === t).map(m => m.source_id as string)
   const srcInfo = new Map<string, { label: string; total: number }>()
   const bankIds = ids('bank'), cardIds = ids('card'), cashIds = ids('cash')
-  for (const m of matches.filter(x => x.source_type === 'prepay')) {
-    srcInfo.set(m.source_id as string, { label: '선결제 잔액에서 사용', total: Number(m.amount ?? 0) })
+  const prepayMs = matches.filter(x => x.source_type === 'prepay')
+  // 고객 개인 선결제(1320)로 쓴 것은 따로 표시 — 칸이 없는 환경이면 전부 지점
+  const personalLed = new Set<string>()
+  if (prepayMs.length) {
+    const { data: leds } = await admin.from('erp_prepayments').select('*').in('id', prepayMs.map(m => m.source_id as string))
+    for (const l of leds ?? []) if ((l as { contact_id?: string | null }).contact_id) personalLed.add(l.id as string)
+  }
+  for (const m of prepayMs) {
+    srcInfo.set(m.source_id as string, { label: personalLed.has(m.source_id as string) ? '고객 개인 선결제에서 사용' : '선결제 잔액에서 사용', total: Number(m.amount ?? 0) })
   }
   if (bankIds.length) {
     const { data } = await admin.from('transactions')
@@ -277,6 +285,14 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     prepay: {
       balance: prepayBal.balance, deposit: prepayBal.deposit, deduction: prepayBal.deduction,
       can_use: can(me, 'orders', 'edit') && snap.order.source === 'direct' && !snap.order.canceled_at,
+      // 고객 개인 선결제(1320): 이 주문 고객의 개인 잔액(있을 때만) · 이 주문의 선결제 품목이 누구 것인지
+      personal: await personalPrepayOf(admin, snap.order as { contact_id?: unknown; vendor_id?: unknown }),
+      owner_label: await (async () => {
+        const cid = ((snap.order as Record<string, unknown>).prepay_contact_id as string | null) ?? null
+        if (!cid) return null
+        const { data: c } = await admin.from('contacts').select('name').eq('id', cid).maybeSingle()
+        return c ? contactLabel(c.name as string, null) : null
+      })(),
     },
     // 프로젝트 (1600 2단계): 연결된 프로젝트 · 바꿀 수 있는지(주문 수정 권한, 취소 주문은 해제만)
     project: (await loadOrderProjects(admin, [params.id])).get(params.id) ?? null,
@@ -334,7 +350,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   // 선결제 품목 금액을 줄이거나 빼서 잔액이 마이너스가 되면 차단 (주문처를 바꾸면 원래 거래처 기준)
   const newPrepay = parsed.input.items.filter(it => it.item_name === '선결제').reduce((s, it) => s + lineTotal(it), 0)
-  const prepayBlock = await prepayReductionBlock(admin, params.id, newPrepay, parsed.input.vendor_id)
+  // 1320: 선결제 주인(지점 ↔ 고객 개인)을 바꾸는 것도 같은 검사 — 옛 주인 잔액에서 이미 썼으면 막는다
+  if (parsed.input.prepay_owner === 'contact' && newPrepay !== 0 && !parsed.input.contact_id) return NextResponse.json({ error: '고객 개인 선결제로 받으려면 주문의 고객을 먼저 골라야 합니다.' }, { status: 400 })
+  const newOwner = parsed.input.prepay_owner === undefined ? undefined : (parsed.input.prepay_owner === 'contact' && newPrepay !== 0 ? parsed.input.contact_id ?? null : null)
+  const prepayBlock = await prepayReductionBlock(admin, params.id, newPrepay, parsed.input.vendor_id, newOwner)
   if (prepayBlock) return NextResponse.json({ error: prepayBlock }, { status: 409 })
 
   // 선매입 재고 (1400): 이 주문의 입고 · 출고는 새 입력으로 바뀐다고 보고 검사

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { branchOnly, hasPrepayContact } from '@/lib/prepay-owner'
 import type { ErpReceivableRow, ErpPayableRow, ErpPaymentTerm, ErpAgingRow, AgingBuckets } from '@/types/erp'
 import { isMissingMatchTable } from '@/lib/erp-matching'
 import { cutoffAlloc, outstandingOf, type ReceivableOrderLike } from '@/lib/receivable'
@@ -106,8 +107,9 @@ export async function buildReceivableRows(
   if ('error' in aliasesResult) return { error: aliasesResult.error }
   const aliasInfo = new Map(aliasesResult.data.map(a => [a.id, a]))
 
+  const pcA = await hasPrepayContact(admin)   // 지점 잔액 — 고객 개인 선결제(1320)는 빼고
   const prepaysResult = await fetchAllRows<{ alias_id: string; entry_type: string; amount: number }>((rFrom, rTo) =>
-    admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer').range(rFrom, rTo),
+    branchOnly(admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer'), pcA).order('id').range(rFrom, rTo),
   )
   if ('error' in prepaysResult) return { error: prepaysResult.error }
   const prepayBalance = new Map<string, number>()
@@ -241,12 +243,13 @@ async function buildReceivableFromOrders(
   const aliasInfo = new Map(aliasesResult.data.map(a => [a.id, a]))
 
   // 선결제 잔액 (매출처)
+  const pcB = await hasPrepayContact(admin)
   const prepaysResult = await fetchAllRows<{ alias_id: string; entry_type: string; amount: number }>((rFrom, rTo) =>
-    admin
+    branchOnly(admin
       .from('erp_prepayments')
       .select('alias_id, entry_type, amount')
-      .eq('direction', 'customer')
-      .range(rFrom, rTo),
+      .eq('direction', 'customer'), pcB)   // 지점 잔액 — 고객 개인 선결제(1320)는 빼고
+      .order('id').range(rFrom, rTo),
   )
   if ('error' in prepaysResult) return { error: prepaysResult.error }
   const prepayBalance = new Map<string, number>()

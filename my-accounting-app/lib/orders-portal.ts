@@ -65,6 +65,8 @@ export interface OrderInput {
   // 결제 카드 · 계산서 이메일 (122) — 요청에 그 칸이 있을 때만 값이 온다(undefined = 손대지 않음: 이 칸을 모르는 화면 · 예전 수정 요청이 값을 지우지 않게)
   card_id?: string | null
   invoice_email?: string | null
+  // 선결제 품목이 누구 것인지 (1320) — 'contact' = 이 주문의 고객 개인, 'vendor' = 지점. 요청에 칸이 있을 때만 온다(undefined = 손대지 않음)
+  prepay_owner?: 'vendor' | 'contact'
   items: OrderItemInput[]
 }
 
@@ -148,6 +150,7 @@ export function validateOrderInput(raw: unknown): { input: OrderInput } | { erro
       supervisor_contact: String(b.supervisor_contact ?? '').trim() || null,
       memo: String(b.memo ?? '').trim() || null,
       ...('card_id' in b ? { card_id: (typeof b.card_id === 'string' && b.card_id) || null } : {}),
+      ...('prepay_owner' in b ? { prepay_owner: b.prepay_owner === 'contact' ? 'contact' as const : 'vendor' as const } : {}),
       ...('invoice_email' in b ? { invoice_email: String(b.invoice_email ?? '').trim() || null } : {}),
       ...('sender_name' in b ? { sender_name: String(b.sender_name ?? '').trim().slice(0, 100) || null } : {}),
       ship: (() => {
@@ -305,6 +308,8 @@ export function buildOrderRows(input: OrderInput, ctx: ApplyContext) {
     supervisor_contact: input.supervisor_contact,
     memo: input.memo,
     ...(input.card_id !== undefined ? { card_id: input.card_id } : {}),
+    // 선결제 주인(1320) — 선결제 품목이 있고 '고객 개인'을 골랐을 때만 그 고객, 아니면 지점(null)
+    ...(input.prepay_owner !== undefined ? { prepay_contact_id: input.prepay_owner === 'contact' && input.contact_id && input.items.some(it => it.item_name === '선결제') ? input.contact_id : null } : {}),
     ...(input.invoice_email !== undefined ? { invoice_email: input.invoice_email } : {}),
     ...(input.sender_name !== undefined ? { sender_name: input.sender_name } : {}),
     total_amount: total,
@@ -616,16 +621,20 @@ export async function applyOrderEdit(
 export async function syncPrepayDeposits(admin: SupabaseClient, orderId: string): Promise<string | null> {
   const prefix = `pre:direct:${orderId}:`
   const { data: order } = await admin.from('erp_orders')
-    .select('id, order_no, order_date, customer_alias_id, vendor_id, canceled_at').eq('id', orderId).maybeSingle()
+    .select('*').eq('id', orderId).maybeSingle()   // prepay_contact_id(1320)가 없는 환경에서도 읽히게
   if (!order) return null
+  // 고객 개인 선결제(1320) — 이 주문의 선결제 줄이 누구 것인지. 칸이 있으면 항상 적는다(지점으로 되돌릴 때 null 로 덮어써야 한다)
+  const { hasPrepayContact, contactPrepayBalance } = await import('./prepay-owner')
+  const pc = await hasPrepayContact(admin)
+  const ownerContact = pc ? ((order.prepay_contact_id as string | null) ?? null) : null
   const { data: items } = await admin.from('erp_order_items')
     .select('line_no, line_total, is_canceled, is_prepayment').eq('order_id', orderId).order('line_no')
   const valid = order.canceled_at ? [] : (items ?? []).filter(it => it.is_prepayment && !it.is_canceled)
-  const base = { direction: 'customer', alias_id: order.customer_alias_id as string, entry_date: order.order_date as string, order_id: orderId }
+  const base = { direction: 'customer', alias_id: order.customer_alias_id as string, entry_date: order.order_date as string, order_id: orderId, ...(pc ? { contact_id: ownerContact } : {}) }
   const wanted = [
     ...valid.filter(it => Number(it.line_total ?? 0) > 0).map((it, i) => ({
       ...base, entry_type: 'deposit', amount: Number(it.line_total), source_key: `${prefix}${i + 1}`,
-      memo: `주문 ${order.order_no ?? ''} 자동 등록 (품명: 선결제)`,
+      memo: `주문 ${order.order_no ?? ''} 자동 등록 (품명: 선결제${ownerContact ? ' · 고객 개인' : ''})`,
     })),
     ...valid.filter(it => Number(it.line_total ?? 0) < 0).map((it, i) => ({
       ...base, entry_type: 'deduction', amount: -Number(it.line_total), source_key: `${prefix}u${i + 1}`,
@@ -650,7 +659,8 @@ export async function syncPrepayDeposits(admin: SupabaseClient, orderId: string)
   // 마이너스 품목으로 차감했는데 잔액이 모자라면 알린다 (저장은 그대로 — 순환 import 를 피하려고 필요할 때 불러온다)
   if (wanted.some(w => w.entry_type === 'deduction')) {
     const { prepayBalanceOf, vendorOfOrder } = await import('./prepay')
-    const bal = await prepayBalanceOf(admin, await vendorOfOrder(admin, order), (order.customer_alias_id as string | null) ?? null)
+    const bal = ownerContact ? (await contactPrepayBalance(admin, ownerContact)) ?? { balance: 0 }
+      : await prepayBalanceOf(admin, await vendorOfOrder(admin, order), (order.customer_alias_id as string | null) ?? null)
     if (bal.balance < 0) return `선결제 잔액이 ${(-bal.balance).toLocaleString('ko-KR')}원 모자랍니다 — 마이너스 선결제 품목 금액을 확인하세요(받은 선결제보다 많이 썼습니다).`
   }
   return null

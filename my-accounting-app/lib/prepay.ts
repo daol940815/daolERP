@@ -11,6 +11,8 @@ import { logLink } from './match-log'
 // 확정 규칙(가안): 주문 상세에서만 사용 · 잔액 초과 차단 · 미수 초과 차단 · 해제는 주문 수정 권한자 누구나(변경 이력 기록).
 // 잔액은 매출처(vendor) 단위 = 그 거래처의 모든 매출처 별칭 원장 합 (매출처 허브 선결제 원장과 같은 기준).
 
+import { branchOnly, contactPrepayBalance, hasPrepayContact, MIGRATION_1320_MSG } from './prepay-owner'
+import { contactLabel } from './contact-label'
 const won = (n: number) => n.toLocaleString('ko-KR')
 
 export interface PrepayBalance { vendor_id: string | null; deposit: number; deduction: number; balance: number }
@@ -34,9 +36,10 @@ export async function prepayBalanceOf(admin: SupabaseClient, vendorId: string | 
   if (extraAliasId && !aliasIds.includes(extraAliasId)) aliasIds.push(extraAliasId)
   const out: PrepayBalance = { vendor_id: vendorId, deposit: 0, deduction: 0, balance: 0 }
   if (!aliasIds.length) return out
+  const pc = await hasPrepayContact(admin)   // 지점 잔액 = 고객 개인 선결제(1320)를 뺀 줄만
   const r = await fetchAllRows<{ entry_type: string; amount: number | null }>((f, t) =>
-    admin.from('erp_prepayments').select('entry_type, amount')
-      .eq('direction', 'customer').in('alias_id', aliasIds).range(f, t))
+    branchOnly(admin.from('erp_prepayments').select('entry_type, amount')
+      .eq('direction', 'customer').in('alias_id', aliasIds), pc).range(f, t))
   if ('error' in r) return out
   for (const e of r.data) {
     const a = Number(e.amount ?? 0)
@@ -54,11 +57,11 @@ export async function prepayUsedOf(admin: SupabaseClient, orderId: string): Prom
   return (data ?? []).reduce((s, m) => s + Number(m.amount ?? 0), 0)
 }
 
-type OrderRow = { id: string; order_no: string | null; source: string | null; canceled_at: string | null; vendor_id: string | null; customer_alias_id: string | null }
+type OrderRow = { id: string; order_no: string | null; source: string | null; canceled_at: string | null; vendor_id: string | null; customer_alias_id: string | null; contact_id?: string | null }
 
 async function loadOrder(admin: SupabaseClient, orderId: string): Promise<OrderRow | null> {
   const { data } = await admin.from('erp_orders')
-    .select('id, order_no, source, canceled_at, vendor_id, customer_alias_id').eq('id', orderId).maybeSingle()
+    .select('id, order_no, source, canceled_at, vendor_id, customer_alias_id, contact_id').eq('id', orderId).maybeSingle()
   return (data as OrderRow | null) ?? null
 }
 
@@ -94,17 +97,33 @@ async function relatedVendors(admin: SupabaseClient, vendorId: string): Promise<
 }
 
 // 선결제 사용 창의 "어느 잔액에서 쓰나요?" 목록 — 이 주문의 매출처 + 같은 업체의 다른 매출처 중 잔액이 있는 곳
-export async function listPrepaySources(admin: SupabaseClient, orderId: string): Promise<{ error: string } | { sources: PrepaySource[] }> {
+// 이 주문 고객의 개인 선결제(1320) — 잔액이 있을 때만. 개인 선결제는 그 고객의 주문에서만 쓴다
+export interface PersonalPrepay { contact_id: string; label: string; balance: number }
+export async function personalPrepayOf(admin: SupabaseClient, order: { contact_id?: unknown; vendor_id?: unknown }): Promise<PersonalPrepay | null> {
+  const cid = (order.contact_id as string | null) ?? null
+  const bal = await contactPrepayBalance(admin, cid)
+  if (!cid || !bal || bal.balance <= 0) return null
+  const { data: c } = await admin.from('contacts').select('name').eq('id', cid).maybeSingle()
+  let title: string | null = null
+  if (order.vendor_id) {
+    const { data: a } = await admin.from('contact_assignments').select('title').eq('contact_id', cid).eq('vendor_id', order.vendor_id as string).is('ended_at', null).limit(1)
+    title = (a?.[0]?.title as string | null) ?? null
+  }
+  return { contact_id: cid, label: contactLabel((c?.name as string) ?? '고객', title), balance: bal.balance }
+}
+
+export async function listPrepaySources(admin: SupabaseClient, orderId: string): Promise<{ error: string } | { sources: PrepaySource[]; personal: PersonalPrepay | null }> {
   const order = await loadOrder(admin, orderId)
   if (!order) return { error: '주문을 찾을 수 없습니다.' }
   const vendorId = await vendorOfOrder(admin, order)
   const selfBal = await prepayBalanceOf(admin, vendorId, order.customer_alias_id)
   const sources: PrepaySource[] = []
-  if (!vendorId) return { sources }
+  const personal = await personalPrepayOf(admin, order)
+  if (!vendorId) return { sources, personal }
   const rel = await relatedVendors(admin, vendorId)
   sources.push({ vendor_id: vendorId, name: rel.get(vendorId) ?? '이 주문의 매출처', balance: selfBal.balance, self: true })
   const others = Array.from(rel.keys()).filter(id => id !== vendorId)
-  if (!others.length) return { sources }
+  if (!others.length) return { sources, personal }
   // 별칭 → 원장 합계를 한 번에(같은 업체 매출처가 수백 곳일 수 있다)
   const aliasVendor = new Map<string, string>()
   for (let i = 0; i < others.length; i += 150) {
@@ -112,22 +131,23 @@ export async function listPrepaySources(admin: SupabaseClient, orderId: string):
     for (const a of data ?? []) aliasVendor.set(a.id as string, a.vendor_id as string)
   }
   const bal = new Map<string, number>()
+  const pcOn = await hasPrepayContact(admin)
   const aliasIds = Array.from(aliasVendor.keys())
   for (let i = 0; i < aliasIds.length; i += 100) {
     const ch = aliasIds.slice(i, i + 100)
     const r = await fetchAllRows<{ alias_id: string; entry_type: string; amount: number | null }>((f, t) =>
-      admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer').in('alias_id', ch).range(f, t))
+      branchOnly(admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer').in('alias_id', ch), pcOn).range(f, t))
     if ('error' in r) continue
     for (const e of r.data) { const v = aliasVendor.get(e.alias_id)!; bal.set(v, (bal.get(v) ?? 0) + (e.entry_type === 'deposit' ? 1 : -1) * Number(e.amount ?? 0)) }
   }
   for (const [id, b] of Array.from(bal)) if (b > 0) sources.push({ vendor_id: id, name: rel.get(id) ?? '', balance: b, self: false })
   sources.sort((a, b) => Number(b.self) - Number(a.self) || a.name.localeCompare(b.name, 'ko'))
-  return { sources }
+  return { sources, personal }
 }
 
 export async function applyPrepayUse(
   admin: SupabaseClient, orderId: string, rawAmount: unknown, memo: string | null, editor: Editor,
-  cross: { fromVendorId?: string | null; agreeNote?: string | null } = {},
+  cross: { fromVendorId?: string | null; agreeNote?: string | null; fromContact?: boolean } = {},
 ): Promise<{ error: string } | { ok: true; balance: number; outstanding: number }> {
   const order = await loadOrder(admin, orderId)
   if (!order) return { error: '주문을 찾을 수 없습니다.' }
@@ -139,7 +159,13 @@ export async function applyPrepayUse(
 
   const vendorId = await vendorOfOrder(admin, order)
   // 다른 부서 잔액으로 사용(1317) — 같은 업체 · 같은 청구처 가족의 매출처만, 협의 내용 필수
-  const fromId = cross.fromVendorId && cross.fromVendorId !== vendorId ? cross.fromVendorId : null
+  // 고객 개인 선결제로 사용(1320) — 이 주문의 고객 본인 잔액만
+  const personal = cross.fromContact === true
+  if (personal) {
+    if (!(await hasPrepayContact(admin))) return { error: MIGRATION_1320_MSG }
+    if (!order.contact_id) return { error: '이 주문에 고객이 지정돼 있지 않아 고객 개인 선결제를 쓸 수 없습니다. 주문 수정에서 고객을 먼저 고르세요.' }
+  }
+  const fromId = !personal && cross.fromVendorId && cross.fromVendorId !== vendorId ? cross.fromVendorId : null
   const agree = (cross.agreeNote ?? '').trim().slice(0, 300)
   let fromName = '', myName = '', fromAlias: string | null = null
   if (fromId) {
@@ -157,12 +183,13 @@ export async function applyPrepayUse(
     }
   }
   const [bal, recv] = await Promise.all([
-    fromId ? prepayBalanceOf(admin, fromId) : prepayBalanceOf(admin, vendorId, order.customer_alias_id),
+    personal ? contactPrepayBalance(admin, order.contact_id).then(b => b ?? { vendor_id: null, deposit: 0, deduction: 0, balance: 0 })
+      : fromId ? prepayBalanceOf(admin, fromId) : prepayBalanceOf(admin, vendorId, order.customer_alias_id),
     loadReceivableMap(admin, [orderId]),
   ])
   const outstanding = recv?.get(orderId)?.outstanding ?? 0
   if (amount > outstanding) return { error: `사용 금액(${won(amount)}원)이 이 주문 미수(${won(outstanding)}원)보다 큽니다.` }
-  if (amount > bal.balance) return { error: `사용 금액(${won(amount)}원)이 ${fromId ? `${fromName}의 ` : ''}선결제 잔액(${won(bal.balance)}원)보다 큽니다.` }
+  if (amount > bal.balance) return { error: `사용 금액(${won(amount)}원)이 ${fromId ? `${fromName}의 ` : personal ? '고객 개인 ' : ''}선결제 잔액(${won(bal.balance)}원)보다 큽니다.` }
 
   const today = kstToday()
   const note = memo?.trim() || null
@@ -174,7 +201,8 @@ export async function applyPrepayUse(
   } : {
     direction: 'customer', entry_type: 'deduction', alias_id: order.customer_alias_id,
     entry_date: today, amount, order_id: orderId,
-    memo: [`주문 ${order.order_no ?? ''} 결제`, editor.employeeName, note].filter(Boolean).join(' · '),
+    ...(personal ? { contact_id: order.contact_id } : {}),
+    memo: [`${personal ? '[고객 개인 선결제] ' : ''}주문 ${order.order_no ?? ''} 결제`, editor.employeeName, note].filter(Boolean).join(' · '),
   }).select('id').single()
   if (le || !led) return { error: fromId && /used_for_vendor_id|agree_note|kind|created_by/.test(le?.message ?? '') ? MIGRATION_1317_MSG : `선결제 원장 기록 실패: ${le?.message ?? ''}` }
 
@@ -182,7 +210,7 @@ export async function applyPrepayUse(
     order_id: orderId, source_type: 'prepay', source_id: led.id, amount, paid_date: today,
     matched_by: 'manual', memo: fromId
       ? [`다른 부서 선결제 사용 — ${fromName} 잔액`, `협의: ${agree}`, editor.employeeName, note].filter(Boolean).join(' · ')
-      : ['선결제 사용', editor.employeeName, note].filter(Boolean).join(' · '),
+      : [personal ? '고객 개인 선결제 사용' : '선결제 사용', editor.employeeName, note].filter(Boolean).join(' · '),
   })
   if (me) {
     await admin.from('erp_prepayments').delete().eq('id', led.id)   // 반쪽 기록 방지
@@ -190,7 +218,7 @@ export async function applyPrepayUse(
       ? '514 마이그레이션(선결제 사용)이 아직 적용되지 않았습니다. SQL 편집기에서 실행해주세요.'
       : `수금 기록 실패: ${me.message}` }
   }
-  await writeEditLogs(admin, orderId, editor, [{ field: fromId ? '다른 부서 선결제 사용' : '선결제 사용', before: null, after: `${won(amount)}원${fromId ? ` — ${fromName} 잔액 · 협의: ${agree}` : ''}${note ? ` (${note})` : ''}` }])
+  await writeEditLogs(admin, orderId, editor, [{ field: fromId ? '다른 부서 선결제 사용' : personal ? '고객 개인 선결제 사용' : '선결제 사용', before: null, after: `${won(amount)}원${fromId ? ` — ${fromName} 잔액 · 협의: ${agree}` : ''}${note ? ` (${note})` : ''}` }])
   return { ok: true, balance: bal.balance - amount, outstanding: outstanding - amount }
 }
 
@@ -215,22 +243,35 @@ export async function releasePrepay(
 // 그 입금 기록이 지워지거나 줄어든다. 그 사이 다른 주문에서 이미 쓴 금액이 있으면 매출처 잔액이 마이너스가 되므로 막는다.
 //   잔액(변경 후) = 현재 잔액 − 이 주문 자동 입금 합 + 변경 후 이 주문 선결제 합(같은 거래처일 때만)
 // newVendorId: 재등록으로 주문처가 바뀌면 새 입금은 다른 거래처 잔액으로 가므로 원래 거래처 계산에서 뺀다.
+// 1320: 이 주문의 선결제가 고객 개인 것이면 그 고객의 개인 잔액으로 따진다. newOwnerContactId 를 주면(지점 = null) 주인이 바뀌는 경우도 같은 규칙 —
+//   옛 주인 쪽에서는 이 주문 입금이 통째로 빠지므로, 그 잔액이 마이너스가 되면(이미 다른 주문에서 썼으면) 막는다 = "아직 쓰지 않았을 때만 바꿀 수 있다".
 export async function prepayReductionBlock(
-  admin: SupabaseClient, orderId: string, newDepositTotal: number, newVendorId?: string | null,
+  admin: SupabaseClient, orderId: string, newDepositTotal: number, newVendorId?: string | null, newOwnerContactId?: string | null,
 ): Promise<string | null> {
+  const pc = await hasPrepayContact(admin)
   const { data: auto } = await admin.from('erp_prepayments')
-    .select('amount').like('source_key', `pre:direct:${orderId}:%`).eq('entry_type', 'deposit')   // 자동 '차감'(마이너스 품목, :u키)은 빼고 입금만
-  const oldTotal = (auto ?? []).reduce((s, e) => s + Number(e.amount ?? 0), 0)
+    .select(pc ? 'amount, contact_id' : 'amount').like('source_key', `pre:direct:${orderId}:%`).eq('entry_type', 'deposit')   // 자동 '차감'(마이너스 품목, :u키)은 빼고 입금만
+  const autoRows = (auto ?? []) as unknown as { amount: number | null; contact_id?: string | null }[]
+  const oldTotal = autoRows.reduce((s, e) => s + Number(e.amount ?? 0), 0)
   if (oldTotal <= 0) return null
   const order = await loadOrder(admin, orderId)
   if (!order) return null
   const vendorId = await vendorOfOrder(admin, order)
-  const sameVendor = newVendorId === undefined || newVendorId === vendorId
-  const add = sameVendor ? Math.max(0, newDepositTotal) : 0
+  const oldOwner = autoRows.find(e => e.contact_id)?.contact_id ?? null   // 지금 이 입금의 주인(고객) — 없으면 지점
+  const ownerSame = newOwnerContactId === undefined || (newOwnerContactId ?? null) === oldOwner
+  const sameVendor = oldOwner ? true : (newVendorId === undefined || newVendorId === vendorId)   // 개인 잔액은 지점과 무관
+  const add = sameVendor && ownerSame ? Math.max(0, newDepositTotal) : 0
   if (add >= oldTotal) return null   // 늘리거나 그대로면 문제없음
-  const bal = await prepayBalanceOf(admin, vendorId, order.customer_alias_id)
+  const bal = oldOwner ? (await contactPrepayBalance(admin, oldOwner)) ?? { balance: 0 } : await prepayBalanceOf(admin, vendorId, order.customer_alias_id)
   const after = bal.balance - oldTotal + add
   if (after >= 0) return null
+  if (oldOwner) {
+    const { data: ded } = await admin.from('erp_prepayments').select('order_id').eq('direction', 'customer').eq('entry_type', 'deduction').eq('contact_id', oldOwner).not('order_id', 'is', null).order('entry_date', { ascending: false }).limit(3)
+    const ids = Array.from(new Set((ded ?? []).map(d => d.order_id as string)))
+    const { data: os } = ids.length ? await admin.from('erp_orders').select('id, order_no').in('id', ids) : { data: [] as { id: string; order_no: string | null }[] }
+    const nos = (os ?? []).map(o => o.order_no).filter(Boolean).join(', ')
+    return `이 주문으로 받은 고객 개인 선결제 중 ${won(-after)}원이 이미 다른 주문에서 사용됐습니다${nos ? ` (사용한 주문: ${nos})` : ''}. 그 주문의 결제 내역에서 선결제 사용을 해제한 뒤 다시 시도하세요.`
+  }
 
   // 이 거래처에서 선결제를 쓴 주문 (최근 3건) — 어디서 해제하면 되는지 안내
   const aliasIds = vendorId ? await aliasIdsOfVendor(admin, vendorId) : []
@@ -239,7 +280,7 @@ export async function prepayReductionBlock(
   if (aliasIds.length) {
     const { data: ded } = await admin.from('erp_prepayments')
       .select('order_id, amount, entry_date').eq('direction', 'customer').eq('entry_type', 'deduction')
-      .in('alias_id', aliasIds).not('order_id', 'is', null)
+      .in('alias_id', aliasIds).not('order_id', 'is', null).is(pc ? 'contact_id' : 'settlement_id', null)
       .order('entry_date', { ascending: false }).limit(3)
     const ids = Array.from(new Set((ded ?? []).map(d => d.order_id as string)))
     if (ids.length) {

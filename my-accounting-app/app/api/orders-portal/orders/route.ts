@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
     }
     // 재등록으로 선결제 금액이 줄거나 주문처가 바뀌어 원래 거래처 잔액이 마이너스가 되면 차단
     const newPrepay = input.items.filter(it => it.item_name === '선결제').reduce((s, it) => s + lineTotal(it), 0)
-    const prepayBlock = await prepayReductionBlock(admin, reissueOf, newPrepay, input.vendor_id)
+    const prepayBlock = await prepayReductionBlock(admin, reissueOf, newPrepay, input.vendor_id, input.prepay_owner === undefined ? undefined : (input.prepay_owner === 'contact' && newPrepay !== 0 ? input.contact_id ?? null : null))
     if (prepayBlock) return NextResponse.json({ error: prepayBlock }, { status: 409 })
     const probe = await admin.from('erp_orders').select('canceled_at').limit(1)
     if (probe.error) {
@@ -95,6 +95,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 개인 고객(115): 업체 '개인'의 입력 창구로 들어오면 고객(인물)의 전용 매출처로 바꾼다
+  if (input.prepay_owner === 'contact' && !input.contact_id && input.items.some(it => it.item_name === '선결제')) return NextResponse.json({ error: '고객 개인 선결제로 받으려면 주문의 고객을 먼저 골라야 합니다.' }, { status: 400 })
   const ind = await resolveIndividualVendorForSave(admin, { vendorId: input.vendor_id, contactId: input.contact_id, eventDate: input.order_date })
   if (ind) { input.vendor_id = ind.vendorId; input.contact_id = ind.contactId }
 

@@ -21,6 +21,13 @@ export async function mergeContactInto(
     if (error && !/does not exist|contact_id/.test(error.message)) return error.message
   }
   {
+    // 고객 개인 선결제(1320)도 남는 인물로 — 원장 줄의 주인 · 주문의 선결제 주인. 미적용이면 건너뜀
+    const r1 = await admin.from('erp_prepayments').update({ contact_id: targetId }).eq('contact_id', sourceId)
+    if (r1.error && !/does not exist|schema cache|contact_id/.test(r1.error.message)) return r1.error.message
+    const r2 = await admin.from('erp_orders').update({ prepay_contact_id: targetId }).eq('prepay_contact_id', sourceId)
+    if (r2.error && !/does not exist|schema cache|prepay_contact_id/.test(r2.error.message)) return r2.error.message
+  }
+  {
     // 고객 개인 카드(122)도 남는 인물로 옮긴다 — 미적용이면 건너뜀
     const { error } = await admin.from('customer_cards').update({ contact_id: targetId }).eq('contact_id', sourceId)
     if (error && !/does not exist|schema cache|customer_cards/.test(error.message)) return error.message

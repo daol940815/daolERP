@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { branchOnly, hasPrepayContact } from '@/lib/prepay-owner'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 
 export interface ErpSpecialItemRow {
@@ -97,6 +98,7 @@ export async function buildErpSpecialData(
   if ('error' in prepay) return { error: prepay.error }
 
   // 선결제 원장 전체 (잔액은 전체 기간으로 계산해야 정확)
+  const pcOn = await hasPrepayContact(admin)
   const entriesResult = await fetchAllRows<{
     id: string
     entry_date: string
@@ -106,10 +108,10 @@ export async function buildErpSpecialData(
     alias_id: string
     erp_vendor_aliases: unknown
   }>((pFrom, pTo) =>
-    admin
+    branchOnly(admin
       .from('erp_prepayments')
       .select('id, entry_date, entry_type, amount, memo, alias_id, erp_vendor_aliases(erp_name)')
-      .eq('direction', 'customer')
+      .eq('direction', 'customer'), pcOn)   // 지점 선결제만 — 고객 개인 선결제(1320)는 고객 상세에서 본다
       .order('entry_date', { ascending: false })
       .order('created_at', { ascending: false })
       .range(pFrom, pTo),
