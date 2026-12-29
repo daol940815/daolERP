@@ -20,7 +20,7 @@
   .card h3 { margin:0 0 8px; font-size:.875rem; }
   .card h3 small { font-weight:400; color:var(--mute); font-size:.75rem; margin-left:6px; }
   .kv { font-size:.8125rem; color:var(--sub); } .kv b { color:var(--ink); }
-  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; } @media (max-width:820px) { .stats { grid-template-columns:1fr 1fr; } }
+  .stats { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; } @media (max-width:820px) { .stats { grid-template-columns:1fr 1fr; } }
   .stat { border:1px solid var(--line); border-radius:12px; padding:10px 12px; } .stat.new { border:2px solid #3b82f6; background:var(--viobg); }
   .stat .l { font-size:.75rem; color:var(--mute); } .stat .v { font-size:1rem; font-weight:800; font-variant-numeric:tabular-nums; } .stat .s { font-size:.75rem; color:var(--mute); }
   table { width:100%; border-collapse:collapse; font-size:.8125rem; }
@@ -45,7 +45,7 @@
   <p class="lead">매출처 관리의 고객(담당자) 상세와 지점(매출처) 상세에 개인 선결제가 어떻게 나오는지입니다. 파란 테두리가 새로 생기는 부분입니다. 가상 데이터. 2026-12-29</p>
 
   <h2>1. 고객(담당자) 상세</h2>
-  <p class="note">요약 카드에 "개인 선결제 잔액"이 추가되고, 아래에 "개인 선결제 원장"이 생깁니다. 지점을 옮긴 뒤의 사용도 같은 원장에 이어서 나옵니다. 개인 선결제가 한 번도 없던 고객에게는 카드와 원장이 보이지 않습니다.</p>
+  <p class="note">위 요약 카드를 4개에서 5개로 늘립니다(지금의 누적 매출 · 미수 · 귀속 주문 수 · 마지막 주문은 그대로, "개인 선결제 잔액" 추가). 아래에 길게 이어지던 상세 내역은 탭으로 나눠 봅니다. 개인 선결제 카드를 누르면 "개인 선결제" 탭이 열립니다.</p>
   <span class="tag">새로 생기는 부분 = 파란 테두리</span>
   <div class="screen">
     <div class="title">홍길동</div>
@@ -58,11 +58,13 @@
       </div>
       <div>
         <div class="stats">
-          <div class="stat"><div class="l">총 매출</div><div class="v">12,400,000</div></div>
-          <div class="stat"><div class="l">주문 수</div><div class="v">18건</div></div>
-          <div class="stat"><div class="l">최근 주문</div><div class="v">2027-03-02</div></div>
+          <div class="stat"><div class="l">누적 매출 (귀속 주문)</div><div class="v">12,400,000</div></div>
+          <div class="stat"><div class="l">미수</div><div class="v" style="color:var(--red)">350,000</div></div>
+          <div class="stat"><div class="l">귀속 주문 수</div><div class="v">18건</div></div>
+          <div class="stat"><div class="l">마지막 주문</div><div class="v">2027-03-02</div></div>
           <div class="stat new"><div class="l">개인 선결제 잔액</div><div class="v">500,000</div><div class="s">입금 1,000,000 · 사용 500,000</div></div>
         </div>
+        <div class="tabs" style="margin-top:0"><span>주문 이력 <span class="m">18</span></span><span class="on">개인 선결제 <span class="m">3</span></span><span>영업 이력 <span class="m">5</span></span><span>상담 직원 커넥션</span><span>과거 매출</span></div>
         <div class="card new">
           <h3>개인 선결제 원장 <small>이 고객 개인이 낸 선결제 — 이 고객의 주문에서만 쓸 수 있고, 지점을 옮겨도 따라갑니다</small></h3>
           <table>
@@ -75,7 +77,7 @@
             <tfoot><tr><td colspan="5">합계</td><td class="n in">1,000,000</td><td class="n out">500,000</td><td class="n">500,000</td></tr></tfoot>
           </table>
         </div>
-        <div class="card"><h3>과거 매출</h3><div class="empty">(지금 화면 그대로)</div></div>
+        <div class="empty">탭 구성: <b>주문 이력</b>(기본으로 열림 — 지금의 주문 이력 표) · <b>개인 선결제</b>(새로 생김) · <b>영업 이력</b>(영업일지) · <b>상담 직원 커넥션</b> · <b>과거 매출</b>(자료가 있는 고객만). 내용은 지금 화면의 각 묶음을 그대로 옮깁니다.</div>
       </div>
     </div>
   </div>
@@ -116,6 +118,7 @@
       <li>개인 선결제의 원본 화면은 <b>고객(담당자) 상세</b>입니다. 지점 화면에는 고객별 요약만 나옵니다.</li>
       <li>원장 줄의 주문번호를 누르면 그 주문으로 갑니다(모든 숫자는 원본으로 내려갈 수 있게).</li>
       <li>기존 지점 잔액은 그대로입니다(정리하지 않음 — 결정됨).</li>
+      <li>고객 상세: 요약 카드 5개(미수 유지 + 개인 선결제 잔액 추가), 아래 상세 내역은 탭으로(2026-12-29 사용자 제안).</li>
     </ul>
   </div>
 </div>
