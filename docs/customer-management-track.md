@@ -1817,3 +1817,8 @@
 - 구조: `supabase/migrations/125_contact_deletions.sql`(표 추가만) · `lib/contact-delete.ts`(`previewContactDelete` · `executeContactDelete`) · API `/api/contact-manager`(`?delete_preview=` · `action: 'delete_contact'`) · 화면 `contacts/[contactId]/page.tsx`. 도움말 FAQ · CLAUDE.md 규칙 한 줄.
 - 검증: 단위 시험 18건(가짜 DB — 막는 갈래 10가지 · 이름으로 귀속된 주문 · 사유 · 삭제와 기록 · 125 미적용) · 로컬 PostgreSQL에 125 두 번 실행 · 화면(기록 있음 → 이유 안내 · 기록 없음 → 사유 창 → 삭제 → 목록으로 · 권한 없음) 오류 없음 · `npm run build` 통과.
   **확인 못 한 것**: 운영 DB에서의 실제 삭제(125 미적용) · 실제 화면. 분개 영향 없음.
+
+### 125 실행 (2026-12-29, 사용자 "125 실행 완료")
+
+- 사용자가 Supabase SQL 편집기에서 125를 실행했다 — 이제 담당자 상세의 고객 삭제가 실제로 지운다. 확인 조회 결과와 실제 삭제 동작은 회신 전.
+- 처음 쓸 때: 지워도 되는 고객 한 명으로 삭제해 보고, 주문이 있는 고객에서는 이유가 나오며 막히는지 확인하도록 안내.
