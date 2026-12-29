@@ -22,19 +22,14 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { usePrepayLegacy } from './prepay-legacy'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { vendorBranchOf } from '@/lib/vendor-group-names'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
 const won = (n: number) => n.toLocaleString('ko-KR')
 
 // 매출처 이름에서 지점(부서)명 — 주문에 찍히는 규칙과 같다(lib/orders-portal.ts resolveVendorNames · DB vendor_branch_of, 126)
-function branchOf(name: string, groupName: string | null): string {
-  if (!groupName) return ''
-  if (!name.startsWith(groupName)) return name
-  const rest = name.slice(groupName.length).trim()
-  return isLegalTail(rest) ? '' : rest
-}
+const branchOf = (name: string, groupName: string | null): string => vendorBranchOf(name, groupName) ?? ''
 // 이름을 바꾸며 함께 바꾼 주문 · 상담일지 글자 안내 (126)
 type RelabelOut = { orders: number; consultations: number; to_label: string; skipped: string | null } | null | undefined
 function relabelText(r: RelabelOut): string {

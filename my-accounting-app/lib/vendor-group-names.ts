@@ -40,6 +40,26 @@ export const isLegalTail = (rest: string) => /^(보험|주식회사|\(주\)|㈜)
 // 비교 키: 법인 표기 · 공백 · 대소문자 무시
 export const groupKey = (s: string) => s.replace(LEGAL, '').replace(/\s+/g, '').toLowerCase()
 
+// 매출처 이름에서 지점(부서)명 — 규칙은 이 함수 한 곳 (2026-12-29 사용자 승인 "규칙 고치기 진행").
+//   주문에 찍는 글자(resolveVendorNames) · 화면 표시(branchLabel · displayOf) · DB(vendor_branch_of, 127)가 모두 같은 규칙을 쓴다.
+//   전에는 서버가 글자 그대로만 비교해 '기프트넷' 업체의 '주식회사 기프트넷'이 지점명 '주식회사 기프트넷'으로 저장됐다(화면은 지점 없음으로 보였다).
+//   null = 지점 없음(업체 본체). 업체가 없으면(groupName 없음) null.
+//   ① 이름이 업체명으로 시작 → 나머지(법인 표기뿐이면 없음)
+//   ② 법인 표기 · 띄어쓰기 · 대소문자만 다름 → 없음(업체 본체)
+//   ③ 앞의 법인 표기를 떼고 업체명으로 시작 → 나머지
+//   ④ 그 밖(업체명으로 시작하지 않는 이름) → 이름 전체
+const LEGAL_HEAD = /^\s*(\(주\)|㈜|주식회사)\s*/
+export function vendorBranchOf(nameIn: string, groupName: string | null | undefined): string | null {
+  const name = (nameIn ?? '').trim()
+  if (!groupName || !name) return null
+  const tail = (rest: string) => { const r = rest.trim(); return !r || isLegalTail(r) ? null : r }
+  if (name.startsWith(groupName)) return tail(name.slice(groupName.length))
+  if (groupKey(name) === groupKey(groupName)) return null
+  const vn = name.replace(LEGAL_HEAD, ''), gn = groupName.replace(LEGAL_HEAD, '')
+  if (gn && vn.startsWith(gn)) return tail(vn.slice(gn.length))
+  return name
+}
+
 export function findGroupRule(input: string): GroupNameRule | null {
   const k = groupKey(input)
   if (!k) return null

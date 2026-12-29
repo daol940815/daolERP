@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fmtPurchasePrice, purchaseAmount, toPurchasePrice } from '@/lib/purchase-price'
 import { shipBoxes } from '@/lib/ship-boxes'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { isLegalTail, vendorBranchOf } from '@/lib/vendor-group-names'
 import { cellCls, type CellGroup } from '@/components/ui/cell-grid'
 import { fieldBox } from '@/components/ui/kit'
 
@@ -316,16 +316,12 @@ export function CustomerShipInput({ it, disabled, onChange, className }: {
 // "하나은행 경영지원실" + 업체 "하나은행" → "경영지원실". 접두가 없으면 전체 이름 그대로.
 // 법인 접두("(주)", "㈜", "주식회사")는 양쪽에서 무시하고 매칭한다 —
 // "(주)하나은행오류동지점" + "하나은행" → "오류동지점" (2026-08-18 보정, 702와 동일 규칙)
-const stripCorpPrefix = (s: string) => s.replace(/^\s*(\(주\)|㈜|주식회사)\s*/, '')
 // 단독 매출처(이름 = 업체명, 예: '푸본현대생명')는 지점이 없으므로 빈 문자열 — 화면에는 NO_BRANCH로 보인다
 // (2026-11-19 사용자 요청: 지점 칸에 업체명이 반복돼 '없는 지점'으로 오해).
 export const NO_BRANCH = '지점 없음'
 export const branchLabel = (vendorName: string, groupName?: string | null): string => {
   if (!groupName) return vendorName
-  const vn = stripCorpPrefix(vendorName)
-  const gn = stripCorpPrefix(groupName)
-  if (vn.startsWith(gn)) { const rest = vn.slice(gn.length).trim(); return isLegalTail(rest) ? '' : rest }
-  return vendorName
+  return vendorBranchOf(vendorName, groupName) ?? ''   // 규칙은 vendorBranchOf 한 곳 — 저장되는 글자와 같다(2026-12-29)
 }
 // 목록 · 표시용 — 단독 매출처는 '지점 없음'
 export const branchText = (vendorName: string, groupName?: string | null): string =>
