@@ -2,6 +2,8 @@
 
 // 거래처 담당자 상세 — 인물 한 명의 전체 그림
 // 소속 이력(이동·진급) · 상담 직원 커넥션(자동 집계) · 영업일지 · 주문 이력
+// 2026-12-29 (시안 docs/mockups/담당자상세_개선_전후비교_시안.html): 소속마다 다올 담당 표시 · 지정(비어 있으면 주문 상담자 추천 — 지정은 사람이 누름) ·
+//   지점 담당 표시 · 숫자는 취소 주문 제외 + 결제 확인 반영 미수 · 영업일지 직원 기본값 = 로그인 직원 · 카드 칸은 아래로
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -10,6 +12,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { useAskDialog } from '@/components/ui/ask-dialog'
+import { DATA_START } from '@/lib/period-presets'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
@@ -19,10 +22,17 @@ interface Detail {
     id: string; vendor_id: string; vendor_name: string; title: string | null
     is_representative: boolean; started_at: string | null; ended_at: string | null; vendor_gap: boolean
     changes?: { field: string; old_value: string | null; new_value: string | null; changed_at: string; changed_by_name: string | null }[]
+    // 다올 담당(고객별) · 지점 담당 · 추천 (2026-12-29)
+    staff_employee_id?: string | null; staff_name?: string | null
+    branch_staff?: { name: string; primary: boolean }[]
+    staff_suggestion?: { employee_id: string; name: string; orders: number } | null
+    is_sales_vendor?: boolean
   }[]
   connections: { name: string; count: number; sales: number }[]
-  orders: { id: string; order_no: string; order_date: string; vendor_name: string; total_amount: number; outstanding: number }[]
-  stats: { total_sales: number; outstanding: number; last_order_date: string | null; order_count: number }
+  orders: { id: string; order_no: string; order_date: string; vendor_name: string; total_amount: number; outstanding: number; canceled?: boolean }[]
+  stats: { total_sales: number; outstanding: number; last_order_date: string | null; order_count: number; canceled_count?: number }
+  has_staff_column?: boolean
+  me_employee_id?: string | null
   activities: { id: string; activity_date: string; activity_type: string; content: string; next_action: string | null; employee_name: string | null; vendor_name: string | null }[]
   same_name: { contact_id: string; name: string; vendor_name: string | null }[]
   employees: { id: string; name: string }[]
@@ -68,6 +78,7 @@ export default function ContactDetailPage() {
 
   // 영업일지 폼
   const [act, setAct] = useState({ content: '', activity_type: '방문', activity_date: new Date().toISOString().slice(0, 10), next_action: '', employee_id: '' })
+  const [actVendor, setActVendor] = useState('')   // 겸임 고객 — 어느 소속의 기록인지 (비면 대표 소속)
 
   const showMsg = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 6000) }
 
@@ -79,6 +90,9 @@ export default function ContactDetailPage() {
       setD(json)
       setDocSales(Array.isArray(json.doc_sales) ? json.doc_sales : [])
       setForm({ name: json.contact.name ?? '', phone: json.contact.phone ?? '', tel: json.contact.tel ?? '', email: json.contact.email ?? '', note: json.contact.note ?? '' })
+      // 영업일지 직원 칸은 로그인한 직원으로 채운다(목록에 있을 때만, 사람이 고른 값은 덮지 않는다)
+      const meId = json.me_employee_id as string | null | undefined
+      if (meId && (json.employees ?? []).some((e: { id: string }) => e.id === meId)) setAct(a => a.employee_id ? a : { ...a, employee_id: meId })
     } else showMsg(`조회 실패: ${json.error ?? '알 수 없는 오류'}`)
     setLoading(false)
   }, [contactId])
@@ -107,16 +121,34 @@ export default function ContactDetailPage() {
     return true
   }
 
-  if (loading) return <div className="text-center py-20 text-slate-500">로딩 중...</div>
+  // 다올 담당 지정 — 매출처 상세의 거래처 담당자 줄과 같은 API (고객별 담당, 112)
+  const setStaff = async (assignmentId: string, employeeId: string, label: string) => {
+    setBusy(true)
+    const res = await fetch('/api/vendor-hub/contacts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_staff', assignment_id: assignmentId, staff_employee_id: employeeId }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { showMsg(`실패: ${json.error ?? '알 수 없는 오류'}`); return }
+    showMsg(`다올 담당을 ${label}(으)로 지정했습니다.`); load()
+  }
+
+  if (loading && !d) return <div className="text-center py-20 text-slate-500">로딩 중...</div>
   if (!d) return <div className="text-center py-20 text-slate-500 text-sm">담당자를 찾을 수 없습니다.</div>
 
   const active = d.assignments.filter(a => !a.ended_at)
   const connTotal = d.connections.reduce((s, c) => s + c.sales, 0)
+  const staffOn = d.has_staff_column !== false
+  const staffMissing = staffOn && active.some(a => a.is_sales_vendor !== false && !a.staff_employee_id)
+  const staffNames = Array.from(new Set(active.map(a => a.staff_name).filter((x): x is string => !!x)))
+  const actVendorId = (actVendor && active.some(a => a.vendor_id === actVendor) ? actVendor : active[0]?.vendor_id) || undefined
+  const allOrdersHref = `/orders?c=${encodeURIComponent(`manager:${d.contact.name}`)}&from=${DATA_START}&to=${new Date().toISOString().slice(0, 10)}`
 
   return (
     <div className="max-w-7xl mx-auto">
       <div className="flex items-center gap-3 mb-4 flex-wrap">
-        <Link href="/sales-hub/contacts" className="text-sm text-slate-500 hover:text-slate-700">← 담당자 목록</Link>
+        <Link href="/sales-hub/contacts" className="text-sm text-slate-500 hover:text-slate-700">← 매출처 관리 (고객 기준)</Link>
         <h1 className="text-2xl font-bold text-slate-900">{d.contact.name}</h1>
         {d.contact.code && (
           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums" title="고객코드 (자동 부여)">
@@ -130,12 +162,12 @@ export default function ContactDetailPage() {
           </span>
         )}
         {!active.length && <span className="px-2 py-0.5 rounded text-xs bg-red-50 text-red-600">소속 없음</span>}
+        {staffOn && active.length > 0 && (staffMissing
+          ? <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="아래 소속 이력에서 지정하세요">다올 담당 미기입</span>
+          : staffNames.length > 0 && <span className="px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-700">다올 담당 {staffNames.join(' · ')}</span>)}
       </div>
 
       {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
-
-      {/* 이 고객의 카드 (122) — 고객 개인 카드는 지점을 옮겨도 따라간다 */}
-      <div className="mb-4 -mt-1"><CardPanel mode="contact" contactId={contactId} /></div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* ── 좌측: 프로필 + 소속 이력 ── */}
@@ -169,8 +201,6 @@ export default function ContactDetailPage() {
                 <div className="flex justify-between"><span className="text-slate-500 text-xs">유선</span><span>{d.contact.tel ?? '-'}</span></div>
                 <div className="flex justify-between"><span className="text-slate-500 text-xs">이메일</span><span>{d.contact.email ?? '-'}</span></div>
                 <div className="flex justify-between gap-3"><span className="text-slate-500 text-xs shrink-0">메모</span><span className="text-right">{d.contact.note ?? '-'}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500 text-xs">마지막 주문</span>
-                  <span>{d.stats.last_order_date ?? '주문 이력 없음'}</span></div>
               </div>
             )}
             {canEdit && <div className="flex gap-1.5 mt-3 flex-wrap">
@@ -256,6 +286,45 @@ export default function ContactDetailPage() {
                   <p className="text-xs text-slate-500">
                     {a.started_at ?? '기존'} ~ {a.ended_at ?? '현재'}
                   </p>
+                  {/* 다올 담당(고객별, 112) — 현재 소속은 그 자리에서 지정, 지난 소속은 표시만. 매입처 소속에는 받지 않는다 */}
+                  {staffOn && a.is_sales_vendor !== false && (a.ended_at
+                    ? a.staff_name && <p className="text-xs text-slate-600">다올 담당 {a.staff_name}</p>
+                    : (
+                      <>
+                        <div className="flex items-center gap-1.5 mt-1 text-xs flex-wrap">
+                          <span className="text-slate-500">다올 담당</span>
+                          {canEdit ? (
+                            <select id={`staff-${a.id}`} value={a.staff_employee_id ?? ''} disabled={busy}
+                              onChange={e => { const v = e.target.value; if (v) setStaff(a.id, v, d.employees.find(x => x.id === v)?.name ?? '선택한 직원') }}
+                              title="이 고객을 맡은 자사 직원 — 주문 상담자의 기본값이 됩니다"
+                              className={`border rounded px-1.5 py-0.5 text-xs ${a.staff_employee_id ? 'border-slate-400 bg-white text-slate-900' : 'border-amber-300 bg-amber-50 text-amber-800'}`}>
+                              <option value="">{a.staff_employee_id ? '선택' : '미기입 — 선택'}</option>
+                              {a.staff_employee_id && !d.employees.some(x => x.id === a.staff_employee_id) && (
+                                <option value={a.staff_employee_id}>{a.staff_name ?? '등록됨'}</option>
+                              )}
+                              {d.employees.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                            </select>
+                          ) : (
+                            <span className={a.staff_employee_id ? 'text-slate-800' : 'text-amber-700'}>{a.staff_name ?? (a.staff_employee_id ? '등록됨' : '미기입')}</span>
+                          )}
+                        </div>
+                        {canEdit && !a.staff_employee_id && a.staff_suggestion && (
+                          <div className="mt-1 px-2 py-1.5 rounded border border-amber-200 bg-amber-50 text-xs text-slate-700 flex items-center gap-1.5 flex-wrap">
+                            <span>추천 <b className="text-slate-900">{a.staff_suggestion.name}</b> · 이 고객 주문 {a.staff_suggestion.orders}건의 상담자</span>
+                            <button disabled={busy} onClick={() => setStaff(a.id, a.staff_suggestion!.employee_id, a.staff_suggestion!.name)}
+                              className={btnCls('secondary', 'sm')}>{a.staff_suggestion.name}(으)로 지정</button>
+                          </div>
+                        )}
+                      </>
+                    ))}
+                  {!a.ended_at && (
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      <span className="text-slate-500">지점 담당</span>{' '}
+                      {(a.branch_staff ?? []).length
+                        ? (a.branch_staff ?? []).map(b => `${b.name}${b.primary ? '(주)' : ''}`).join(' · ')
+                        : <span className="text-slate-500">없음</span>}
+                    </p>
+                  )}
                   {(a.changes ?? []).map((c, i) => (
                     <p key={i} className="text-xs text-slate-600">
                       {c.field === 'title' ? '직함' : '역할'} {c.old_value || '(없음)'} → <b className="text-slate-800">{c.new_value || '(없음)'}</b>
@@ -298,7 +367,7 @@ export default function ContactDetailPage() {
                           : `${a.vendor_name} 배정을 종료할까요? (퇴직·담당 해제)`)) &&
                           post({ action: 'end_assignment', assignment_id: a.id }, '배정을 종료했습니다.')}
                         className="text-xs text-slate-500 hover:text-red-500">{active.length > 1 ? '이 소속만 종료' : '배정 종료'}</button>
-                      <Link href={`/sales-hub/${a.vendor_id}`} className="text-xs text-slate-600 hover:underline ml-auto">허브 상세 →</Link>
+                      <Link href={`/sales-hub/${a.vendor_id}`} className="text-xs text-slate-600 hover:underline ml-auto">매출처 상세 →</Link>
                     </div>
                   )}
                 </div>
@@ -306,22 +375,28 @@ export default function ContactDetailPage() {
               {!d.assignments.length && <p className="text-xs text-slate-500">배정 이력이 없습니다.</p>}
             </div>
           </div>
+
+          {/* 이 고객의 카드 (122) — 고객 개인 카드는 지점을 옮겨도 따라간다. 카드가 없으면 제목 줄만 (2026-12-29 — 위에서 아래로) */}
+          <CardPanel mode="contact" contactId={contactId} compactEmpty />
         </div>
 
         {/* ── 우측 2칸: KPI + 커넥션 + 영업일지 + 주문 ── */}
         <div className="lg:col-span-2 space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="border border-slate-300 rounded-lg px-4 py-3 bg-white">
-              <p className="text-xs text-slate-500 mb-1">누적 매출 (귀속 주문)</p>
+              <p className="text-xs text-slate-500 mb-1">누적 매출</p>
               <p className="text-base font-bold text-slate-900">{won(d.stats.total_sales)}</p>
+              <p className="text-xs text-slate-500">취소 주문 제외</p>
             </div>
             <div className="border border-slate-300 rounded-lg px-4 py-3 bg-white">
               <p className="text-xs text-slate-500 mb-1">미수</p>
               <p className={`text-base font-bold ${d.stats.outstanding > 0 ? 'text-red-600' : 'text-slate-500'}`}>{won(d.stats.outstanding)}</p>
+              <p className="text-xs text-slate-500">결제 확인 반영</p>
             </div>
             <div className="border border-slate-300 rounded-lg px-4 py-3 bg-white">
-              <p className="text-xs text-slate-500 mb-1">귀속 주문 수</p>
+              <p className="text-xs text-slate-500 mb-1">주문 수</p>
               <p className="text-base font-bold text-slate-900">{d.stats.order_count.toLocaleString()}건</p>
+              {(d.stats.canceled_count ?? 0) > 0 && <p className="text-xs text-slate-500">취소 {d.stats.canceled_count}건 별도</p>}
             </div>
             <div className="border border-slate-300 rounded-lg px-4 py-3 bg-white">
               <p className="text-xs text-slate-500 mb-1">마지막 주문</p>
@@ -340,7 +415,7 @@ export default function ContactDetailPage() {
                 </h2>
                 <table className="w-full text-sm mt-2 min-w-[560px]">
                   <thead>
-                    <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
+                    <tr className="text-left text-xs">
                       <th className="py-1.5 pr-3 font-medium">소속 (문서 표기)</th>
                       <th className="py-1.5 px-3 font-medium text-right">상시 2025</th>
                       <th className="py-1.5 px-3 font-medium text-right">상시 2026</th>
@@ -368,7 +443,7 @@ export default function ContactDetailPage() {
 
           <div className="bg-white border border-slate-300 rounded-xl p-4">
             <h2 className="text-sm font-bold text-slate-900 mb-1">상담 직원 커넥션</h2>
-            <p className="text-xs text-slate-500 mb-3">이 담당자에게 귀속된 주문의 상담자(채널) 자동 집계 — 수동 입력 없음</p>
+            <p className="text-xs text-slate-500 mb-3">이 고객 주문의 품목 상담자 집계 — 취소된 주문 · 취소된 품목 줄 제외</p>
             {d.connections.length ? (
               <div className="space-y-1.5">
                 {d.connections.map(c => (
@@ -398,7 +473,7 @@ export default function ContactDetailPage() {
                 {canEdit && <div className="flex gap-1.5 mt-2 mb-3 flex-wrap items-center">
                   <input value={act.content} onChange={e => setAct(a => ({ ...a, content: e.target.value }))}
                     onKeyDown={e => { if (e.key === 'Enter' && act.content.trim()) {
-                      post({ action: 'add_activity', contact_id: d.contact.id, vendor_id: active[0]?.vendor_id,
+                      post({ action: 'add_activity', contact_id: d.contact.id, vendor_id: actVendorId,
                         ...act, employee_id: act.employee_id || undefined, next_action: act.next_action || undefined },
                         '영업일지를 기록했습니다.').then(okd => okd && setAct(a => ({ ...a, content: '', next_action: '' })))
                     } }}
@@ -410,6 +485,12 @@ export default function ContactDetailPage() {
                   </select>
                   <input type="date" value={act.activity_date} onChange={e => setAct(a => ({ ...a, activity_date: e.target.value }))}
                     className={fieldBox({ noWidth: true })} />
+                  {active.length > 1 && (
+                    <select value={actVendorId ?? ''} onChange={e => setActVendor(e.target.value)} title="어느 소속의 기록인지"
+                      className={fieldBox({ noWidth: true })}>
+                      {active.map(a => <option key={a.id} value={a.vendor_id}>{a.vendor_name}</option>)}
+                    </select>
+                  )}
                   <select value={act.employee_id} onChange={e => setAct(a => ({ ...a, employee_id: e.target.value }))}
                     className={fieldBox({ noWidth: true })}>
                     <option value="">직원 선택</option>
@@ -419,7 +500,7 @@ export default function ContactDetailPage() {
                     placeholder="다음 액션 (선택)"
                     className={fieldBox({ noWidth: true, extra: 'w-40' })} />
                   <button disabled={busy || !act.content.trim()}
-                    onClick={() => post({ action: 'add_activity', contact_id: d.contact.id, vendor_id: active[0]?.vendor_id,
+                    onClick={() => post({ action: 'add_activity', contact_id: d.contact.id, vendor_id: actVendorId,
                       ...act, employee_id: act.employee_id || undefined, next_action: act.next_action || undefined },
                       '영업일지를 기록했습니다.').then(okd => okd && setAct(a => ({ ...a, content: '', next_action: '' })))}
                     className={btnCls('primary', 'md')}>
@@ -429,7 +510,7 @@ export default function ContactDetailPage() {
                 {d.activities.length ? (
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                      <tr className="text-left text-xs">
                         <th className="py-1.5 pr-3 font-medium">일자</th>
                         <th className="py-1.5 pr-3 font-medium">직원</th>
                         <th className="py-1.5 pr-3 font-medium">유형</th>
@@ -458,13 +539,13 @@ export default function ContactDetailPage() {
 
           <div className="bg-white border border-slate-300 rounded-xl p-4">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
-              주문 이력 <span className="text-xs text-slate-500 font-normal">담당자 표기 기준 귀속 · 최근 100건 · 클릭 시 ERP 주문내역</span>
+              주문 이력 <span className="text-xs text-slate-500 font-normal">주문에 저장된 고객 기준 · 최근 100건 · 줄을 누르면 주문 상세</span>
             </h2>
             {d.orders.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                    <tr className="text-left text-xs">
                       <th className="py-1.5 pr-3 font-medium">주문일</th>
                       <th className="py-1.5 pr-3 font-medium">주문번호</th>
                       <th className="py-1.5 pr-3 font-medium">거래처</th>
@@ -475,13 +556,16 @@ export default function ContactDetailPage() {
                   <tbody>
                     {d.orders.map(o => (
                       <tr key={o.id} className="border-b border-slate-200 hover:bg-slate-50 cursor-pointer"
-                        onClick={() => router.push(`/orders/${o.id}`)} title="주문 상세 열기">
+                        onClick={() => router.push(`/orders/${o.id}`)} title={o.canceled ? '취소된 주문 — 매출 · 주문 수 · 미수에 넣지 않습니다' : '주문 상세 열기'}>
                         <td className="py-1.5 pr-3 whitespace-nowrap text-xs text-slate-600">{o.order_date}</td>
-                        <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-xs text-slate-800">{o.order_no}</td>
-                        <td className="py-1.5 pr-3 max-w-[220px] truncate text-slate-800">{o.vendor_name}</td>
-                        <td className="py-1.5 pr-3 text-right whitespace-nowrap">{won(o.total_amount)}</td>
+                        <td className={`py-1.5 pr-3 whitespace-nowrap font-mono text-xs ${o.canceled ? 'text-slate-500' : 'text-slate-800'}`}>
+                          {o.order_no}
+                          {o.canceled && <span className="ml-1.5 px-1 py-0.5 rounded border border-slate-300 bg-slate-50 text-slate-600 font-sans text-xs">취소</span>}
+                        </td>
+                        <td className={`py-1.5 pr-3 max-w-[220px] truncate ${o.canceled ? 'text-slate-500' : 'text-slate-800'}`}>{o.vendor_name}</td>
+                        <td className={`py-1.5 pr-3 text-right whitespace-nowrap ${o.canceled ? 'text-slate-500 line-through' : ''}`}>{won(o.total_amount)}</td>
                         <td className={`py-1.5 text-right whitespace-nowrap ${o.outstanding > 0 ? 'text-red-600' : 'text-slate-500'}`}>
-                          {won(o.outstanding)}
+                          {o.canceled ? '-' : won(o.outstanding)}
                         </td>
                       </tr>
                     ))}
@@ -489,6 +573,12 @@ export default function ContactDetailPage() {
                 </table>
               </div>
             ) : <p className="text-xs text-slate-500">이 담당자에게 귀속된 주문이 없습니다.</p>}
+            {d.orders.length > 0 && (
+              <p className="mt-2 text-xs">
+                <Link href={allOrdersHref} className="text-blue-700 hover:underline">주문내역에서 이 이름으로 모두 보기 →</Link>
+                <span className="text-slate-500"> (이름으로 찾으므로 같은 이름의 다른 고객 주문이 함께 나올 수 있습니다)</span>
+              </p>
+            )}
           </div>
         </div>
       </div>

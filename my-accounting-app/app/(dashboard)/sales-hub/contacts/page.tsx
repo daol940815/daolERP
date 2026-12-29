@@ -27,6 +27,7 @@ interface ContactRow {
   affiliations?: { vendor_id: string; vendor_name: string; title: string | null; is_representative: boolean }[]   // 현재 소속 전부(대표 소속 먼저, 2026-12-28)
   staff_names: string[]; total_sales: number; outstanding: number
   daol_staff?: string | null; staff_missing?: boolean
+  assignment_id?: string | null; daol_staff_id?: string | null   // 목록에서 다올 담당을 바로 지정 (2026-12-29)
   last_order_date: string | null; no_order_days: number | null; status: ContactStatus
 }
 interface GapRow {
@@ -159,6 +160,20 @@ export default function ContactManagerPage() {
     showMsg(successMsg)
     load()
     return true
+  }
+
+  // 다올 담당 지정 — 미기입 줄에서 바로 (매출처 상세 · 담당자 상세와 같은 API, 2026-12-29)
+  const setStaff = async (assignmentId: string, employeeId: string, who: string) => {
+    setBusy(true)
+    const res = await fetch('/api/vendor-hub/contacts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_staff', assignment_id: assignmentId, staff_employee_id: employeeId }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { showMsg(`실패: ${json.error ?? '알 수 없는 오류'}`); return }
+    showMsg(`${who} 다올 담당을 ${emps.find(e => e.id === employeeId)?.name ?? '선택한 직원'}(으)로 지정했습니다.`)
+    load()
   }
 
   // 고객관리 집계 (108 RPC) — 타일 클릭 = 담당자 목록 필터
@@ -410,7 +425,8 @@ export default function ContactManagerPage() {
                   <th className="py-2.5 px-3 font-medium">현재 소속 (거래처 · 직함)</th>
                   <th className="py-2.5 px-3 font-medium">연락처</th>
                   <th className="py-2.5 px-3 font-medium text-right">담당 거래처</th>
-                  <th className="py-2.5 px-3 font-medium">주 상담 직원</th>
+                  <th className="py-2.5 px-3 font-medium" title="그 고객 한 사람을 맡은 자사 직원 (대표 소속 기준)">다올 담당</th>
+                  <th className="py-2.5 px-3 font-medium" title="그 고객이 속한 지점을 맡은 자사 직원 — 담당직원 필터의 기준">지점 담당</th>
                   <th className="py-2.5 px-3 font-medium text-right">누적 매출</th>
                   <th className="py-2.5 px-3 font-medium text-right">미수</th>
                   <th className="py-2.5 px-3 font-medium">최근 주문</th>
@@ -449,9 +465,26 @@ export default function ContactManagerPage() {
                       {c.vendor_count}곳
 
                     </td>
+                    {/* 다올 담당(고객별) — 비어 있으면 줄에서 바로 지정. 칸을 눌러도 상세로 넘어가지 않게 막는다 */}
+                    <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-700" onClick={e => { if (!c.daol_staff && c.vendor_id) e.stopPropagation() }}>
+                      {c.daol_staff
+                        ? c.daol_staff
+                        : !c.vendor_id ? '-'
+                        : canEdit && c.assignment_id && c.staff_missing
+                          ? (
+                            <select id={`staff-${c.contact_id}`} value="" disabled={busy}
+                              onChange={e => { if (e.target.value) setStaff(c.assignment_id!, e.target.value, contactLabel(c.name)) }}
+                              title="이 고객을 맡은 자사 직원을 고르면 바로 저장됩니다"
+                              className="border border-amber-300 bg-amber-50 text-amber-800 rounded px-1.5 py-0.5 text-xs">
+                              <option value="">미기입 — 선택</option>
+                              {emps.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            </select>
+                          )
+                          : c.staff_missing ? <span className="px-1 py-0.5 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200">미기입</span> : '-'}
+                      {c.daol_staff && c.staff_missing && <span className="ml-1 px-1 py-0.5 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200" title="대표 소속이 아닌 다른 소속의 다올 담당이 비어 있습니다 — 상세에서 지정">다른 소속 미기입</span>}
+                    </td>
                     <td className="py-2 px-3 whitespace-nowrap text-xs text-slate-700">
-                      {c.daol_staff ?? (c.staff_names.length ? c.staff_names.slice(0, 2).join(' · ') : '-')}
-                      {c.staff_missing && <span className="ml-1 px-1 py-0.5 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200">다올 담당 미기입</span>}
+                      {c.staff_names.length ? `${c.staff_names.slice(0, 2).join(' · ')}${c.staff_names.length > 2 ? ` 외 ${c.staff_names.length - 2}` : ''}` : '-'}
                     </td>
                     <td className="py-2 px-3 text-right whitespace-nowrap">{won(c.total_sales)}</td>
                     <td className={`py-2 px-3 text-right whitespace-nowrap ${c.outstanding > 0 ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
@@ -479,7 +512,7 @@ export default function ContactManagerPage() {
                   </tr>
                 ))}
                 {!pageRows.length && (
-                  <tr><td colSpan={kpiFlags ? 11 : 10} className="py-14 text-center text-slate-500 text-sm">조건에 맞는 담당자가 없습니다.</td></tr>
+                  <tr><td colSpan={kpiFlags ? 12 : 11} className="py-14 text-center text-slate-500 text-sm">조건에 맞는 담당자가 없습니다.</td></tr>
                 )}
               </tbody>
             </table>
