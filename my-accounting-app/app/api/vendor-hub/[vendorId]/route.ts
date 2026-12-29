@@ -8,7 +8,7 @@ import { buildBillingDetail } from '@/lib/billing'
 import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
 import { logNameChange } from '@/lib/vendor-names'
-import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
+import { keepEndedContactTrace, loadEndedContacts, vendorLinkedCounts } from '@/lib/vendor-delete-guard'
 import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
 import { displayOf } from '@/lib/vendor-group-change'
 import { vendorBranchOf } from '@/lib/vendor-group-names'
@@ -197,7 +197,11 @@ export async function DELETE(
     return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 })
   }
 
+  // 끝난 거래처 담당자 소속은 삭제를 막지 않는다(2026-12-29) — 함께 지워지므로 먼저 읽어 두고, 지운 뒤 고객 메모에 이전 소속을 남긴다
+  const { data: v0 } = await admin.from('vendors').select('name').eq('id', vid).maybeSingle()
+  const ended = await loadEndedContacts(admin, vid)
   const { error } = await admin.from('vendors').delete().eq('id', vid)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ok: true, deleted: true })
+  const traced = ended.length ? await keepEndedContactTrace(admin, (v0?.name as string | undefined) ?? '', ended) : 0
+  return NextResponse.json({ ok: true, deleted: true, ended_contacts: ended.length, traced })
 }
