@@ -1360,3 +1360,9 @@
   결제 기록은 `id, method, confirmed_at, cancel_of` 를 한 번에 읽어 취소 줄을 뺀다(1305 미적용이면 `cancel_of` 없이 다시 읽음).
 - `lib/payment-cancel-meta.ts`: `netRecordLinks` 의 계산 부분을 `netLinksWith(links, cancelOf)` 로 분리(순수 함수). `netRecordLinks` 동작은 그대로.
 - 결제 상태 규칙을 고칠 때는 `loadPayFacts` · `payStatesFrom` 을 고치면 된다. 자세한 내용 docs/order-system-track.md '주문내역 로딩 속도'.
+
+### 신혜영 차장님 개인 선결제 소급 입력 (2026-12-29 사용자 요청)
+
+- 하나은행 삼성도심공항센터지점 신혜영 차장님 — 2026-10-29 기준 개인 선결제 잔액 204,000원을 고객 개인 선결제(1320)로 넣는다. 원장 1줄(입금, `contact_id` = 신혜영, `legacy:personal:shinhyeyoung:open:20261029`).
+- SQL: `supabase/checks/prepay_personal_shinhyeyoung_load.sql`(드라이런) · `…_load_run.sql`(실행 — 사용 중 매출처 1곳 · 그 지점 소속 신혜영 1명일 때만). **드라이런 결과 대기.**
+- 확인할 것: 같은 204,000원이 이미 지점 잔액에 들어 있는지(드라이런 4번 — 들어 있으면 지점 쪽을 그만큼 줄여야 두 번 세지 않는다) · 10-29 이후 이 고객 주문에서 이미 쓴 금액이 있는지(7번).
