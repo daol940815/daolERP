@@ -22,5 +22,6 @@ export async function GET(_req: NextRequest, { params }: { params: { contactId: 
     docSales = data ?? []
   }
   const me = await getCurrentUser()
-  return NextResponse.json({ ...detail, doc_sales: docSales, can_edit: !!me && can(me, 'customers', 'edit') })
+  // me_employee_id: 영업일지 직원 칸의 기본값(로그인한 직원, 2026-12-29)
+  return NextResponse.json({ ...detail, doc_sales: docSales, can_edit: !!me && can(me, 'customers', 'edit'), me_employee_id: me?.employeeId ?? null })
 }

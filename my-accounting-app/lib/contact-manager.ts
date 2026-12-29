@@ -34,6 +34,8 @@ export interface ContactListRow {
   ended_note: string | null          // 소속 없음일 때 마지막 소속 표기
   staff_names: string[]              // 주 상담 직원 (vendor_staff 기준, 첫 소속 지점 · 주담당 우선 — 현재 소속 지점 전부)
   daol_staff: string | null          // 고객별 다올 담당 (112 — 첫 활성 배정 기준)
+  assignment_id: string | null       // 대표 소속 배정 — 목록에서 다올 담당을 바로 지정할 때 (2026-12-29)
+  daol_staff_id: string | null
   staff_missing: boolean             // 매출처 활성 배정 중 다올 담당이 빈 곳이 있음 (112 적용 시)
   total_sales: number
   outstanding: number
@@ -130,7 +132,15 @@ interface OrderRow {
   total_amount: number | null; outstanding_amount: number | null; collect_status: string
   contact_id?: string | null      // 주문에 저장된 인물 (주문 입력 · 상담 전환분)
   bank_name?: string | null; branch_name?: string | null   // 상세 표시용 (주문에 저장된 주문처 표기)
+  canceled_at?: string | null     // 511 — 취소 주문은 매출 · 주문 수 · 미수에서 뺀다 (2026-12-29)
+  counselor_employee_id?: string | null; vendor_id?: string | null   // 상세의 다올 담당 추천용 (그 고객 주문의 상담자)
 }
+
+// 고객 화면의 숫자 기준 (2026-12-29 사용자 승인 — 담당자 상세 검토):
+//  - 취소된 주문은 누적 매출 · 주문 수 · 마지막 주문 · 미수에서 뺀다(취소 후 재등록 주문이 두 번 세어졌다).
+//  - 미수는 주문 저장 때 값(erp_orders.outstanding_amount)이 아니라 결제 확인이 반영된 값(v_erp_order_receivable)을 쓴다
+//    — 주문내역 · 결제 화면과 같은 값. 뷰를 못 읽으면 전처럼 저장 때 값으로 대신한다.
+const rawOutstanding = (o: OrderRow) => (o.collect_status !== 'collected' ? (o.outstanding_amount || 0) : 0)
 interface AsgnRow {
   id: string; contact_id: string; vendor_id: string; title: string | null
   is_representative: boolean; started_at: string | null; ended_at: string | null; created_at: string
@@ -157,11 +167,19 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       (f, t) => admin.from('vendor_staff').select('vendor_id, employee_id, is_primary, ended_at').is('ended_at', null).range(f, t)),
     fetchAllRows<{ id: string; name: string }>(
       (f, t) => admin.from('employees').select('id, name').range(f, t)),
+    // 취소 표시(511) 포함 — 미적용이면 없이 재조회
     fetchAllParallel<OrderRow>(admin,
       () => admin.from('erp_orders').select('id', { count: 'exact', head: true }),
       (f, t) => admin.from('erp_orders')
-        .select('id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id')
-        .range(f, t)),
+        .select('id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id, canceled_at')
+        .range(f, t))
+      .then(r => ('error' in r && /canceled_at/.test(r.error)
+        ? fetchAllParallel<OrderRow>(admin,
+            () => admin.from('erp_orders').select('id', { count: 'exact', head: true }),
+            (f, t) => admin.from('erp_orders')
+              .select('id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id')
+              .range(f, t))
+        : r)),
     // 고객코드 (110) — 미적용 환경이면 실패해도 번들은 유지 (code null)
     fetchAllRows<{ id: string; code: string | null }>(
       (f, t) => admin.from('contacts').select('id, code').range(f, t)),
@@ -184,6 +202,14 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
   const staff = (staffR as { data: { vendor_id: string; employee_id: string; is_primary: boolean }[] }).data
   const emps = (empR as { data: { id: string; name: string }[] }).data
   const orders = (ordersR as { data: OrderRow[] }).data
+  // 결제 확인이 반영된 미수 (뷰 전체 — 못 읽으면 null, 저장 때 값으로 대신)
+  let recvAll: Map<string, number> | null = null
+  {
+    const r = await fetchAllRows<{ order_id: string; outstanding: number | null }>((f, t) =>
+      admin.from('v_erp_order_receivable').select('order_id, outstanding').order('order_id').range(f, t))
+    if (!('error' in r)) recvAll = new Map(r.data.map(v => [v.order_id, Number(v.outstanding ?? 0)]))
+  }
+  const outOf = (o: OrderRow) => recvAll?.get(o.id) ?? rawOutstanding(o)
 
   // 명시 연결 (105 미적용 시 빈 맵으로 폴백)
   let migration105 = true
@@ -248,9 +274,12 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
   for (const o of orders) {
     const vid = o.customer_alias_id ? aliasToVendor.get(o.customer_alias_id) : undefined
     if (!vid) continue
-    const vo = vendorOrders.get(vid) ?? []
-    vo.push({ date: o.order_date, amount: o.total_amount || 0 })
-    vendorOrders.set(vid, vo)
+    const canceled = !!o.canceled_at
+    if (!canceled) {
+      const vo = vendorOrders.get(vid) ?? []
+      vo.push({ date: o.order_date, amount: o.total_amount || 0 })
+      vendorOrders.set(vid, vo)
+    }
 
     const raw = (o.manager_name ?? '').trim()
     let cid: string | null | undefined = o.contact_id ? liveContact(o.contact_id) : undefined   // 0) 저장된 인물
@@ -262,9 +291,10 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       cid = hit ? hit.contact_id : undefined
     }
     if (cid) {
+      if (canceled) continue   // 취소 주문은 집계에서 뺀다
       const s = statByContact.get(cid) ?? { sales: 0, outstanding: 0, last: null, count: 0 }
       s.sales += o.total_amount || 0
-      if (o.collect_status !== 'collected') s.outstanding += o.outstanding_amount || 0
+      s.outstanding += outOf(o)
       if (!s.last || o.order_date > s.last) s.last = o.order_date
       s.count += 1
       statByContact.set(cid, s)
@@ -328,6 +358,8 @@ export async function buildContactManagerBundle(admin: SupabaseClient): Promise<
       // 현재 소속 지점 전부의 담당 직원(첫 소속 먼저) — 여러 지점에 걸친 고객도 각 지점 담당의 '담당 고객'으로 걸린다 (2026-12-03)
       staff_names: Array.from(new Set(active.flatMap(a => vendorStaff.get(a.vendor_id) ?? []))),
       daol_staff: first?.staff_employee_id ? empName.get(first.staff_employee_id) ?? null : null,
+      assignment_id: first?.id ?? null,
+      daol_staff_id: first?.staff_employee_id ?? null,
       staff_missing: has112 && active.some(a => vendorName.has(a.vendor_id) && !a.staff_employee_id),
       total_sales: stat?.sales ?? 0,
       outstanding: stat?.outstanding ?? 0,
@@ -484,13 +516,20 @@ export interface ContactDetail {
     is_representative: boolean; started_at: string | null; ended_at: string | null
     vendor_gap: boolean            // 종료 후 그 거래처에 후임이 없는가
     changes: { field: string; old_value: string | null; new_value: string | null; changed_at: string; changed_by_name: string | null }[]   // 직함 · 역할 변경 이력 (117)
+    // 2026-12-29 — 담당자 상세에서 다올 담당을 보고 바로 지정한다
+    staff_employee_id: string | null; staff_name: string | null     // 고객별 다올 담당 (112)
+    branch_staff: { name: string; primary: boolean }[]             // 그 지점의 지점 담당 전원 (주담당 먼저)
+    staff_suggestion: { employee_id: string; name: string; orders: number } | null   // 비어 있을 때만: 이 고객의 그 지점 주문 상담자 (추천 — 지정은 사람이)
+    is_sales_vendor: boolean       // 매출처(customer · both) — 다올 담당은 매출처에서만 받는다
   }[]
   connections: { name: string; count: number; sales: number }[]
   orders: {
     id: string; order_no: string; order_date: string; vendor_name: string
     total_amount: number; outstanding: number
+    canceled: boolean              // 취소 주문 — 목록에는 흐리게 보이고 집계에서는 빠진다
   }[]
-  stats: { total_sales: number; outstanding: number; last_order_date: string | null; order_count: number }
+  stats: { total_sales: number; outstanding: number; last_order_date: string | null; order_count: number; canceled_count: number }
+  has_staff_column: boolean        // 112 적용 여부
   activities: {
     id: string; activity_date: string; activity_type: string; content: string
     next_action: string | null; employee_name: string | null; vendor_name: string | null
@@ -516,8 +555,13 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
 
   const [asgnR, empR] = await Promise.all([
     fetchAllRows<AsgnRow>((f, t) => admin.from('contact_assignments')
-      .select('id, contact_id, vendor_id, title, is_representative, started_at, ended_at, created_at')
-      .eq('contact_id', contactId).range(f, t)),
+      .select('id, contact_id, vendor_id, title, is_representative, started_at, ended_at, created_at, staff_employee_id')
+      .eq('contact_id', contactId).range(f, t))
+      .then(r => ('error' in r && /staff_employee_id/.test(r.error)
+        ? fetchAllRows<AsgnRow>((f, t) => admin.from('contact_assignments')
+            .select('id, contact_id, vendor_id, title, is_representative, started_at, ended_at, created_at')
+            .eq('contact_id', contactId).range(f, t))
+        : r)),
     fetchAllRows<{ id: string; name: string }>((f, t) =>
       admin.from('employees').select('id, name').eq('is_active', true).range(f, t)),
   ])
@@ -532,7 +576,7 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
   const vendorIds = Array.from(new Set(my.map(a => a.vendor_id)))
   const [vendorsR, aliasR, otherAsgnR] = await Promise.all([
     vendorIds.length
-      ? admin.from('vendors').select('id, name').in('id', vendorIds)
+      ? admin.from('vendors').select('id, name, type').in('id', vendorIds)
       : Promise.resolve({ data: [], error: null }),
     vendorIds.length
       ? fetchAllRows<{ id: string; vendor_id: string }>((f, t) => admin.from('erp_vendor_aliases')
@@ -547,18 +591,21 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
   if ('error' in aliasR) return { error: aliasR.error }
   if ('error' in otherAsgnR) return { error: otherAsgnR.error }
   const vName = new Map((vendorsR.data ?? []).map(v => [v.id as string, v.name as string]))
+  const salesVendor = new Set((vendorsR.data ?? []).filter(v => ['customer', 'both'].includes((v as { type?: string }).type ?? 'customer')).map(v => v.id as string))
   const aliasIds = aliasR.data.map(a => a.id)
   const aliasVendor = new Map(aliasR.data.map(a => [a.id, a.vendor_id]))
   const vendorHasActive = new Set(otherAsgnR.data.filter(a => !a.ended_at).map(a => a.vendor_id))
 
   // 배정 거래처들의 주문 → 이름/연결 매칭
+  // 취소 표시(511) · 상담자 · 주문처(500) 포함 — 미적용 환경이면 없이 재조회
+  const ORDER_COLS = 'id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id, bank_name, branch_name'
+  const ORDER_COLS_X = `${ORDER_COLS}, canceled_at, counselor_employee_id, vendor_id`
   const nname = norm(contact.name)
   let orders: OrderRow[] = []
   for (let i = 0; i < aliasIds.length; i += 100) {
     const chunk = aliasIds.slice(i, i + 100)
-    const r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders')
-      .select('id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id, bank_name, branch_name')
-      .in('customer_alias_id', chunk).range(f, t))
+    let r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(ORDER_COLS_X).in('customer_alias_id', chunk).range(f, t))
+    if ('error' in r) r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(ORDER_COLS).in('customer_alias_id', chunk).range(f, t))
     if ('error' in r) return { error: r.error }
     orders = orders.concat(r.data)
   }
@@ -567,9 +614,8 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
   const selfIds = new Set([contactId, ...((absorbed ?? []).map(a => a.id as string))])
   {
     const ids = Array.from(selfIds)
-    const r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders')
-      .select('id, order_no, order_date, customer_alias_id, manager_name, total_amount, outstanding_amount, collect_status, contact_id, bank_name, branch_name')
-      .in('contact_id', ids).range(f, t))
+    let r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(ORDER_COLS_X).in('contact_id', ids).range(f, t))
+    if ('error' in r) r = await fetchAllRows<OrderRow>((f, t) => admin.from('erp_orders').select(ORDER_COLS).in('contact_id', ids).range(f, t))
     if ('error' in r) return { error: r.error }
     const seenIds = new Set(orders.map(o => o.id))
     for (const o of r.data) if (!seenIds.has(o.id)) orders.push(o)
@@ -595,17 +641,28 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
     return raw ? norm(raw).includes(nname) : false
   }).sort((a, b) => b.order_date.localeCompare(a.order_date))
 
-  // 커넥션: 품목의 상담자(channel) 집계
+  // 취소 주문은 목록에는 남기되(흐리게) 집계에서 뺀다. 미수는 결제 확인이 반영된 값(뷰) — 못 읽으면 저장 때 값
+  const live = mine.filter(o => !o.canceled_at)
+  let recv: Map<string, number> | null = new Map()
+  for (let i = 0; i < live.length && recv; i += 150) {
+    const { data, error } = await admin.from('v_erp_order_receivable').select('order_id, outstanding').in('order_id', live.slice(i, i + 150).map(o => o.id))
+    if (error) { recv = null; break }
+    for (const v of data ?? []) recv.set(v.order_id as string, Number(v.outstanding ?? 0))
+  }
+  const outOf = (o: OrderRow) => (o.canceled_at ? 0 : recv?.get(o.id) ?? rawOutstanding(o))
+
+  // 커넥션: 품목의 상담자(channel) 집계 — 취소된 주문 · 취소된 품목 줄 제외(주문을 고치면 옛 줄이 취소로 남아 금액이 부풀었다)
   const conn = new Map<string, { count: number; sales: number }>()
-  const mineIds = mine.map(o => o.id)
+  const seen = new Map<string, Set<string>>()
+  const mineIds = live.map(o => o.id)
   for (let i = 0; i < mineIds.length; i += 150) {
     const chunk = mineIds.slice(i, i + 150)
-    const r = await fetchAllRows<{ order_id: string; channel: string | null; line_total: number | null }>(
-      (f, t) => admin.from('erp_order_items').select('order_id, channel, line_total')
+    const r = await fetchAllRows<{ order_id: string; channel: string | null; line_total: number | null; is_canceled?: boolean | null }>(
+      (f, t) => admin.from('erp_order_items').select('order_id, channel, line_total, is_canceled')
         .in('order_id', chunk).range(f, t))
     if ('error' in r) return { error: r.error }
-    const seen = new Map<string, Set<string>>()
     for (const it of r.data) {
+      if (it.is_canceled) continue
       const ch = (it.channel ?? '').trim()
       if (!ch) continue
       const c = conn.get(ch) ?? { count: 0, sales: 0 }
@@ -675,9 +732,45 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
       vendor_name: act ? (svNames.get(act.vendor_id) ?? null) : null }
   })
 
-  const totalSales = mine.reduce((s, o) => s + (o.total_amount || 0), 0)
-  const outstanding = mine.filter(o => o.collect_status !== 'collected')
-    .reduce((s, o) => s + (o.outstanding_amount || 0), 0)
+  const totalSales = live.reduce((s, o) => s + (o.total_amount || 0), 0)
+  const outstanding = live.reduce((s, o) => s + outOf(o), 0)
+
+  // ── 다올 담당 · 지점 담당 (2026-12-29) ──
+  const has112 = my.some(a => 'staff_employee_id' in a)
+  const branchStaff = new Map<string, { name: string; primary: boolean }[]>()
+  const nameOf = new Map(empR.data.map(e => [e.id, e.name]))
+  if (vendorIds.length) {
+    const { data: vs } = await admin.from('vendor_staff').select('vendor_id, employee_id, is_primary').in('vendor_id', vendorIds).is('ended_at', null)
+    // 퇴사 · 비활성 직원 이름도 보여 줄 수 있게 필요한 이름만 더 읽는다
+    const need = Array.from(new Set([
+      ...(vs ?? []).map(x => x.employee_id as string),
+      ...my.map(a => a.staff_employee_id).filter((x): x is string => !!x),
+      ...live.map(o => o.counselor_employee_id).filter((x): x is string => !!x),
+    ])).filter(id => !nameOf.has(id))
+    for (let i = 0; i < need.length; i += 100) {
+      const { data } = await admin.from('employees').select('id, name').in('id', need.slice(i, i + 100))
+      for (const e of data ?? []) nameOf.set(e.id as string, e.name as string)
+    }
+    for (const x of (vs ?? []).sort((a, b) => Number(b.is_primary) - Number(a.is_primary))) {
+      const n = nameOf.get(x.employee_id as string)
+      if (!n) continue
+      const list = branchStaff.get(x.vendor_id as string) ?? []
+      if (!list.some(y => y.name === n)) list.push({ name: n, primary: !!x.is_primary })
+      branchStaff.set(x.vendor_id as string, list)
+    }
+  }
+  // 추천: 이 고객의 그 지점 주문에서 가장 많이 나온 상담자(재직 중인 직원만) — 추천만 하고 지정은 사람이 누른다
+  const active = new Set(empR.data.map(e => e.id))
+  const suggestFor = (vendorId: string) => {
+    const cnt = new Map<string, number>()
+    for (const o of live) {
+      const vid = (o.customer_alias_id ? aliasVendor.get(o.customer_alias_id) : undefined) ?? o.vendor_id ?? null
+      if (vid !== vendorId || !o.counselor_employee_id || !active.has(o.counselor_employee_id)) continue
+      cnt.set(o.counselor_employee_id, (cnt.get(o.counselor_employee_id) ?? 0) + 1)
+    }
+    const top = Array.from(cnt.entries()).sort((a, b) => b[1] - a[1])[0]
+    return top ? { employee_id: top[0], name: nameOf.get(top[0]) ?? '', orders: top[1] } : null
+  }
 
   return {
     contact,
@@ -687,6 +780,11 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
       started_at: a.started_at, ended_at: a.ended_at,
       vendor_gap: !!a.ended_at && !vendorHasActive.has(a.vendor_id),
       changes: changesByAsg.get(a.id) ?? [],
+      staff_employee_id: a.staff_employee_id ?? null,
+      staff_name: a.staff_employee_id ? nameOf.get(a.staff_employee_id) ?? null : null,
+      branch_staff: branchStaff.get(a.vendor_id) ?? [],
+      staff_suggestion: !a.ended_at && !a.staff_employee_id ? suggestFor(a.vendor_id) : null,
+      is_sales_vendor: salesVendor.has(a.vendor_id),
     })),
     connections,
     orders: mine.slice(0, 100).map(o => ({
@@ -694,12 +792,14 @@ export async function buildContactDetail(admin: SupabaseClient, contactId: strin
       vendor_name: (o.customer_alias_id ? vName.get(aliasVendor.get(o.customer_alias_id) ?? '') : undefined)
         ?? ([o.bank_name, o.branch_name].filter(Boolean).join(' ') || ''),
       total_amount: o.total_amount || 0,
-      outstanding: o.collect_status !== 'collected' ? (o.outstanding_amount || 0) : 0,
+      outstanding: outOf(o),
+      canceled: !!o.canceled_at,
     })),
     stats: {
       total_sales: totalSales, outstanding,
-      last_order_date: mine[0]?.order_date ?? null, order_count: mine.length,
+      last_order_date: live[0]?.order_date ?? null, order_count: live.length, canceled_count: mine.length - live.length,
     },
+    has_staff_column: has112,
     activities,
     same_name,
     employees: empR.data,
