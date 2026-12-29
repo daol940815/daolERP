@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { buildHubList, type HubListRow } from '@/lib/vendor-hub'
 import { getCurrentUser } from '@/lib/user-role'
 import * as XLSX from 'xlsx'
+import { displayOf } from '@/lib/vendor-group-change'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -82,7 +83,9 @@ export async function GET(req: NextRequest) {
     const f = flagMap.get(r.vendor_id)
     return {
       '매출처명': r.vendor_name,
-      '소속 업체': r.group_name ?? '',
+      // 업체명 · 지점명을 따로(2026-12-29, 126) — 주문에 찍히는 글자와 같은 규칙. 업체가 없는 매출처는 자기 이름이 업체명, 개인 고객은 지점명 없음
+      '업체명': r.group_name ?? r.vendor_name,
+      '지점명': r.group_name && !r.individual ? displayOf(r.vendor_name, r.group_name).branch ?? '' : '',
       '업체 불일치': r.group_mismatch ? `이름은 ${r.group_mismatch}` : '',
       '상위 조직': r.parent_vendor_id ? nameById.get(r.parent_vendor_id) ?? '' : '',
       '활성': r.is_active === false ? '비활성' : '활성',
@@ -108,7 +111,7 @@ export async function GET(req: NextRequest) {
   const wb = XLSX.utils.book_new()
   const ws = XLSX.utils.json_to_sheet(out)
   ws['!cols'] = [
-    { wch: 28 }, { wch: 6 }, { wch: 14 }, { wch: 10 }, { wch: 8 }, { wch: 16 },
+    { wch: 28 }, { wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 8 }, { wch: 16 },
     { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 9 }, { wch: 14 }, { wch: 12 },
     { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 6 }, { wch: 6 },
   ]

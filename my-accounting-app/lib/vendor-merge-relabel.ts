@@ -152,26 +152,44 @@ export async function relabelCounts(admin: SupabaseClient, snapshotIds: string[]
   return out
 }
 
-// 옛 표기 — 목록 검색이 옛 표기로도 찾게 하는 용도(주문내역 · 상담일지), 상세의 '합치기 전 표기' 안내
+// 옛 표기 — 목록 검색이 옛 표기로도 찾게 하는 용도(주문내역 · 상담일지), 상세의 '바뀌기 전 표기' 안내
+// 합치기(124 vendor_merge_relabels)와 이름 변경(126 vendor_rename_relabels) 두 기록을 함께 읽는다.
+//   rowIds 를 주면(상세) 그 건의 맨 처음 표기 하나, 안 주면(목록 검색) 건마다 거쳐 온 옛 표기를 모두 이어 붙인 글자.
 export interface OldLabel { bank: string | null; branch: string | null }
+type OldRow = { row_id: string; old_bank_name: string | null; old_branch_name: string | null; created_at: string }
 export async function loadOldLabels(admin: SupabaseClient, target: 'order' | 'consultation', rowIds?: string[]): Promise<Map<string, OldLabel>> {
-  const out = new Map<string, OldLabel>()
-  const put = (rows: { row_id: string; old_bank_name: string | null; old_branch_name: string | null }[]) => {
-    // 같은 건이 여러 번 바뀌었으면(합치고 또 합침) 처음의 표기를 남긴다 — created_at 오름차순으로 읽는다
-    for (const r of rows) if (!out.has(r.row_id)) out.set(r.row_id, { bank: r.old_bank_name, branch: r.old_branch_name })
-  }
-  if (rowIds) {
-    for (let k = 0; k < rowIds.length; k += 100) {
-      const { data, error } = await admin.from('vendor_merge_relabels').select('row_id, old_bank_name, old_branch_name')
-        .eq('target', target).is('restored_at', null).in('row_id', rowIds.slice(k, k + 100)).order('created_at')
-      if (error) return out
-      put(data ?? [])
+  const COLS = 'row_id, old_bank_name, old_branch_name, created_at'
+  const readAll = async (table: 'vendor_merge_relabels' | 'vendor_rename_relabels'): Promise<OldRow[]> => {
+    const base = () => {
+      const q = admin.from(table).select(COLS).eq('target', target)
+      return table === 'vendor_merge_relabels' ? q.is('restored_at', null) : q
     }
+    if (rowIds) {
+      const acc: OldRow[] = []
+      for (let k = 0; k < rowIds.length; k += 100) {
+        const { data, error } = await base().in('row_id', rowIds.slice(k, k + 100)).order('created_at')
+        if (error) return acc   // 미적용
+        acc.push(...((data ?? []) as OldRow[]))
+      }
+      return acc
+    }
+    const r = await fetchAllRows<OldRow>((f, to) => base().order('created_at').range(f, to))
+    return 'error' in r ? [] : r.data
+  }
+  const [m, n] = await Promise.all([readAll('vendor_merge_relabels'), readAll('vendor_rename_relabels')])
+  const rows = [...m, ...n].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  const out = new Map<string, OldLabel>()
+  if (rowIds) {
+    for (const r of rows) if (!out.has(r.row_id)) out.set(r.row_id, { bank: r.old_bank_name, branch: r.old_branch_name })
     return out
   }
-  const r = await fetchAllRows<{ row_id: string; old_bank_name: string | null; old_branch_name: string | null }>((f, to) =>
-    admin.from('vendor_merge_relabels').select('row_id, old_bank_name, old_branch_name')
-      .eq('target', target).is('restored_at', null).order('created_at').range(f, to))
-  if (!('error' in r)) put(r.data)
+  const acc = new Map<string, { bank: Set<string>; branch: Set<string> }>()
+  for (const r of rows) {
+    const e = acc.get(r.row_id) ?? { bank: new Set<string>(), branch: new Set<string>() }
+    if (r.old_bank_name) e.bank.add(r.old_bank_name)
+    if (r.old_branch_name) e.branch.add(r.old_branch_name)
+    acc.set(r.row_id, e)
+  }
+  acc.forEach((e, id) => out.set(id, { bank: Array.from(e.bank).join(' ') || null, branch: Array.from(e.branch).join(' ') || null }))
   return out
 }

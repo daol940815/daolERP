@@ -5,6 +5,7 @@ import { displayOf } from '@/lib/vendor-group-change'
 import { stripGroupPrefix } from '@/lib/vendor-group-names'
 import { foreignGroupOf, loadGroups } from '@/lib/vendor-group-mismatch'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
+import { previewLabelSync, syncVendorLabels, type SyncPreview, type SyncResult } from '@/lib/vendor-relabel'
 
 // ─────────────────────────────────────────────────────────
 // 매출처 등록 · 변경 창 2차 (2026-12-18, 개편 4단계 — 기획서 docs/mockups/매출처_담당자_별칭_개편_기획서.html 2 · 3장)
@@ -12,7 +13,8 @@ import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 //   나. 지점 이름 변경 — 같은 매출처의 이름만 바꾼다(옛 이름 보존). 새 이름의 매출처가 이미 있으면 합치기로 안내
 //   라. 직함 변경 — 담당자를 고를 때 직함이 다르면 함께 바꾼다(117 이력)
 //   은행 점포 대조 — 은행 업체에 없는 지점명인데 다른 은행에 같은 이름의 점포가 있으면 경고(막지 않음)
-// 모두 연결 · 해석 정보만 바꾼다 — 주문 · 계산서 · 통장 원본, 이미 저장된 주문의 표기는 건드리지 않는다.
+// 모두 연결 · 해석 정보만 바꾼다 — 주문 · 계산서 · 통장 원본은 건드리지 않는다.
+// 단 지점 이름을 바꾸면 그 매출처 주문 · 상담일지의 업체 · 지점 글자가 새 이름을 따라간다(126, 2026-12-29 사용자 결정 — lib/vendor-relabel.ts).
 // 변경 조작은 거래처 관리 수정 권한자만(부르는 API가 확인). 이력: vendor_org_changes(name · contact_move, 123) · contact_assignment_changes(117).
 // ─────────────────────────────────────────────────────────
 
@@ -46,6 +48,7 @@ export interface RenamePreview {
   relink: { id: string; display_name: string } | null   // 은행 점포 목록에 새 이름의 점포가 있으면 그 점포로 다시 연결
   children: number
   blockers: string[]
+  relabel: SyncPreview | null      // 함께 바뀔 주문 · 상담일지 글자(126) — 막힌 변경이면 null
 }
 
 export async function previewBranchRename(admin: SupabaseClient, vendorId: string, newBranchIn: string): Promise<RenamePreview | { error: string }> {
@@ -90,15 +93,19 @@ export async function previewBranchRename(admin: SupabaseClient, vendorId: strin
       if (hits.length === 1) relink = { id: hits[0].id as string, display_name: hits[0].display_name as string }
     }
   }
+  // 함께 바뀔 주문 · 상담일지 글자 (126) — 새 이름이 주문에 찍힐 모양으로 센다
+  const relabel = !blockers.length && new_name
+    ? await previewLabelSync(admin, v.id, (({ bank, branch: br }) => ({ bank, branch: br }))(displayOf(new_name, own?.name ?? null)))
+    : null
   return {
     vendor: { id: v.id, name: v.name }, group_name: own?.name ?? null, old_branch, new_name,
-    orders: orders ?? 0, existing, relink, children: kids.error ? 0 : kids.count ?? 0, blockers,
+    orders: orders ?? 0, existing, relink, children: kids.error ? 0 : kids.count ?? 0, blockers, relabel,
   }
 }
 
 export async function applyBranchRename(
   admin: SupabaseClient, vendorId: string, newBranch: string, reasonIn: string, actor: Actor,
-): Promise<{ ok: true; name: string; old_name: string; relinked: string | null; logged: boolean } | { error: string }> {
+): Promise<{ ok: true; name: string; old_name: string; relinked: string | null; logged: boolean; relabel: SyncResult } | { error: string }> {
   const reason = (reasonIn ?? '').trim()
   if (reason.length < 2) return { error: '변경 사유를 적어 주세요.' }
   const pv = await previewBranchRename(admin, vendorId, newBranch)
@@ -117,7 +124,9 @@ export async function applyBranchRename(
     if (!('error' in r)) relinked = pv.relink.display_name
   }
   const logged = await logChange(admin, { vendor_id: vendorId, field: 'name', old_name: v.name, new_name: pv.new_name, reason, detail: { via: 'register_dialog', relinked } }, actor)
-  return { ok: true, name: pv.new_name, old_name: v.name, relinked, logged }
+  // 주문 · 상담일지의 업체 · 지점 글자를 새 이름으로 (126)
+  const relabel = await syncVendorLabels(admin, vendorId, { name: actor.name, employeeId: actor.id }, 'name')
+  return { ok: true, name: pv.new_name, old_name: v.name, relinked, logged, relabel }
 }
 
 // ── 가. 담당자 이동 ──────────────────────────────────────

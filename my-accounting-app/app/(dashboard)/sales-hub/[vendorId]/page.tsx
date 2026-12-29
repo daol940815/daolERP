@@ -22,10 +22,25 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { usePrepayLegacy } from './prepay-legacy'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { isLegalTail } from '@/lib/vendor-group-names'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
 const won = (n: number) => n.toLocaleString('ko-KR')
+
+// 매출처 이름에서 지점(부서)명 — 주문에 찍히는 규칙과 같다(lib/orders-portal.ts resolveVendorNames · DB vendor_branch_of, 126)
+function branchOf(name: string, groupName: string | null): string {
+  if (!groupName) return ''
+  if (!name.startsWith(groupName)) return name
+  const rest = name.slice(groupName.length).trim()
+  return isLegalTail(rest) ? '' : rest
+}
+// 이름을 바꾸며 함께 바꾼 주문 · 상담일지 글자 안내 (126)
+type RelabelOut = { orders: number; consultations: number; to_label: string; skipped: string | null } | null | undefined
+function relabelText(r: RelabelOut): string {
+  if (!r || r.skipped || !(r.orders + r.consultations)) return ''
+  return ` — ${[r.orders ? `주문 ${r.orders}건` : '', r.consultations ? `상담일지 ${r.consultations}건` : ''].filter(Boolean).join(' · ')}의 업체 · 지점 글자도 '${r.to_label}'(으)로 바꿨습니다`
+}
 // 카드 금액은 1,000,000원 형식 그대로 — 억·만 축약은 정확한 금액 확인이 어려워 폐기 (2026-11-11 사용자 요청, 매입처와 동일)
 const eok = (n: number) => `${won(n)}원`
 
@@ -98,7 +113,7 @@ export default function SalesHubDetailPage() {
   // 기본정보 편집 (고객·영업 수정 권한자만 — 노출은 can_edit, 차단은 미들웨어)
   const router = useRouter()
   const [canEdit, setCanEdit] = useState(false)
-  const [infoForm, setInfoForm] = useState<{ open: boolean; name: string; biz: string; busy: boolean }>({ open: false, name: '', biz: '', busy: false })
+  const [infoForm, setInfoForm] = useState<{ open: boolean; name: string; branch: string; biz: string; busy: boolean }>({ open: false, name: '', branch: '', biz: '', busy: false })
   const [namesKey, setNamesKey] = useState(0)   // 이름 · 연결 칸 다시 불러오기(이름 수정 · 소속 업체 변경 뒤)
 
   // 병합 이력 건수 — 수정 권한자에게만 버튼을 보인다 (이 매출처로 합쳐진 기록이 있을 때)
@@ -257,7 +272,7 @@ export default function SalesHubDetailPage() {
             )}
             {canEdit && (
               <span className="flex items-center gap-1 ml-1">
-                <button onClick={() => setInfoForm({ open: !infoForm.open, name: data.vendor.name, biz: data.vendor.biz_number ?? '', busy: false })}
+                <button onClick={() => setInfoForm({ open: !infoForm.open, name: data.vendor.name, branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false })}
                   className={btnCls('secondary', 'sm')}>정보 수정</button>
                 {!individual && (
                   <button onClick={() => setGroupDlg({})} title="처음에 업체를 잘못 골라 등록한 매출처를 고칩니다"
@@ -407,37 +422,100 @@ export default function SalesHubDetailPage() {
               <p className="text-xs text-slate-500 mt-1">사업자번호가 있는 거래처만 청구처가 될 수 있습니다. 부서는 매출처로 그대로 남고, 계산서 연결 · 미수금 대사만 청구처 기준으로 묶입니다.</p>
             </div>
           )}
-          {infoForm.open && (
-            <div className="mt-2 flex items-center gap-2 flex-wrap border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2">
-              <input value={infoForm.name} onChange={e => setInfoForm(f => ({ ...f, name: e.target.value }))}
-                placeholder="매출처명" className="border border-slate-400 rounded px-2 py-1 text-sm w-64" />
-              <input value={infoForm.biz} onChange={e => setInfoForm(f => ({ ...f, biz: e.target.value }))}
-                placeholder="사업자번호 (선택)" className="border border-slate-400 rounded px-2 py-1 text-sm w-40" />
-              <button disabled={infoForm.busy} onClick={async () => {
-                if (!infoForm.name.trim()) { flash('매출처명을 입력하세요.'); return }
-                setInfoForm(f => ({ ...f, busy: true }))
-                const res = await fetch(`/api/vendor-hub/${vendorId}`, {
-                  method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ name: infoForm.name.trim(), biz_number: infoForm.biz.trim() || null }),
-                })
-                const json = await res.json().catch(() => ({}))
-                setInfoForm(f => ({ ...f, busy: false }))
-                if (res.ok) { setInfoForm(f => ({ ...f, open: false })); flash('저장되었습니다. 이름을 바꾸면 옛 이름은 아래 이름 · 연결에 남습니다.'); setNamesKey(k => k + 1); load() }
-                else if (res.status === 409 && json.group_mismatch) {
-                  // 새 이름이 다른 업체명으로 시작 — 이름만 바꾸지 않고 소속 업체를 함께 바꾸는 창을 연다(2026-12-17)
-                  const gm = json.group_mismatch as { own: { name: string }; foreign: { id: string; name: string } }
-                  if (await confirmDialog(`새 이름이 다른 업체 '${gm.foreign.name}'(으)로 시작합니다(지금 소속 업체: ${gm.own.name}).\n이름만 바꾸면 주문에 "${gm.own.name} / ${infoForm.name.trim()}"으로 찍힙니다.\n\n소속 업체도 ${gm.foreign.name}(으)로 함께 바꿀까요?`)) {
-                    setInfoForm(f => ({ ...f, open: false }))
-                    setGroupDlg({ to: gm.foreign.id, name: infoForm.name.trim() })
-                  }
+          {infoForm.open && (() => {
+            // 2026-12-29 (126): 업체에 속한 매출처는 업체 / 지점명 두 칸으로 고친다 — 전체 이름은 '업체명 + 지점명'으로 서버가 만든다.
+            // 업체가 없는 매출처(단일 업체) · 개인 고객 매출처는 전과 같이 이름 한 칸.
+            const gName = groupInfo.group?.name ?? null
+            const split = !!gName && !individual
+            const curBranch = branchOf(data.vendor.name, gName)
+            const nameChanged = split ? infoForm.branch.replace(/\s+/g, ' ').trim() !== curBranch : infoForm.name.trim() !== data.vendor.name
+            const save = async () => {
+              const typed = split ? infoForm.branch.replace(/\s+/g, ' ').trim() : infoForm.name.trim()
+              // 지점명이 원래 없는 매출처(업체 본체)는 비워 둔 채 사업자번호만 고칠 수 있다
+              if (!typed && (!split || curBranch)) { flash(split ? '지점명을 입력하세요.' : '매출처명을 입력하세요.'); return }
+              setInfoForm(f => ({ ...f, busy: true }))
+              const done = () => setInfoForm(f => ({ ...f, busy: false }))
+              // 이름이 바뀌면 먼저 확인 — 새 이름과, 함께 바뀔 주문 · 상담일지 글자
+              if (nameChanged) {
+                const pr = await fetch(`/api/vendor-hub/${vendorId}?rename_preview=1&${split ? 'branch' : 'name'}=${encodeURIComponent(typed)}`)
+                const pv = await pr.json().catch(() => ({})) as { new_name?: string; blockers?: string[]; relabel?: { available: boolean; to_label: string; orders: number; consultations: number } | null; error?: string }
+                if (!pr.ok) { done(); flash(pv.error ?? '확인하지 못했습니다.'); return }
+                if (pv.blockers?.length) { done(); flash(pv.blockers[0]); return }
+                const n = (pv.relabel?.orders ?? 0) + (pv.relabel?.consultations ?? 0)
+                const follow = !pv.relabel ? ''
+                  : !pv.relabel.available ? '\n\n저장된 주문 · 상담일지의 글자는 바뀌지 않습니다(126 마이그레이션 적용 전).'
+                  : n ? `\n\n이 매출처의 ${[pv.relabel.orders ? `주문 ${pv.relabel.orders}건` : '', pv.relabel.consultations ? `상담일지 ${pv.relabel.consultations}건` : ''].filter(Boolean).join(' · ')}에 적힌 업체 · 지점 글자도 '${pv.relabel.to_label}'(으)로 함께 바뀝니다.\n취소한 주문 · 지운 상담일지는 그대로 두고, 옛 글자는 기록에 남아 그 글자로도 검색됩니다.\n지난 기간 보고서를 다시 뽑으면 새 이름으로 나옵니다.`
+                  : '\n\n함께 바뀔 주문 · 상담일지는 없습니다.'
+                if (!(await confirmDialog(`매출처 이름을 바꿉니다.\n\n${data.vendor.name}  →  ${pv.new_name ?? typed}${follow}\n\n옛 이름은 아래 '이름 · 연결'에 남습니다.`))) { done(); return }
+              }
+              const res = await fetch(`/api/vendor-hub/${vendorId}`, {
+                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(split
+                  ? { branch_name: typed, biz_number: infoForm.biz.trim() || null }
+                  : { name: typed, biz_number: infoForm.biz.trim() || null }),
+              })
+              const json = await res.json().catch(() => ({}))
+              done()
+              if (res.ok) {
+                setInfoForm(f => ({ ...f, open: false }))
+                const rl = json.relabel as RelabelOut
+                flash(`저장되었습니다${nameChanged ? (relabelText(rl) || (rl?.skipped ? ` — ${rl.skipped.replace(/[.\s]+$/, '')}` : '')) + '. 옛 이름은 아래 이름 · 연결에 남습니다' : ''}.`)
+                setNamesKey(k => k + 1); load()
+              }
+              else if (res.status === 409 && json.group_mismatch) {
+                // 새 이름이 다른 업체명으로 시작 — 이름만 바꾸지 않고 소속 업체를 함께 바꾸는 창을 연다(2026-12-17)
+                const gm = json.group_mismatch as { own: { name: string }; foreign: { id: string; name: string } }
+                if (await confirmDialog(`새 이름이 다른 업체 '${gm.foreign.name}'(으)로 시작합니다(지금 소속 업체: ${gm.own.name}).\n이름만 바꾸면 주문에 "${gm.own.name} / ${typed}"으로 찍힙니다.\n\n소속 업체를 ${gm.foreign.name}(으)로 함께 바꾸는 창을 열까요?`)) {
+                  setInfoForm(f => ({ ...f, open: false }))
+                  setGroupDlg({ to: gm.foreign.id, name: typed })
                 }
-                else flash(json.error ?? '저장 실패')
-              }}
-                className={btnCls('primary', 'sm')}>저장</button>
-              <button onClick={() => setInfoForm(f => ({ ...f, open: false }))}
-                className={btnCls('secondary', 'sm')}>취소</button>
-            </div>
-          )}
+              }
+              else flash(json.error ?? '저장 실패')
+            }
+            return (
+              <div className="mt-2 border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2.5">
+                <div className="flex items-end gap-2 flex-wrap">
+                  {split ? (
+                    <>
+                      <label className="text-xs text-slate-700">업체(은행)
+                        <span className="mt-0.5 flex items-center gap-1.5">
+                          <input value={gName ?? ''} readOnly tabIndex={-1} title="업체는 '소속 업체 변경'으로 바꿉니다"
+                            className="border border-slate-300 bg-slate-100 text-slate-700 rounded px-2 py-1 text-sm w-44" />
+                          <button type="button" disabled={infoForm.busy}
+                            onClick={() => { setInfoForm(f => ({ ...f, open: false })); setGroupDlg({}) }}
+                            className={btnCls('secondary', 'sm')}>업체 변경</button>
+                        </span>
+                      </label>
+                      <label className="text-xs text-slate-700">부서(지점)명
+                        <input id="info-branch" value={infoForm.branch} onChange={e => setInfoForm(f => ({ ...f, branch: e.target.value }))}
+                          onKeyDown={e => { if (e.key === 'Enter') save() }}
+                          placeholder={curBranch ? '지점명' : '지점명 없음(업체 본체)'} className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-56 bg-white" />
+                      </label>
+                    </>
+                  ) : (
+                    <label className="text-xs text-slate-700">매출처명
+                      <input id="info-name" value={infoForm.name} onChange={e => setInfoForm(f => ({ ...f, name: e.target.value }))}
+                        onKeyDown={e => { if (e.key === 'Enter') save() }}
+                        placeholder="매출처명" className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-64 bg-white" />
+                    </label>
+                  )}
+                  <label className="text-xs text-slate-700">사업자번호
+                    <input value={infoForm.biz} onChange={e => setInfoForm(f => ({ ...f, biz: e.target.value }))}
+                      placeholder="선택" className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-40 bg-white" />
+                  </label>
+                  <button disabled={infoForm.busy} onClick={save} className={btnCls('primary', 'sm')}>{infoForm.busy ? '저장 중…' : '저장'}</button>
+                  <button onClick={() => setInfoForm(f => ({ ...f, open: false }))} className={btnCls('secondary', 'sm')}>취소</button>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-600">
+                  {split
+                    ? <>전체 이름: <b className="text-slate-900">{data.vendor.name.startsWith(gName!) ? [gName, infoForm.branch.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ') : (infoForm.branch.trim() || data.vendor.name)}</b>
+                        {nameChanged && <span className="text-blue-700"> (바뀜)</span>} · 이름을 바꾸면 이 매출처의 주문 · 상담일지에 적힌 업체 · 지점 글자도 함께 바뀝니다.</>
+                    : individual ? '개인 고객 매출처 — 주문에는 \'개인\'으로 찍힙니다.'
+                    : '업체에 속하지 않은 매출처라 이름 한 칸입니다. 이름을 바꾸면 이 매출처의 주문 · 상담일지에 적힌 글자도 함께 바뀝니다.'}
+                </p>
+              </div>
+            )
+          })()}
           <div className="flex gap-1.5 flex-wrap mt-2">
             <a href="#names"
               title="아래 '이름 · 연결'에서 옛 이름 · 주문 표기를 봅니다"
@@ -464,7 +542,7 @@ export default function SalesHubDetailPage() {
 
       {/* 이름 · 연결 — 옛 이름 · 다른 이름 · 주문 표기 (개편 2단계, 2026-12-17) */}
       <NamesPanel key={namesKey} vendorId={vendorId} flash={flash} onChanged={load}
-        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: data.vendor.name, biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
+        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: data.vendor.name, branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
 
       {/* 결제 · 계산서 정보 — 고객 카드 목록 · 계산서 이메일 (122) */}
       <CardPanel mode="vendor" vendorId={vendorId} vendorName={data.vendor.name} />
@@ -1206,7 +1284,7 @@ export default function SalesHubDetailPage() {
           onClose={() => setGroupDlg(null)}
           onDone={r => {
             setGroupDlg(null)
-            flash(`소속 업체를 ${r.group.name}(으)로 바꿨습니다${r.live_orders.length ? ` — 진행 중인 주문 ${r.live_orders.join(', ')}은(는) 수정 저장 또는 취소 · 재등록해야 새 표기로 찍힙니다` : ''}${r.children_moved?.length ? ` · 하위 조직 ${r.children_moved.length}곳도 함께 옮겼습니다` : ''}${r.children_failed?.length ? ` · 옮기지 못한 하위 조직: ${r.children_failed.join(' / ')}` : ''}${r.logged ? '' : ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)'}`)
+            flash(`소속 업체를 ${r.group.name}(으)로 바꿨습니다${relabelText(r.relabel) || (r.relabel?.skipped && r.live_orders.length ? ` — 진행 중인 주문 ${r.live_orders.join(', ')}의 표기는 그대로입니다(${r.relabel.skipped})` : '')}${r.children_moved?.length ? ` · 하위 조직 ${r.children_moved.length}곳도 함께 옮겼습니다` : ''}${r.children_failed?.length ? ` · 옮기지 못한 하위 조직: ${r.children_failed.join(' / ')}` : ''}${r.logged ? '' : ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)'}`)
             setNamesKey(k => k + 1); load(); reloadOrg()
           }} />
       )}

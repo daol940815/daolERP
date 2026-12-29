@@ -40,7 +40,7 @@
   - 거래처: `vendors` + 별칭 `erp_vendor_aliases` — 화면: 매출처 허브 / 매입처 관리
     (매출처 이름 = '업체명 지점명' · 소속 업체 `vendors.group_id`. 이름이 다른 업체명으로 시작하는 '업체 불일치' 판정은 `lib/vendor-group-mismatch.ts` 한 곳(2026-12-17) —
     같은 이름 매출처를 다시 쓰는 등록 코드를 새로 만들면 `reuseMismatch`(`lib/vendor-name-check.ts`)를 거칠 것. 소속 업체는 매출처 상세 › 소속 업체 변경(`lib/vendor-group-change.ts`)으로만 바꾼다.
-    **매출처 합치기는 주문 · 상담일지에 적힌 업체 · 지점 글자를 바꿀 수 있다**(2026-12-22 사용자 결정 — 합치기 창 선택 칸 · 병합 이력 › 표기 맞추기, `lib/vendor-merge-relabel.ts`, 124 적용 2026-12-22). '저장된 주문 표기는 그대로'의 유일한 예외이고, 옛 표기는 `vendor_merge_relabels`에 남아 병합 취소 때 되돌아간다. 주문 · 상담일지를 업체 · 지점 글자로 검색하는 새 코드는 옛 표기(`loadOldLabels`)도 함께 볼 것.)
+    **주문 · 상담일지에 적힌 업체 · 지점 글자는 매출처의 지금 이름을 따라간다**(2026-12-29 사용자 결정 — 2026-12-17 '저장된 주문 표기는 그대로'를 바꿈). 매출처 이름 · 소속 업체가 바뀌는 길(정보 수정 · 지점 이름 변경 · 소속 업체 변경 · 상위 조직 이름 · 주문 표기 옮기기)은 저장 뒤 `syncVendorLabels`(`lib/vendor-relabel.ts`, 126 — 옛 글자는 `vendor_rename_relabels`)를 부르고, 합치기는 항상 표기를 바꾼다(`lib/vendor-merge-relabel.ts`, 124 — 옛 표기는 `vendor_merge_relabels`, 병합 취소 때 복원). 대상은 직접 입력 · 취소 안 된 주문과 안 지운 상담일지뿐이고 금액 · 품목 · 결제는 건드리지 않는다. **매출처 이름을 바꾸는 코드를 새로 만들면 `syncVendorLabels`를 부를 것**, 주문 · 상담일지를 업체 · 지점 글자로 검색하는 새 코드는 옛 표기(`loadOldLabels`)도 함께 볼 것. 지점명은 `vendors.branch_name`(126 — 이름 · 소속 업체에서 DB 트리거가 자동으로 채움, 직접 쓰지 말 것), 업체명은 `vendor_groups.name`. **126은 2026-12-29 배포 · 실행 대기** — 미적용이면 이름 변경은 되고 글자만 따라가지 않는다.)
   - 거래처 담당자(고객사 인물): `contacts` + `contact_assignments` (A안: 인물 마스터 단일화.
     CRM 트랙의 crm_contacts는 사용하지 않기로 확정)
     **인물 삭제는 `lib/contact-delete.ts` 한 곳**(2026-12-29, 125 적용 2026-12-29): 주문(이름으로 귀속된 것 포함) · 상담 · 영업일지 · 카드 · 과거 매출 등 기록이 하나도 없는 인물만, 사유 필수 · `contact_deletions`에 통째로 남긴 뒤 지운다. `contacts` 를 직접 지우는 코드를 새로 만들지 말 것 — 주문 · 상담의 고객 연결은 SET NULL 이라 누구 것인지 사라지고, 소속 · 영업일지 · 카드는 CASCADE 로 함께 지워진다.
