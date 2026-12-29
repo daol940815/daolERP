@@ -22,6 +22,7 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { usePrepayLegacy } from './prepay-legacy'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { useAskDialog } from '@/components/ui/ask-dialog'
 import { deleteVendorFlow } from '../vendor-delete-flow'
 import { vendorBranchOf } from '@/lib/vendor-group-names'
 // 매출처 허브 — 거래처 360° 상세(B)
@@ -126,6 +127,7 @@ export default function SalesHubDetailPage() {
   const [groupInfo, setGroupInfo] = useState<{ group: { id: string; name: string } | null; mismatch: { own: { id: string; name: string }; foreign: { id: string; name: string } } | null }>({ group: null, mismatch: null })
   const [groupDlg, setGroupDlg] = useState<{ to?: string | null; name?: string | null } | null>(null)
   const autoGroupDlg = useRef(sp.get('group_change') === '1')
+  const reAsk = useAskDialog()   // 이전 담당자 [다시 배정] — 다올 담당을 고르는 창
   const [memberOpen, setMemberOpen] = useState(false)   // 소속 부서 추가 창 (청구처 법인 화면, 2026-12-29)
   const tabsRef = useRef<HTMLDivElement>(null)   // 탭 줄 — 위쪽 안내 띠에서 탭으로 내려갈 때
   const load = useCallback(async () => {
@@ -635,8 +637,9 @@ export default function SalesHubDetailPage() {
               className="text-xs px-2 py-1 border border-slate-400 rounded hover:bg-slate-50">담당자 추가</button>}
           </div>
           {data.contacts.map(c => (
-            <div key={c.assignment_id} className={`flex items-start justify-between py-2 border-b border-slate-200 last:border-0 ${c.ended_at ? 'opacity-50' : ''}`}>
-              <div>
+            <div key={c.assignment_id} className="flex items-start justify-between py-2 border-b border-slate-200 last:border-0">
+              {/* 끝난 소속은 흐리게 — [다시 배정] 버튼은 또렷하게 보이도록 글자 쪽에만 건다(2026-12-29) */}
+              <div className={c.ended_at ? 'opacity-50' : ''}>
                 <Link href={`/sales-hub/contacts/${c.contact_id}`}
                   className="font-semibold text-sm text-blue-700 hover:underline" title="담당자 상세로 이동">
                   {contactLabel(c.name, c.title)}
@@ -695,7 +698,26 @@ export default function SalesHubDetailPage() {
                 )}
               </div>
               <div className="text-right text-xs text-slate-600 whitespace-nowrap">
-                {c.ended_at ? `종료 ${c.ended_at}` : `배정 ${c.started_at ?? '-'}`}
+                <span className={c.ended_at ? 'opacity-60' : ''}>{c.ended_at ? `종료 ${c.ended_at}` : `배정 ${c.started_at ?? '-'}`}</span>
+                {/* 끝난 소속 다시 배정 (2026-12-29) — 같은 사람이 지금 소속으로 이미 있으면 버튼을 두지 않는다 */}
+                {c.ended_at && canEdit && !data.contacts.some(x => !x.ended_at && x.contact_id === c.contact_id)
+                  && data.contacts.find(x => x.ended_at && x.contact_id === c.contact_id)?.assignment_id === c.assignment_id && (
+                  <div className="mt-0.5 flex justify-end">
+                    <button onClick={async () => {
+                      const who = contactLabel(c.name, c.title)
+                      const staff = await reAsk.ask({
+                        title: '담당자 다시 배정', label: '다올 담당', required: true, confirmLabel: '다시 배정',
+                        desc: `${who}을(를) 이 매출처의 담당자로 다시 배정합니다.\n직함 · 역할 메모는 이전 그대로 가져오고, 오늘 날짜로 새 소속이 시작됩니다. 이전 종료 기록(~${c.ended_at})은 이력으로 남습니다.`,
+                        choices: employees.map(e => ({ value: e.id, label: e.name })),
+                        defaultValue: c.staff_employee_id && employees.some(e => e.id === c.staff_employee_id) ? c.staff_employee_id : '',
+                      })
+                      if (!staff) return
+                      const { ok, json } = await post('/api/vendor-hub/contacts', { action: 'reassign', assignment_id: c.assignment_id, staff_employee_id: staff })
+                      if (!ok) { flash(json.error ?? '다시 배정하지 못했습니다.'); return }
+                      flash(`${who}을(를) 다시 배정했습니다.`); load()
+                    }} className="px-1.5 py-0.5 border border-slate-400 rounded text-xs text-slate-800 hover:bg-slate-50">다시 배정</button>
+                  </div>
+                )}
                 {!c.ended_at && canEdit && (
                   <div className="mt-0.5 flex gap-1 justify-end">
                     <button onClick={() => setRowEdit(rowEdit?.id === c.assignment_id ? null : {
@@ -1282,6 +1304,7 @@ export default function SalesHubDetailPage() {
             else flash('저장했습니다.')
           }} />
       )}
+      {reAsk.node}
       {memberOpen && (
         <BillingMemberDialog entity={{ id: vendorId, name: data.vendor.name, biz_number: data.vendor.biz_number }}
           onClose={() => setMemberOpen(false)} onChanged={() => load()} />
