@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { bankKeywordsColumnExists } from '@/lib/vendor-keywords.server'
-import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
+import { keepEndedContactTrace, loadEndedContacts, vendorLinkedCounts, type EndedContact } from '@/lib/vendor-delete-guard'
 
 const VENDOR_FIELDS = 'id, name, biz_number, type, contact_name, contact_phone, email, note, match_aliases, card_numbers, ledger_balance, ledger_balance_updated_at, is_active, created_at, updated_at'
 // 423(통장 키워드) 실행 전에는 컬럼이 없어 select가 통째로 실패하므로 프로브 뒤에만 붙인다
@@ -115,9 +115,13 @@ export async function DELETE(
     }
   }
   // 거래처 삭제 시 연결된 transactions.vendor_id / tax_invoices.vendor_id 는 ON DELETE SET NULL 로 자동 처리
+  // 끝난 거래처 담당자 소속은 함께 지워진다 — 지운 뒤 고객 메모에 이전 소속을 남긴다(매출처 관리의 삭제와 같게, 2026-12-29)
+  const { data: v0 } = await admin.from('vendors').select('name, type').eq('id', id).maybeSingle()
+  const ended: EndedContact[] = v0 && (v0.type === 'customer' || v0.type === 'both') ? await loadEndedContacts(admin, id) : []
   const { error } = await admin.from('vendors').delete().eq('id', id)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (ended.length) await keepEndedContactTrace(admin, (v0?.name as string | undefined) ?? '', ended)
 
   return NextResponse.json({ success: true })
 }

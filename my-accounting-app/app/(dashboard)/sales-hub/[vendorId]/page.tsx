@@ -284,7 +284,12 @@ export default function SalesHubDetailPage() {
                 )}
                 {data.vendor.is_active ? (
                   <button onClick={async () => {
-                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.`))) return
+                    // 끝난 거래처 담당자 소속은 삭제를 막지 않는다(2026-12-29) — 누구의 이력이 지워지는지 먼저 알린다
+                    const endedNames = data.contacts.filter(c => c.ended_at).map(c => contactLabel(c.name, c.title))
+                    const endedNote = endedNames.length
+                      ? `\n\n이전 거래처 담당자 ${endedNames.length}명(${endedNames.slice(0, 5).join(', ')}${endedNames.length > 5 ? ' 외' : ''})의 이 매출처 소속 이력도 함께 지워집니다.\n고객 기록은 남고, 고객 메모에 '이전 소속: ${data.vendor.name}'이 적힙니다.`
+                      : ''
+                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.${endedNote}`))) return
                     const res = await fetch(`/api/vendor-hub/${vendorId}`, { method: 'DELETE' })
                     const json = await res.json()
                     if (res.ok) { flash('삭제되었습니다.'); router.push('/sales-hub'); return }
