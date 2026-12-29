@@ -9,6 +9,9 @@ import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
 import { logNameChange } from '@/lib/vendor-names'
 import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
+import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
+import { displayOf } from '@/lib/vendor-group-change'
+import { previewLabelSync, syncVendorLabels, type SyncResult } from '@/lib/vendor-relabel'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -20,6 +23,21 @@ export async function GET(
 ) {
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
+  // 정보 수정 저장 전 미리보기 (126) — 새 이름과, 함께 바뀔 주문 · 상담일지 글자 건수
+  //   ?rename_preview=1&branch=<새 지점명>  (업체에 속한 매출처)  /  ?rename_preview=1&name=<새 이름>  (업체 없는 매출처 · 개인 고객)
+  if (sp.get('rename_preview') === '1') {
+    if (sp.has('branch')) {
+      const pv = await previewBranchRename(admin, params.vendorId, sp.get('branch') ?? '')
+      if ('error' in pv) return NextResponse.json({ error: pv.error }, { status: 400 })
+      return NextResponse.json({ new_name: pv.new_name, blockers: pv.blockers, existing: pv.existing, relabel: pv.relabel })
+    }
+    const name = (sp.get('name') ?? '').trim()
+    const { data: gv } = await admin.from('vendors').select('group_id, individual_contact_id, vendor_groups(name)').eq('id', params.vendorId).maybeSingle()
+    const gName = (gv?.vendor_groups as unknown as { name: string } | null)?.name ?? null
+    // 개인 고객 매출처는 주문에 '개인'으로 찍히고 이름이 바뀌어도 글자는 그대로다
+    const next = gv?.individual_contact_id ? null : (({ bank, branch }) => ({ bank, branch }))(displayOf(name, gName))
+    return NextResponse.json({ new_name: name, blockers: [], existing: null, relabel: next && name ? await previewLabelSync(admin, params.vendorId, next) : null })
+  }
   const result = await buildHubDetail(admin, params.vendorId, sp.get('from'), sp.get('to'))
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
   // 과거 매출 스냅샷 (고객관리문서 기준, 111) — 미적용 환경이면 빈 배열
@@ -57,9 +75,28 @@ export async function PATCH(
   const admin = createAdminClient()
   const body = await req.json().catch(() => ({})) as {
     note?: string | null; name?: string; biz_number?: string | null; is_active?: boolean
+    branch_name?: string; reason?: string
   }
   const patch: Record<string, unknown> = {}
   let renamedFrom: string | null = null
+  let relabel: SyncResult | null = null
+  let renamedTo: string | null = null
+
+  // 지점명만 바꾸기 (126 — 정보 수정의 업체 / 지점명 두 칸). 전체 이름은 '업체명 + 지점명'으로 서버가 만든다.
+  // 같은 이름 검사 · 은행 점포 다시 연결 · 이력 · 주문 · 상담일지 글자 따라가기는 지점 이름 변경과 같은 길(lib/vendor-change.ts)을 탄다.
+  if (typeof body.branch_name === 'string') {
+    const me = await getCurrentUser()
+    const { data: cur } = await admin.from('vendors').select('name, vendor_groups(name)').eq('id', params.vendorId).maybeSingle()
+    if (!cur) return NextResponse.json({ error: '매출처를 찾을 수 없습니다.' }, { status: 404 })
+    const gName = (cur.vendor_groups as unknown as { name: string } | null)?.name ?? null
+    const typed = body.branch_name.replace(/\s+/g, ' ').trim()
+    if ((displayOf(cur.name as string, gName).branch ?? '') !== typed) {
+      const r = await applyBranchRename(admin, params.vendorId, typed, (body.reason ?? '').trim() || '정보 수정',
+        { id: me?.employeeId ?? null, name: me?.employeeName ?? null })
+      if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
+      relabel = r.relabel; renamedTo = r.name
+    }
+  }
   if ('note' in body) patch.note = body.note?.trim() || null
   if ('biz_number' in body) patch.biz_number = body.biz_number?.trim() || null
   if ('is_active' in body && typeof body.is_active === 'boolean') patch.is_active = body.is_active
@@ -91,6 +128,7 @@ export async function PATCH(
     }
   }
   if (Object.keys(patch).length === 0) {
+    if (typeof body.branch_name === 'string') return NextResponse.json({ ok: true, name: renamedTo, relabel })
     return NextResponse.json({ error: '수정할 항목이 없습니다.' }, { status: 400 })
   }
   const { error } = await admin.from('vendors').update(patch).eq('id', params.vendorId)
@@ -99,8 +137,11 @@ export async function PATCH(
   if (typeof patch.name === 'string' && renamedFrom) {
     const me = await getCurrentUser()
     await logNameChange(admin, params.vendorId, renamedFrom, patch.name, { id: me?.employeeId ?? null, name: me?.employeeName ?? null })
+    // 주문 · 상담일지의 업체 · 지점 글자를 새 이름으로 (126)
+    relabel = await syncVendorLabels(admin, params.vendorId, { name: me?.employeeName ?? null, employeeId: me?.employeeId ?? null }, 'name')
+    renamedTo = patch.name
   }
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, name: renamedTo, relabel })
 }
 
 // DELETE — 연결 데이터가 전혀 없을 때만 완전 삭제. 있으면 409 + 연결 요약을 돌려주고,
