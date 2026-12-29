@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PayRecordLogs from '@/components/payments/PayRecordLogs'
 import { useParams } from 'next/navigation'
@@ -118,6 +119,7 @@ export default function OrderDetailPage() {
   const [showLogs, setShowLogs] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [canReissue, setCanReissue] = useState(false)
+  const canWrite = useCanEdit('orders')   // 주문 · 발주 수정 권한 — 조회 계정에는 수정 · 취소 · 명단 입력을 숨긴다 (2026-12-29)
   const [canceled, setCanceled] = useState(false)
   const [reissuedToNo, setReissuedToNo] = useState<string | null>(null)
   const [reissuedFromNo, setReissuedFromNo] = useState<string | null>(null)
@@ -253,7 +255,7 @@ export default function OrderDetailPage() {
   const roster = useRoster({
     orderId: order && order.source === 'direct' ? String(id) : null,
     lines: rosterLines, docSender: typeof order?.sender_name === 'string' && order.sender_name.trim() ? order.sender_name.trim() : null,
-    disabled: canceled,
+    disabled: canceled || !canWrite,
   })
 
   if (loading) return <div className="text-center py-16 text-slate-500">로딩 중...</div>
@@ -299,16 +301,16 @@ export default function OrderDetailPage() {
             className="px-3.5 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-sm hover:bg-emerald-50">
             거래명세서
           </Link>
-          {isDirect && canEdit && (
+          {isDirect && canWrite && canEdit && (
             <Link href={`/orders/${id}/edit`}
               className={btnCls('primary', 'md')}>수정</Link>
           )}
-          {isDirect && !canEdit && canReissue && (
+          {isDirect && canWrite && !canEdit && canReissue && (
             <Link href={`/orders/new?reissue=${id}`}
               className={btnCls('primary', 'md')}
               title="원본을 취소 처리하고 내용을 프리필해 새 주문으로 등록합니다">취소·재등록</Link>
           )}
-          {isDirect && canReissue && (
+          {isDirect && canWrite && canReissue && (
             <button onClick={() => setAskingCancel(v => !v)}
               className={btnCls('danger', 'md')}>주문 취소</button>
           )}

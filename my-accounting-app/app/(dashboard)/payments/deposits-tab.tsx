@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import PeriodPresets from '@/components/ui/PeriodPresets'
 import { useInvoiceRestDialog } from '@/components/payments/invoice-rest-dialog'
 import { Fragment, Suspense, useCallback, useEffect, useState } from 'react'
@@ -67,6 +68,7 @@ const when = (iso?: string | null) => { if (!iso) return ''; const d = new Date(
 type Tab = 'pending' | 'matched'
 
 function ErpMatchingContent() {
+  const canWrite = useCanEdit('collections')   // 조회 계정에는 매칭 · 확정 · 해제를 숨긴다 (2026-12-29)
   // ?depositId=bank:<id>|card:<id> — 주문 쪽 수금 매칭 모달의 "이 결제건을 다른 주문에도 배분"에서 진입 (2026-11-04)
   const searchParams = useSearchParams()
   const focusDeposit = searchParams.get('depositId') ?? ''
@@ -310,7 +312,7 @@ function ErpMatchingContent() {
               className={chipCls(recOnly && !showSettled)}>
               추천 있음 {recCount}
             </button>
-            <button onClick={() => setRecSel(new Set(pending.filter(d => d.recommend).map(d => d.id)))} className="text-xs text-slate-600 underline">추천 모두 체크</button>
+            {canWrite && <button onClick={() => setRecSel(new Set(pending.filter(d => d.recommend).map(d => d.id)))} className="text-xs text-slate-600 underline">추천 모두 체크</button>}
           </>)}
           {settledOk && (
             <button onClick={() => setShowSettled(v => !v)}
@@ -346,7 +348,7 @@ function ErpMatchingContent() {
           {settled.length === 0 ? <div className="py-8 text-center text-sm text-slate-500">이전 처리분이 없습니다.</div> : (
             <table className="w-full text-sm">
               <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-300">
-                <th className="py-2 px-3"><input type="checkbox" checked={setSel.size === settled.length && settled.length > 0}
+                <th className="py-2 px-3"><input type="checkbox" disabled={!canWrite} checked={setSel.size === settled.length && settled.length > 0}
                   onChange={e => setSetSel(e.target.checked ? new Set(settled.map(x => x.id)) : new Set())} aria-label="모두 체크" /></th>
                 <th className="py-2 px-3 font-medium">구분</th><th className="py-2 px-3 font-medium">입금일</th><th className="py-2 px-3 font-medium">거래처</th>
                 <th className="py-2 px-3 font-medium">입금자/카드</th><th className="py-2 px-3 font-medium text-right">금액</th>
@@ -355,7 +357,7 @@ function ErpMatchingContent() {
               <tbody>
                 {settled.map(x => (
                   <tr key={x.id} className="border-b border-slate-200">
-                    <td className="py-2 px-3"><input type="checkbox" checked={setSel.has(x.id)} onChange={e => setSetSel(p => { const n = new Set(p); if (e.target.checked) n.add(x.id); else n.delete(x.id); return n })} /></td>
+                    <td className="py-2 px-3"><input type="checkbox" disabled={!canWrite} checked={setSel.has(x.id)} onChange={e => setSetSel(p => { const n = new Set(p); if (e.target.checked) n.add(x.id); else n.delete(x.id); return n })} /></td>
                     <td className="py-2 px-3"><span className={`px-1.5 py-0.5 text-xs rounded ${x.source_type === 'card' ? 'bg-purple-50 text-purple-700' : 'bg-blue-50 text-blue-700'}`}>{x.source_type === 'card' ? '카드' : x.source_type === 'invoice' ? '계산서' : '계좌'}</span>{x.partial && <span className="ml-1 px-1.5 py-0.5 text-xs rounded bg-violet-100 text-violet-700" title="원본 한 건 중 남는 금액만 이전 처리분 — 나머지는 주문에 연결(카드 · 통장 1313, 계산서 1316)">일부</span>}</td>
                     <td className="py-2 px-3 whitespace-nowrap text-slate-700">{x.tx_date ?? '-'}</td>
                     <td className="py-2 px-3"><p className="truncate max-w-[180px]">{x.vendor_name ?? '-'}</p></td>
@@ -389,7 +391,7 @@ function ErpMatchingContent() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-300">
-                  <th className="py-2.5 px-3"><input type="checkbox" aria-label="보이는 줄 모두 체크"
+                  <th className="py-2.5 px-3"><input type="checkbox" disabled={!canWrite} aria-label="보이는 줄 모두 체크"
                     checked={filteredPending.length > 0 && filteredPending.every(d => recSel.has(d.id))}
                     onChange={e => setRecSel(e.target.checked ? new Set(filteredPending.map(d => d.id)) : new Set())} /></th>
                   <th className="py-2.5 px-3 font-medium">구분</th>
@@ -412,7 +414,7 @@ function ErpMatchingContent() {
                   return (
                     <Fragment key={d.id}>
                       <tr className={`border-b border-slate-200 ${expanded ? 'bg-slate-50' : 'hover:bg-slate-50'}`}>
-                        <td className="py-2 px-3"><input type="checkbox" checked={recSel.has(d.id)} aria-label="체크"
+                        <td className="py-2 px-3"><input type="checkbox" disabled={!canWrite} checked={recSel.has(d.id)} aria-label="체크"
                           onChange={e => setRecSel(prev => { const n = new Set(prev); if (e.target.checked) n.add(d.id); else n.delete(d.id); return n })} /></td>
                         <td className="py-2 px-3">
                           <span className={`px-1.5 py-0.5 text-xs rounded ${
@@ -425,7 +427,7 @@ function ErpMatchingContent() {
                         <td className="py-2 px-3"><p className="truncate max-w-[160px]">{d.vendor_name}</p></td>
                         <td className="py-2 px-3">
                           <p className="truncate max-w-[200px] text-slate-700">{d.counterparty_name || d.description || '-'}</p>
-                          {d.learn && (
+                          {canWrite && d.learn && (
                             <label className="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap" title={`붙일 때 입금자 "${d.learn}"를 ${d.vendor_name} 통장 키워드로 기록합니다 — 다음 입금부터 매출처를 알아보는 데 씁니다`}>
                               <input type="checkbox" checked={!noLearn.has(d.id)}
                                 onChange={e => setNoLearn(prev => { const n = new Set(prev); if (e.target.checked) n.delete(d.id); else n.add(d.id); return n })} />
@@ -448,7 +450,7 @@ function ErpMatchingContent() {
                           ) : <span className="text-slate-600">{d.candidates.length ? `후보 ${d.candidates.length}건` : '후보 없음'}</span>}
                         </td>
                         <td className="py-2 px-3 text-right whitespace-nowrap">
-                          {d.recommend && (
+                          {canWrite && d.recommend && (
                             <button onClick={() => confirmRecommended([d])} disabled={working}
                               className={btnCls('primary', 'sm', 'mr-1')}>확정</button>
                           )}
@@ -459,7 +461,7 @@ function ErpMatchingContent() {
                               expanded ? 'border-slate-400 bg-slate-100 text-slate-800' : 'border-blue-300 text-blue-700 hover:bg-blue-50'
                             }`}
                           >
-                            {expanded ? '▲ 닫기' : d.candidates.length === 0 ? '주문 찾기' : d.recommend ? '다른 주문' : '배분하기'}
+                            {expanded ? '▲ 닫기' : !canWrite ? '후보 보기' : d.candidates.length === 0 ? '주문 찾기' : d.recommend ? '다른 주문' : '배분하기'}
                           </button>
                         </td>
                       </tr>
@@ -490,17 +492,17 @@ function ErpMatchingContent() {
                                     <td className="py-1.5 pr-3 text-right whitespace-nowrap text-slate-500">{won(c.allocated)}</td>
                                     <td className="py-1.5 pr-3 text-right whitespace-nowrap font-medium">{won(c.remaining)}</td>
                                     <td className="py-1.5 text-right">
-                                      <input
+                                      <input disabled={!canWrite}
                                         value={alloc[c.id] ?? ''}
                                         onChange={e => setAlloc(prev => ({ ...prev, [c.id]: e.target.value }))}
                                         placeholder="0"
                                         className={fieldBox({ size: 'sm', noWidth: true, extra: 'w-28 text-right' })}
                                       />
-                                      <button
+                                      {canWrite && <button
                                         onClick={() => setAlloc(prev => ({ ...prev, [c.id]: String(Math.min(c.remaining, d.remaining)) }))}
                                         className={btnCls('secondary', 'sm', 'ml-1')}
                                         title="주문 잔액(또는 입금 잔액)만큼 채우기"
-                                      >채움</button>
+                                      >채움</button>}
                                     </td>
                                   </tr>
                                 ))}
@@ -515,13 +517,13 @@ function ErpMatchingContent() {
                               <span className="text-slate-600">기간 밖 · 다른 거래처 주문도 찾습니다. 띄어 쓴 낱말은 모두 맞아야 합니다.</span>
                             </div>
                             <div className="flex items-center gap-3">
-                              <button
+                              {canWrite && <button
                                 onClick={() => handleAllocate(d)}
                                 disabled={working || allocSum <= 0}
                                 className="px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs hover:bg-slate-700 disabled:opacity-40"
                               >
                                 {working ? '저장 중...' : `배분 저장 (${won(allocSum)})`}
-                              </button>
+                              </button>}
                               <span className={`text-xs ${allocSum > d.remaining ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
                                 입금 잔액 {won(d.remaining)} 중 {won(allocSum)} 배분
                                 {allocSum > d.remaining && ' — 잔액 초과!'}

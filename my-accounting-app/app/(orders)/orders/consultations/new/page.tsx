@@ -1,3 +1,4 @@
+import RequireEdit from '@/components/permissions/require-edit'
 import ConsultForm from '../consult-form'
 
 // 상담 기록 작성.
@@ -8,5 +9,9 @@ export default function NewConsultationPage({ searchParams }: {
   const copyId = searchParams?.copy || undefined
   const copyLines = (searchParams?.lines ?? '')
     .split(',').map(s => parseInt(s, 10)).filter(n => Number.isFinite(n) && n > 0)
-  return <ConsultForm copyId={copyId} copyLines={copyLines} />
+  return (
+    <RequireEdit group="orders" title="상담 기록 작성" backHref="/orders/consultations" backLabel="상담일지 목록으로">
+      <ConsultForm copyId={copyId} copyLines={copyLines} />
+    </RequireEdit>
+  )
 }

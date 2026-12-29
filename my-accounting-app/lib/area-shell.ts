@@ -15,6 +15,11 @@ export function groupAccessible(me: CurrentUser, group: MenuGroupKey): boolean {
   return can(me, group)
 }
 
+// 그룹 수정 가능 여부 — 메뉴의 작성 전용 항목(editOnly) 노출용. 내 업무 · 팀 관리는 접근 = 수정
+function groupEditable(me: CurrentUser, group: MenuGroupKey): boolean {
+  return group === 'my' || group === 'team' ? groupAccessible(me, group) : can(me, group, 'edit')
+}
+
 // 경로 접근 가능 여부 — 메뉴에 없는 경로는 로그인만으로 허용(드릴다운·상세는 접두로 소속을 찾는다)
 export function pathAccessible(me: CurrentUser, pathname: string): boolean {
   // 아르바이트에게 막힌 화면(휴가 목록 등, 메뉴 noParttime) — 2026-11-30
@@ -47,7 +52,7 @@ export function pickArea(me: CurrentUser, pathname: string, cookieArea: string |
 export function groupsFor(me: CurrentUser, area: AreaKey): MenuGroup[] {
   return MENU
     .filter(g => (g.area === area || g.area === 'all') && groupAccessible(me, g.key))
-    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me)) && !(it.masterOnly && !me.isMaster) && !(it.salaryOnly && !canSeeSalary(me))) }))
+    .map(g => ({ ...g, items: g.items.filter(it => (!it.requires || groupAccessible(me, it.requires)) && !(it.noParttime && me.employmentType === 'parttime') && !(it.leaveViewer && !isLeaveViewer(me)) && !(it.masterOnly && !me.isMaster) && !(it.salaryOnly && !canSeeSalary(me)) && !(it.editOnly && !groupEditable(me, it.requires ?? g.key))) }))
     .filter(g => g.items.length > 0)
 }
 

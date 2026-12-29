@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import PeriodPresets from '@/components/ui/PeriodPresets'
 import { getPeriodRange } from '@/lib/period-presets'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
@@ -118,6 +119,8 @@ const chip = (on: boolean) =>
   }`
 
 export default function OrdersHomePage() {
+  const canWrite = useCanEdit('orders')          // 주문 추가 (2026-12-29 — 조회 계정에는 숨김)
+  const canCollect = useCanEdit('collections')   // 수금 매칭 — 저장이 수금 · 정산 작업 수정 권한이라 버튼도 같은 기준
   const router = useRouter()
   const [rows, setRows] = useState<Row[]>([])
   const [collectFor, setCollectFor] = useState<string | null>(null)   // 수금 매칭 모달 대상 주문 (2026-11-04)
@@ -319,7 +322,7 @@ export default function OrdersHomePage() {
     <div>
       <PageHeader title="주문내역" actions={<>
         <Button onClick={exportExcel} disabled={exporting}>{exporting ? '내보내는 중...' : '엑셀 다운로드'}</Button>
-        <Link href="/orders/new" className={btnCls('primary')}>+ 주문 추가</Link>
+        {canWrite && <Link href="/orders/new" className={btnCls('primary')}>+ 주문 추가</Link>}
       </>} />
 
       {/* 화면 순서(UI 통일 기준): 제목 줄 → 기간 → 요약 카드 → 검색 · 칩 → 표 */}
@@ -554,7 +557,7 @@ export default function OrdersHomePage() {
                         ) : <span className="text-slate-400 text-xs">-</span>}
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
-                        {!r.canceled_at && (
+                        {canCollect && !r.canceled_at && (
                           <button onClick={e => { e.stopPropagation(); setCollectFor(r.id) }}
                             className={`mr-1 px-2 py-0.5 text-xs rounded ${r.outstanding_amount > 0 ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-slate-400 text-slate-600 hover:bg-slate-50'}`}
                             title="이 주문에 입금·카드결제를 매칭">

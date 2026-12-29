@@ -5,6 +5,7 @@
 // - 소진 비용은 사무실 원장 출고 + 요아럽 창고 출고(기존 주문내역 샘플 행, 무수정) 통합
 // 시안: docs/mockups/sample-stock.html (2026-08-24 사용자 확정)
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
@@ -74,6 +75,7 @@ const badge = (cls: string, label: string) => (
 )
 
 export default function SampleStockView() {
+  const canWrite = useCanEdit('orders')   // 조회 계정에는 입출고 · 실사 입력을 숨긴다 (2026-12-29)
   const [loading, setLoading] = useState(true)
   const [migrationOk, setMigrationOk] = useState(true)
   const [errMsg, setErrMsg] = useState<string | null>(null)
@@ -242,11 +244,11 @@ export default function SampleStockView() {
             사무실 입출고 원장 기준 전산재고와 창고·사무실 통합 소진 비용. 재고는 입고 누계 − 출고 누계로 자동 계산됩니다.
           </p>
         </div>
-        <div className="flex gap-1.5">
+        {canWrite && <div className="flex gap-1.5">
           <button onClick={() => setModal('take')} className="rounded-lg border border-slate-400 bg-white px-3.5 py-2 text-[0.8125rem] font-semibold text-slate-800 hover:bg-slate-50">실사 입력</button>
           <button onClick={() => setModal('in')} className="rounded-lg border border-slate-400 bg-white px-3.5 py-2 text-[0.8125rem] font-semibold text-slate-800 hover:bg-slate-50">입고 입력</button>
           <button onClick={() => setModal('out')} className={btnCls('primary', 'md')}>출고 입력</button>
-        </div>
+        </div>}
       </div>
 
       {msg && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[0.78125rem] text-emerald-800">{msg}</div>}

@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { useCallback, useEffect, useState } from 'react'
 import { useOrderStockUse } from './stock-use'
 import { useRouter } from 'next/navigation'
@@ -122,6 +123,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
   const [separate, setSeparate] = useState<Set<string>>(new Set())
   const [groups, setGroups] = useState<Group[]>([])
   const [others, setOthers] = useState<OtherItem[]>([])   // 직접 구매 · 주문 / 발주 없음 줄 (1000)
+  const canWrite = useCanEdit('orders')   // 조회 계정에는 발주서 만들기 · 바꾸기를 숨긴다 (2026-12-29)
   const [memos, setMemos] = useState<Record<string, string>>({})   // 완료 체크 메모
   const [pos, setPos] = useState<Po[]>([])
   // 선입금 후출고 체크 (610) — 매입처별, 일정산 매입처면 기본 체크
@@ -335,7 +337,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                   {/* 발송·첨부·수동 기록은 발송 페이지에서 (시안 v3 — 화면 분리) */}
                   <Link href={`/orders/purchase/${p.id}?from=order`}
                     className={btnCls('primary', 'sm')}>
-                    {p.status === 'active' && (!p.sent_at || p.revision_unsent) ? '발송 페이지' : '발송 상세'}
+                    {canWrite && p.status === 'active' && (!p.sent_at || p.revision_unsent) ? '발송 페이지' : '발송 상세'}
                   </Link>
                 </span>
               </div>
@@ -353,10 +355,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         품목 추가됨 — 이 발주서를 {p.sent_at ? '보낸' : '만든'} 뒤 같은 매입처 품목 {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length}건 추가
                       </span>
                     )}
-                    <button onClick={() => setRevisePo(p.id)}
+                    {canWrite && <button onClick={() => setRevisePo(p.id)}
                       className="ml-auto px-3 py-1.5 bg-blue-700 text-white rounded-lg text-xs font-semibold">
                       {p.broken_count === 0 && !p.sent_at ? '이 발주서에 넣기' : '수정 내용 반영'}
-                    </button>
+                    </button>}
                   </div>
                   {(p.revise_wait ?? []).filter(w => !separate.has(w.id)).length > 0 && (
                     <div className="mt-2 overflow-x-auto bg-white rounded-md border border-red-100">
@@ -376,7 +378,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                               <td className="py-1.5 px-2 text-right tabular-nums">{w.quantity}</td>
                               <td className="py-1.5 px-2 text-right tabular-nums">{won(w.purchase_total)}원</td>
                               <td className="py-1.5 px-2 text-right">
-                                {!w.pair_line_no && (
+                                {canWrite && !w.pair_line_no && (
                                   <button type="button" className={btnCls('secondary', 'sm')}
                                     title="이 품목은 기존 발주서에 넣지 않고 아래 '미발주 품목'에서 새 발주서로 만듭니다"
                                     onClick={() => setSeparate(prev => new Set(prev).add(w.id))}>별도 발주서로 만들기</button>
@@ -415,10 +417,10 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
       {/* 미발주 품목 — 매입처별 */}
       {pendingGroups.length > 0 ? (
         <div className="mt-3">
-          <div className="text-xs text-slate-600 mb-1.5">미발주 품목 — 매입처별로 선택해 발주서를 만드세요</div>
+          <div className="text-xs text-slate-600 mb-1.5">{canWrite ? '미발주 품목 — 매입처별로 선택해 발주서를 만드세요' : '미발주 품목 — 발주서는 주문 · 발주 수정 권한자가 만듭니다'}</div>
           <div className="mb-2">
             <label className="block text-xs text-slate-500 mb-1">배송 참고 (발주서에 함께 인쇄 — 주문 메모·상담일지에서 자동 취합, 수정 가능)</label>
-            <textarea value={deliveryNote} onChange={e => setDeliveryNote(e.target.value)} rows={2}
+            <textarea value={deliveryNote} onChange={e => setDeliveryNote(e.target.value)} rows={2} disabled={!canWrite}
               className={fieldBox({ area: true })} />
           </div>
           <div className="space-y-2.5">
@@ -462,7 +464,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     {g.alias_id && !g.vendor_id && !g.request && (
                       <span className="text-xs text-red-500">매입처 관리에 연결되지 않음 — 이메일이 비어 있으니 받는 메일을 직접 적거나 매입처 관리에서 연결하세요</span>
                     )}
-                    <input value={emails[g.key] ?? ''} onChange={e => setEmails(prev => ({ ...prev, [g.key]: e.target.value }))}
+                    <input value={emails[g.key] ?? ''} disabled={!canWrite} onChange={e => setEmails(prev => ({ ...prev, [g.key]: e.target.value }))}
                       placeholder="발주 이메일 (매입처 마스터에서 프리필)" type="email"
                       className="ml-auto w-64 border border-slate-400 rounded px-2.5 py-1 text-xs bg-white" />
                   </div>
@@ -474,7 +476,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                           <th className="py-1.5 px-2 w-28 text-center"
                             title="체크한 줄만 이번 발주서에 들어갑니다. 저장되지 않으며, 발주하지 않을 줄은 '이 줄만 바꾸기 › 발주 없음'으로 바꾸세요.">
                             <label className="inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-                              <input type="checkbox" checked={allOn} onChange={e => setAll(e.target.checked)} />발주서 포함
+                              <input type="checkbox" checked={allOn} disabled={!canWrite} onChange={e => setAll(e.target.checked)} />발주서 포함
                             </label>
                           </th>
                           <th className="py-1.5 px-2 w-20 text-left">품번</th>
@@ -491,7 +493,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         {g.pending.map(it => (
                           <tr key={it.id} className="border-t border-slate-200 align-middle">
                             <td className="py-1.5 px-2 text-center">
-                              <input type="checkbox" checked={!!checked[it.id]} aria-label="발주서 포함"
+                              <input type="checkbox" checked={!!checked[it.id]} disabled={!canWrite} aria-label="발주서 포함"
                                 onChange={e => setChecked(prev => ({ ...prev, [it.id]: e.target.checked }))} />
                             </td>
                             <td className="py-1.5 px-2 text-slate-600 tabular-nums">{it.item_code ?? '-'}</td>
@@ -536,7 +538,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                             <td className="py-1.5 px-2">
                               <span className="inline-flex items-center gap-1.5 flex-wrap">
                                 {it.method && it.method !== 'po' && it.method !== 'fee' && <MethodBadge m={it.method} />}
-                                <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
+                                {canWrite && <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />}
                               </span>
                             </td>
                           </tr>
@@ -553,7 +555,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     {g.request && (
                       <span className="text-violet-700">매입처에는 보내지 않습니다 — 카톡 · 전화 · 온라인으로 주문한 뒤 [발주 진행]으로 구매 요청서를 자사 메일로 보내면 발주완료</span>
                     )}
-                    <label className="ml-auto flex items-center gap-1.5 text-slate-800 cursor-pointer"
+                    {canWrite && <><label className="ml-auto flex items-center gap-1.5 text-slate-800 cursor-pointer"
                       title="입금해야 매입처가 출고하는 발주입니다. 발주서에 표시되고, 매입처가 월정산이면 일정산으로 저장할지 묻습니다.">
                       <input type="checkbox" checked={!!advance[g.key]} onChange={e => setAdvance(prev => ({ ...prev, [g.key]: e.target.checked }))} />
                       <span className={advance[g.key] ? 'font-semibold text-amber-800' : ''}>선입금 후출고</span>
@@ -561,7 +563,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     <button onClick={() => createPo(g)} disabled={busy || !selected.length}
                       className={btnCls('primary', 'sm')}>
                       발주 진행
-                    </button>
+                    </button></>}
                   </div>
                 </div>
               )
@@ -610,11 +612,11 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                           <>
                             <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-700">{DONE_LABEL[it.method!]}</span>
                             <span className="text-slate-600">{[it.bought_by, fmtAt(it.bought_at), it.bought_memo].filter(Boolean).join(' · ')}</span>
-                            <button type="button" onClick={() => markBought(it, false)} disabled={busy} className="text-xs text-slate-600 underline">되돌리기</button>
+                            {canWrite && <button type="button" onClick={() => markBought(it, false)} disabled={busy} className="text-xs text-slate-600 underline">되돌리기</button>}
                           </>
                         ) : it.po_no ? (
                           <span className="text-slate-600">발주서 {it.po_no}에 담김</span>
-                        ) : (
+                        ) : canWrite && (
                           <>
                             <input value={memos[it.id] ?? ''} onChange={e => setMemos(prev => ({ ...prev, [it.id]: e.target.value }))}
                               placeholder={it.method === 'online' ? '구매처 주문번호 (선택)' : '메모 (선택)'}
@@ -626,7 +628,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                         )}
                       </span>
                     </td>
-                    <td className="py-1.5 px-2"><RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} /></td>
+                    <td className="py-1.5 px-2">{canWrite && <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -665,7 +667,7 @@ export default function PurchaseSection({ orderId }: { orderId: string }) {
                     <td className="py-1.5 px-2 text-right tabular-nums">{it.quantity ?? 0}</td>
                     <td className="py-1.5 px-2">
                       {/* VIP · 선결제 · 재고 출고는 '이 줄만' 지정보다 먼저 정해져 바꿔도 효과가 없다 — 칸을 숨김 (2026-12-07) */}
-                      {it.method_source !== 'vip' && it.method_source !== 'prepay' && it.method_source !== 'stock' && (
+                      {it.method_source !== 'vip' && it.method_source !== 'prepay' && it.method_source !== 'stock' && canWrite && (
                         <RowMethodPicker orderId={orderId} it={it} onDone={methodDone} onError={setError} />
                       )}
                     </td>

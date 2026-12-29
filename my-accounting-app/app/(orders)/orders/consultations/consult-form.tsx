@@ -1,5 +1,6 @@
 'use client'
 
+import { useCanEdit } from '@/components/permissions/perm-context'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -125,6 +126,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
 
   // 주문 진행 요청 (705, 2026-11-05): 요청받은 직원은 열람 · 전환만 — canEdit=false면 읽기 전용
   const [canEdit, setCanEdit] = useState(true)
+  const canWrite = useCanEdit('orders')   // 주문 · 발주 수정 권한 — 조회 계정은 읽기 전용(저장 · 종결 · 요청 · 전환 숨김, 2026-12-29)
   const [isAssignee, setIsAssignee] = useState(false)
   const [orderRequest, setOrderRequest] = useState<{ assignee_id: string; assignee_name: string | null; requested_by_name: string | null; requested_at: string | null; memo: string | null } | null>(null)
   const [employees, setEmployees] = useState<{ id: string; name: string; team: string | null; position: string | null; employment_type?: string | null }[]>([])
@@ -186,7 +188,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
   const closed = status === '종결'
   const deleted = !!deleteInfo
   // 전환 후 수정 잠금(이력 보존) · 종결 · 삭제된 상담 잠금 · 요청받은 직원 읽기 전용
-  const locked = converted || partial || (isEdit && (closed || deleted || !canEdit))
+  const locked = converted || partial || (isEdit && (closed || deleted || !canEdit || !canWrite))
 
   // 품목별 배송명단 (712) — 본 상품 줄(부자재 · 배송비 행 제외)에 붙는다
   const rosterLines = useMemo<RosterLine[]>(() => items
@@ -920,7 +922,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
               <button onClick={() => openEnd('delete')} className={btnCls('danger', 'md')}>삭제</button>
             </>
           )}
-          {isEdit && canEdit && closed && !deleted && (
+          {isEdit && canEdit && canWrite && closed && !deleted && (
             <button onClick={() => act('reopen')} disabled={endBusy}
               title="다시 진행중으로 돌립니다 — 종결 기록은 업무일지에 남습니다"
               className={btnCls('secondary', 'md')}>재개</button>
@@ -1035,8 +1037,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {history.length > 1 && (
             <div className="mt-2 p-2.5 bg-white rounded-lg border border-blue-200"><RequestHistory items={history} /></div>
           )}
-          {!canEdit && <div className="mt-1 text-xs text-blue-700">상담 내용은 수정할 수 없고, 아래 &lsquo;주문서로 전환&rsquo;으로 주문을 입력합니다. 고칠 부분은 주문서에서 바꾸세요. 주문 입력 후 주문 상세에서 &lsquo;완료 회신&rsquo;을 보내야 요청이 완료됩니다.</div>}
-          {canTransfer && (
+          {!canEdit && canWrite && <div className="mt-1 text-xs text-blue-700">상담 내용은 수정할 수 없고, 아래 &lsquo;주문서로 전환&rsquo;으로 주문을 입력합니다. 고칠 부분은 주문서에서 바꾸세요. 주문 입력 후 주문 상세에서 &lsquo;완료 회신&rsquo;을 보내야 요청이 완료됩니다.</div>}
+          {canTransfer && canWrite && (
             <div className="mt-2 flex justify-end gap-1.5">
               <button type="button" onClick={() => setReqDialog('transfer')}
                 className={btnCls('secondary', 'sm')}>다른 직원에게 전달</button>
@@ -1057,7 +1059,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 {requestedByName && <> · 요청 {requestedByName}</>}</span>
             )}
             <span className="flex-1" />
-            {canRerequest && (
+            {canRerequest && canWrite && (
               <>
                 <button type="button" onClick={() => setReqDialog('rerequest')} className={btnCls('secondary', 'sm')}>다른 직원에게 재요청</button>
                 {/* 처리 불가로 되돌아온 요청도 거둘 수 있다 (2026-11-30) — 상담은 진행중으로 남는다 */}
@@ -2012,7 +2014,7 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           {/* 요청받은 직원 (읽기 전용) — 저장 없이 바로 전환 */}
           {locked && !converted && (
             <span className="flex gap-2">
-              {status === '진행중' && !deleted && (
+              {canWrite && status === '진행중' && !deleted && (
                 <button disabled={!vendorId || !contactId} onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
                   title={!vendorId || !contactId ? '마스터 미연결 상담은 전환할 수 없습니다 — 요청한 직원에게 연결을 부탁하세요' : undefined}
                   className="px-5 py-2 bg-blue-700 text-white rounded-lg text-sm font-semibold disabled:opacity-50">{multiGroup ? '보내는분별 주문서 작성' : '주문서로 전환'}</button>
@@ -2023,8 +2025,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
           )}
           {converted && (
             <span className="flex gap-2">
-              <button onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
-                className="px-4 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm">{multiGroup ? '보내는분별 주문서 화면' : '주문서로 추가 전환 (분할 주문)'}</button>
+              {(canWrite || multiGroup) && <button onClick={() => router.push(multiGroup ? `/orders/consultations/${consultId}/split` : `/orders/new?consult=${consultId}`)}
+                className="px-4 py-2 border border-blue-200 text-blue-700 rounded-lg text-sm">{multiGroup ? '보내는분별 주문서 화면' : '주문서로 추가 전환 (분할 주문)'}</button>}
               <button onClick={() => router.push('/orders/consultations')}
                 className={btnCls('secondary', 'md')}>목록으로</button>
             </span>
