@@ -178,6 +178,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
+  // 끝난 소속을 다시 배정 (2026-12-29 — 매출처 상세의 이전 담당자 줄 [다시 배정]).
+  // 끝난 줄을 되살리지 않고 오늘 시작하는 새 소속을 만든다(직함 · 역할 메모 · 다올 담당은 이전 줄에서 가져온다) — 종료 기록은 이력으로 남는다.
+  if (action === 'reassign') {
+    const id = String(body.assignment_id ?? '')
+    const { data: row, error: e1 } = await admin.from('contact_assignments')
+      .select('*, contacts(merged_into_id)').eq('id', id).maybeSingle()
+    if (e1) return NextResponse.json({ error: e1.message }, { status: 500 })
+    if (!row) return NextResponse.json({ error: '소속 기록을 찾을 수 없습니다.' }, { status: 404 })
+    if (!row.ended_at) return NextResponse.json({ error: '이미 지금 소속입니다.' }, { status: 400 })
+    if ((row.contacts as { merged_into_id?: string | null } | null)?.merged_into_id) {
+      return NextResponse.json({ error: '다른 고객에 합쳐진 기록입니다 — 합쳐진 고객으로 [담당자 추가]를 해 주세요.' }, { status: 400 })
+    }
+    const st = await requireStaff(admin, row.vendor_id as string, body.staff_employee_id ?? (row.staff_employee_id as string | null) ?? undefined)
+    if ('error' in st) return NextResponse.json({ error: st.error }, { status: 400 })
+    const { data: dup } = await admin.from('contact_assignments').select('id')
+      .eq('vendor_id', row.vendor_id).eq('contact_id', row.contact_id).is('ended_at', null).maybeSingle()
+    if (dup) return NextResponse.json({ error: '이미 배정된 담당자입니다.' }, { status: 400 })
+    const { error } = await admin.from('contact_assignments').insert({
+      vendor_id: row.vendor_id, contact_id: row.contact_id,
+      ...(st.staff ? { staff_employee_id: st.staff } : {}),
+      title: (row.title as string | null) ?? null, role_memo: (row.role_memo as string | null) ?? null,
+      is_representative: false, started_at: todayStr,
+    })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
   if (action === 'end_assignment') {
     const id = String(body.assignment_id ?? '')
     const { error } = await admin.from('contact_assignments')
