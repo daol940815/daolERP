@@ -11,6 +11,7 @@ import { contactLabel, honorify } from '@/lib/contact-label'
 import type { BillingDetail, BillingRef } from '@/lib/billing'
 import InvoiceLinkModal from '../../sales-cycle/invoice-link-modal'
 import MergeDialog from './merge-dialog'
+import BillingMemberDialog from './billing-member-dialog'
 import MergeHistoryDialog from './merge-history'
 import { OrgDialog, OrgHeader, OrgTab, useOrg, type OrgMode } from './org-panel'
 import GroupChangeDialog from './group-change-dialog'
@@ -111,6 +112,7 @@ export default function SalesHubDetailPage() {
   const [groupInfo, setGroupInfo] = useState<{ group: { id: string; name: string } | null; mismatch: { own: { id: string; name: string }; foreign: { id: string; name: string } } | null }>({ group: null, mismatch: null })
   const [groupDlg, setGroupDlg] = useState<{ to?: string | null; name?: string | null } | null>(null)
   const autoGroupDlg = useRef(sp.get('group_change') === '1')
+  const [memberOpen, setMemberOpen] = useState(false)   // 소속 부서 추가 창 (청구처 법인 화면, 2026-12-29)
   const tabsRef = useRef<HTMLDivElement>(null)   // 탭 줄 — 위쪽 안내 띠에서 탭으로 내려갈 때
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -348,11 +350,17 @@ export default function SalesHubDetailPage() {
               {/* 탭 줄은 화면 아래쪽에 있다 — 탭만 바꾸면 눌러도 아무 일도 없는 것처럼 보여서 그 자리로 내려간다(2026-12-29) */}
               <button onClick={() => { setTab('소속 부서'); requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }}
                 className="text-xs text-blue-700 underline">소속 부서 보기</button>
+              {canEdit && <button onClick={() => setMemberOpen(true)} className={btnCls('secondary', 'sm')}>소속 부서 추가</button>}
             </div>
           )}
           {billing?.available && !billing.billing && !billing.children.length && canEdit && !billingForm.open && (
             <button onClick={() => setBillingForm(f => ({ ...f, open: true }))}
               className="mt-1 text-xs text-slate-500 hover:text-slate-700 underline">계산서가 다른 법인(본점 등)으로 발행되나요? 청구처 지정</button>
+          )}
+          {/* 반대 방향 — 이 매출처가 법인(사업자번호 있음)이고 다른 부서의 계산서를 대신 받는 경우. 소속이 생기면 위의 청구처 띠로 바뀐다 */}
+          {billing?.available && !billing.billing && !billing.children.length && canEdit && !billingForm.open && !!data.vendor.biz_number && (
+            <button onClick={() => setMemberOpen(true)}
+              className="mt-1 ml-3 text-xs text-slate-500 hover:text-slate-700 underline">이 법인 이름으로 계산서를 받는 부서가 있나요? 소속 부서 추가</button>
           )}
           {billingForm.open && (
             <div className="mt-2 border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2 max-w-xl">
@@ -1039,7 +1047,10 @@ export default function SalesHubDetailPage() {
 
         {tab === '소속 부서' && billing && (
           <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">
-            <div className="px-4 pt-3 text-sm font-bold text-slate-900">소속 부서 {billing.children.length}곳</div>
+            <div className="px-4 pt-3 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-slate-900">소속 부서 {billing.children.length}곳</span>
+              {canEdit && <button onClick={() => setMemberOpen(true)} className={btnCls('secondary', 'sm')}>소속 부서 추가</button>}
+            </div>
             <div className="px-4 pb-1 text-xs text-slate-500">이 법인을 청구처로 지정한 매출처 — 기간 기준 주문 · 계산서 연결 · 미발행 · 미수. 부서를 누르면 그 부서 상세로.</div>
             <table className="w-full text-sm min-w-[720px]">
               <thead>
@@ -1184,6 +1195,10 @@ export default function SalesHubDetailPage() {
             if (newId) flash('하위 조직을 등록했습니다 — 하위 조직 탭에서 확인하세요.')
             else flash('저장했습니다.')
           }} />
+      )}
+      {memberOpen && (
+        <BillingMemberDialog entity={{ id: vendorId, name: data.vendor.name, biz_number: data.vendor.biz_number }}
+          onClose={() => setMemberOpen(false)} onChanged={() => load()} />
       )}
       {mergeOpen && <MergeDialog vendorId={vendorId} vendorName={data.vendor.name} onClose={() => setMergeOpen(false)} />}
       {groupDlg && (
