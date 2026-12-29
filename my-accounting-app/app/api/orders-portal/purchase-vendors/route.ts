@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
-import { ensureAlias } from '@/lib/orders-portal'
-import { loadPurchaseVendorPicks } from '@/lib/purchase-vendor-check'
+import { linkVendorPick, loadPurchaseVendorPicks } from '@/lib/purchase-vendor-check'
 import { createPurchaseVendor, type PurchaseVendorBody } from '@/lib/purchase-vendor-create'
-import type { PurchaseVendorPick } from '@/lib/purchase-vendor-pick'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,16 +34,9 @@ export async function POST(req: NextRequest) {
   const kindOk = b.purchase_kind === 'partner' || b.purchase_kind === 'retail'
 
   const respond = async (vendorId: string, reused: boolean) => {
-    const { data: v } = await admin.from('vendors').select('id, name, purchase_kind').eq('id', vendorId).maybeSingle()
-    if (!v) return NextResponse.json({ error: '등록한 매입처를 찾을 수 없습니다.' }, { status: 500 })
-    // 별칭까지 바로 연결 — 같은 이름으로 적힌 지난 주문의 매입도 이 매입처로 잡힌다
-    const aliasId = await ensureAlias(admin, 'purchase', v.name as string, v.id as string)
-    const { data: al } = aliasId ? await admin.from('erp_vendor_aliases').select('vendor_id').eq('id', aliasId).maybeSingle() : { data: null }
-    if (al?.vendor_id !== v.id) {
-      return NextResponse.json({ error: `'${v.name}' 이름이 다른 매입처에 연결돼 있습니다. 매입처 연결 키워드에서 확인해 주세요.` }, { status: 409 })
-    }
-    const pick: PurchaseVendorPick = { name: v.name as string, vendor_id: v.id as string, vendor_name: v.name as string, kind: v.purchase_kind as string | null }
-    return NextResponse.json({ ok: true, reused, pick })
+    const r = await linkVendorPick(admin, vendorId)
+    if ('error' in r) return NextResponse.json({ error: r.error }, { status: r.status })
+    return NextResponse.json({ ok: true, reused, pick: r.pick })
   }
 
   if (b.use_vendor_id) {

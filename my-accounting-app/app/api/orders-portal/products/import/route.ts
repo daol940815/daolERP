@@ -6,6 +6,9 @@ import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { ensureAlias } from '@/lib/orders-portal'
 import { toPurchasePrice } from '@/lib/purchase-price'
 import { normalizeItemCode } from '@/lib/product-list-params'
+import { loadPurchaseVendorPicks } from '@/lib/purchase-vendor-check'
+import { applyVendorChoices, describeMissing, importVendorName, splitImportVendors, type ImportVendorInfo } from '@/lib/product-import-vendors'
+import type { ImportVendorChoice } from '@/lib/product-import-choice'
 import * as XLSX from 'xlsx'
 
 export const dynamic = 'force-dynamic'
@@ -68,6 +71,14 @@ export async function POST(req: NextRequest) {
   // 검사 모드 (2026-11-04 실무자 요청·사용자 승인 B안): 반영 없이 파싱·대조 통계만 반환.
   // 화면이 이 결과를 확인 팝업으로 보여주고, 확인 후 같은 파일로 실제 업로드를 보낸다.
   const dryRun = String(formData?.get('dry_run') ?? '') === '1'
+
+  // 목록에 없는 매입처를 어떻게 할지 — 확인 창에서 고른 값 { 파일의 매입처 글자: { k, t? } } (2026-12-29)
+  let choices: Record<string, ImportVendorChoice | undefined> = {}
+  try {
+    const raw = JSON.parse(String(formData?.get('vendor_choices') ?? '{}'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) choices = raw
+  } catch { /* 형식이 틀리면 고르지 않은 것으로 본다 */ }
+  const canRegister = me.employmentType !== 'parttime'
 
   const buffer = Buffer.from(await file.arrayBuffer())
   const wb = XLSX.read(buffer, { type: 'buffer' })
@@ -174,7 +185,7 @@ export async function POST(req: NextRequest) {
 
   type Row = {
     item_code: string | null; item_name: string; option_name: string | null
-    purchase_vendor_name: string | null; category: string | null
+    purchase_vendor_name: string | null; file_vendor: string | null; category: string | null   // file_vendor = 파일에 적힌 글자
     sale_price: number; individual_sale_price: number; purchase_price: number
     carton_unit: number | null; carton_shipping_fee: number; loose_shipping_fee: number
     is_addon: boolean; memo: string | null
@@ -184,7 +195,7 @@ export async function POST(req: NextRequest) {
     shipping_fee_extra: number | null
   }
   const parsed: Row[] = []
-  const vendorInfo = new Map<string, { mgr: string | null; tel: string | null; email: string | null }>()
+  const vendorInfo = new Map<string, ImportVendorInfo>()
   let skipped = 0, statusMarked = 0
   const seenCodes = new Set<string>()
   for (const row of dataRows) {
@@ -209,7 +220,8 @@ export async function POST(req: NextRequest) {
       item_code: code,
       item_name: name,
       option_name: col.option >= 0 ? toStr(row[col.option]) : null,
-      purchase_vendor_name: col.vendor >= 0 ? toStr(row[col.vendor]) : null,
+      purchase_vendor_name: importVendorName(toStr(row[col.vendor])),
+      file_vendor: toStr(row[col.vendor]),
       category: col.category >= 0 ? toStr(row[col.category]) : null,
       sale_price: col.sale >= 0 ? toNumber(row[col.sale]) : 0,
       individual_sale_price: col.indiv >= 0 ? toNumber(row[col.indiv]) : 0,
@@ -252,17 +264,34 @@ export async function POST(req: NextRequest) {
     r.individual_sale_price !== r.sale_price + r.loose_shipping_fee,
   ).length
 
+  // ── 매입처 — 목록 대조 (2026-12-29): 띄어쓰기 · 법인 표기만 다르면 목록의 글자로, 목록에 없으면 확인 창에서 고른 대로 ──
+  const picks = await loadPurchaseVendorPicks(admin)
+  if ('error' in picks) return NextResponse.json({ error: `매입처 목록을 확인하지 못했습니다: ${picks.error}` }, { status: 500 })
+  const { listed, missing } = splitImportVendors(picks.data, parsed)
+  const blankVendor = parsed.filter(r => !r.purchase_vendor_name && !['VIP', '선결제'].includes(r.item_name)).length
+  const missingList = dryRun ? await describeMissing(admin, picks.data, missing, vendorInfo) : { data: [] }
+  if ('error' in missingList) return NextResponse.json({ error: `거래처를 확인하지 못했습니다: ${missingList.error}` }, { status: 500 })
+  const applied = dryRun ? null : await applyVendorChoices(admin, picks.data, Array.from(missing.keys()), choices, canRegister)
+  if (applied && Object.keys(applied.errors).length) {
+    return NextResponse.json({
+      error: '매입처를 처리하지 못해 품목을 올리지 않았습니다. 표시된 매입처를 확인해 주세요.',
+      vendor_errors: applied.errors, vendor_registered: applied.registered,
+    }, { status: 409 })
+  }
+  const pickOf = (name: string) => listed.get(name) ?? applied?.rename.get(name)
+  const vendorIdByName = new Map<string, string>()          // 저장할 글자 → 매입처
+  for (const r of parsed) {
+    const pick = r.purchase_vendor_name ? pickOf(r.purchase_vendor_name) : undefined
+    if (!pick) continue
+    r.purchase_vendor_name = pick.name
+    if (pick.vendor_id) vendorIdByName.set(pick.name, pick.vendor_id)
+  }
+
   // 매입처 별칭 일괄 확보 — 검사 모드는 생성 없이 조회만 (쓰기 금지)
   const aliasByName = new Map<string, string | null>()
   const vendorNames = Array.from(new Set(parsed.map(r => r.purchase_vendor_name).filter(Boolean))) as string[]
-  if (dryRun) {
-    for (let i = 0; i < vendorNames.length; i += 150) {
-      const { data } = await admin.from('erp_vendor_aliases')
-        .select('id, erp_name').eq('alias_type', 'purchase').in('erp_name', vendorNames.slice(i, i + 150))
-      for (const a of data ?? []) aliasByName.set(a.erp_name as string, a.id as string)
-    }
-  } else {
-    for (const name of vendorNames) aliasByName.set(name, await ensureAlias(admin, 'purchase', name))
+  if (!dryRun) {
+    for (const name of vendorNames) aliasByName.set(name, await ensureAlias(admin, 'purchase', name, vendorIdByName.get(name)))
   }
 
   // 기존 품목 로드 — 전 컬럼 비교로 "바뀐 행만" 갱신 (원가표 전체 재업로드가 일상이 되므로)
@@ -339,6 +368,7 @@ export async function POST(req: NextRequest) {
     const existingId = r.item_code
       ? byCode.get(r.item_code)
       : byNameVendor.get(`${r.item_name}|${r.purchase_vendor_name ?? ''}`)
+        ?? byNameVendor.get(`${r.item_name}|${r.file_vendor ?? ''}`)   // 매입처 글자를 목록의 글자로 바꾼 품목 — 새로 만들지 않고 고친다
     if (existingId) {
       // 값이 전부 같으면 갱신 생략 — 구 양식('품절' 컬럼) 빈 칸은 "변경 안 함"이라 비교에서 제외
       const prev = byId.get(existingId)
@@ -389,17 +419,17 @@ export async function POST(req: NextRequest) {
 
   // ── 매입처 마스터 반영 (2026-10-01 확정): 값 있으면 갱신, 빈 값은 보존 ──
   let vendorUpdated = 0
-  const vendorWarnings: string[] = []
-  if (vendorInfo.size) {
-    const aliasIds = Array.from(vendorInfo.keys())
-      .map(n => aliasByName.get(n)).filter(Boolean) as string[]
-    const aliasVendor = new Map<string, string>()   // alias id → vendor id
-    for (let i = 0; i < aliasIds.length; i += 150) {
-      const { data } = await admin.from('erp_vendor_aliases')
-        .select('id, vendor_id').in('id', aliasIds.slice(i, i + 150)).not('vendor_id', 'is', null)
-      for (const a of data ?? []) aliasVendor.set(a.id as string, a.vendor_id as string)
-    }
-    const vendorIds = Array.from(new Set(aliasVendor.values()))
+  const infoFailed: string[] = []
+  // 저장할 글자별 연락 정보. '기존 매입처 쓰기'로 바꾼 이름의 정보는 넣지 않는다(다르게 적힌 줄이 기존 값을 덮지 않게)
+  const infoByName = new Map<string, ImportVendorInfo>()
+  for (const [fileName, info] of Array.from(vendorInfo.entries())) {
+    const pick = pickOf(fileName)
+    if (!pick?.vendor_id || applied?.used.includes(fileName)) continue
+    const cur = infoByName.get(pick.name)
+    infoByName.set(pick.name, { mgr: cur?.mgr ?? info.mgr, tel: cur?.tel ?? info.tel, email: cur?.email ?? info.email })
+  }
+  if (infoByName.size) {
+    const vendorIds = Array.from(new Set(Array.from(infoByName.keys()).map(n => vendorIdByName.get(n)).filter((v): v is string => !!v)))
     const vendorRows = new Map<string, { contact_name: string | null; contact_phone: string | null; email: string | null }>()
     for (let i = 0; i < vendorIds.length; i += 150) {
       const { data } = await admin.from('vendors')
@@ -412,22 +442,21 @@ export async function POST(req: NextRequest) {
         })
       }
     }
-    for (const [name, info] of Array.from(vendorInfo.entries())) {
-      const aliasId = aliasByName.get(name)
-      const vendorId = aliasId ? aliasVendor.get(aliasId) : null
-      if (!vendorId) {
-        if (info.mgr || info.tel || info.email) vendorWarnings.push(name)   // 매입처 마스터 미연결 — 반영 불가
-        continue
-      }
-      const cur = vendorRows.get(vendorId)
+    for (const [name, info] of Array.from(infoByName.entries())) {
+      const vendorId = vendorIdByName.get(name)
+      const cur = vendorId ? vendorRows.get(vendorId) : undefined
+      if (!vendorId || !cur) continue
+      const keep = applied?.fillOnly.has(name) ?? false   // 이미 있던 거래처를 매입처로 연결한 경우 — 빈칸만 채운다
+      const put = (next: string | null, old: string | null) => !!next && next !== old && !(keep && old)
       const patch: Record<string, string> = {}
-      if (info.mgr && info.mgr !== cur?.contact_name) patch.contact_name = info.mgr
-      if (info.tel && info.tel !== cur?.contact_phone) patch.contact_phone = info.tel
-      if (info.email && info.email !== cur?.email) patch.email = info.email
+      if (put(info.mgr, cur.contact_name)) patch.contact_name = info.mgr as string
+      if (put(info.tel, cur.contact_phone)) patch.contact_phone = info.tel as string
+      if (put(info.email, cur.email)) patch.email = info.email as string
       if (Object.keys(patch).length) {
         if (dryRun) { vendorUpdated++; continue }   // 검사 모드 — 갱신 예정 수만
         const { error } = await admin.from('vendors').update(patch).eq('id', vendorId)
         if (!error) vendorUpdated++
+        else infoFailed.push(name)
       }
     }
   }
@@ -437,7 +466,11 @@ export async function POST(req: NextRequest) {
     total_rows: dataRows.length, parsed: parsed.length, created, updated, unchanged, skipped,
     status_marked: statusMarked,           // 상태·품절 표기가 있는 행 수 (원문 메모 포함)
     vendor_updated: vendorUpdated,         // 매입처 마스터(담당자·연락처·이메일) 갱신 수
-    vendor_unlinked: vendorWarnings.length,   // 매입처 마스터 미연결로 반영 못한 매입처 수
+    vendor_info_failed: infoFailed,        // 연락 정보를 저장하지 못한 매입처
+    blank_vendor: blankVendor,             // 매입처가 빈 품목 수
+    ...(dryRun
+      ? { new_vendors: missingList.data, can_register: canRegister, vendor_picks: missing.size ? picks.data : [] }
+      : { vendor_registered: applied?.registered ?? [], vendor_used: applied?.used ?? [], vendor_later: applied?.later ?? [] }),
     relation_mismatch: relationMismatch,   // 개별판매가 ≠ 지점판매가+카톤외택배비 행 수 (참고)
   })
 }

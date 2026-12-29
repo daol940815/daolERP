@@ -37,7 +37,7 @@ const subLabel = (v: PurchaseVendorPick) =>
 
 type Row = { pick: PurchaseVendorPick } | { register: string }
 
-export function PurchaseVendorCell({ value, onChange, vendors, inputCls, disabled, exempt, placeholder }: {
+export function PurchaseVendorCell({ value, onChange, vendors, inputCls, disabled, exempt, placeholder, pickOnly }: {
   value: string
   onChange: (name: string) => void
   vendors: PurchaseVendors
@@ -45,6 +45,7 @@ export function PurchaseVendorCell({ value, onChange, vendors, inputCls, disable
   disabled?: boolean
   exempt?: boolean                       // 매입처를 보지 않는 줄(재고 출고 · 선결제 · VIP) — 목록에 없어도 표시하지 않음
   placeholder?: string
+  pickOnly?: boolean                     // 목록에서 고르기만(등록 안내 없음) — 원가표 업로드 확인 창
 }) {
   const { picks, canRegister } = vendors
   const [open, setOpen] = useState(false)
@@ -105,7 +106,7 @@ export function PurchaseVendorCell({ value, onChange, vendors, inputCls, disable
                   : <span className="font-semibold text-blue-700">&lsquo;{r.register}&rsquo; 매입처 등록</span>}
               </button>
             ))}
-            {!!text && !hit && !canRegister && (
+            {!!text && !hit && !canRegister && !pickOnly && (
               <div className="px-3 py-2 text-xs text-slate-600">목록에 없는 곳은 담당 직원에게 매입처 등록을 요청하세요</div>
             )}
           </FloatingList>
@@ -114,7 +115,7 @@ export function PurchaseVendorCell({ value, onChange, vendors, inputCls, disable
       {bad && (
         <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs">
           <span className="text-red-700">목록에 없는 매입처</span>
-          {canRegister
+          {pickOnly ? null : canRegister
             ? <button type="button" onClick={() => setRegName(text)} className="text-blue-700 underline whitespace-nowrap">매입처 등록</button>
             : <span className="text-slate-600">담당 직원에게 등록 요청</span>}
         </div>
