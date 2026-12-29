@@ -304,6 +304,10 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
           </div>
         </div>
 
+        {kind !== 'client' && (mode !== 'edit' || !!initial?.order_seasons) && (
+          <p className="text-xs text-slate-600"><b className="text-slate-700">연결할 주문시기</b>는 성격이 ‘고객 의뢰’일 때 정할 수 있습니다. 명절 운영처럼 고객 주문을 받는 프로젝트는 성격을 고객 의뢰로 바꾸세요(수금 현황 탭도 고객 의뢰에서만 보입니다).{initial?.order_seasons?.length ? ` 지금 연결된 주문시기(${initial.order_seasons.join(' · ')})는 고객 의뢰가 아니면 저장할 때 비워집니다.` : ''}</p>
+        )}
+
         {showSeasons && (
           <div>
             <span className="block mb-1 text-xs font-bold text-slate-700">연결할 주문시기 <span className="font-normal text-slate-600">품목 주문시기가 이 값인 주문은 ‘프로젝트 주문’으로 따로 지정하지 않아도 금액 · 수금 현황에 들어갑니다. 명절 운영이면 그 명절(예: 27설)을 고르세요.</span></span>
