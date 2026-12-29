@@ -194,6 +194,11 @@ export default function ContactDetailPage() {
         {staffOn && active.length > 0 && (staffMissing
           ? <span className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="아래 소속 이력에서 지정하세요">다올 담당 미기입</span>
           : staffNames.length > 0 && <span className="px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-700">다올 담당 {staffNames.join(' · ')}</span>)}
+        {/* 고객 삭제 (125) — 화면 전체에 대한 조작이라 제목 줄 오른쪽 위에 둔다(2026-12-29 사용자 제안). 기록이 있으면 서버가 막고 이유를 보여 준다 */}
+        {canEdit && (
+          <button disabled={busy} onClick={deleteContact} title="주문 · 상담 등 기록이 하나도 없는 고객만 지울 수 있습니다"
+            className={`${btnCls('danger', 'sm')} ml-auto`}>고객 삭제</button>
+        )}
       </div>
 
       {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
@@ -254,8 +259,6 @@ export default function ContactDetailPage() {
                   동명이인 병합 ({d.same_name.length})
                 </button>
               )}
-              <button disabled={busy} onClick={deleteContact} title="주문 · 상담 등 기록이 하나도 없는 고객만 지울 수 있습니다"
-                className="ml-auto text-xs text-slate-500 hover:text-red-600 hover:underline disabled:opacity-40">고객 삭제</button>
             </div>}
             {moving && (
               <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
