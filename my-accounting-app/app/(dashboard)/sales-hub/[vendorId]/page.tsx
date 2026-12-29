@@ -111,6 +111,7 @@ export default function SalesHubDetailPage() {
   const [groupInfo, setGroupInfo] = useState<{ group: { id: string; name: string } | null; mismatch: { own: { id: string; name: string }; foreign: { id: string; name: string } } | null }>({ group: null, mismatch: null })
   const [groupDlg, setGroupDlg] = useState<{ to?: string | null; name?: string | null } | null>(null)
   const autoGroupDlg = useRef(sp.get('group_change') === '1')
+  const tabsRef = useRef<HTMLDivElement>(null)   // 탭 줄 — 위쪽 안내 띠에서 탭으로 내려갈 때
   const load = useCallback(async () => {
     setLoading(true); setError(null)
     try {
@@ -344,7 +345,9 @@ export default function SalesHubDetailPage() {
             <div className="mt-2 inline-flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5">
               <span className="text-xs font-bold text-blue-700">청구처 · 소속 {billing.children.length}곳</span>
               <span className="text-xs text-slate-600">주문은 소속 부서가 하고, 계산서 · 입금은 여기로 들어옵니다</span>
-              <button onClick={() => setTab('소속 부서')} className="text-xs text-blue-700 underline">소속 부서 보기</button>
+              {/* 탭 줄은 화면 아래쪽에 있다 — 탭만 바꾸면 눌러도 아무 일도 없는 것처럼 보여서 그 자리로 내려간다(2026-12-29) */}
+              <button onClick={() => { setTab('소속 부서'); requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }}
+                className="text-xs text-blue-700 underline">소속 부서 보기</button>
             </div>
           )}
           {billing?.available && !billing.billing && !billing.children.length && canEdit && !billingForm.open && (
@@ -711,7 +714,7 @@ export default function SalesHubDetailPage() {
       </div>
 
       {/* 탭 */}
-      <div className="flex gap-0.5 border-b border-slate-300 mt-5">
+      <div ref={tabsRef} className="flex gap-0.5 border-b border-slate-300 mt-5 scroll-mt-4">
         {TABS.filter(t => (t !== '소속 부서' || (billing?.children.length ?? 0) > 0)
           && (t !== '하위 조직' || (!!org?.available && (org.child_count > 0 || org.can_edit)))).map(t => {
           const count = t === '주문 내역' ? data.orders.length
