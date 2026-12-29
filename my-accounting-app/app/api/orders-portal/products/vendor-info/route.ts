@@ -1,3 +1,4 @@
+import { parseEmailList } from '@/lib/email-list'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
@@ -121,8 +122,10 @@ export async function POST(req: NextRequest) {
   for (const k of ['contact_name', 'contact_phone', 'email'] as const) {
     if (body && k in body) patch[k] = (body[k] ?? '').trim() || null
   }
-  if (patch.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email)) {
-    return NextResponse.json({ error: '이메일 형식이 올바르지 않습니다.' }, { status: 400 })
+  if ('email' in patch) {   // 여러 개 가능 — 쉼표로 구분 (2026-12-29)
+    const pe = parseEmailList(patch.email)
+    if (!pe.ok) return NextResponse.json({ error: pe.error }, { status: 400 })
+    patch.email = pe.value
   }
   if (!Object.keys(patch).length) return NextResponse.json({ ok: true, updated: 0 })
 

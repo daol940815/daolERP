@@ -1,3 +1,4 @@
+import { parseEmailList } from '@/lib/email-list'
 import { NextRequest, NextResponse } from 'next/server'
 import { isRequestPo } from '@/lib/order-method-server'
 import { REQUEST_PO_EMAIL } from '@/lib/order-method'
@@ -196,7 +197,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (body.action === 'update') {
     const patch: Record<string, unknown> = {}
     if (body.delivery_note !== undefined) patch.delivery_note = body.delivery_note?.trim() || null
-    if (body.email_to !== undefined) patch.email_to = body.email_to?.trim() || null
+    if (body.email_to !== undefined) {
+      const pe = parseEmailList(body.email_to)   // 여러 개 가능 (2026-12-29)
+      if (!pe.ok) return NextResponse.json({ error: pe.error }, { status: 400 })
+      patch.email_to = pe.value
+    }
     if (!Object.keys(patch).length) return NextResponse.json({ error: '수정할 내용이 없습니다.' }, { status: 400 })
     const { error } = await admin.from('erp_purchase_orders').update(patch).eq('id', po.id)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -226,10 +231,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   if (body.action === 'send_email') {
     if (po.status !== 'active') return NextResponse.json({ error: '취소된 발주서입니다.' }, { status: 400 })
-    const to = (body.to ?? po.email_to ?? '').trim()
-    if (!to || !to.includes('@')) {
-      return NextResponse.json({ error: '받는 이메일 주소를 확인해주세요.' }, { status: 400 })
-    }
+    // 받는 이메일 여러 개 가능 — 쉼표로 구분, 주소마다 형식 확인 (2026-12-29)
+    const pe = parseEmailList(body.to ?? po.email_to ?? '')
+    if (!pe.ok) return NextResponse.json({ error: pe.error }, { status: 400 })
+    if (!pe.value) return NextResponse.json({ error: '받는 이메일 주소를 확인해주세요.' }, { status: 400 })
+    const to = pe.value
 
     // 제목·본문: 발송 페이지에서 작성한 내용 (미지정 시 기존 기본 문구).
     // 치환 변수({발주번호} 등)는 서버에서 한 번 더 채운다 — 화면과 동일 규칙.
@@ -272,7 +278,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     // 매입처 마스터에 이메일이 비어 있으면 채워둔다 (기확정 값은 덮어쓰지 않음 —
     // 기존 이메일 변경은 매입처 허브에서). 구매 요청 발주서 · 자사 메일로 보낸 경우는 채우지 않는다
     // (2026-12-24 — 매입처 6곳 이메일이 자사 메일로 저장된 사고, 1003 정리)
-    const toCompany = to.toLowerCase() === REQUEST_PO_EMAIL.toLowerCase()
+    const toCompany = pe.list.some(a => a.toLowerCase() === REQUEST_PO_EMAIL.toLowerCase())
     const reqPo = !toCompany && po.vendor_id
       ? await isRequestPo(admin, data.items.map(it => it.order_item_id as string | null))
       : false

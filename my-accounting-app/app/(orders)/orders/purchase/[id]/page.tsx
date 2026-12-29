@@ -438,8 +438,8 @@ export default function PoSendPage() {
         <div className="grid md:grid-cols-2 gap-3 mt-3">
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">받는 이메일</label>
-            <input value={to} onChange={e => setTo(e.target.value)} disabled={!act} type="email"
-              placeholder="매입처 발주 이메일" className={inputCls} />
+            <input value={to} onChange={e => setTo(e.target.value)} disabled={!act}
+              placeholder="매입처 발주 이메일 — 여러 개는 쉼표로 구분" className={inputCls} />
           </div>
           <div>
             <label className="block text-xs text-slate-600 mb-0.5">프리셋</label>

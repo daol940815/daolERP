@@ -235,7 +235,7 @@ function PurchaseVendorDialog({ name, picks, onClose, onDone }: {
           </fieldset>
           <Field label="담당자"><Input value={f.contact_name} onChange={e => set({ contact_name: e.target.value })} /></Field>
           <Field label="연락처"><Input value={f.contact_phone} onChange={e => set({ contact_phone: e.target.value })} /></Field>
-          <Field label="발주 이메일"><Input type="email" value={f.email} onChange={e => set({ email: e.target.value })} /></Field>
+          <Field label="발주 이메일"><Input value={f.email} placeholder="여러 개는 쉼표로 구분" onChange={e => set({ email: e.target.value })} /></Field>
           <Field label="사업자번호"><Input value={f.biz_number} onChange={e => set({ biz_number: e.target.value })} placeholder="숫자 10자리" /></Field>
         </div>
         {error && <div role="alert" className="mt-3 px-3 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}

@@ -1,3 +1,4 @@
+import { parseEmailList } from '@/lib/email-list'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { cleanContactTitle } from '@/lib/contact-label'
 
@@ -30,10 +31,9 @@ export async function createPurchaseVendor(
   if (!['partner', 'retail', 'expense'].includes(kind)) {
     return { status: 400, json: { error: '매입처 구분이 올바르지 않습니다.' } }
   }
-  const email = (body.email ?? '').trim() || null
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { status: 400, json: { error: '이메일 형식이 올바르지 않습니다.' } }
-  }
+  const pe = parseEmailList(body.email)   // 발주 이메일 여러 개 가능 — 쉼표로 구분 (2026-12-29)
+  if (!pe.ok) return { status: 400, json: { error: pe.error } }
+  const email = pe.value
   const bizDigits = (body.biz_number ?? '').replace(/\D/g, '')
   if (bizDigits && bizDigits.length !== 10) {
     return { status: 400, json: { error: '사업자번호는 숫자 10자리여야 합니다.' } }

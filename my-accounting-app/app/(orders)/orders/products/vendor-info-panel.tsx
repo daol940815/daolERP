@@ -28,7 +28,7 @@ export type VendorDraft = Record<Key, string>
 const KEYS: [Key, string, string][] = [
   ['contact_name', '매입처 담당자', 'w-36'],
   ['contact_phone', '매입처 연락처', 'w-36'],
-  ['email', '매입처 이메일', 'w-56'],
+  ['email', '매입처 이메일', 'w-80'],   // 여러 개는 쉼표로 구분 (2026-12-29)
 ]
 const EMPTY: VendorDraft = { contact_name: '', contact_phone: '', email: '' }
 
@@ -134,7 +134,7 @@ export default function VendorInfoPanel({ info, draft, setDraft, loading, inputC
                 {editable ? (
                   <input value={draft[k]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}
                     className={`${inputCls} ${w} ${fromContact && !changed ? 'border-sky-300 bg-sky-50' : ''}`}
-                    placeholder="미입력" />
+                    placeholder={k === 'email' ? '미입력 — 여러 개는 쉼표로 구분' : '미입력'} />
                 ) : (
                   <div className={`${w} px-2.5 py-1.5 text-sm rounded-lg border ${fromContact ? 'border-sky-200 bg-sky-50' : 'border-slate-300 bg-slate-50'} truncate`}
                     title={shown}>

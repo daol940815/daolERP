@@ -1,3 +1,4 @@
+import { parseEmailList } from '@/lib/email-list'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { buildPurchaseHubDetail } from '@/lib/purchase-hub'
@@ -123,10 +124,10 @@ export async function PATCH(
 
   // 발주 이메일 (vendors.email) — 원가표 적재(508) 누락분을 여기서 보완
   if ('email' in body) {
-    const email = body.email?.trim() || null
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: '이메일 형식이 올바르지 않습니다.' }, { status: 400 })
-    }
+    // 여러 개 가능 — 쉼표로 구분 (2026-12-29)
+    const pe = parseEmailList(body.email)
+    if (!pe.ok) return NextResponse.json({ error: pe.error }, { status: 400 })
+    const email = pe.value
     const { error } = await admin.from('vendors').update({ email }).eq('id', params.vendorId)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
