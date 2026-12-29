@@ -43,3 +43,19 @@ SELECT c.name AS 고객, c.code AS 고객코드, v.name AS 소속, a.title AS �
  WHERE a.ended_at IS NULL AND a.staff_employee_id IS NULL
    AND v.type IN ('customer', 'both') AND COALESCE(v.status, 'active') <> 'merged'
  ORDER BY 주문수 DESC, v.name, c.name;
+
+-- ── [3] 빈칸 고객마다 채울 근거 찾기 (2026-12-29 추가 — [2] 결과 9명 확인 뒤) ─────
+-- 문서에는 다른 지점 이름으로 실려 있을 수 있어(지점이 합쳐진 경우) 지점과 상관없이 그 고객의 문서 줄을 모두 보여 주고,
+-- 주문이 있는 고객은 그 주문의 상담자를 보여 준다. 읽기 전용.
+SELECT c.name AS 고객, c.code AS 고객코드, v.name AS 소속,
+       (SELECT string_agg(DISTINCT concat_ws(' ', d.bank_name, d.branch_name) || ' → ' || COALESCE(NULLIF(TRIM(d.daol_staff), ''), '(담당 없음)'), ' / ')
+          FROM doc_sales_snapshot d WHERE d.contact_id = a.contact_id) AS 문서에_실린_지점과_담당,
+       (SELECT string_agg(o.order_no || ' (' || o.order_date || ') 상담자 ' || COALESCE(e.name, '비어 있음'), ' / ')
+          FROM erp_orders o LEFT JOIN employees e ON e.id = o.counselor_employee_id
+         WHERE o.contact_id = a.contact_id AND o.vendor_id = a.vendor_id AND o.canceled_at IS NULL) AS 주문과_상담자
+  FROM contact_assignments a
+  JOIN vendors v ON v.id = a.vendor_id
+  JOIN contacts c ON c.id = a.contact_id
+ WHERE a.ended_at IS NULL AND a.staff_employee_id IS NULL
+   AND v.type IN ('customer', 'both') AND COALESCE(v.status, 'active') <> 'merged'
+ ORDER BY v.name, c.name;
