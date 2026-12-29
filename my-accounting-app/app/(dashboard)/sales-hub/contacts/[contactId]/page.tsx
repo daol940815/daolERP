@@ -13,7 +13,7 @@ import { btnCls, fieldBox } from '@/components/ui/kit'
 import CardPanel from '@/components/customer-cards/card-panel'
 import { useAskDialog } from '@/components/ui/ask-dialog'
 import { DATA_START } from '@/lib/period-presets'
-import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { alertDialog, confirmDialog } from '@/components/ui/confirm-dialog'
 const won = (n: number) => `${(n ?? 0).toLocaleString('ko-KR')}원`
 
 interface Detail {
@@ -134,6 +134,35 @@ export default function ContactDetailPage() {
     showMsg(`다올 담당을 ${label}(으)로 지정했습니다.`); load()
   }
 
+  // 고객 삭제 (125) — 아무 기록도 없는 고객만. 먼저 서버에 물어 막는 기록이 있으면 이유를 보여 주고, 없으면 사유를 받아 지운다
+  const deleteContact = async () => {
+    setBusy(true)
+    const pvRes = await fetch(`/api/contact-manager?delete_preview=${contactId}`)
+    const pv = await pvRes.json().catch(() => ({}))
+    setBusy(false)
+    if (!pvRes.ok) { showMsg(`실패: ${pv.error ?? '알 수 없는 오류'}`); return }
+    if (!pv.can_delete) {
+      await alertDialog(`${pv.contact.name} 고객은 지울 수 없습니다.\n\n${(pv.blockers as string[]).join('\n')}\n\n기록이 있는 고객을 지우면 그 주문 · 상담이 누구 것인지 알 수 없게 됩니다.\n같은 사람이 둘로 등록된 것이면 동명이인 병합을, 떠난 분이면 배정 종료를 쓰세요.`)
+      return
+    }
+    const reason = await askDlg.ask({
+      title: '고객 삭제', label: '삭제 사유', required: true, danger: true, confirmLabel: '삭제', multiline: true,
+      placeholder: '예: 잘못 등록 · 시험용으로 만든 기록',
+      desc: `${pv.contact.name}${pv.contact.code ? ` (${pv.contact.code})` : ''} 고객 기록을 지웁니다. 주문 · 상담 등 다른 기록은 없습니다.\n함께 지워지는 것: ${(pv.cascades as string[]).join(' · ')}\n지운 내용은 삭제 기록에 남지만 화면에서 되돌리는 기능은 없습니다.`,
+    })
+    if (reason === null) return
+    setBusy(true)
+    const res = await fetch('/api/contact-manager', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_contact', contact_id: contactId, reason }),
+    })
+    const json = await res.json().catch(() => ({}))
+    setBusy(false)
+    if (!res.ok) { showMsg(`실패: ${json.error ?? '알 수 없는 오류'}`); return }
+    await alertDialog(`${json.name ?? pv.contact.name} 고객 기록을 지웠습니다.`)
+    router.push('/sales-hub/contacts')
+  }
+
   if (loading && !d) return <div className="text-center py-20 text-slate-500">로딩 중...</div>
   if (!d) return <div className="text-center py-20 text-slate-500 text-sm">담당자를 찾을 수 없습니다.</div>
 
@@ -225,6 +254,8 @@ export default function ContactDetailPage() {
                   동명이인 병합 ({d.same_name.length})
                 </button>
               )}
+              <button disabled={busy} onClick={deleteContact} title="주문 · 상담 등 기록이 하나도 없는 고객만 지울 수 있습니다"
+                className="ml-auto text-xs text-slate-500 hover:text-red-600 hover:underline disabled:opacity-40">고객 삭제</button>
             </div>}
             {moving && (
               <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">

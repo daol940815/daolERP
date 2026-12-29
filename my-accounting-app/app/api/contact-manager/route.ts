@@ -8,13 +8,21 @@ import { requireStaff } from '@/lib/customer-staff'
 import { buildContactManagerBundle } from '@/lib/contact-manager'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
+import { executeContactDelete, previewContactDelete } from '@/lib/contact-delete'
 
 export const dynamic = 'force-dynamic'
 
 // GET /api/contact-manager            — 목록 번들 (담당자·공백 거래처·미확인 큐·KPI)
 // GET /api/contact-manager?search_vendor=하나 — 거래처 검색 (이동 처리·후임 지정용)
+// GET /api/contact-manager?delete_preview=<고객 id> — 고객 삭제 미리보기(막는 기록 · 함께 지워지는 것, 125)
 export async function GET(req: NextRequest) {
   const admin = createAdminClient()
+  const delId = req.nextUrl.searchParams.get('delete_preview')
+  if (delId !== null) {
+    const pv = await previewContactDelete(admin, delId)
+    if ('error' in pv) return NextResponse.json({ error: pv.error }, { status: 400 })
+    return NextResponse.json(pv)
+  }
   const q = req.nextUrl.searchParams.get('search_vendor')?.trim()
   if (q) {
     const { data, error } = await admin
@@ -50,6 +58,18 @@ export async function POST(req: NextRequest) {
 
   try {
     switch (action) {
+      // 고객 삭제 (125) — 아무 기록도 없는 고객만, 사유 필수 · 삭제 기록 보관 (lib/contact-delete.ts). 차단은 미들웨어(거래처 관리 수정)
+      case 'delete_contact': {
+        const { contact_id, reason } = body as { contact_id: string; reason?: string }
+        if (!contact_id) return bad('contact_id가 필요합니다.')
+        const me = await getCurrentUser()
+        if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
+        if (!can(me, 'customers', 'edit')) return NextResponse.json({ error: '고객 삭제는 거래처 관리 수정 권한이 필요합니다.' }, { status: 403 })
+        const r = await executeContactDelete(admin, contact_id, reason ?? '', { employeeId: me.employeeId ?? null, name: me.employeeName ?? null })
+        if ('error' in r) return NextResponse.json(r, { status: 400 })
+        return NextResponse.json(r)
+      }
+
       // 인물 정보 수정
       case 'update_contact': {
         const { contact_id, name, phone, tel, email, note } = body as {
