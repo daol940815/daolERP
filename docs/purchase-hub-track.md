@@ -668,3 +668,6 @@ vendors(contact_name·contact_phone·email)에 반영한다 (사용자 확정 �
     `vendor-change-tabs.tsx` mode 기본 null. **611_contact_distinct_pairs.sql**('다른 사람' 기록) — **적용 2026-12-28**(검증: 표 생성 · 0행, REST 조회 정상).
 - **2026-12-28 사용자**: 정산유형 엑셀 회신 대기(아직 받은 것 없음 — 받으면 일괄 적용 · 검증 보고). 발주서 파일에 '선입금 후출고' 표시는 **필요 없음**(종결 — 화면 · 발주 현황 표시만 유지).
   '매입처 담당자 기준 관리'는 매출처 고객 질문으로 정정되어 매입처 쪽 작업 없음(종결).
+- **발주 이메일 여러 개(2026-12-29 사용자 요청 · 구현)**: `vendors.email` 에 쉼표로 구분한 여러 주소를 저장('a@x.com, b@y.com' 한 줄로 정리 · 주소마다 형식 확인 · 중복 제거 · 쉼표 · 세미콜론 · 띄어쓰기 · 줄바꿈 모두 구분자) — 규칙 `lib/email-list.ts` `parseEmailList`.
+  적용: 매입처 상세 발주 이메일(PATCH `/api/purchase-hub/[id]`) · 매입처 등록(`lib/purchase-vendor-create.ts`) · 품목 화면 매입처 정보(`/api/orders-portal/products/vendor-info`) · 발주서 받는 이메일 저장 · 발송(`/api/orders-portal/purchase-orders/[id]`). 모두 받는 사람(To)으로 발송, 참조 칸 없음. DB 변경 없음.
+  발송 후 매입처 이메일 자동 채움은 받는 주소 중 자사 메일이 하나라도 있으면 하지 않는다.

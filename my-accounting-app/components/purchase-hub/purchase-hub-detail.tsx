@@ -376,9 +376,9 @@ export default function PurchaseHubDetailView({ basePath, perms }: {
             {emailForm.open ? (
               <>
                 <input value={emailForm.value} onChange={e => setEmailForm(f => ({ ...f, value: e.target.value }))}
-                  placeholder="example@company.com" autoFocus
+                  placeholder="a@company.com, b@company.com — 여러 개는 쉼표로" autoFocus
                   onKeyDown={e => { if (e.key === 'Enter') saveEmail() }}
-                  className="border border-slate-400 rounded px-2 py-0.5 text-xs w-56" />
+                  className="border border-slate-400 rounded px-2 py-0.5 text-xs w-96 max-w-full" />
                 <button onClick={saveEmail} className={btnCls('primary', 'sm')}>저장</button>
                 <button onClick={() => setEmailForm({ open: false, value: '' })}
                   className="text-xs text-slate-500 hover:text-slate-700">취소</button>
