@@ -271,7 +271,7 @@ export default function SalesHubDetailPage() {
                 )}
                 {data.vendor.is_active ? (
                   <button onClick={async () => {
-                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.`))) return
+                    if (!(await confirmDialog(`'${data.vendor.name}' 매출처를 삭제할까요?\n연결된 데이터가 있으면 삭제 대신 비활성 처리를 안내합니다.\n이미 해제된 담당직원 기록은 매출처와 함께 지워집니다.`))) return
                     const res = await fetch(`/api/vendor-hub/${vendorId}`, { method: 'DELETE' })
                     const json = await res.json()
                     if (res.ok) { flash('삭제되었습니다.'); router.push('/sales-hub'); return }
