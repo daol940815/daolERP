@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>선결제 사용 창 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --soft:#f8fafc; --red:#b91c1c; --amber:#92400e; --amberbg:#fffbeb; --amberbd:#fcd34d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; padding:24px 16px 56px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; }
+  h2 { font-size:1rem; margin:30px 0 4px; }
+  p.lead, p.note { color:var(--sub); margin:0 0 12px; font-size:.875rem; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin:0 6px 8px 0; background:#e2e8f0; color:var(--sub); }
+  .tag.new { background:#dbeafe; color:#1e40af; } .tag.next { background:#fae8ff; color:#86198f; }
+  .stage { background:#475569; border-radius:12px; padding:22px 14px; margin-bottom:8px; display:flex; justify-content:center; }
+  .modal { background:#fff; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.35); padding:18px; width:100%; max-width:640px; }
+  .modal h3 { margin:0; font-size:1rem; }
+  .modal .desc { color:var(--sub); font-size:.875rem; margin-top:2px; }
+  .desc b.r, b.r { color:var(--red); }
+  .q { font-size:.75rem; font-weight:700; color:var(--sub); margin:12px 0 4px; }
+  .opt { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:.875rem; background:#fff; }
+  .opt.on { border-color:var(--ink); background:var(--soft); }
+  .opt .bal { margin-left:auto; font-variant-numeric:tabular-nums; }
+  .chip { font-size:.75rem; background:#e2e8f0; color:var(--sub); border-radius:4px; padding:1px 6px; }
+  .chip.me { background:#fae8ff; color:#86198f; }
+  .radio { width:14px; height:14px; border:1.5px solid var(--bd); border-radius:50%; flex:none; position:relative; }
+  .radio.on { border-color:#2563eb; } .radio.on::after { content:""; position:absolute; inset:2.5px; border-radius:50%; background:#2563eb; }
+  .more { font-size:.75rem; color:var(--sub); text-decoration:underline; }
+  .others { border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .others .head { display:flex; align-items:center; gap:8px; background:var(--soft); border-bottom:1px solid #e2e8f0; padding:6px 10px; font-size:.75rem; color:var(--sub); }
+  .others .head .s { margin-left:auto; border:1px solid var(--bd); border-radius:4px; padding:1px 8px; background:#fff; color:var(--mute); width:150px; }
+  .others .list { max-height:150px; overflow-y:auto; }
+  .others .r { display:flex; align-items:center; gap:8px; padding:6px 10px; border-top:1px solid #e2e8f0; font-size:.875rem; }
+  .others .r:first-child { border-top:0; } .others .r.on { background:#f1f5f9; font-weight:600; }
+  .others .r .bal { margin-left:auto; font-variant-numeric:tabular-nums; }
+  .sum { display:flex; flex-wrap:wrap; gap:4px 16px; background:var(--soft); border:1px solid #e2e8f0; border-radius:8px; padding:6px 10px; font-size:.75rem; color:var(--sub); margin-top:12px; }
+  .sum b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .row { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; margin-top:12px; }
+  label.lb { display:block; font-size:.75rem; color:var(--mute); margin-bottom:2px; } label.lb i { color:var(--red); font-style:normal; }
+  .amt { width:140px; border:1px solid #fcd34d; background:#fffbeb; border-radius:8px; padding:6px 10px; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
+  .in { border:1px solid var(--bd); border-radius:8px; padding:6px 10px; color:var(--mute); background:#fff; min-height:34px; }
+  .btn { border:1px solid var(--bd); border-radius:8px; padding:6px 12px; background:#fff; font-size:.875rem; }
+  .btn.sm { padding:5px 8px; font-size:.75rem; } .btn.pri { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700; }
+  .warn { margin-top:6px; font-size:.75rem; color:var(--amber); background:var(--amberbg); border:1px solid var(--amberbd); border-radius:8px; padding:6px 10px; }
+  .hint { font-size:.75rem; color:var(--mute); margin-top:10px; }
+  .foot { display:flex; justify-content:flex-end; gap:6px; margin-top:16px; }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; background:#fff; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; } th { background:#e2e8f0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>선결제 사용 창</h1>
+  <p class="lead">주문 상세에서 [선결제 사용]을 누르면 뜨는 창입니다. 1 · 2는 이번에 구현한 것(배포 전), 3은 다음 단계인 고객 개인 선결제가 들어갔을 때의 모습입니다. 가상 데이터. 2026-12-29</p>
+
+  <h2>1. 기본 — 이 주문의 매출처 잔액으로 사용</h2>
+  <p class="note">다른 부서 목록은 접혀 있습니다. 대부분의 사용은 이 상태에서 금액만 확인하고 [사용]을 누르면 끝납니다.</p>
+  <span class="tag new">이번 구현</span>
+  <div class="stage"><div class="modal">
+    <h3>선결제 사용</h3>
+    <div class="desc">가나은행 강남센터지점 · 이 주문 미수 <b class="r">300,000원</b></div>
+    <div class="q">어느 잔액에서 쓰나요?</div>
+    <div class="opt on"><span class="radio on"></span><b>가나은행 강남센터지점</b><span class="chip">이 주문의 매출처</span><span class="bal">잔액 <b>1,200,000</b></span></div>
+    <span class="more">같은 업체의 다른 부서 잔액에서 쓰기 (14곳) — 부서끼리 협의한 경우</span>
+    <div class="sum"><span>선결제 잔액 <b>1,200,000원</b> (입금 2,000,000 · 사용 800,000)</span><span>사용 후 잔액 <b>900,000원</b></span><span>사용 후 이 주문 미수 <b>0원</b></span></div>
+    <div class="row">
+      <div><label class="lb">사용 금액 <i>*</i></label><div style="display:flex;gap:4px"><div class="amt">300,000</div><span class="btn sm">전액</span></div></div>
+      <div style="flex:1;min-width:200px"><label class="lb">메모 (선택)</label><div class="in">예: 11/1 선결제분에서 차감</div></div>
+    </div>
+    <div class="hint">최대 300,000원 (고른 잔액과 미수 중 작은 값). 사용분은 수금으로 계산되고 잔액을 낸 매출처의 선결제 원장에 '사용'으로 남습니다.</div>
+    <div class="foot"><span class="btn">취소</span><span class="btn pri">사용 (300,000원)</span></div>
+  </div></div>
+
+  <h2>2. 다른 부서 잔액을 펼쳤을 때</h2>
+  <p class="note">눌러야 펼쳐지고, 목록은 창 안에서 스크롤됩니다. 6곳이 넘으면 부서 이름 검색이 나옵니다. 다른 부서를 고르면 협의 내용이 필수입니다(지금 규칙 그대로).</p>
+  <span class="tag new">이번 구현</span>
+  <div class="stage"><div class="modal">
+    <h3>선결제 사용</h3>
+    <div class="desc">가나은행 강남센터지점 · 이 주문 미수 <b class="r">300,000원</b></div>
+    <div class="q">어느 잔액에서 쓰나요?</div>
+    <div class="opt"><span class="radio"></span><b>가나은행 강남센터지점</b><span class="chip">이 주문의 매출처</span><span class="bal">잔액 <b>1,200,000</b></span></div>
+    <div class="others">
+      <div class="head"><span>같은 업체의 다른 부서 잔액 <b>14곳</b> — 부서끼리 협의한 경우에만 고릅니다</span><span class="s">부서 이름 검색</span></div>
+      <div class="list">
+        <div class="r"><span class="radio"></span>가나은행 기업영업부<span class="bal">잔액 <b>3,400,000</b></span></div>
+        <div class="r on"><span class="radio on"></span>가나은행 본점 총무부<span class="bal">잔액 <b>5,000,000</b></span></div>
+        <div class="r"><span class="radio"></span>가나은행 서초PB센터<span class="bal">잔액 <b>820,000</b></span></div>
+        <div class="r"><span class="radio"></span>가나은행 역삼지점<span class="bal">잔액 <b>150,000</b></span></div>
+        <div class="r"><span class="radio"></span>가나은행 판교지점<span class="bal">잔액 <b>2,060,000</b></span></div>
+      </div>
+    </div>
+    <div class="sum"><span>가나은행 본점 총무부 선결제 잔액 <b>5,000,000원</b></span><span>사용 후 잔액 <b>4,700,000원</b></span><span>사용 후 이 주문 미수 <b>0원</b></span></div>
+    <div class="row">
+      <div><label class="lb">사용 금액 <i>*</i></label><div style="display:flex;gap:4px"><div class="amt">300,000</div><span class="btn sm">전액</span></div></div>
+      <div style="flex:1;min-width:200px"><label class="lb">메모 (선택)</label><div class="in">&nbsp;</div></div>
+    </div>
+    <div style="margin-top:12px"><label class="lb">협의 내용 <i>*</i> 다른 부서 잔액을 쓸 때 필수 — 누구와 협의했는지</label><div class="in">예: 본점 총무부 ○○○ 과장님과 협의(12-08 통화)</div>
+      <div class="warn"><b>가나은행 본점 총무부</b>의 선결제 잔액을 이 주문(가나은행 강남센터지점)에 씁니다. 가나은행 본점 총무부 원장에 "다른 부서 사용"으로 남습니다.</div></div>
+    <div class="foot"><span class="btn">취소</span><span class="btn pri">사용 (300,000원)</span></div>
+  </div></div>
+
+  <h2>3. 다음 단계 — 이 주문의 고객에게 개인 선결제가 있을 때</h2>
+  <p class="note">주문서의 고객 칸에 고른 고객(여기서는 홍길동 차장님)에게 개인 잔액이 있으면 맨 위에 한 줄이 더 나오고, 개인 것과 지점 것 중 하나를 고릅니다. 개인 잔액이 없거나 주문에 고객이 없으면 1번과 똑같이 보입니다.</p>
+  <span class="tag next">다음 단계 (미구현 — 결정 필요)</span>
+  <div class="stage"><div class="modal">
+    <h3>선결제 사용</h3>
+    <div class="desc">가나은행 강남센터지점 · 홍길동 차장님 · 이 주문 미수 <b class="r">300,000원</b></div>
+    <div class="q">어느 잔액에서 쓰나요?</div>
+    <div class="opt on"><span class="radio on"></span><b>홍길동 차장님</b><span class="chip me">고객 개인 선결제</span><span class="bal">잔액 <b>500,000</b></span></div>
+    <div class="opt"><span class="radio"></span><b>가나은행 강남센터지점</b><span class="chip">지점 선결제</span><span class="bal">잔액 <b>1,200,000</b></span></div>
+    <span class="more">같은 업체의 다른 부서 잔액에서 쓰기 (14곳) — 부서끼리 협의한 경우</span>
+    <div class="sum"><span>홍길동 차장님 개인 선결제 잔액 <b>500,000원</b></span><span>사용 후 잔액 <b>200,000원</b></span><span>사용 후 이 주문 미수 <b>0원</b></span></div>
+    <div class="row">
+      <div><label class="lb">사용 금액 <i>*</i></label><div style="display:flex;gap:4px"><div class="amt">300,000</div><span class="btn sm">전액</span></div></div>
+      <div style="flex:1;min-width:200px"><label class="lb">메모 (선택)</label><div class="in">&nbsp;</div></div>
+    </div>
+    <div class="hint">사용분은 수금으로 계산되고 홍길동 차장님의 개인 선결제 원장에 '사용'으로 남습니다. 지점 잔액은 줄지 않습니다.</div>
+    <div class="foot"><span class="btn">취소</span><span class="btn pri">사용 (300,000원)</span></div>
+  </div></div>
+
+  <h2>4. 정리</h2>
+  <table>
+    <tr><th style="width:26%">항목</th><th>이번 구현 (1 · 2)</th><th>다음 단계 (3)</th></tr>
+    <tr><td>창으로 뜸</td><td>예</td><td>같은 창</td></tr>
+    <tr><td>다른 부서 목록</td><td>접힘 → 눌러서 펼침 · 스크롤 · 검색</td><td>그대로</td></tr>
+    <tr><td>개인 / 지점 고르기</td><td>없음(지점만)</td><td>주문의 고객에게 개인 잔액이 있을 때만 맨 위에 표시</td></tr>
+    <tr><td>고객 주문 판단</td><td>-</td><td>주문서의 고객 칸에 고른 고객</td></tr>
+    <tr><td>지점 이동</td><td>-</td><td>개인 잔액은 고객을 따라감(결정됨)</td></tr>
+    <tr><td>기존 지점 잔액</td><td>그대로</td><td>정리하지 않음(결정됨)</td></tr>
+    <tr><td>남은 결정</td><td>없음</td><td>① 받을 때 지점 것 / 고객 것을 어디서 고를지 ② 개인 잔액을 다른 사람 주문에 쓸 수 있게 할지</td></tr>
+  </table>
+</div>
+</body>
+</html>
