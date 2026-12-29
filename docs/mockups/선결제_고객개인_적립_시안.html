@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고객 개인 선결제 적립 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --soft:#f8fafc; --pick:#eff6ff; --auto:#f1f5f9; --red:#b91c1c; --vio:#86198f; --viobg:#fdf4ff; --viobd:#f0abfc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; padding:24px 16px 56px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; } h2 { font-size:1rem; margin:30px 0 4px; }
+  p.lead, p.note { color:var(--sub); margin:0 0 12px; font-size:.875rem; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin:0 6px 8px 0; background:#e2e8f0; color:var(--sub); }
+  .tag.new { background:#fae8ff; color:var(--vio); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .card h3 { margin:0 0 8px; font-size:.875rem; }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; background:#fff; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:middle; } th { background:#e2e8f0; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; } @media (max-width:760px) { .grid { grid-template-columns:1fr 1fr; } }
+  label.lb { display:block; font-size:.75rem; font-weight:600; color:var(--sub); margin-bottom:3px; }
+  .in { border:1px solid var(--bd); border-radius:8px; padding:6px 10px; background:#fff; min-height:34px; font-size:.875rem; }
+  .in.pick { background:var(--pick); } .in.auto { background:var(--auto); border-color:var(--line); color:var(--sub); }
+  .who { margin-top:12px; border:2px solid #3b82f6; border-radius:10px; padding:10px 12px; background:#fff; }
+  .who .t { font-size:.8125rem; font-weight:700; margin-bottom:6px; }
+  .opt { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:.875rem; }
+  .opt.on { border-color:var(--ink); background:var(--soft); } .opt.off { opacity:.5; }
+  .opt .d { color:var(--mute); font-size:.75rem; margin-left:auto; text-align:right; }
+  .radio { width:14px; height:14px; border:1.5px solid var(--bd); border-radius:50%; flex:none; position:relative; }
+  .radio.on { border-color:#2563eb; } .radio.on::after { content:""; position:absolute; inset:2.5px; border-radius:50%; background:#2563eb; }
+  .chip { font-size:.75rem; border-radius:4px; padding:1px 6px; background:#e2e8f0; color:var(--sub); } .chip.me { background:#fae8ff; color:var(--vio); }
+  .bal { font-size:.75rem; padding:6px 10px; border-radius:8px; background:var(--viobg); border:1px solid var(--viobd); color:var(--vio); margin-top:8px; }
+  .hint { font-size:.75rem; color:var(--mute); margin-top:6px; }
+  .pv { color:var(--vio); font-size:.75rem; margin-left:6px; }
+  ul { margin:6px 0 0; padding-left:18px; font-size:.875rem; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>고객 개인 선결제 — 주문서에서 고르기</h1>
+  <p class="lead">선결제를 받는 방식은 지금과 같습니다(주문서에 품명 '선결제' 줄을 넣고 저장). 달라지는 것은 "누구 선결제인지" 고르는 칸 하나입니다. 가상 데이터. 2026-12-29</p>
+
+  <h2>1. 주문서 — 선결제 줄이 있을 때만 선택 칸이 나옵니다</h2>
+  <p class="note">주문 상품에 '선결제' 줄이 없으면 이 칸은 보이지 않습니다. 기본값은 지금과 같은 지점입니다.</p>
+  <span class="tag new">새로 생기는 칸 (파란 테두리)</span>
+  <div class="card">
+    <h3>주문 정보</h3>
+    <div class="grid">
+      <div><label class="lb">주문처(지점)</label><div class="in pick">가나은행 강남센터지점</div></div>
+      <div><label class="lb">고객</label><div class="in pick">홍길동 차장님</div></div>
+      <div><label class="lb">주문일</label><div class="in">2026-12-29</div></div>
+      <div><label class="lb">다올담당</label><div class="in auto">김다올</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>주문 상품</h3>
+    <table>
+      <tr><th style="width:36%">품명</th><th>단가</th><th>수량</th><th>합계</th></tr>
+      <tr><td>선결제</td><td class="n">1,000,000</td><td class="n">1</td><td class="n">1,000,000</td></tr>
+    </table>
+    <div class="who">
+      <div class="t">이 선결제는 누구 것인가요? <span style="color:var(--red)">*</span></div>
+      <div class="opt"><span class="radio"></span><b>가나은행 강남센터지점</b><span class="chip">지점 선결제</span><span class="d">지점 잔액으로 쌓입니다 — 이 지점의 어느 고객 주문에서나 사용</span></div>
+      <div class="opt on"><span class="radio on"></span><b>홍길동 차장님</b><span class="chip me">고객 개인 선결제</span><span class="d">이 고객의 잔액으로 쌓입니다 — 이 고객의 주문에서만 사용 · 지점을 옮겨도 따라감</span></div>
+      <div class="hint">결제 · 청구 금액 · 미수 · 계산서는 어느 쪽을 골라도 같습니다. 잔액이 쌓이는 곳만 달라집니다.</div>
+    </div>
+  </div>
+
+  <h2>2. 고객을 고르지 않은 주문</h2>
+  <p class="note">고객 칸이 비어 있으면 '고객 개인'은 고를 수 없습니다.</p>
+  <div class="card">
+    <div class="who" style="margin-top:0">
+      <div class="t">이 선결제는 누구 것인가요? <span style="color:var(--red)">*</span></div>
+      <div class="opt on"><span class="radio on"></span><b>가나은행 강남센터지점</b><span class="chip">지점 선결제</span><span class="d">지점 잔액으로 쌓입니다</span></div>
+      <div class="opt off"><span class="radio"></span><b>고객 개인 선결제</b><span class="d">위 '고객' 칸에서 고객을 먼저 고르세요</span></div>
+    </div>
+  </div>
+
+  <h2>3. 저장 뒤 — 주문 상세</h2>
+  <p class="note">선결제 줄 옆에 누구 것인지 보입니다. 잔액 안내도 지점 것과 개인 것을 나눠 보여 줍니다.</p>
+  <div class="card">
+    <table>
+      <tr><th style="width:46%">품명</th><th>단가</th><th>수량</th><th>합계</th></tr>
+      <tr><td>선결제 <span class="pv">선결제 · 고객 개인(홍길동 차장님)</span></td><td class="n">1,000,000</td><td class="n">1</td><td class="n">1,000,000</td></tr>
+    </table>
+    <div class="bal">선결제 잔액 — 지점 <b>1,200,000원</b> · 홍길동 차장님 개인 <b>1,000,000원</b></div>
+  </div>
+
+  <h2>4. 원장에서 보이는 모습</h2>
+  <div class="card">
+    <h3>담당자 상세 › 홍길동 차장님 › 개인 선결제 원장 (새로 생김)</h3>
+    <table>
+      <tr><th>일자</th><th>구분</th><th>금액</th><th>잔액</th><th>주문 · 지점</th></tr>
+      <tr><td>2026-12-29</td><td>입금</td><td class="n">1,000,000</td><td class="n">1,000,000</td><td>D261229-012 · 가나은행 강남센터지점</td></tr>
+      <tr><td>2027-01-15</td><td>사용</td><td class="n">300,000</td><td class="n">700,000</td><td>D270115-004 · 가나은행 강남센터지점</td></tr>
+      <tr><td>2027-03-02</td><td>사용</td><td class="n">200,000</td><td class="n">500,000</td><td>D270302-009 · 가나은행 서초PB센터 (지점 이동 뒤)</td></tr>
+    </table>
+    <div class="hint">매출처 상세 › 선결제 원장에는 지점 선결제만 나오고, 그 지점 고객들의 개인 선결제는 아래에 따로 "고객 개인 선결제" 묶음으로 보여 줍니다.</div>
+  </div>
+
+  <h2>5. 규칙 정리</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:30%">항목</th><th>규칙</th></tr>
+      <tr><td>받는 방식</td><td>지금과 같음 — 주문서에 품명 '선결제' 줄, 저장하면 바로 적립</td></tr>
+      <tr><td>누구 것인지</td><td>주문서에서 고름(지점 · 고객 개인). 기본값 = 지점</td></tr>
+      <tr><td>고르는 단위</td><td>주문 1건에 한 번(그 주문의 선결제 줄 전부에 적용) — <b>결정 필요</b></td></tr>
+      <tr><td>저장 뒤 바꾸기</td><td>그 잔액을 아직 쓰지 않았을 때만 주문 수정으로 변경 — <b>결정 필요</b></td></tr>
+      <tr><td>쓰는 범위</td><td>개인 선결제는 그 고객의 주문에서만(결정됨)</td></tr>
+      <tr><td>지점 이동</td><td>개인 잔액은 고객을 따라감(결정됨)</td></tr>
+      <tr><td>기존 지점 잔액</td><td>정리하지 않음(결정됨)</td></tr>
+      <tr><td>결제 · 미수 · 계산서 · 분개</td><td>변화 없음</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>
