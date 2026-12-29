@@ -13,6 +13,7 @@ import {
   type FilterFieldKey, type FilterOp, type ItemFilter, type PriceBasis,
 } from '@/lib/product-filters'
 import VendorInfoPanel, { useVendorInfo } from './vendor-info-panel'
+import UploadConfirmDialog, { type UploadCheck, type VendorChoices } from './upload-confirm-dialog'
 import ProductRegisterDialog, { type RegisterSeed } from '../product-register-dialog'
 import { ORDER_METHODS, ORDER_METHOD_LABEL, isOrderMethod, type OrderMethod } from '@/lib/order-method'
 import { branchMargin, individualMargin, formatProfit, formatRate, roundProfit, type Margin } from '@/lib/product-margin'
@@ -545,37 +546,57 @@ export default function ProductsPage() {
 
   // 업로드 확인 팝업 (2026-11-04 실무자 요청·B안): 파일 선택 → 서버 검사(반영 없음)
   // → 건수 확인 팝업 → 확인 시 실제 업로드. 잘못된 파일은 숫자로 바로 드러난다.
-  const [pending, setPending] = useState<{ file: File; stats: Record<string, number> } | null>(null)
+  // 목록에 없는 매입처는 확인 창에서 등록 · 기존 매입처 쓰기 · 나중에 등록을 고른다(2026-12-29).
+  const [pending, setPending] = useState<{ file: File; stats: UploadCheck } | null>(null)
+  const [vendorChoices, setVendorChoices] = useState<VendorChoices>({})
+  const [vendorErrors, setVendorErrors] = useState<Record<string, string>>({})
+
+  const postImport = async (file: File, extra: Record<string, string>) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    for (const [k, v] of Object.entries(extra)) fd.append(k, v)
+    try {
+      const res = await fetch('/api/orders-portal/products/import', { method: 'POST', body: fd })
+      return { ok: res.ok, json: await res.json().catch(() => ({ error: '서버 응답을 읽지 못했습니다.' })) }
+    } catch { return { ok: false, json: { error: '연결하지 못했습니다. 인터넷 연결을 확인해 주세요.' } } }
+  }
 
   const checkFile = async (file: File) => {
     setUploading(true); setError(null); setNotice(null)
-    const fd = new FormData()
-    fd.append('file', file); fd.append('dry_run', '1')
-    const res = await fetch('/api/orders-portal/products/import', { method: 'POST', body: fd })
-    const json = await res.json()
+    const { ok, json } = await postImport(file, { dry_run: '1' })
     setUploading(false)
     if (fileRef.current) fileRef.current.value = ''
-    if (!res.ok) { setError(json.error ?? '파일 검사 실패'); return }
+    if (!ok) { setError(json.error ?? '파일 검사 실패'); return }
+    setVendorChoices({}); setVendorErrors({})
     setPending({ file, stats: json })
   }
 
   const upload = async (file: File) => {
+    setUploading(true); setError(null); setNotice(null); setVendorErrors({})
+    const { ok, json } = await postImport(file, { vendor_choices: JSON.stringify(vendorChoices) })
+    for (const p of json.vendor_registered ?? []) purchaseVendors.add(p)
+    if (!ok && json.vendor_errors) {
+      // 매입처에서 막힘 — 품목은 올리지 않았다. 그사이 등록된 곳을 빼고 창을 다시 그린다(고른 값은 유지)
+      setVendorErrors(json.vendor_errors)
+      const again = await postImport(file, { dry_run: '1' })
+      if (again.ok) setPending({ file, stats: again.json })
+      setUploading(false)
+      return
+    }
     setPending(null)
-    setUploading(true); setError(null); setNotice(null)
-    const fd = new FormData()
-    fd.append('file', file)
-    const res = await fetch('/api/orders-portal/products/import', { method: 'POST', body: fd })
-    const json = await res.json()
-    if (!res.ok) setError(json.error ?? '업로드 실패')
+    if (!ok) setError(json.error ?? '업로드 실패')
     else {
+      const later: string[] = json.vendor_later ?? []
       setNotice(`업로드 완료 — 신규 ${json.created}건 · 갱신 ${json.updated}건 · 변경 없음 ${json.unchanged ?? 0}건 · 건너뜀 ${json.skipped}건`
         + (json.status_marked ? ` · 상태 표기 ${json.status_marked}건` : '')
+        + (json.vendor_registered?.length ? ` · 매입처 등록 ${json.vendor_registered.length}곳` : '')
+        + (json.vendor_used?.length ? ` · 기존 매입처로 연결 ${json.vendor_used.length}곳` : '')
         + (json.vendor_updated ? ` · 매입처 정보 갱신 ${json.vendor_updated}곳` : '')
-        + (json.vendor_unlinked ? ` · 매입처 미연결 ${json.vendor_unlinked}곳(정보 미반영)` : ''))
+        + (later.length ? ` · 나중에 등록할 매입처 ${later.length}곳(${later.slice(0, 5).join(', ')}${later.length > 5 ? ' 외' : ''})` : '')
+        + (json.vendor_info_failed?.length ? ` · 연락 정보를 저장하지 못한 매입처: ${json.vendor_info_failed.join(', ')}` : ''))
       await load()
     }
     setUploading(false)
-    if (fileRef.current) fileRef.current.value = ''
   }
 
   const inputCls = fieldBox({ noWidth: true })
@@ -994,39 +1015,10 @@ export default function ProductsPage() {
           }} />
       )}
 
-      {/* 업로드 확인 팝업 — 검사 결과(반영 없음)를 보여주고 확인 후 실제 업로드 */}
       {pending && (
-        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4"
-          onClick={() => setPending(null)}>
-          <div className="bg-white rounded-xl shadow-xl border border-slate-300 p-5 w-full max-w-md"
-            onClick={e => e.stopPropagation()}>
-            <div className="text-sm font-bold text-slate-900">업로드 하시겠습니까?</div>
-            <div className="mt-2 text-sm text-slate-800 break-all">{pending.file.name}</div>
-            <div className="mt-3 p-3 bg-slate-50 rounded-lg text-sm text-slate-800 space-y-1">
-              <div>인식 <b className="tabular-nums">{pending.stats.parsed ?? 0}</b>건
-                {pending.stats.skipped ? <span className="text-slate-500"> (건너뜀 {pending.stats.skipped}건)</span> : null}
-              </div>
-              <div>
-                신규 <b className="tabular-nums">{pending.stats.created ?? 0}</b>건 ·
-                갱신 <b className="tabular-nums">{pending.stats.updated ?? 0}</b>건 ·
-                변경 없음 <b className="tabular-nums">{pending.stats.unchanged ?? 0}</b>건
-              </div>
-              {(pending.stats.status_marked ?? 0) > 0 && <div>상태 표기(품절·단종 등) {pending.stats.status_marked}건</div>}
-              {(pending.stats.vendor_updated ?? 0) > 0 && <div>매입처 연락 정보 갱신 예정 {pending.stats.vendor_updated}곳</div>}
-            </div>
-            {(pending.stats.created ?? 0) > (pending.stats.updated ?? 0) + (pending.stats.unchanged ?? 0) && (
-              <div className="mt-2 text-xs text-amber-600">
-                신규가 기존 갱신보다 많습니다 — 다른 양식이나 옛 파일일 수 있으니 파일을 한 번 더 확인하세요.
-              </div>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setPending(null)}
-                className={btnCls('secondary', 'md')}>취소</button>
-              <button onClick={() => upload(pending.file)}
-                className={btnCls('primary', 'md')}>업로드</button>
-            </div>
-          </div>
-        </div>
+        <UploadConfirmDialog fileName={pending.file.name} stats={pending.stats} choices={vendorChoices}
+          setChoices={c => { setVendorChoices(c); setVendorErrors({}) }} errors={vendorErrors} busy={uploading}
+          onClose={() => setPending(null)} onUpload={() => upload(pending.file)} />
       )}
     </div>
   )

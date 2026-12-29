@@ -75,3 +75,15 @@ export async function checkItemVendors(
   }
   return null
 }
+
+/** 등록했거나 이미 있는 거래처를 매입처 칸의 글자로 — 별칭까지 바로 연결한다(같은 이름으로 적힌 지난 주문의 매입도 이 매입처로 잡힌다) */
+export async function linkVendorPick(admin: SupabaseClient, vendorId: string): Promise<{ pick: PurchaseVendorPick } | { error: string; status: number }> {
+  const { data: v } = await admin.from('vendors').select('id, name, purchase_kind').eq('id', vendorId).maybeSingle()
+  if (!v) return { error: '등록한 매입처를 찾을 수 없습니다.', status: 500 }
+  const aliasId = await ensureAlias(admin, 'purchase', v.name as string, v.id as string)
+  const { data: al } = aliasId ? await admin.from('erp_vendor_aliases').select('vendor_id').eq('id', aliasId).maybeSingle() : { data: null }
+  if (al?.vendor_id !== v.id) {
+    return { error: `'${v.name}' 이름이 다른 매입처에 연결돼 있습니다. 매입처 연결 키워드에서 확인해 주세요.`, status: 409 }
+  }
+  return { pick: { name: v.name as string, vendor_id: v.id as string, vendor_name: v.name as string, kind: v.purchase_kind as string | null } }
+}
