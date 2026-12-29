@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { branchKey, linkBranchToVendor } from '@/lib/bank-branches'
 import { cleanContactTitle, contactLabel } from '@/lib/contact-label'
 import { displayOf } from '@/lib/vendor-group-change'
-import { stripGroupPrefix } from '@/lib/vendor-group-names'
+import { stripGroupPrefix, vendorBranchOf } from '@/lib/vendor-group-names'
 import { foreignGroupOf, loadGroups } from '@/lib/vendor-group-mismatch'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 import { previewLabelSync, syncVendorLabels, type SyncPreview, type SyncResult } from '@/lib/vendor-relabel'
@@ -51,7 +51,9 @@ export interface RenamePreview {
   relabel: SyncPreview | null      // 함께 바뀔 주문 · 상담일지 글자(126) — 막힌 변경이면 null
 }
 
-export async function previewBranchRename(admin: SupabaseClient, vendorId: string, newBranchIn: string): Promise<RenamePreview | { error: string }> {
+// opts.compose(매출처 상세 › 정보 수정의 업체 / 지점명 두 칸, 2026-12-29): 새 이름을 항상 '업체명 + 지점명'으로 만든다.
+//   기본(주문서 · 상담일지의 지점 이름 변경)은 업체명 없이 쓰던 매출처('EMC실')의 이름을 업체명 없이 둔다(2026-12-18 결정 그대로).
+export async function previewBranchRename(admin: SupabaseClient, vendorId: string, newBranchIn: string, opts: { compose?: boolean } = {}): Promise<RenamePreview | { error: string }> {
   const v = await loadVendor(admin, vendorId)
   if (!v || v.status === 'merged') return { error: '매출처를 찾을 수 없습니다.' }
   const groups = await loadGroups(admin)
@@ -61,7 +63,8 @@ export async function previewBranchRename(admin: SupabaseClient, vendorId: strin
   const typed = (newBranchIn ?? '').replace(/\s+/g, ' ').trim()
   // 지점명 앞에 업체명을 함께 적었으면 뗀다. 업체명 없이 쓰던 매출처('EMC실')는 새 이름도 업체명 없이 둔다
   const branch = own ? stripGroupPrefix(own.name, typed, own.name).branch : typed
-  const hadPrefix = !!own && v.name.startsWith(own.name)
+  // 이름이 업체명을 따르는가 — 글자 그대로 시작하거나, 법인 표기 · 띄어쓰기만 다른 업체 본체('주식회사 기프트넷')이거나(규칙 vendorBranchOf)
+  const hadPrefix = !!own && (!!opts.compose || v.name.startsWith(own.name) || vendorBranchOf(v.name, own.name) !== v.name.trim())
   const new_name = own && hadPrefix ? [own.name, branch].filter(Boolean).join(' ') : branch
   const old_branch = own ? displayOf(v.name, own.name).branch : null
   if (!typed) blockers.push('새 지점명을 적어 주세요.')
@@ -104,11 +107,11 @@ export async function previewBranchRename(admin: SupabaseClient, vendorId: strin
 }
 
 export async function applyBranchRename(
-  admin: SupabaseClient, vendorId: string, newBranch: string, reasonIn: string, actor: Actor,
+  admin: SupabaseClient, vendorId: string, newBranch: string, reasonIn: string, actor: Actor, opts: { compose?: boolean } = {},
 ): Promise<{ ok: true; name: string; old_name: string; relinked: string | null; logged: boolean; relabel: SyncResult } | { error: string }> {
   const reason = (reasonIn ?? '').trim()
   if (reason.length < 2) return { error: '변경 사유를 적어 주세요.' }
-  const pv = await previewBranchRename(admin, vendorId, newBranch)
+  const pv = await previewBranchRename(admin, vendorId, newBranch, opts)
   if ('error' in pv) return pv
   if (pv.blockers.length) return { error: pv.blockers[0] }
   const v = await loadVendor(admin, vendorId)

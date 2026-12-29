@@ -11,10 +11,29 @@ import { logNameChange } from '@/lib/vendor-names'
 import { vendorLinkedCounts } from '@/lib/vendor-delete-guard'
 import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
 import { displayOf } from '@/lib/vendor-group-change'
+import { vendorBranchOf } from '@/lib/vendor-group-names'
+import { findVendorByFullName } from '@/lib/vendor-name-check'
 import { previewLabelSync, syncVendorLabels, type SyncResult } from '@/lib/vendor-relabel'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
+
+// 이름을 통째로 바꿀 때의 검사 (정보 수정 — 업체 없는 매출처의 이름, 업체 본체의 이름) — 미리보기와 저장이 같은 검사를 쓴다.
+//   asBody: 업체에 속한 매출처에서 지점명을 비운 경우(업체 본체) — 이름은 업체명에 법인 표기만 붙인 모양이어야 한다(2026-12-29).
+async function nameBlockers(
+  admin: ReturnType<typeof createAdminClient>, vendorId: string, name: string, groupName: string | null, asBody: boolean,
+): Promise<string[]> {
+  const out: string[] = []
+  if (!name) { out.push('매출처명은 비울 수 없습니다.'); return out }
+  if (asBody && groupName && vendorBranchOf(name, groupName) !== null) {
+    out.push(`지점명을 비우면 업체 본체입니다 — 이름은 업체명 '${groupName}'에 법인 표기(주식회사 · (주))만 붙일 수 있습니다. 다른 이름이면 지점명 칸에 적거나 [업체 변경]으로 소속 업체를 바꿔 주세요.`)
+  }
+  const dup = await findVendorByFullName(admin, name)
+  if (dup && dup.id !== vendorId) {
+    out.push(`'${name}' 이름의 매출처가 이미 있습니다${dup.via_alias ? `(옛 이름 ${dup.via_alias})` : dup.name !== name ? `(${dup.name})` : ''} — 이름을 바꾸지 않고 두 매출처를 합쳐야 합니다(다른 매출처와 합치기 · 되돌리기 가능).`)
+  }
+  return out
+}
 
 // GET /api/vendor-hub/[vendorId]?from=&to=  — 거래처 360° 상세 번들 (+can_edit)
 export async function GET(
@@ -24,10 +43,11 @@ export async function GET(
   const admin = createAdminClient()
   const sp = new URL(req.url).searchParams
   // 정보 수정 저장 전 미리보기 (126) — 새 이름과, 함께 바뀔 주문 · 상담일지 글자 건수
-  //   ?rename_preview=1&branch=<새 지점명>  (업체에 속한 매출처)  /  ?rename_preview=1&name=<새 이름>  (업체 없는 매출처 · 개인 고객)
+  //   ?rename_preview=1&branch=<새 지점명>  (업체에 속한 매출처 — 새 이름 = 업체명 + 지점명)
+  //   ?rename_preview=1&name=<새 이름>[&body=1]  (업체 없는 매출처 · 개인 고객 / body=1 = 지점명을 비운 업체 본체)
   if (sp.get('rename_preview') === '1') {
     if (sp.has('branch')) {
-      const pv = await previewBranchRename(admin, params.vendorId, sp.get('branch') ?? '')
+      const pv = await previewBranchRename(admin, params.vendorId, sp.get('branch') ?? '', { compose: true })
       if ('error' in pv) return NextResponse.json({ error: pv.error }, { status: 400 })
       return NextResponse.json({ new_name: pv.new_name, blockers: pv.blockers, existing: pv.existing, relabel: pv.relabel })
     }
@@ -36,7 +56,8 @@ export async function GET(
     const gName = (gv?.vendor_groups as unknown as { name: string } | null)?.name ?? null
     // 개인 고객 매출처는 주문에 '개인'으로 찍히고 이름이 바뀌어도 글자는 그대로다
     const next = gv?.individual_contact_id ? null : (({ bank, branch }) => ({ bank, branch }))(displayOf(name, gName))
-    return NextResponse.json({ new_name: name, blockers: [], existing: null, relabel: next && name ? await previewLabelSync(admin, params.vendorId, next) : null })
+    const blockers = await nameBlockers(admin, params.vendorId, name, gName, sp.get('body') === '1' && !gv?.individual_contact_id)
+    return NextResponse.json({ new_name: name, blockers, existing: null, relabel: next && name && !blockers.length ? await previewLabelSync(admin, params.vendorId, next) : null })
   }
   const result = await buildHubDetail(admin, params.vendorId, sp.get('from'), sp.get('to'))
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
@@ -77,6 +98,8 @@ export async function PATCH(
     note?: string | null; name?: string; biz_number?: string | null; is_active?: boolean
     branch_name?: string; reason?: string
   }
+  // 지점명을 비운 채 온 이름 = 업체 본체의 이름(법인 표기만 붙인 모양이어야 한다 — 아래 이름 검사)
+  const asBody = typeof body.branch_name === 'string' && !body.branch_name.trim() && 'name' in body
   const patch: Record<string, unknown> = {}
   let renamedFrom: string | null = null
   let relabel: SyncResult | null = null
@@ -90,9 +113,10 @@ export async function PATCH(
     if (!cur) return NextResponse.json({ error: '매출처를 찾을 수 없습니다.' }, { status: 404 })
     const gName = (cur.vendor_groups as unknown as { name: string } | null)?.name ?? null
     const typed = body.branch_name.replace(/\s+/g, ' ').trim()
-    if ((displayOf(cur.name as string, gName).branch ?? '') !== typed) {
+    // 지점명이 비어 있으면 여기서는 아무것도 하지 않는다 — 업체 본체의 이름은 아래 이름 검사를 거쳐 통째로 바꾼다
+    if (typed && (displayOf(cur.name as string, gName).branch ?? '') !== typed) {
       const r = await applyBranchRename(admin, params.vendorId, typed, (body.reason ?? '').trim() || '정보 수정',
-        { id: me?.employeeId ?? null, name: me?.employeeName ?? null })
+        { id: me?.employeeId ?? null, name: me?.employeeName ?? null }, { compose: true })
       if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
       relabel = r.relabel; renamedTo = r.name
     }
@@ -101,7 +125,8 @@ export async function PATCH(
   if ('biz_number' in body) patch.biz_number = body.biz_number?.trim() || null
   if ('is_active' in body && typeof body.is_active === 'boolean') patch.is_active = body.is_active
 
-  if ('name' in body) {
+  // 지점명을 적어 보낸 요청이면 이름은 위에서 '업체명 + 지점명'으로 이미 정해졌다 — 함께 온 name 은 쓰지 않는다
+  if ('name' in body && !(typeof body.branch_name === 'string' && body.branch_name.trim())) {
     const name = body.name?.trim()
     if (!name) return NextResponse.json({ error: '매출처명은 비울 수 없습니다.' }, { status: 400 })
     const { data: cur, error: ce } = await admin.from('vendors')
@@ -120,6 +145,13 @@ export async function PATCH(
             group_mismatch: { own, foreign },
           }, { status: 409 })
         }
+      }
+      // 같은 이름의 매출처가 이미 있으면 바꾸지 않는다 · 업체 본체는 법인 표기만 (2026-12-29 — 전에는 이 길에 같은 이름 검사가 없었다)
+      {
+        const { data: gv2 } = await admin.from('vendors').select('individual_contact_id, vendor_groups(name)').eq('id', params.vendorId).maybeSingle()
+        const gName2 = (gv2?.vendor_groups as unknown as { name: string } | null)?.name ?? null
+        const bl = await nameBlockers(admin, params.vendorId, name, gName2, asBody && !gv2?.individual_contact_id)
+        if (bl.length) return NextResponse.json({ error: bl[0] }, { status: 400 })
       }
       patch.name = name
       renamedFrom = cur.name as string

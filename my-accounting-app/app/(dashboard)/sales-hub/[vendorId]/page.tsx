@@ -30,6 +30,9 @@ const won = (n: number) => n.toLocaleString('ko-KR')
 
 // 매출처 이름에서 지점(부서)명 — 주문에 찍히는 규칙과 같다(lib/orders-portal.ts resolveVendorNames · DB vendor_branch_of, 126)
 const branchOf = (name: string, groupName: string | null): string => vendorBranchOf(name, groupName) ?? ''
+// 정보 수정의 이름 칸 기본값 — 업체 없는 매출처 · 개인 고객 · 업체 본체는 지금 이름, 지점이 있는 매출처는 업체명(지점명을 비웠을 때 본체 이름으로 쓰인다)
+const infoNameOf = (name: string, groupName: string | null, individual: boolean): string =>
+  !groupName || individual || !branchOf(name, groupName) ? name : groupName
 // 이름을 바꾸며 함께 바꾼 주문 · 상담일지 글자 안내 (126)
 type RelabelOut = { orders: number; consultations: number; to_label: string; skipped: string | null } | null | undefined
 function relabelText(r: RelabelOut): string {
@@ -267,7 +270,7 @@ export default function SalesHubDetailPage() {
             )}
             {canEdit && (
               <span className="flex items-center gap-1 ml-1">
-                <button onClick={() => setInfoForm({ open: !infoForm.open, name: data.vendor.name, branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false })}
+                <button onClick={() => setInfoForm({ open: !infoForm.open, name: infoNameOf(data.vendor.name, groupInfo.group?.name ?? null, !!individual), branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false })}
                   className={btnCls('secondary', 'sm')}>정보 수정</button>
                 {!individual && (
                   <button onClick={() => setGroupDlg({})} title="처음에 업체를 잘못 골라 등록한 매출처를 고칩니다"
@@ -419,20 +422,28 @@ export default function SalesHubDetailPage() {
           )}
           {infoForm.open && (() => {
             // 2026-12-29 (126): 업체에 속한 매출처는 업체 / 지점명 두 칸으로 고친다 — 전체 이름은 '업체명 + 지점명'으로 서버가 만든다.
+            //   지점명을 비우면 업체 본체(지점 없음) — 그때는 이름 칸이 하나 더 나와 업체명에 법인 표기(주식회사 등)를 붙일 수 있다.
             // 업체가 없는 매출처(단일 업체) · 개인 고객 매출처는 전과 같이 이름 한 칸.
             const gName = groupInfo.group?.name ?? null
             const split = !!gName && !individual
             const curBranch = branchOf(data.vendor.name, gName)
-            const nameChanged = split ? infoForm.branch.replace(/\s+/g, ' ').trim() !== curBranch : infoForm.name.trim() !== data.vendor.name
+            const typedBranch = infoForm.branch.replace(/\s+/g, ' ').trim()
+            const isBody = split && !typedBranch                 // 지점명을 비움 = 업체 본체
+            const bodyName = infoForm.name.replace(/\s+/g, ' ').trim()
+            // 저장하면 될 전체 이름 — 지점명을 그대로 둔 매출처는 지금 이름 그대로(이름이 업체명으로 시작하지 않아도 손대지 않는다)
+            const nextName = !split ? infoForm.name.trim()
+              : isBody ? bodyName
+              : typedBranch === curBranch ? data.vendor.name
+              : [gName, typedBranch].filter(Boolean).join(' ')
+            const nameChanged = nextName !== data.vendor.name
             const save = async () => {
-              const typed = split ? infoForm.branch.replace(/\s+/g, ' ').trim() : infoForm.name.trim()
-              // 지점명이 원래 없는 매출처(업체 본체)는 비워 둔 채 사업자번호만 고칠 수 있다
-              if (!typed && (!split || curBranch)) { flash(split ? '지점명을 입력하세요.' : '매출처명을 입력하세요.'); return }
+              if (!nextName) { flash(isBody ? '업체 본체의 이름을 입력하세요.' : split ? '지점명을 입력하세요.' : '매출처명을 입력하세요.'); return }
               setInfoForm(f => ({ ...f, busy: true }))
               const done = () => setInfoForm(f => ({ ...f, busy: false }))
               // 이름이 바뀌면 먼저 확인 — 새 이름과, 함께 바뀔 주문 · 상담일지 글자
               if (nameChanged) {
-                const pr = await fetch(`/api/vendor-hub/${vendorId}?rename_preview=1&${split ? 'branch' : 'name'}=${encodeURIComponent(typed)}`)
+                const qs = split && !isBody ? `branch=${encodeURIComponent(typedBranch)}` : `name=${encodeURIComponent(nextName)}${isBody ? '&body=1' : ''}`
+                const pr = await fetch(`/api/vendor-hub/${vendorId}?rename_preview=1&${qs}`)
                 const pv = await pr.json().catch(() => ({})) as { new_name?: string; blockers?: string[]; relabel?: { available: boolean; to_label: string; orders: number; consultations: number } | null; error?: string }
                 if (!pr.ok) { done(); flash(pv.error ?? '확인하지 못했습니다.'); return }
                 if (pv.blockers?.length) { done(); flash(pv.blockers[0]); return }
@@ -441,13 +452,14 @@ export default function SalesHubDetailPage() {
                   : !pv.relabel.available ? '\n\n저장된 주문 · 상담일지의 글자는 바뀌지 않습니다(126 마이그레이션 적용 전).'
                   : n ? `\n\n이 매출처의 ${[pv.relabel.orders ? `주문 ${pv.relabel.orders}건` : '', pv.relabel.consultations ? `상담일지 ${pv.relabel.consultations}건` : ''].filter(Boolean).join(' · ')}에 적힌 업체 · 지점 글자도 '${pv.relabel.to_label}'(으)로 함께 바뀝니다.\n취소한 주문 · 지운 상담일지는 그대로 두고, 옛 글자는 기록에 남아 그 글자로도 검색됩니다.\n지난 기간 보고서를 다시 뽑으면 새 이름으로 나옵니다.`
                   : '\n\n함께 바뀔 주문 · 상담일지는 없습니다.'
-                if (!(await confirmDialog(`매출처 이름을 바꿉니다.\n\n${data.vendor.name}  →  ${pv.new_name ?? typed}${follow}\n\n옛 이름은 아래 '이름 · 연결'에 남습니다.`))) { done(); return }
+                if (!(await confirmDialog(`매출처 이름을 바꿉니다.\n\n${data.vendor.name}  →  ${pv.new_name ?? nextName}${isBody ? '\n(업체 본체 — 지점명 없음)' : ''}${follow}\n\n옛 이름은 아래 '이름 · 연결'에 남습니다.`))) { done(); return }
               }
+              const biz_number = infoForm.biz.trim() || null
               const res = await fetch(`/api/vendor-hub/${vendorId}`, {
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(split
-                  ? { branch_name: typed, biz_number: infoForm.biz.trim() || null }
-                  : { name: typed, biz_number: infoForm.biz.trim() || null }),
+                body: JSON.stringify(!split ? { name: nextName, biz_number }
+                  : isBody ? { branch_name: '', name: nextName, biz_number }
+                  : { branch_name: typedBranch, biz_number }),
               })
               const json = await res.json().catch(() => ({}))
               done()
@@ -460,13 +472,14 @@ export default function SalesHubDetailPage() {
               else if (res.status === 409 && json.group_mismatch) {
                 // 새 이름이 다른 업체명으로 시작 — 이름만 바꾸지 않고 소속 업체를 함께 바꾸는 창을 연다(2026-12-17)
                 const gm = json.group_mismatch as { own: { name: string }; foreign: { id: string; name: string } }
-                if (await confirmDialog(`새 이름이 다른 업체 '${gm.foreign.name}'(으)로 시작합니다(지금 소속 업체: ${gm.own.name}).\n이름만 바꾸면 주문에 "${gm.own.name} / ${typed}"으로 찍힙니다.\n\n소속 업체를 ${gm.foreign.name}(으)로 함께 바꾸는 창을 열까요?`)) {
+                if (await confirmDialog(`새 이름이 다른 업체 '${gm.foreign.name}'(으)로 시작합니다(지금 소속 업체: ${gm.own.name}).\n이름만 바꾸면 주문에 "${gm.own.name} / ${nextName}"으로 찍힙니다.\n\n소속 업체를 ${gm.foreign.name}(으)로 함께 바꾸는 창을 열까요?`)) {
                   setInfoForm(f => ({ ...f, open: false }))
-                  setGroupDlg({ to: gm.foreign.id, name: typed })
+                  setGroupDlg({ to: gm.foreign.id, name: nextName })
                 }
               }
               else flash(json.error ?? '저장 실패')
             }
+            const onEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') save() }
             return (
               <div className="mt-2 border border-blue-200 bg-blue-50/40 rounded-lg px-3 py-2.5">
                 <div className="flex items-end gap-2 flex-wrap">
@@ -482,15 +495,20 @@ export default function SalesHubDetailPage() {
                         </span>
                       </label>
                       <label className="text-xs text-slate-700">부서(지점)명
-                        <input id="info-branch" value={infoForm.branch} onChange={e => setInfoForm(f => ({ ...f, branch: e.target.value }))}
-                          onKeyDown={e => { if (e.key === 'Enter') save() }}
-                          placeholder={curBranch ? '지점명' : '지점명 없음(업체 본체)'} className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-56 bg-white" />
+                        <input id="info-branch" value={infoForm.branch} onChange={e => setInfoForm(f => ({ ...f, branch: e.target.value }))} onKeyDown={onEnter}
+                          placeholder="비우면 지점 없음(업체 본체)" className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-56 bg-white" />
                       </label>
+                      {isBody && (
+                        <label className="text-xs text-slate-700">매출처 이름(업체 본체)
+                          <input id="info-body" value={infoForm.name} onChange={e => setInfoForm(f => ({ ...f, name: e.target.value }))} onKeyDown={onEnter}
+                            placeholder={gName ?? ''} title="업체명에 법인 표기(주식회사 · (주))만 붙일 수 있습니다"
+                            className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-64 bg-white" />
+                        </label>
+                      )}
                     </>
                   ) : (
                     <label className="text-xs text-slate-700">매출처명
-                      <input id="info-name" value={infoForm.name} onChange={e => setInfoForm(f => ({ ...f, name: e.target.value }))}
-                        onKeyDown={e => { if (e.key === 'Enter') save() }}
+                      <input id="info-name" value={infoForm.name} onChange={e => setInfoForm(f => ({ ...f, name: e.target.value }))} onKeyDown={onEnter}
                         placeholder="매출처명" className="mt-0.5 block border border-slate-400 rounded px-2 py-1 text-sm w-64 bg-white" />
                     </label>
                   )}
@@ -503,8 +521,12 @@ export default function SalesHubDetailPage() {
                 </div>
                 <p className="mt-1.5 text-xs text-slate-600">
                   {split
-                    ? <>전체 이름: <b className="text-slate-900">{data.vendor.name.startsWith(gName!) ? [gName, infoForm.branch.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ') : (infoForm.branch.trim() || data.vendor.name)}</b>
-                        {nameChanged && <span className="text-blue-700"> (바뀜)</span>} · 이름을 바꾸면 이 매출처의 주문 · 상담일지에 적힌 업체 · 지점 글자도 함께 바뀝니다.</>
+                    ? <>전체 이름: <b className="text-slate-900">{nextName || '(이름을 입력하세요)'}</b>
+                        {nameChanged ? <span className="text-blue-700"> (바뀜)</span> : null}
+                        {isBody
+                          ? <> · 지점명을 비우면 <b>업체 본체(지점 없음)</b>입니다 — 이름은 업체명 그대로이거나 법인 표기(주식회사 · (주))만 붙일 수 있습니다.</>
+                          : <> · 전체 이름은 &lsquo;업체명 + 지점명&rsquo;으로 만들어집니다.</>}
+                        {' '}이름을 바꾸면 이 매출처의 주문 · 상담일지에 적힌 업체 · 지점 글자도 함께 바뀝니다.</>
                     : individual ? '개인 고객 매출처 — 주문에는 \'개인\'으로 찍힙니다.'
                     : '업체에 속하지 않은 매출처라 이름 한 칸입니다. 이름을 바꾸면 이 매출처의 주문 · 상담일지에 적힌 글자도 함께 바뀝니다.'}
                 </p>
@@ -537,7 +559,7 @@ export default function SalesHubDetailPage() {
 
       {/* 이름 · 연결 — 옛 이름 · 다른 이름 · 주문 표기 (개편 2단계, 2026-12-17) */}
       <NamesPanel key={namesKey} vendorId={vendorId} flash={flash} onChanged={load}
-        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: data.vendor.name, branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
+        onRename={individual ? undefined : () => { setInfoForm({ open: true, name: infoNameOf(data.vendor.name, groupInfo.group?.name ?? null, !!individual), branch: branchOf(data.vendor.name, groupInfo.group?.name ?? null), biz: data.vendor.biz_number ?? '', busy: false }); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
 
       {/* 결제 · 계산서 정보 — 고객 카드 목록 · 계산서 이메일 (122) */}
       <CardPanel mode="vendor" vendorId={vendorId} vendorName={data.vendor.name} />
