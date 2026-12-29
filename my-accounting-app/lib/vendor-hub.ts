@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadVendorContactPrepay, type VendorContactPrepay } from '@/lib/prepay-owner'
 import { foreignGroupOf, loadGroups } from '@/lib/vendor-group-mismatch'
 import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
@@ -466,6 +467,7 @@ export interface HubDetail {
   vip_items: HubSpecialItem[]
   prepay_items: HubSpecialItem[]
   prepay_ledger: HubPrepayEntry[]
+  prepay_personal: VendorContactPrepay[]   // 이 지점 고객의 개인 선결제 요약(1320) — 지점 잔액에는 들어가지 않는다
   last_order_date: string | null
   status: HubStatus
 }
@@ -632,6 +634,7 @@ export async function buildHubDetail(
     const r = await prepayP
     if (!('error' in r)) {
       for (const e of r.data) {
+        if ((e as { contact_id?: string | null }).contact_id) continue   // 고객 개인 선결제(1320)는 지점 원장 · 잔액에 넣지 않는다
         const amt = e.amount ?? 0
         if (e.entry_type === 'deposit') prepayDeposit += amt
         else prepayDeduction += amt
@@ -840,6 +843,7 @@ export async function buildHubDetail(
     vip_items: pick('is_vip'),
     prepay_items: pick('is_prepayment'),
     prepay_ledger: prepayLedger,
+    prepay_personal: await loadVendorContactPrepay(admin, vendorId, aliasIds),
     last_order_date: lastOrder,
     status,
   }

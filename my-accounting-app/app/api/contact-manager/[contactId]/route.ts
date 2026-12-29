@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { buildContactDetail } from '@/lib/contact-manager'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
+import { loadContactPrepayLedger } from '@/lib/prepay-owner'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,8 @@ export async function GET(_req: NextRequest, { params }: { params: { contactId: 
     docSales = data ?? []
   }
   const me = await getCurrentUser()
+  // 고객 개인 선결제 원장(1320) — 미적용 환경이면 ready: false
+  const prepay = await loadContactPrepayLedger(admin, params.contactId)
   // me_employee_id: 영업일지 직원 칸의 기본값(로그인한 직원, 2026-12-29)
-  return NextResponse.json({ ...detail, doc_sales: docSales, can_edit: !!me && can(me, 'customers', 'edit'), me_employee_id: me?.employeeId ?? null })
+  return NextResponse.json({ ...detail, doc_sales: docSales, prepay, can_edit: !!me && can(me, 'customers', 'edit'), me_employee_id: me?.employeeId ?? null })
 }

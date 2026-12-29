@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
     return query.range(from, to)
   })
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
-  const data = result.data
+  // 지점(별칭) 원장 — 고객 개인 선결제(1320, contact_id 있음)는 여기 넣지 않는다(고객 상세에서 본다)
+  const data = result.data.filter(e => !(e as { contact_id?: string | null }).contact_id)
 
   // 별칭별 잔액 (입금 합 − 차감 합)
   const balances = new Map<string, number>()
@@ -61,9 +62,9 @@ export async function POST(req: NextRequest) {
   let warning: string | null = null
   if (entry_type === 'deduction') {
     const entriesResult = await fetchAllRows<{ entry_type: 'deposit' | 'deduction'; amount: number }>((from, to) =>
-      admin.from('erp_prepayments').select('entry_type, amount').eq('alias_id', alias_id).range(from, to),
+      admin.from('erp_prepayments').select('*').eq('alias_id', alias_id).order('id').range(from, to),
     )
-    const entries = 'error' in entriesResult ? [] : entriesResult.data
+    const entries = ('error' in entriesResult ? [] : entriesResult.data).filter(e => !(e as { contact_id?: string | null }).contact_id)   // 지점 잔액만(1320)
     const balance = entries.reduce(
       (s, e) => s + (e.entry_type === 'deposit' ? e.amount : -e.amount), 0)
     if (amt > balance) {

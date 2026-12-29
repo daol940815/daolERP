@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { branchOnly, hasPrepayContact } from '@/lib/prepay-owner'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { displayOf } from '@/lib/vendor-group-change'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
@@ -85,10 +86,11 @@ async function ordersByAlias(admin: SupabaseClient, aliasIds: string[]): Promise
 type LedgerLite = { alias_id: string; entry_type: string; amount: number | null }
 async function ledgerByAlias(admin: SupabaseClient, aliasIds: string[]): Promise<LedgerLite[]> {
   const out: LedgerLite[] = []
+  const pc = await hasPrepayContact(admin)   // 지점 잔액 — 고객 개인 선결제(1320)는 빼고
   for (let i = 0; i < aliasIds.length; i += 100) {
     const ch = aliasIds.slice(i, i + 100)
     const r = await fetchAllRows<LedgerLite>((f, t) =>
-      admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer').in('alias_id', ch).order('id').range(f, t))
+      branchOnly(admin.from('erp_prepayments').select('alias_id, entry_type, amount').eq('direction', 'customer').in('alias_id', ch), pc).order('id').range(f, t))
     if (!('error' in r)) out.push(...r.data)
   }
   return out

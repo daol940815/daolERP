@@ -124,6 +124,10 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
   }, [cardDefaults])
   const [ship, setShip] = useState<ShipInput>(EMPTY_SHIP)   // 배송지 (513)
   const [shipFromConsult, setShipFromConsult] = useState(false)   // 상담 배송지 승계 시 자동 채움 끔 (706)
+  // 고객 개인 선결제(1320, 2026-12-29) — 선결제 줄이 있을 때 누구 것인지 고른다(기본 = 지점). ownerReady = 마이그레이션 적용 여부(없으면 칸을 숨긴다)
+  const [prepayOwner, setPrepayOwner] = useState<'vendor' | 'contact'>('vendor')
+  const [ownerReady, setOwnerReady] = useState(false)
+  const [personalBalance, setPersonalBalance] = useState(0)
   const [prepayBalance, setPrepayBalance] = useState(0)      // 주문처 선결제 잔액 안내 (514)
   const uidRef = useRef(2)
   const nextUid = () => uidRef.current++
@@ -230,6 +234,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             setProjectOpts(prev => prev.some(x => x.id === o.project.id) ? prev : [...prev, { id: o.project.id, name: o.project.name, round: o.project.round ?? 1, start_date: '', kind: o.project.kind }])
           }
           setCardId(ord.card_id ?? null); setInvoiceEmail(ord.invoice_email ?? '')
+          setPrepayOwner(ord.prepay_contact_id ? 'contact' : 'vendor')
           setShip({
             ship_name: ord.ship_name ?? null, ship_phone: ord.ship_phone ?? null, ship_zip: ord.ship_zip ?? null,
             ship_addr1: ord.ship_addr1 ?? null, ship_addr2: ord.ship_addr2 ?? null,
@@ -452,15 +457,17 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
 
   // 주문처 선결제 잔액 — 안내만. 사용은 저장 후 주문 상세 › 결제 내역에서 (2026-11-05 확정)
   useEffect(() => {
-    setPrepayBalance(0)
+    setPrepayBalance(0); setPersonalBalance(0)
     if (!vendorId) return
     let alive = true
-    fetch(`/api/orders-portal/prepay-balance?vendor_id=${vendorId}`)
+    fetch(`/api/orders-portal/prepay-balance?vendor_id=${vendorId}${contactId ? `&contact_id=${contactId}` : ''}`)
       .then(r => r.ok ? r.json() : null)
-      .then(j => { if (alive && j) setPrepayBalance(Number(j.balance ?? 0)) })
+      .then(j => { if (alive && j) { setPrepayBalance(Number(j.balance ?? 0)); setOwnerReady(j.owner_ready === true); setPersonalBalance(Number(j.personal_balance ?? 0)) } })
       .catch(() => {})
     return () => { alive = false }
-  }, [vendorId])
+  }, [vendorId, contactId])
+  // 고객을 비우면 '고객 개인'은 고를 수 없다
+  useEffect(() => { if (!contactId) setPrepayOwner('vendor') }, [contactId])
 
   // 상담 전환의 자유 입력 담당자명 처리 — 목록 로드가 끝난 뒤에만 판정한다.
   // "권오병 부장님" → 이름 권오병·직함 부장 (인물 마스터는 순수 이름만 저장)
@@ -757,6 +764,7 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
       project_id: projectId || null,
       card_id: cardId,
       invoice_email: invoiceEmail.trim() || null,
+      ...(ownerReady ? { prepay_owner: prepayOwner === 'contact' && contactId && items.some(it => it.item_name.trim() === '선결제') ? 'contact' : 'vendor' } : {}),
       sender_name: senderName.trim() || null,
       ship,
       items: (() => {
@@ -1572,10 +1580,38 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             </div>
           </div>
         </div>
-        {prepayBalance > 0 && (
+        {/* 고객 개인 선결제(1320) — 주문 상품에 '선결제' 줄이 있을 때만. 주문 1건에 한 번 고른다(기본 = 지점) */}
+        {ownerReady && items.some(it => it.item_name.trim() === '선결제') && (() => {
+          const c = contacts.find(x => x.contact_id === contactId)
+          const cName = c ? contactLabel(c.name, c.title) : null
+          const vName = vendors.find(v => v.id === vendorId)?.name ?? '지점'
+          const opt = (key: 'vendor' | 'contact', name: string, chip: string, desc: string, off = false) => (
+            <label className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-sm ${prepayOwner === key ? 'border-slate-900 bg-slate-50' : 'border-slate-300 bg-white'} ${off ? 'opacity-50' : 'cursor-pointer'}`}>
+              <input type="radio" name="prepay-owner" disabled={off || (isEdit && !canEdit)} checked={prepayOwner === key} onChange={() => setPrepayOwner(key)} />
+              <b className="text-slate-900">{name}</b>
+              <span className={`text-xs px-1.5 py-0.5 rounded ${key === 'contact' ? 'bg-fuchsia-100 text-fuchsia-800' : 'bg-slate-200 text-slate-700'}`}>{chip}</span>
+              <span className="ml-auto text-xs text-slate-600 text-right">{desc}</span>
+            </label>
+          )
+          return (
+            <div className="mt-3 rounded-lg border border-slate-400 bg-white p-3">
+              <div className="text-xs font-semibold text-slate-800 mb-1.5">이 선결제는 누구 것인가요? <span className="text-red-600">*</span></div>
+              <div className="space-y-1.5">
+                {opt('vendor', vName, '지점 선결제', '지점 잔액으로 쌓입니다 — 이 지점의 어느 고객 주문에서나 사용')}
+                {cName
+                  ? opt('contact', cName, '고객 개인 선결제', '이 고객의 잔액으로 쌓입니다 — 이 고객의 주문에서만 사용 · 지점을 옮겨도 따라감')
+                  : opt('contact', '고객 개인 선결제', '고객 개인', "위 '고객' 칸에서 고객을 먼저 고르세요", true)}
+              </div>
+              <div className="mt-1.5 text-xs text-slate-500">결제 · 청구 금액 · 미수 · 계산서는 어느 쪽을 골라도 같습니다. 잔액이 쌓이는 곳만 달라집니다. 저장한 뒤에는 그 잔액을 아직 쓰지 않았을 때만 바꿀 수 있습니다.</div>
+            </div>
+          )
+        })()}
+        {(prepayBalance > 0 || personalBalance > 0) && (
           <div className="mt-3 text-xs px-3 py-2 rounded-lg bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-800">
-            이 주문처의 선결제 잔액 <b className="tabular-nums">{prepayBalance.toLocaleString('ko-KR')}원</b> — 저장 후 주문 상세 › 결제 내역에서
-            &lsquo;선결제 사용&rsquo;으로 결제에 쓸 수 있습니다.
+            선결제 잔액 — {prepayBalance > 0 && <>이 주문처 <b className="tabular-nums">{prepayBalance.toLocaleString('ko-KR')}원</b></>}
+            {prepayBalance > 0 && personalBalance > 0 && ' · '}
+            {personalBalance > 0 && <>이 고객 개인 <b className="tabular-nums">{personalBalance.toLocaleString('ko-KR')}원</b></>}
+            {' '}— 저장 후 주문 상세 › 결제 내역에서 &lsquo;선결제 사용&rsquo;으로 결제에 쓸 수 있습니다.
           </div>
         )}
         {/* 결제 진행 요청 (713, 2026-12-10) — 주문을 저장하는 순간 이 주문을 가리키는 업무 요청(결제 진행)이 나간다 */}

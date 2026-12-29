@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고객 개인 선결제 — 상세 화면 표시 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --soft:#f8fafc; --red:#b91c1c; --vio:#86198f; --viobg:#fdf4ff; --viobd:#f0abfc; --blue:#1d4ed8; --org:#c2410c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:24px 16px 56px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; } h2 { font-size:1rem; margin:32px 0 4px; }
+  p.lead, p.note { color:var(--sub); margin:0 0 12px; font-size:.875rem; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin:0 6px 8px 0; background:#fae8ff; color:var(--vio); }
+  .screen { background:#fff; border:1px solid var(--bd); border-radius:12px; padding:16px; }
+  .title { font-size:1.375rem; font-weight:800; } .subt { color:var(--sub); font-size:.875rem; margin-bottom:12px; }
+  .cols { display:grid; grid-template-columns:300px 1fr; gap:14px; } @media (max-width:820px) { .cols { grid-template-columns:1fr; } }
+  .card { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; background:#fff; }
+  .card.new { border:2px solid #3b82f6; }
+  .card h3 { margin:0 0 8px; font-size:.875rem; }
+  .card h3 small { font-weight:400; color:var(--mute); font-size:.75rem; margin-left:6px; }
+  .kv { font-size:.8125rem; color:var(--sub); } .kv b { color:var(--ink); }
+  .stats { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; } @media (max-width:820px) { .stats { grid-template-columns:1fr 1fr; } }
+  .stat { border:1px solid var(--line); border-radius:12px; padding:10px 12px; } .stat.new { border:2px solid #3b82f6; background:var(--viobg); }
+  .stat .l { font-size:.75rem; color:var(--mute); } .stat .v { font-size:1rem; font-weight:800; font-variant-numeric:tabular-nums; } .stat .s { font-size:.75rem; color:var(--mute); }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; }
+  th { text-align:left; background:#e2e8f0; padding:6px 8px; font-weight:700; white-space:nowrap; }
+  td { padding:6px 8px; border-bottom:1px solid #e2e8f0; vertical-align:top; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.in { color:var(--blue); } td.out { color:var(--org); } td.b { font-weight:700; }
+  tfoot td { background:#f1f5f9; font-weight:800; border-top:2px solid var(--bd); }
+  .bd { display:inline-block; font-size:.75rem; font-weight:700; border-radius:4px; padding:1px 6px; white-space:nowrap; }
+  .bd.in { background:#dbeafe; color:var(--blue); } .bd.out { background:#ffedd5; color:var(--org); }
+  .lnk { color:var(--blue); text-decoration:underline; } .m { color:var(--mute); font-size:.75rem; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin:10px 0 12px; }
+  .tabs span { padding:6px 10px; font-size:.8125rem; color:var(--sub); } .tabs span.on { border-bottom:2px solid var(--ink); font-weight:800; color:var(--ink); }
+  .empty { font-size:.75rem; color:var(--mute); padding:8px 0; }
+  .chip { font-size:.75rem; border-radius:4px; padding:1px 6px; background:#fae8ff; color:var(--vio); }
+  ul { margin:6px 0 0; padding-left:18px; font-size:.875rem; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>고객 개인 선결제 — 상세 화면에서 보이는 모습</h1>
+  <p class="lead">매출처 관리의 고객(담당자) 상세와 지점(매출처) 상세에 개인 선결제가 어떻게 나오는지입니다. 파란 테두리가 새로 생기는 부분입니다. 가상 데이터. 2026-12-29</p>
+
+  <h2>1. 고객(담당자) 상세</h2>
+  <p class="note">위 요약 카드를 4개에서 5개로 늘립니다(지금의 누적 매출 · 미수 · 귀속 주문 수 · 마지막 주문은 그대로, "개인 선결제 잔액" 추가). 아래에 길게 이어지던 상세 내역은 탭으로 나눠 봅니다. 개인 선결제 카드를 누르면 "개인 선결제" 탭이 열립니다.</p>
+  <span class="tag">새로 생기는 부분 = 파란 테두리</span>
+  <div class="screen">
+    <div class="title">홍길동</div>
+    <div class="subt">가나은행 서초PB센터 · 차장님</div>
+    <div class="cols">
+      <div>
+        <div class="card"><h3>담당자 정보</h3><div class="kv">핸드폰 <b>010-0000-0000</b><br>이메일 <b>-</b></div></div>
+        <div class="card"><h3>소속 이력</h3><div class="kv"><b>가나은행 서초PB센터</b> 차장님 · 2027-02-01 ~ 현재<br>가나은행 강남센터지점 차장님 · 2024-03-01 ~ 2027-01-31</div></div>
+        <div class="card"><h3>결제 · 계산서 정보</h3><div class="kv">개인 카드 1장</div></div>
+      </div>
+      <div>
+        <div class="stats">
+          <div class="stat"><div class="l">누적 매출 (귀속 주문)</div><div class="v">12,400,000</div></div>
+          <div class="stat"><div class="l">미수</div><div class="v" style="color:var(--red)">350,000</div></div>
+          <div class="stat"><div class="l">귀속 주문 수</div><div class="v">18건</div></div>
+          <div class="stat"><div class="l">마지막 주문</div><div class="v">2027-03-02</div></div>
+          <div class="stat new"><div class="l">개인 선결제 잔액</div><div class="v">500,000</div></div>
+        </div>
+        <div class="tabs" style="margin-top:0"><span>주문 이력 <span class="m">18</span></span><span class="on">개인 선결제 <span class="m">3</span></span><span>영업 이력 <span class="m">5</span></span><span>상담 직원 커넥션</span><span>과거 매출</span></div>
+        <div class="card new">
+          <h3>개인 선결제 원장 <small>이 고객 개인이 낸 선결제 — 이 고객의 주문에서만 쓸 수 있고, 지점을 옮겨도 따라갑니다</small></h3>
+          <table>
+            <thead><tr><th>일자</th><th>구분</th><th>내용</th><th>주문</th><th>지점</th><th class="n">입금액</th><th class="n">사용액</th><th class="n">잔액</th></tr></thead>
+            <tbody>
+              <tr><td>2026-12-29</td><td><span class="bd in">입금</span></td><td>선결제 1건</td><td><span class="lnk">D261229-012</span></td><td>가나은행 강남센터지점</td><td class="n in">1,000,000</td><td class="n"></td><td class="n b">1,000,000</td></tr>
+              <tr><td>2027-01-15</td><td><span class="bd out">사용</span></td><td>설 선물 주문 결제</td><td><span class="lnk">D270115-004</span></td><td>가나은행 강남센터지점</td><td class="n"></td><td class="n out">300,000</td><td class="n b">700,000</td></tr>
+              <tr><td>2027-03-02</td><td><span class="bd out">사용</span></td><td>메모 없음</td><td><span class="lnk">D270302-009</span></td><td>가나은행 서초PB센터 <span class="m">(지점 이동 뒤)</span></td><td class="n"></td><td class="n out">200,000</td><td class="n b">500,000</td></tr>
+            </tbody>
+            <tfoot><tr><td colspan="5">합계</td><td class="n in">1,000,000</td><td class="n out">500,000</td><td class="n">500,000</td></tr></tfoot>
+          </table>
+        </div>
+        <div class="empty">탭 구성: <b>주문 이력</b>(기본으로 열림 — 지금의 주문 이력 표) · <b>개인 선결제</b>(새로 생김) · <b>영업 이력</b>(영업일지) · <b>상담 직원 커넥션</b> · <b>과거 매출</b>(자료가 있는 고객만). 내용은 지금 화면의 각 묶음을 그대로 옮깁니다.</div>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. 지점(매출처) 상세 › 선결제 내역 탭</h2>
+  <p class="note">위쪽 "선결제 원장"은 지금처럼 지점 선결제만 보여 줍니다(잔액 · 합계도 지점 것만). 아래에 이 지점 고객들의 개인 선결제를 고객별 한 줄로 묶어 보여 주고, 누르면 그 고객 상세의 원장으로 갑니다.</p>
+  <div class="screen">
+    <div class="title">가나은행 강남센터지점</div>
+    <div class="tabs"><span>개요</span><span>주문 내역</span><span>수금 내역</span><span>계산서</span><span>소속 부서</span><span>하위 조직</span><span>VIP 내역</span><span class="on">선결제 내역</span><span>활동 메모</span></div>
+    <div class="card">
+      <h3>선결제 원장 <small>지점 선결제 · 입금 2,000,000 · 사용 800,000</small></h3>
+      <table>
+        <thead><tr><th>일자</th><th>구분</th><th>내용</th><th class="n">입금액</th><th class="n">사용액</th><th class="n">잔액</th></tr></thead>
+        <tbody>
+          <tr><td>2026-11-03</td><td><span class="bd in">입금</span></td><td>D261103-002 선결제 1건</td><td class="n in">2,000,000</td><td class="n"></td><td class="n b">2,000,000</td></tr>
+          <tr><td>2026-12-10</td><td><span class="bd out">사용</span></td><td>D261210-007 결제</td><td class="n"></td><td class="n out">800,000</td><td class="n b">1,200,000</td></tr>
+        </tbody>
+        <tfoot><tr><td colspan="3">합계</td><td class="n in">2,000,000</td><td class="n out">800,000</td><td class="n">1,200,000</td></tr></tfoot>
+      </table>
+    </div>
+    <div class="card new">
+      <h3>고객 개인 선결제 <small>이 지점 고객이 개인으로 낸 선결제 — 지점 잔액에 들어가지 않습니다</small></h3>
+      <table>
+        <thead><tr><th>고객</th><th>소속</th><th class="n">입금</th><th class="n">사용</th><th class="n">잔액</th><th>최근</th></tr></thead>
+        <tbody>
+          <tr><td><span class="lnk">홍길동 차장님</span></td><td>가나은행 서초PB센터 <span class="m">(이 지점에서 이동)</span></td><td class="n in">1,000,000</td><td class="n out">500,000</td><td class="n b">500,000</td><td>2027-03-02</td></tr>
+          <tr><td><span class="lnk">김영희 과장님</span></td><td>이 지점</td><td class="n in">300,000</td><td class="n out">0</td><td class="n b">300,000</td><td>2027-01-08</td></tr>
+        </tbody>
+      </table>
+      <div class="empty">고객 이름을 누르면 그 고객 상세의 개인 선결제 원장으로 갑니다. 이 지점에서 받았거나 이 지점 주문에 쓴 개인 선결제가 있는 고객이 나옵니다.</div>
+    </div>
+  </div>
+
+  <h2>3. 정리</h2>
+  <div class="screen">
+    <ul>
+      <li>지점 화면의 "선결제 잔액"(요약 카드 · 원장 합계 · 주문서 안내)은 <b>지점 선결제만</b> 셉니다. 개인 선결제는 들어가지 않습니다.</li>
+      <li>개인 선결제의 원본 화면은 <b>고객(담당자) 상세</b>입니다. 지점 화면에는 고객별 요약만 나옵니다.</li>
+      <li>원장 줄의 주문번호를 누르면 그 주문으로 갑니다(모든 숫자는 원본으로 내려갈 수 있게).</li>
+      <li>기존 지점 잔액은 그대로입니다(정리하지 않음 — 결정됨).</li>
+      <li>고객 상세: 요약 카드 5개(미수 유지 + 개인 선결제 잔액 추가), 아래 상세 내역은 탭으로(2026-12-29 사용자 제안).</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

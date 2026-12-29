@@ -850,7 +850,7 @@ export default function SalesHubDetailPage() {
             : t === '수금 내역' ? data.timeline.filter(e => e.kind !== 'invoice').length
             : t === '계산서' ? data.invoices.length
             : t === 'VIP 내역' ? data.vip_items.length
-            : t === '선결제 내역' ? data.prepay_ledger.length + data.prepay_items.length
+            : t === '선결제 내역' ? data.prepay_ledger.length + data.prepay_items.length + (data.prepay_personal ?? []).length
             : null
           return (
             <button key={t} onClick={() => setTab(t)}
@@ -1261,6 +1261,36 @@ export default function SalesHubDetailPage() {
                     </div>
                   )
                 })() : <div className="text-xs text-slate-500 py-3">선결제 입출 원장이 없습니다.</div>}
+              </div>
+            )}
+            {/* 고객 개인 선결제(1320) — 이 지점 고객이 개인으로 낸 선결제. 지점 잔액에는 들어가지 않는다. 원장은 고객 상세에서 */}
+            {tab === '선결제 내역' && (data.prepay_personal ?? []).length > 0 && (
+              <div className="bg-white border border-slate-300 rounded-xl p-4 overflow-x-auto">
+                <div className="text-sm font-bold text-slate-900 mb-1">고객 개인 선결제 <span className="font-normal text-slate-500 text-xs">이 지점에서 받았거나 이 지점 주문에 쓴 개인 선결제 — 지점 잔액에 들어가지 않습니다. 잔액은 그 고객의 전체 개인 잔액</span></div>
+                <table className="w-full text-sm min-w-[36rem] mt-2">
+                  <thead>
+                    <tr className="text-left">
+                      <th className="py-1.5 pr-3">고객</th>
+                      <th className="py-1.5 pr-3">소속</th>
+                      <th className="py-1.5 pr-3 text-right whitespace-nowrap">입금</th>
+                      <th className="py-1.5 pr-3 text-right whitespace-nowrap">사용</th>
+                      <th className="py-1.5 pr-3 text-right whitespace-nowrap">잔액</th>
+                      <th className="py-1.5 whitespace-nowrap">최근</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.prepay_personal ?? []).map(c => (
+                      <tr key={c.contact_id} className="border-b border-slate-200">
+                        <td className="py-1.5 pr-3"><Link href={`/sales-hub/contacts/${c.contact_id}`} className="text-blue-700 hover:underline">{contactLabel(c.name, c.title)}</Link></td>
+                        <td className="py-1.5 pr-3 text-xs text-slate-700">{c.here ? '이 지점' : c.home ? <>{c.home} <span className="text-slate-500">(이 지점에서 이동)</span></> : '소속 없음'}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-blue-700">{won(c.deposit)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-orange-700">{won(c.deduction)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">{won(c.balance)}</td>
+                        <td className="py-1.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">{c.last ?? '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
             <div className="bg-white border border-slate-300 rounded-xl overflow-x-auto">

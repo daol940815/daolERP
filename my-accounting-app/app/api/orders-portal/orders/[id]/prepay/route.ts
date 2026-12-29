@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic'
 
 // 선결제 사용 / 해제 (514, 2026-11-05 사용자 확정) — 영업지원팀(주문 수정 권한) 처리
 //   GET    → 사용할 수 있는 잔액 목록 — 이 주문의 매출처 + 같은 업체의 다른 매출처 중 잔액이 있는 곳(1317, 2026-12-08)
-//   POST   { amount, memo?, from_vendor_id?, agree_note? }  → 원장 차감 + 수금 매칭(prepay). from_vendor_id = 다른 부서 잔액으로 사용(협의 내용 필수)
+//   GET 응답의 personal = 이 주문 고객의 개인 선결제 잔액(1320 — 있을 때만). POST from_contact: true = 그 개인 잔액으로 사용
+//   POST   { amount, memo?, from_vendor_id?, agree_note?, from_contact? }  → 원장 차감 + 수금 매칭(prepay). from_vendor_id = 다른 부서 잔액으로 사용(협의 내용 필수)
 //   DELETE ?match_id=  { reason: { code, text } }  → 둘 다 삭제 (잔액 복원). 사유 필수(1307, 2026-11-18)
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()
@@ -25,10 +26,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!can(me, 'orders', 'edit')) {
     return NextResponse.json({ error: '선결제 사용은 주문 · 발주 수정 권한이 필요합니다. 영업지원팀 홍창의 부장 또는 ERP 담당에게 요청해주세요.' }, { status: 403 })
   }
-  const body = await req.json().catch(() => ({})) as { amount?: unknown; memo?: string | null; from_vendor_id?: string | null; agree_note?: string | null }
+  const body = await req.json().catch(() => ({})) as { amount?: unknown; memo?: string | null; from_vendor_id?: string | null; agree_note?: string | null; from_contact?: boolean }
   const r = await applyPrepayUse(createAdminClient(), params.id, body.amount, body.memo ?? null,
     { employeeId: me.employeeId, employeeName: me.employeeName },
-    { fromVendorId: typeof body.from_vendor_id === 'string' ? body.from_vendor_id : null, agreeNote: body.agree_note ?? null })
+    { fromVendorId: typeof body.from_vendor_id === 'string' ? body.from_vendor_id : null, agreeNote: body.agree_note ?? null, fromContact: body.from_contact === true })
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   return NextResponse.json(r)
 }

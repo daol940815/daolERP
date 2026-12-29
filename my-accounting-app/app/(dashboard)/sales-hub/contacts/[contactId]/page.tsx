@@ -37,6 +37,8 @@ interface Detail {
   same_name: { contact_id: string; name: string; vendor_name: string | null; code?: string | null; phone?: string | null; title?: string | null; last_vendor?: { name: string | null; ended_at: string } | null }[]
   employees: { id: string; name: string }[]
   migration105: boolean
+  // 고객 개인 선결제 원장(1320)
+  prepay?: { ready: boolean; deposit: number; deduction: number; balance: number; rows: { id: string; entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number; memo: string | null; order_id: string | null; order_no: string | null; vendor_id: string | null; vendor_name: string | null; balance: number }[] }
 }
 
 const ACT_TYPES = ['방문', '전화', '미팅', '식사', '제안', '기타']
@@ -55,6 +57,8 @@ export default function ContactDetailPage() {
   }
   const [docSales, setDocSales] = useState<DocSalesRow[]>([])
   const [loading, setLoading] = useState(true)
+  // 상세 내역 탭(2026-12-29 사용자 제안) — 아래로 길게 이어지던 묶음을 탭으로. 기본 = 주문 이력
+  const [tab, setTab] = useState<'orders' | 'prepay' | 'acts' | 'conn' | 'past'>('orders')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const canEdit = !!(d as (Detail & { can_edit?: boolean }) | null)?.can_edit   // 거래처 관리 수정 권한 (2026-10-01)
@@ -165,6 +169,16 @@ export default function ContactDetailPage() {
 
   if (loading && !d) return <div className="text-center py-20 text-slate-500">로딩 중...</div>
   if (!d) return <div className="text-center py-20 text-slate-500 text-sm">담당자를 찾을 수 없습니다.</div>
+  // 개인 선결제가 한 번이라도 있던 고객에게만 카드 · 탭을 보인다
+  const hasPrepay = !!d.prepay?.ready && d.prepay.rows.length > 0
+  const tabList: { key: typeof tab; label: string; count?: number }[] = [
+    { key: 'orders', label: '주문 이력', count: d.orders.length },
+    ...(hasPrepay ? [{ key: 'prepay' as const, label: '개인 선결제', count: d.prepay!.rows.length }] : []),
+    { key: 'acts', label: '영업 이력', count: d.activities.length },
+    { key: 'conn', label: '상담 직원 커넥션' },
+    ...(docSales.length > 0 ? [{ key: 'past' as const, label: '과거 매출' }] : []),
+  ]
+  const curTab = tabList.some(t => t.key === tab) ? tab : 'orders'
 
   const active = d.assignments.filter(a => !a.ended_at)
   const connTotal = d.connections.reduce((s, c) => s + c.sales, 0)
@@ -422,7 +436,7 @@ export default function ContactDetailPage() {
 
         {/* ── 우측 2칸: KPI + 커넥션 + 영업일지 + 주문 ── */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className={`grid grid-cols-2 gap-3 ${hasPrepay ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
             <div className="border border-slate-300 rounded-lg px-4 py-3 bg-white">
               <p className="text-xs text-slate-500 mb-1">누적 매출</p>
               <p className="text-base font-bold text-slate-900">{won(d.stats.total_sales)}</p>
@@ -442,9 +456,71 @@ export default function ContactDetailPage() {
               <p className="text-xs text-slate-500 mb-1">마지막 주문</p>
               <p className="text-base font-bold text-slate-900">{d.stats.last_order_date ?? '-'}</p>
             </div>
+            {/* 개인 선결제 잔액(1320) — 현재 잔액만(2026-12-29 사용자 지시). 누르면 개인 선결제 탭 */}
+            {hasPrepay && (
+              <button type="button" onClick={() => setTab('prepay')} title="개인 선결제 원장 보기"
+                className={`text-left border rounded-lg px-4 py-3 bg-fuchsia-50 hover:bg-fuchsia-100 ${tab === 'prepay' ? 'border-slate-900' : 'border-fuchsia-200'}`}>
+                <p className="text-xs text-slate-600 mb-1">개인 선결제 잔액</p>
+                <p className="text-base font-bold text-slate-900">{won(d.prepay!.balance)}</p>
+              </button>
+            )}
           </div>
 
-          {docSales.length > 0 && (() => {
+          <div className="flex flex-wrap gap-1 border-b border-slate-300">
+            {tabList.map(t => (
+              <button key={t.key} type="button" onClick={() => setTab(t.key)}
+                className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${curTab === t.key ? 'border-slate-900 font-bold text-slate-900' : 'border-transparent text-slate-700 hover:text-slate-900'}`}>
+                {t.label}{t.count != null && <span className="ml-1 text-xs text-slate-500">{t.count}</span>}
+              </button>
+            ))}
+          </div>
+
+          {curTab === 'prepay' && hasPrepay && (
+            <div className="bg-white border border-slate-300 rounded-xl p-4">
+              <h2 className="text-sm font-bold text-slate-900 mb-1">개인 선결제 원장</h2>
+              <p className="text-xs text-slate-500 mb-3">이 고객 개인이 낸 선결제 — 이 고객의 주문에서만 쓸 수 있고, 지점을 옮겨도 따라갑니다. 받기는 주문서의 &lsquo;선결제&rsquo; 줄에서 &lsquo;고객 개인&rsquo;을 고르고, 쓰기는 주문 상세 › 선결제 사용에서 합니다.</p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[44rem]">
+                  <thead>
+                    <tr className="text-left">
+                      <th className="py-1.5 pr-3 whitespace-nowrap">일자</th>
+                      <th className="py-1.5 pr-3 whitespace-nowrap">구분</th>
+                      <th className="py-1.5 pr-3">내용</th>
+                      <th className="py-1.5 pr-3 whitespace-nowrap">주문</th>
+                      <th className="py-1.5 pr-3">지점</th>
+                      <th className="py-1.5 pr-3 text-right whitespace-nowrap">입금액</th>
+                      <th className="py-1.5 pr-3 text-right whitespace-nowrap">사용액</th>
+                      <th className="py-1.5 text-right whitespace-nowrap">잔액</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.prepay!.rows.map(e => (
+                      <tr key={e.id} className="border-b border-slate-200 align-top">
+                        <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{e.entry_date}</td>
+                        <td className="py-1.5 pr-3"><span className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap ${e.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>{e.entry_type === 'deposit' ? '입금' : '사용'}</span></td>
+                        <td className="py-1.5 pr-3 text-xs text-slate-700">{e.memo ?? ''}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-xs">{e.order_id ? <a href={`/orders/${e.order_id}`} className="text-blue-700 hover:underline">{e.order_no ?? '주문'}</a> : '-'}</td>
+                        <td className="py-1.5 pr-3 text-xs text-slate-800">{e.vendor_id ? <a href={`/sales-hub/${e.vendor_id}`} className="hover:underline">{e.vendor_name ?? '-'}</a> : (e.vendor_name ?? '-')}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-blue-700">{e.entry_type === 'deposit' ? won(e.amount) : ''}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums whitespace-nowrap text-orange-700">{e.entry_type === 'deduction' ? won(e.amount) : ''}</td>
+                        <td className={`py-1.5 text-right tabular-nums whitespace-nowrap font-semibold ${e.balance < 0 ? 'text-red-700' : 'text-slate-900'}`}>{won(e.balance)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
+                      <td className="py-1.5 pr-3" colSpan={5}>합계</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums text-blue-700">{won(d.prepay!.deposit)}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums text-orange-700">{won(d.prepay!.deduction)}</td>
+                      <td className="py-1.5 text-right tabular-nums">{won(d.prepay!.balance)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {curTab === 'past' && docSales.length > 0 && (() => {
             const ysum = (m: Record<string, number>, y: string) =>
               Object.entries(m).reduce((s, [k, v]) => s + (k.startsWith(y) ? v : 0), 0)
             const ssum = (s: Record<string, number>) => Object.values(s).reduce((a, b) => a + b, 0)
@@ -481,6 +557,7 @@ export default function ContactDetailPage() {
             )
           })()}
 
+          {curTab === 'conn' && (
           <div className="bg-white border border-slate-300 rounded-xl p-4">
             <h2 className="text-sm font-bold text-slate-900 mb-1">상담 직원 커넥션</h2>
             <p className="text-xs text-slate-500 mb-3">이 고객 주문의 품목 상담자 집계 — 취소된 주문 · 취소된 품목 줄 제외</p>
@@ -501,7 +578,9 @@ export default function ContactDetailPage() {
               </div>
             ) : <p className="text-xs text-slate-500">귀속된 주문이 없어 커넥션을 계산할 수 없습니다.</p>}
           </div>
+          )}
 
+          {curTab === 'acts' && (
           <div className="bg-white border border-slate-300 rounded-xl p-4">
             <h2 className="text-sm font-bold text-slate-900 mb-1">영업 이력 (영업일지)</h2>
             {!d.migration105 ? (
@@ -576,7 +655,9 @@ export default function ContactDetailPage() {
               </>
             )}
           </div>
+          )}
 
+          {curTab === 'orders' && (
           <div className="bg-white border border-slate-300 rounded-xl p-4">
             <h2 className="text-sm font-bold text-slate-900 mb-3">
               주문 이력 <span className="text-xs text-slate-500 font-normal">주문에 저장된 고객 기준 · 최근 100건 · 줄을 누르면 주문 상세</span>
@@ -620,6 +701,7 @@ export default function ContactDetailPage() {
               </p>
             )}
           </div>
+          )}
         </div>
       </div>
       {askDlg.node}
