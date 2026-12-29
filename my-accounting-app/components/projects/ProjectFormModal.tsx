@@ -35,9 +35,16 @@ export interface ProjectFormInitial {
   member_ids: string[]
   hidden_tabs?: string[]   // 1603 적용 시에만 — 없으면 탭 켜고 끄기를 숨김
   order_seasons?: string[] // 1604 적용 시에만 — 없으면 연결할 주문시기를 숨김
+  template?: string | null // 1603 — 수정 창에서 유형(기록용)을 고칠 수 있다
 }
 
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
+// 새 프로젝트 창의 유형 묶음 — 성격(돈 흐름)별
+const TPL_GROUPS: { label: string; match: (k: ProjectKind | null) => boolean }[] = [
+  { label: '매출', match: k => k === 'client' },
+  { label: '행사', match: k => k === 'internal' },
+  { label: '홍보 · 그 밖', match: k => k === 'promo' || k === null },
+]
 
 export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved }: {
   mode: 'create' | 'edit' | 'continue'
@@ -54,6 +61,10 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
   const [template, setTemplate] = useState<TemplateId>('general')
   const [applyTpl, setApplyTpl] = useState(true)
   const [hiddenTabs, setHiddenTabs] = useState<string[]>(initial?.hidden_tabs ?? [])
+  // 수정 창의 유형(기록용 — 단계 · 할 일을 다시 깔지 않음). 1603 미적용이면 hidden_tabs 가 없어 숨김
+  const [editTpl, setEditTpl] = useState<string>(initial?.template ?? '')
+  // 새로 만들 때 유형이 성격을 정한다 — [바꾸기]를 누르거나 '일반'이면 성격 카드를 펼친다
+  const [kindOpen, setKindOpen] = useState(mode !== 'create')
 
   const [name, setName] = useState(initial?.name ?? '')
   const [kind, setKind] = useState<ProjectKind>(initial?.kind ?? 'internal')
@@ -102,11 +113,14 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
   }, [mode])
 
   // 성격이 바뀌면 비용 기본 계정 추천(사람이 고른 뒤에는 건드리지 않음)
+  // 유형에 따로 정한 계정(예: 거래처 명절 선물 = 접대비)이 있으면 그것, 아니면 성격 기본
   useEffect(() => {
     if (accountTouched || !accounts.length) return
-    const a = accounts.find(x => x.code === KIND_ACCOUNT_CODE[kind])
+    const tpl = mode === 'create' ? TEMPLATES.find(t => t.id === template) : null
+    const code = tpl?.account && tpl.kind === kind ? tpl.account : KIND_ACCOUNT_CODE[kind]
+    const a = accounts.find(x => x.code === code)
     if (a) setAccountId(a.id)
-  }, [kind, accounts, accountTouched])
+  }, [kind, accounts, accountTouched, mode, template])
 
   // 고객사 찾기
   useEffect(() => {
@@ -155,6 +169,9 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
     const j = await res.json().catch(() => ({}))
     setSaving(false)
     if (!res.ok) { setErr(j.error ?? '저장하지 못했습니다.'); return }
+    if (mode === 'edit' && initial?.hidden_tabs && editTpl !== (initial.template ?? '')) {
+      await fetch(`/api/me/projects/${initial.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'template_save', template: editTpl || null }) })
+    }
     if (mode === 'edit' && initial?.hidden_tabs && hiddenTabs.join() !== initial.hidden_tabs.join()) {
       await fetch(`/api/me/projects/${initial.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tabs_save', hidden_tabs: hiddenTabs }) })
     }
@@ -198,15 +215,20 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
         {mode === 'create' && (
           <div>
             <span className="block mb-1 text-xs font-bold text-slate-700">유형 <span className="font-normal text-slate-600">고르면 단계 · 할 일 · 명단이 미리 깔립니다 — 만든 뒤 자유롭게 고칩니다</span></span>
-            <div className="grid gap-1.5 md:grid-cols-4">
-              {TEMPLATES.map(t => (
-                <button key={t.id} type="button" onClick={() => { setTemplate(t.id); if (t.kind) setKind(t.kind) }}
-                  className={cx('text-left rounded-lg border px-3 py-2', template === t.id ? 'border-blue-600 ring-1 ring-blue-600 bg-white' : 'border-slate-300 bg-white hover:border-slate-500')}>
-                  <div className="text-sm font-bold text-slate-900">{t.name}</div>
-                  <div className="text-xs text-slate-600">{t.short}</div>
-                </button>
-              ))}
-            </div>
+            {TPL_GROUPS.map(g => (
+              <div key={g.label} className="mb-1.5">
+                <div className="mb-1 text-xs font-semibold text-slate-600">{g.label}</div>
+                <div className="grid gap-1.5 md:grid-cols-4">
+                  {TEMPLATES.filter(t => g.match(t.kind)).map(t => (
+                    <button key={t.id} type="button" onClick={() => { setTemplate(t.id); if (t.kind) { setKind(t.kind); setKindOpen(false) } else setKindOpen(true) }}
+                      className={cx('text-left rounded-lg border px-3 py-2', template === t.id ? 'border-blue-600 ring-1 ring-blue-600 bg-white' : 'border-slate-300 bg-white hover:border-slate-500')}>
+                      <div className="text-sm font-bold text-slate-900">{t.name}</div>
+                      <div className="text-xs text-slate-600">{t.short}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
             {template !== 'general' && (() => {
               const t = TEMPLATES.find(x => x.id === template)!
               return (
@@ -224,8 +246,24 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
 
         <Field label="프로젝트명" required><Input value={name} onChange={e => setName(e.target.value)} placeholder="예: 2026 송년회" /></Field>
 
+        {mode === 'edit' && initial?.hidden_tabs && (
+          <Field label="유형" hint="기록용 — 바꿔도 단계 · 할 일을 다시 깔지 않습니다">
+            <Select kind="pick" value={editTpl} onChange={e => { setEditTpl(e.target.value); const t = TEMPLATES.find(x => x.id === e.target.value); if (t?.kind) setKind(t.kind) }}>
+              <option value="">(고르지 않음)</option>
+              {TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.name}{t.kind ? ` — ${PROJECT_KIND_LABEL[t.kind]}` : ''}</option>)}
+            </Select>
+          </Field>
+        )}
+
+        {!(kindOpen || (mode === 'create' && !TEMPLATES.find(t => t.id === template)?.kind)) ? (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-sm">
+            <b className="text-slate-900">성격</b><span className="px-2 py-0.5 rounded bg-green-100 text-green-800 text-xs font-bold">{PROJECT_KIND_LABEL[kind]}</span>
+            <span className="text-xs text-slate-600">유형에서 정해짐 — {PROJECT_KIND_HINT[kind]}</span>
+            <Button size="sm" className="ml-auto" onClick={() => setKindOpen(true)}>바꾸기</Button>
+          </div>
+        ) : (
         <div>
-          <span className="block mb-1 text-xs font-bold text-slate-700">성격 <span className="text-red-600">*</span></span>
+          <span className="block mb-1 text-xs font-bold text-slate-700">성격 <span className="text-red-600">*</span> <span className="font-normal text-slate-600">돈 흐름 — 매출이 있으면 ‘매출’(비용도 함께 잡힘)</span></span>
           <div className="grid gap-1.5 md:grid-cols-3">
             {PROJECT_KINDS.map(k => (
               <button key={k} type="button" onClick={() => setKind(k)}
@@ -236,6 +274,7 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
             ))}
           </div>
         </div>
+        )}
 
         {kind === 'client' && (
           <div className="grid gap-3 md:grid-cols-2">
@@ -305,7 +344,7 @@ export default function ProjectFormModal({ mode, initial, myId, onClose, onSaved
         </div>
 
         {kind !== 'client' && (mode !== 'edit' || !!initial?.order_seasons) && (
-          <p className="text-xs text-slate-600"><b className="text-slate-700">연결할 주문시기</b>는 성격이 ‘고객 의뢰’일 때 정할 수 있습니다. 명절 운영처럼 고객 주문을 받는 프로젝트는 성격을 고객 의뢰로 바꾸세요(수금 현황 탭도 고객 의뢰에서만 보입니다).{initial?.order_seasons?.length ? ` 지금 연결된 주문시기(${initial.order_seasons.join(' · ')})는 고객 의뢰가 아니면 저장할 때 비워집니다.` : ''}</p>
+          <p className="text-xs text-slate-600"><b className="text-slate-700">연결할 주문시기</b>는 성격이 ‘매출’일 때 정할 수 있습니다. 명절 운영처럼 고객 주문을 받는 프로젝트는 성격을 매출로 바꾸세요(수금 현황 탭도 매출에서만 보입니다).{initial?.order_seasons?.length ? ` 지금 연결된 주문시기(${initial.order_seasons.join(' · ')})는 매출이 아니면 저장할 때 비워집니다.` : ''}</p>
         )}
 
         {showSeasons && (

@@ -1173,8 +1173,8 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
             </div>
             <div className="col-span-2 md:col-span-4 self-end text-xs px-3 py-2 rounded-lg bg-violet-50 border border-violet-200 text-violet-800">
               {projectOpts.find(x => x.id === projectId)?.kind === 'client'
-                ? <>프로젝트 주문(고객 의뢰) — 고객 매출이라 주문 현황 기본 목록에 그대로 남고, &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에도 모입니다. 발주서 · 결제 처리는 평소와 같습니다.</>
-                : <>프로젝트 주문 — 내부 행사 · 홍보 · 판촉 프로젝트면 저장 후 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다(고객 의뢰 프로젝트는 기본 목록에 남음). 발주서 · 결제 처리는 평소와 같습니다.</>}
+                ? <>프로젝트 주문(성격 ‘매출’) — 고객 매출이라 주문 현황 기본 목록에 그대로 남고, &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에도 모입니다. 발주서 · 결제 처리는 평소와 같습니다.</>
+                : <>프로젝트 주문 — 성격이 ‘행사’ · ‘홍보’인 프로젝트면 저장 후 주문 현황 기본 목록에서 빠지고 &lsquo;프로젝트 주문&rsquo; 칩과 프로젝트 내역에서 보입니다(성격 ‘매출’ 프로젝트는 기본 목록에 남음). 발주서 · 결제 처리는 평소와 같습니다.</>}
             </div>
           </div>
         )}
