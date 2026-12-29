@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { buildHubList } from '@/lib/vendor-hub'
 import { findVendorByFullName } from '@/lib/vendor-name-check'
+import { syncVendorLabels, type SyncResult } from '@/lib/vendor-relabel'
 import { isLegalTail } from '@/lib/vendor-group-names'
 
 // ─────────────────────────────────────────────────────────
@@ -298,7 +299,7 @@ export interface SetOrgInput { parent_id?: string | null; location_id?: string |
 export interface Actor { id: string | null; name: string | null }
 
 // 상위 조직 · 위치 지정 (+ 이름 바꾸기 — 옛 이름은 별칭). 같은 업체 · 순환 · 깊이를 확인하고 이력을 남긴다.
-export async function setVendorOrg(admin: SupabaseClient, vendorId: string, input: SetOrgInput, actor: Actor): Promise<{ ok: true } | { error: string }> {
+export async function setVendorOrg(admin: SupabaseClient, vendorId: string, input: SetOrgInput, actor: Actor): Promise<{ ok: true; relabel?: SyncResult } | { error: string }> {
   const { data: v } = await admin.from('vendors').select('id, name, group_id, parent_vendor_id, location_vendor_id, match_aliases').eq('id', vendorId).maybeSingle()
   if (!v) return { error: '매출처를 찾을 수 없습니다.' }
   const patch: Record<string, unknown> = {}
@@ -337,6 +338,10 @@ export async function setVendorOrg(admin: SupabaseClient, vendorId: string, inpu
   if (error) return { error: isMissing120(error.message) ? '하위 조직 기능이 아직 적용되지 않았습니다(마이그레이션 120).' : error.message }
   if (changes.length) {
     await admin.from('vendor_org_changes').insert(changes.map(c => ({ ...c, vendor_id: vendorId, changed_by: actor.id, changed_by_name: actor.name })))
+  }
+  // 이름을 바꿨으면 주문 · 상담일지의 업체 · 지점 글자도 새 이름으로 (126)
+  if (typeof patch.name === 'string') {
+    return { ok: true, relabel: await syncVendorLabels(admin, vendorId, { name: actor.name, employeeId: actor.id }, 'org') }
   }
   return { ok: true }
 }

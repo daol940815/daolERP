@@ -15,6 +15,13 @@ const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase()
 const auto = fieldBox({ kind: 'auto', extra: 'flex items-center' })
 const requestHref = (title: string, lines: string[]) =>
   `/me/requests/new?title=${encodeURIComponent(title)}&content=${encodeURIComponent(lines.join('\n'))}`
+// 이름을 바꾸며 함께 바꾼 주문 · 상담일지 글자 안내 (126)
+const relabelNote = (x: unknown): string => {
+  const r = x as { orders?: number; consultations?: number; skipped?: string | null } | null
+  if (!r || r.skipped || !((r.orders ?? 0) + (r.consultations ?? 0))) return ''
+  return ` · ${[r.orders ? `주문 ${r.orders}건` : '', r.consultations ? `상담일지 ${r.consultations}건` : ''].filter(Boolean).join(' · ')}의 글자도 새 이름으로 바꿨습니다`
+}
+
 const post = async (body: Record<string, unknown>) => {
   const res = await fetch('/api/orders-portal/vendor-change', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   return { ok: res.ok, json: await res.json().catch(() => ({})) as Record<string, unknown> }
@@ -215,6 +222,7 @@ export function MoveTab({ source, vendors, groups, employees, canEdit, person: p
 interface RenamePreview {
   vendor: { id: string; name: string }; group_name: string | null; old_branch: string | null; new_name: string; orders: number
   existing: { id: string; name: string } | null; relink: { id: string; display_name: string } | null; children: number; blockers: string[]
+  relabel?: { available: boolean; to_label: string; orders: number; consultations: number } | null   // 함께 바뀔 주문 · 상담일지 글자 (126)
 }
 
 export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranch, onClose, onDone }: {
@@ -260,7 +268,7 @@ export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranc
     if (!r.ok) { setErr(String(r.json.error ?? '이름을 바꾸지 못했습니다.')); return }
     onDone({
       group_id: v.group_id ?? null, group_name: gName, vendor_id: v.id, vendor_name: String(r.json.name), individual: false, vendor_created: true, contact: null, keep_contact: true,
-      notice: `지점 이름 변경: ${r.json.old_name} → ${r.json.name} — 주문 · 담당자 · 선결제 잔액은 그대로 이어집니다`
+      notice: `지점 이름 변경: ${r.json.old_name} → ${r.json.name} — 주문 · 담당자 · 선결제 잔액은 그대로 이어집니다${relabelNote(r.json.relabel)}`
         + (r.json.relinked ? ` · 은행 점포 목록의 '${r.json.relinked}'에 다시 연결했습니다` : '') + (r.json.logged === false ? ' (변경 이력은 123 마이그레이션 적용 뒤부터 남습니다)' : ''),
     })
   }
@@ -296,7 +304,9 @@ export function RenameTab({ source, vendors, groups, canEdit, vendorId, newBranc
               <thead><tr><th className={tbl.th}>항목</th><th className={tbl.th}>바뀐 뒤</th></tr></thead>
               <tbody>
                 <tr className={tbl.tr}><td className={tbl.td}>앞으로 쓰는 주문</td><td className={tbl.td}><b>{pv.group_name ? `${pv.group_name} / ${branchLabel(pv.new_name, pv.group_name) || pv.new_name}` : pv.new_name}</b></td></tr>
-                <tr className={tbl.tr}><td className={tbl.td}>이미 저장된 주문 {pv.orders}건</td><td className={tbl.td}>그때의 이름 그대로 — 매출처 상세에서는 한 매출처로 모여 보인다</td></tr>
+                <tr className={tbl.tr}><td className={tbl.td}>이미 저장된 주문 {pv.orders}건</td><td className={tbl.td}>{pv.relabel?.available
+                  ? <>업체 · 지점 글자가 새 이름으로 바뀐다{pv.relabel.orders + pv.relabel.consultations > 0 ? <> — <b>{[pv.relabel.orders ? `주문 ${pv.relabel.orders}건` : '', pv.relabel.consultations ? `상담일지 ${pv.relabel.consultations}건` : ''].filter(Boolean).join(' · ')}</b></> : ' (바뀔 건 없음)'}. 취소한 주문은 그대로, 옛 글자로도 검색된다</>
+                  : '그때의 이름 그대로 — 매출처 상세에서는 한 매출처로 모여 보인다(126 적용 뒤부터 글자도 함께 바뀐다)'}</td></tr>
                 {pv.relink && <tr className={tbl.tr}><td className={tbl.td}>은행 점포 목록 연결</td><td className={tbl.td}>은행연합회 목록의 &ldquo;{pv.relink.display_name}&rdquo;(으)로 다시 연결</td></tr>}
                 {pv.children > 0 && <tr className={tbl.tr}><td className={tbl.td}>하위 조직 {pv.children}곳</td><td className={tbl.td}>이름은 그대로(필요하면 각 매출처에서 고친다)</td></tr>}
               </tbody>

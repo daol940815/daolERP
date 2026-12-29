@@ -8,7 +8,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 // 매출처 상세 › 다른 매출처와 합치기 (2026-11-16 사용자 승인, 시안 docs/mockups/매출처_합치기_시안.html)
 // 1) 대상 검색 · 남길 쪽 선택 → 2) 미리보기(건수 · 경고 · 막는 이유) → 3) 실행 → 같은 이름 담당자 합치기 안내
 // 취소는 남은 매출처 상세 › 병합 이력(merge-history.tsx, 119).
-// 2026-12-22 (124): 미리보기에 "흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 바꾸기" 선택 칸(기본 꺼짐) — lib/vendor-merge-relabel.ts
+// 2026-12-22 (124): 미리보기에 "흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 바꾸기" 선택 칸(기본 꺼짐 → 2026-12-29 선택 칸을 없애고 항상 바꾼다) — lib/vendor-merge-relabel.ts
 interface Target { id: string; name: string; is_active: boolean; created_at: string; group_name: string | null }
 interface Preview {
   from: { id: string; name: string }
@@ -60,7 +60,6 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
   const [keepers, setKeepers] = useState<Record<string, string>>({})   // 같은 이름 → 남길 인물
   const [personDone, setPersonDone] = useState<Record<string, boolean>>({})
   const [undoable, setUndoable] = useState(false)   // 119 적용 = 병합 취소 가능
-  const [relabel, setRelabel] = useState(false)     // 주문 · 상담일지 표기도 바꾸기 (124, 기본 꺼짐)
   const [relabelOut, setRelabelOut] = useState<RelabelOutcome | null>(null)
 
   useEffect(() => {
@@ -82,7 +81,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setMsg(json.error ?? '미리보기 실패'); return }
-    setPv(json); setStep('preview'); setRelabel(false)
+    setPv(json); setStep('preview')
     setKeepers(Object.fromEntries((json.same_name ?? []).map((g: Preview['same_name'][number]) =>
       [g.name, (g.contacts.find(c => c.vendor_side === 'into') ?? g.contacts[0]).contact_id])))
   }
@@ -92,7 +91,7 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
     setBusy(true); setMsg(null)
     const res = await fetch('/api/vendor-hub/merge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from_id: pv.from.id, into_id: pv.into.id, relabel: relabel && !!pv.relabel?.available }),
+      body: JSON.stringify({ from_id: pv.from.id, into_id: pv.into.id, relabel: !!pv.relabel?.available }),
     })
     const json = await res.json().catch(() => ({}))
     setBusy(false)
@@ -184,14 +183,12 @@ export default function MergeDialog({ vendorId, vendorName, onClose }: { vendorI
             </table>
             {pv.relabel && !pv.blockers.length && (pv.relabel.orders + pv.relabel.consultations > 0) && (
               <div className="mt-3 border border-slate-300 rounded-lg px-3 py-2.5">
-                <label className={`flex items-start gap-2 text-sm ${pv.relabel.available ? 'cursor-pointer' : ''}`}>
-                  <input type="checkbox" className="mt-1" disabled={!pv.relabel.available || busy} checked={relabel} onChange={e => setRelabel(e.target.checked)} />
-                  <span>
-                    <b className="text-slate-900">흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 &lsquo;{pv.relabel.to_label}&rsquo;(으)로 바꾸기</b>
-                    <span className="text-slate-700"> — {countText(pv.relabel.orders, pv.relabel.consultations)}</span>
-                    <span className="block text-xs text-slate-600 mt-0.5">끄면 전과 같이 매출처 연결만 옮기고, 주문에 적힌 글자는 입력 당시 그대로 둡니다. 나중에 남은 매출처 상세 › 병합 이력 › 표기 맞추기로도 할 수 있습니다.</span>
-                  </span>
-                </label>
+                {/* 2026-12-29: 선택 칸을 없앴다 — 주문 · 상담일지의 글자는 항상 매출처 이름을 따라간다(사용자 결정) */}
+                <div className="text-sm">
+                  <b className="text-slate-900">흡수되는 쪽 주문 · 상담일지의 업체 · 지점 표기도 &lsquo;{pv.relabel.to_label}&rsquo;(으)로 {pv.relabel.available ? '바뀝니다' : '바꾸지 못합니다'}</b>
+                  <span className="text-slate-700"> — {countText(pv.relabel.orders, pv.relabel.consultations)}</span>
+                  <span className="block text-xs text-slate-600 mt-0.5">옛 표기는 기록에 남아 그 글자로도 검색되고, 병합을 취소하면 되돌아갑니다.</span>
+                </div>
                 {pv.relabel.available
                   ? <RelabelNotes pv={pv.relabel} />
                   : <div className="mt-1.5 text-xs text-orange-700">{pv.relabel.why_not}</div>}

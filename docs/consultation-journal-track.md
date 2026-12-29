@@ -777,3 +777,7 @@ docs/ui-reorg-track.md의 "(b) 상담일지 미연결 정책" 요청문(사용�
 
 - 상담일지 매입처 칸이 목록 선택 + '매입처 등록' 창으로 바뀜. 목록에 없는 이름은 저장이 막히고 빈칸은 허용(주문서로 넘기면 그때 고른다).
 - 규칙 `lib/purchase-vendor-pick.ts` · 서버 검사 `lib/purchase-vendor-check.ts` `checkItemVendors` · 화면 부품 `purchase-vendor-cell.tsx`. 상세 docs/product-master-track.md 미결 22.
+
+## 다른 트랙 알림 — 매출처 이름을 바꾸면 상담일지의 업체 · 지점 글자가 따라간다 (2026-12-29, 매출처 고객관리 트랙 · main 배포 · 126 실행 대기)
+
+매출처 이름 · 소속 업체가 바뀌거나 매출처를 합치면, 그 매출처에 연결된 상담일지(삭제 안 된 것)의 `bank_name` · `branch_name` · `vendor_group_id`가 지금 이름으로 바뀐다(전에는 합치기에서만 선택). 옛 글자는 `vendor_rename_relabels`(126) · `vendor_merge_relabels`(124)에 남아 목록 검색이 옛 이름으로도 찾고, 상담일지 업체 칸 아래 문구는 '합치기 전 표기'에서 '바뀌기 전 표기'로 바뀌었다. 매출처가 연결되지 않은 상담일지(업체 · 지점을 글자로만 적은 것)는 대상이 아니다. 규칙은 CLAUDE.md 거래처 줄.

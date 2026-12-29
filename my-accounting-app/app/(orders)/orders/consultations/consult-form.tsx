@@ -1148,8 +1148,8 @@ export default function ConsultForm({ consultId, copyId, copyLines }: {
                 placeholder="마스터 검색 · 신규명 자유 입력" />
             )}
             {mergedLabel && (
-              <div className="mt-1 text-xs text-slate-600" title="매출처를 합치면서 업체 · 지점 표기를 남은 매출처로 바꿨습니다. 이 표기로도 검색됩니다.">
-                합치기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
+              <div className="mt-1 text-xs text-slate-600" title="매출처 이름을 바꾸거나 합치면서 업체 · 지점 표기가 지금 이름으로 바뀌었습니다. 이 표기로도 검색됩니다.">
+                바뀌기 전 표기: <b className="text-slate-800">{mergedLabel}</b>
               </div>
             )}
             {/* 비슷한 업체 안내 (2026-11-18 — 오타 업체 방지, 막지 않음) */}
