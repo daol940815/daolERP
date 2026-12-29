@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
-import { isLegalTail } from '@/lib/vendor-group-names'
+import { vendorBranchOf } from '@/lib/vendor-group-names'
 import { findVendorByFullName, vendorKey } from '@/lib/vendor-name-check'
 import { foreignGroupOf, loadGroups, swapGroupPrefix, type GroupLite } from '@/lib/vendor-group-mismatch'
 import { previewLabelSync, syncVendorLabels, type SyncPreview, type SyncResult } from '@/lib/vendor-relabel'
@@ -21,10 +21,9 @@ const squash = (s: string) => s.replace(/^\s*(\(주\)|㈜|주식회사)\s*/, '')
 // 주문에 찍히는 업체 / 지점 (lib/orders-portal.ts resolveVendorNames 와 같은 규칙)
 export function displayOf(name: string, groupName: string | null): { bank: string; branch: string | null; alias: string } {
   if (!groupName) return { bank: name, branch: null, alias: name }
-  let branch = name
-  if (name.startsWith(groupName)) branch = name.slice(groupName.length).trim()
-  if (name.startsWith(groupName) && isLegalTail(branch)) return { bank: groupName, branch: null, alias: name }
-  return { bank: groupName, branch: branch || null, alias: [groupName, branch].filter(Boolean).join(' ') }
+  const branch = vendorBranchOf(name, groupName)   // 규칙 한 곳(2026-12-29)
+  if (!branch) return { bank: groupName, branch: null, alias: name }
+  return { bank: groupName, branch, alias: [groupName, branch].filter(Boolean).join(' ') }
 }
 
 export interface GroupChangePreview {
