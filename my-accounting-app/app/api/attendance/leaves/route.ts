@@ -138,14 +138,19 @@ export async function GET(req: NextRequest) {
   const holidays = await loadHolidays(admin, hFrom, hTo)
 
   // 진행 중 신청의 신청자 잔여(207) — 결재 권한자 · 인사·총무 · 본인에게 행 펼침에서 보여준다
-  // 2027-01-01부터 입사일 기준(209) — 오늘이 속한 산정 기간 기준
-  const pendingApplicants = Array.from(new Set(base.filter(l => l.status === 'requested').map(l => l.employee_id as string)))
-  const balMap = new Map<string, ReturnType<typeof computeBalance> & { managed: boolean }>()
-  if (pendingApplicants.length) {
-    const { data: hs } = await admin.from('employees').select('id, hire_date').in('id', pendingApplicants)
-    const hires = new Map(pendingApplicants.map(id => [id, ((hs ?? []).find(h => h.id === id)?.hire_date as string | null) ?? null]))
-    const pb = await loadPeriodBalances(admin, hires, kstToday())
-    if (pb.ready) pb.map.forEach((v, id) => balMap.set(id, { ...v.balance, managed: v.managed }))
+  // 2027-01-01부터 입사일 기준(209) — 휴가 시작일이 속한 산정 기간 기준(2026-12-30 수정: 연말에 낸 1월 휴가를 2026 잔여로 보던 것)
+  const pendingLeaves = base.filter(l => l.status === 'requested')
+  const balMap = new Map<string, ReturnType<typeof computeBalance> & { managed: boolean }>()   // key = 휴가 id
+  if (pendingLeaves.length) {
+    const applicantIds = Array.from(new Set(pendingLeaves.map(l => l.employee_id as string)))
+    const { data: hs } = await admin.from('employees').select('id, hire_date').in('id', applicantIds)
+    const hireOf = (id: string) => ((hs ?? []).find(h => h.id === id)?.hire_date as string | null) ?? null
+    const byDate = new Map<string, typeof pendingLeaves>()
+    for (const l of pendingLeaves) byDate.set(l.start_date as string, [...(byDate.get(l.start_date as string) ?? []), l])
+    for (const [d, list] of Array.from(byDate.entries())) {
+      const pb = await loadPeriodBalances(admin, new Map(list.map(l => [l.employee_id as string, hireOf(l.employee_id as string)])), d)
+      if (pb.ready) for (const l of list) { const v = pb.map.get(l.employee_id as string); if (v) balMap.set(l.id as string, { ...v.balance, managed: v.managed }) }
+    }
   }
 
   const leaves = base.map(l => {
@@ -170,7 +175,7 @@ export async function GET(req: NextRequest) {
       days: leaveDays(l as unknown as AttendanceLeave, undefined, undefined, holidays),
       steps: canSee ? steps : steps.map(s => ({ ...s, note: null })),
       current_step: appr.ready && st === 'requested' ? currentStep(steps) : null,
-      applicant_balance: canSee && st === 'requested' ? (balMap.get(l.employee_id as string) ?? null) : null,
+      applicant_balance: canSee && st === 'requested' ? (balMap.get(id) ?? null) : null,
       actions: {
         ...acts,
         cancel: mine && st === 'requested',
