@@ -6,7 +6,7 @@ import {
   type AttendanceLeave, type LeaveType,
 } from '@/lib/attendance'
 import {
-  STEPS, STEP_ACTION_LABEL, emptyRoster, progressLabel, turnLevel,
+  STEPS, STEP_ACTION_LABEL, emptyRoster, progressLabel, stageLabelOf, stageList, stageStep, turnLevel,
   type ApproveLevel, type ApproverRoster, type LeaveActions, type LeaveStep,
 } from '@/lib/leave-approval'
 import { defaultRange } from '@/lib/period-presets'
@@ -174,14 +174,16 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
     const lv = r.my_level !== undefined ? r.my_level : data?.myLevel
     // 상위 결재 — 처리자 단계까지 한 번에 통과한다는 것을 알린다
     const span = data?.stepsReady && s && lv && lv > s ? STEPS.filter(x => x >= s && x <= lv && !r.steps.some(y => y.step === x)) : []
-    const text = span.length > 1 ? `${span.join(' · ')}차를 함께 승인합니다.` : '승인합니다.'
+    // 화면 단계 이름으로(같은 사람이 맡은 단계는 한 칸 — 2026-12-30)
+    const labels = Array.from(new Set(span.map(x => stageLabelOf(x, r.roster ?? data?.roster, r.steps))))
+    const text = labels.length > 1 ? `${labels.join(' · ')} 결재를 함께 승인합니다.` : '승인합니다.'
     if (!(await confirmDialog(`${who(r)}\n${text}`))) return
     post({ action: 'approve', id: r.id }, '승인했습니다.')
   }
   const proxy = async (r: Row) => {
-    const note = await askDlg.ask({ title: '3차 전결', desc: `${who(r)}\n3차 권한자가 없을 때 대신 결재합니다.`, label: '전결 사유', required: true, multiline: true, confirmLabel: '전결 승인' })
+    const note = await askDlg.ask({ title: '최종 전결', desc: `${who(r)}\n최종 결재자가 부재일 때 대신 결재합니다.`, label: '전결 사유', required: true, multiline: true, confirmLabel: '전결 승인' })
     if (note === null) return
-    post({ action: 'proxy', id: r.id, note: note.trim() }, '3차 전결로 승인했습니다.')
+    post({ action: 'proxy', id: r.id, note: note.trim() }, '최종 전결로 승인했습니다.')
   }
   const reject = async (r: Row) => {
     const note = await askDlg.ask({ title: '휴가 반려', desc: who(r), label: '반려 사유 (선택)', multiline: true, danger: true, confirmLabel: '반려' })
@@ -267,8 +269,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
       )}
       {missingLevels.length > 0 && (
         <div className="my-3 px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg">
-          휴가 결재 {missingLevels.join(' · ')}차 권한자가 지정되지 않았습니다.
-          {missingLevels.includes(3) ? ' 3차가 없으면 모든 휴가가 2차 전결로만 끝납니다.' : ' 그 단계는 다음 상위 단계 권한자 차례로 넘어갑니다.'}
+          휴가 결재 {missingLevels.map(l => (l === 3 ? '최종(3차)' : `${l}차`)).join(' · ')} 결재자가 지정되지 않았습니다.
+          {missingLevels.includes(3) ? ' 최종 결재자가 없으면 모든 휴가가 앞 단계 결재자의 전결로만 끝납니다.' : ' 그 단계는 다음 상위 단계 권한자 차례로 넘어갑니다.'}
           {' '}지정은 계정 관리 화면에서 마스터 계정이 합니다.
         </div>
       )}
@@ -346,7 +348,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded text-xs font-semibold ${STATUS_BADGE[r.status]}`}>
-                          {progressLabel(r.status, r.steps, !!data?.stepsReady)}
+                          {progressLabel(r.status, r.steps, !!data?.stepsReady, r.roster ?? roster)}
                         </span>
                         {r.status !== 'requested' && r.decided_at && <span className="ml-1.5 text-xs text-slate-500">{kst(r.decided_at)}</span>}
                         {r.status === 'approved' && r.cancel_request_status === 'pending' && (
@@ -367,7 +369,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
                         {a.approve && <button onClick={() => approve(r)} disabled={busy}
                           className={btnCls('primary', 'sm', 'mr-1')}>승인</button>}
                         {a.proxy && <button onClick={() => proxy(r)} disabled={busy}
-                          className="text-xs px-2.5 py-1 border border-violet-300 bg-violet-50 text-violet-700 rounded mr-1 hover:bg-violet-100 disabled:opacity-50">3차 전결</button>}
+                          className="text-xs px-2.5 py-1 border border-violet-300 bg-violet-50 text-violet-700 rounded mr-1 hover:bg-violet-100 disabled:opacity-50">최종 전결</button>}
                         {a.reject && <button onClick={() => reject(r)} disabled={busy}
                           className={btnCls('danger', 'sm', 'mr-1')}>반려</button>}
                         {mine && r.status === 'requested' && !selfOnly && <span className="text-xs text-slate-500 mr-1.5">본인 건 결재 불가</span>}
@@ -404,7 +406,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
         머리줄을 누르면 그 항목으로 정렬됩니다(다시 누르면 반대 순서, 세 번째는 기본 순서 — {selfOnly ? '진행 중 → 최신 신청순' : '내 차례 → 진행 중 → 최신 신청순'}).
         {sort.key && <button type="button" onClick={reset} className="ml-1.5 underline text-slate-700 hover:text-slate-900">기본 순서로</button>}
         {' '}행을 누르면 단계별 결재 이력이 펼쳐집니다. 상위 결재 = 상위 단계 권한자가 하위 단계를 함께 처리 · 자동 통과 = 신청자 본인 단계 이하 ·
-        신청자 전결 = 신청할 때 넘긴 단계 · 전결 = 3차 권한자 부재 시 2차 권한자가 처리.
+        신청자 전결 = 신청할 때 넘긴 단계 · 전결 = 최종 결재자 부재 시 바로 앞 단계 결재자가 처리. 같은 사람이 맡은 단계는 한 칸으로 보입니다.
       </p>
       {askDlg.node}
     </div>
@@ -442,34 +444,38 @@ function History({ r, roster, stepsReady }: { r: Row; roster: ApproverRoster; st
           })()}
         </div>
       )}
-      {stepsReady && STEPS.map(st => {
+      {stepsReady && stageList(roster, r.steps).map(g => {
+        // 화면 단계(2026-12-30) — 같은 사람이 맡은 단계는 한 줄, 마지막은 '최종'
+        const st = stageStep(g, r.steps)
         const row = r.steps.find(x => x.step === st)
+        const key = g.steps.join('')
         if (row) {
           const up = row.action === 'approve' && (row.actor_level ?? st) > st
           return (
-            <div key={st}><b className="inline-block w-12 text-slate-600">{st}차</b>
+            <div key={key}><b className="inline-block w-12 text-slate-600">{g.label}</b>
               {row.action === 'auto' || row.action === 'skip' ? `${STEP_ACTION_LABEL[row.action]}` : `${row.actor_name ?? ''} ${up ? '상위 결재' : STEP_ACTION_LABEL[row.action]}`}
               {' · '}{kst(row.created_at, true)}
               {row.note && <span className="text-slate-600"> · 사유 &ldquo;{row.note}&rdquo;</span>}
             </div>
           )
         }
-        if (pending === st) {
-          const lv = turnLevel(st, roster, r.employee_id)
+        if (pending && g.steps.includes(pending)) {
+          const lv = turnLevel(pending, roster, r.employee_id)
           const names = lv ? roster[lv].filter(p => p.id !== r.employee_id).map(p => `${p.name}${p.position ? ` ${p.position}` : ''}`) : []
+          const deputy = roster[2].filter(p => p.id !== r.employee_id).map(p => p.name)
           return (
-            <div key={st}><b className="inline-block w-12 text-slate-600">{st}차</b>
+            <div key={key}><b className="inline-block w-12 text-slate-600">{g.label}</b>
               <span className="text-amber-700 font-semibold">대기</span>
-              {names.length ? ` — ${lv}차 권한자: ${names.join(' · ')}${names.length > 1 ? ' (한 명만 처리)' : ''}` : ' — 지정된 권한자가 없습니다'}
-              {st === 3 && roster[2].length > 0 && <span className="text-slate-500"> · 부재 시 2차 권한자가 전결</span>}
+              {names.length ? ` — 결재자: ${names.join(' · ')}${names.length > 1 ? ' (한 명만 처리)' : ''}` : ' — 지정된 결재자가 없습니다'}
+              {g.steps.includes(3) && pending === 3 && deputy.length > 0 && <span className="text-slate-500"> · 부재 시 {deputy.join(' · ')} 전결</span>}
             </div>
           )
         }
-        return <div key={st} className="text-slate-400"><b className="inline-block w-12">{st}차</b>-</div>
+        return <div key={key} className="text-slate-400"><b className="inline-block w-12">{g.label}</b>-</div>
       })}
       {r.status !== 'requested' && (
         <div><b className="inline-block w-12 text-slate-600">결과</b>
-          {progressLabel(r.status, r.steps, stepsReady)}{r.decided_by_name ? ` · ${r.decided_by_name}` : ''} · {kst(r.decided_at, true)}
+          {progressLabel(r.status, r.steps, stepsReady, roster)}{r.decided_by_name ? ` · ${r.decided_by_name}` : ''} · {kst(r.decided_at, true)}
           {r.decide_note && <span className="text-slate-600"> · 사유 &ldquo;{r.decide_note}&rdquo;</span>}
         </div>
       )}

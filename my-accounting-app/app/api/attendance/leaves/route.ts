@@ -6,7 +6,7 @@ import {
   type AttendanceLeave, type HolidayMap, type LeaveType,
 } from '@/lib/attendance'
 import {
-  NO_ACTIONS, currentStep, isComplete, leaveActions, requestSteps, stepsToApprove,
+  NO_ACTIONS, currentStep, isComplete, leaveActions, requestSteps, stageLabelOf, stepsToApprove,
   type LeaveActions, type LeaveStep,
 } from '@/lib/leave-approval'
 import { levelPeople, loadApprovalCtx, loadSteps, turnPeople } from '@/lib/leave-approval.server'
@@ -309,7 +309,7 @@ export async function POST(req: NextRequest) {
       await admin.from('attendance_leaves').update({ status: 'approved', decided_by: employeeId, decided_at: now }).eq('id', leaveId)
       const { data: masters } = await admin.from('employees').select('id').eq('is_master', true).eq('is_active', true)
       await sendPush(admin, (masters ?? []).map(m => m.id as string).filter(id => id !== employeeId), {
-        kind: 'leave_approve', title: `휴가 자동 승인 — ${myName} (3차 결재 권한자)`, body: what,
+        kind: 'leave_approve', title: `휴가 자동 승인 — ${myName} (최종 결재자)`, body: what,
         url: '/hr/leaves', tag: `leave:${leaveId}`,
       })
       return NextResponse.json({ ok: true, approved: true })
@@ -318,7 +318,7 @@ export async function POST(req: NextRequest) {
     const next = currentStep(steps)
     if (next) {
       await sendPush(admin, turnPeople(next, myRoster, employeeId), {
-        kind: 'leave_approve', title: `휴가 결재 요청 (${next}차) — ${myName}`, body: what,
+        kind: 'leave_approve', title: `휴가 결재 요청 (${stageLabelOf(next, myRoster, steps)}) — ${myName}`, body: what,
         url: '/hr/leaves', tag: `leave:${leaveId}`,
       })
     }
@@ -326,7 +326,7 @@ export async function POST(req: NextRequest) {
     const skipped = pre.filter(p => p.action === 'skip').map(p => p.step)
     if (skipped.length) {
       await sendPush(admin, skipped.flatMap(s => levelPeople(s, myRoster, employeeId)), {
-        kind: 'leave_approve', title: `전결로 넘어간 휴가 — ${myName} (${skipped.join(' · ')}차)`,
+        kind: 'leave_approve', title: `전결로 넘어간 휴가 — ${myName} (${Array.from(new Set(skipped.map(x => stageLabelOf(x, myRoster, steps)))).join(' · ')})`,
         body: `${what} · 전결 사유: ${skipNote}`, url: '/hr/leaves', tag: `leave-skip:${leaveId}`,
       })
     }
@@ -497,14 +497,14 @@ export async function POST(req: NextRequest) {
         : '휴가 결재 권한이 없습니다. 결재 단계는 계정 관리 화면에서 마스터 계정이 지정합니다.' }, { status: 403 })
     }
     if (action === 'approve' && !acts.approve) {
-      return NextResponse.json({ error: `지금은 ${s}차 단계입니다. ${s}차 이상 결재 권한자만 승인할 수 있습니다${s === 3 && myLevel === 2 ? ' — 3차 권한자가 부재 중이면 "3차 전결"을 쓰세요' : ''}.` }, { status: 403 })
+      return NextResponse.json({ error: `지금은 ${stageLabelOf(s, roster, steps)} 결재 단계입니다. 이 단계 이상 결재자만 승인할 수 있습니다${s === 3 && myLevel === 2 ? ' — 최종 결재자가 부재 중이면 "최종 전결"을 쓰세요' : ''}.` }, { status: 403 })
     }
     if (action === 'proxy') {
-      if (!acts.proxy) return NextResponse.json({ error: '3차 전결은 3차 단계에서 2차 결재 권한자만 할 수 있습니다.' }, { status: 403 })
+      if (!acts.proxy) return NextResponse.json({ error: '최종 전결은 최종 결재 단계에서 바로 앞 단계(2차) 결재자만 할 수 있습니다.' }, { status: 403 })
       if (!note) return NextResponse.json({ error: '전결 사유를 입력하세요 (예: 부사장님 출장).' }, { status: 400 })
     }
     if (action === 'reject' && !acts.reject) {
-      return NextResponse.json({ error: `지금은 ${s}차 단계입니다. 이 단계를 처리할 권한이 없습니다.` }, { status: 403 })
+      return NextResponse.json({ error: `지금은 ${stageLabelOf(s, roster, steps)} 결재 단계입니다. 이 단계를 처리할 권한이 없습니다.` }, { status: 403 })
     }
 
     const add: { step: number; action: string; note: string | null }[] =
@@ -539,7 +539,7 @@ export async function POST(req: NextRequest) {
       if (action === 'proxy') {
         // 3차 전결 — 3차 권한자에게 사후 알림
         await sendPush(admin, levelPeople(3, roster, applicantId).filter(p => p !== employeeId), {
-          kind: 'leave_approve', title: `3차 전결 처리됨 — ${myName}`, body: `${what} · 전결 사유: ${note}`,
+          kind: 'leave_approve', title: `최종 전결 처리됨 — ${myName}`, body: `${what} · 전결 사유: ${note}`,
           url: '/hr/leaves', tag: `leave-proxy:${id}`,
         })
       }
@@ -548,7 +548,7 @@ export async function POST(req: NextRequest) {
     const next = currentStep(after)
     if (next) {
       await sendPush(admin, turnPeople(next, roster, applicantId), {
-        kind: 'leave_approve', title: `휴가 결재 요청 (${next}차) — ${who?.name ?? ''}`, body: what,
+        kind: 'leave_approve', title: `휴가 결재 요청 (${stageLabelOf(next, roster, after)}) — ${who?.name ?? ''}`, body: what,
         url: '/hr/leaves', tag: `leave:${id}`,
       })
     }

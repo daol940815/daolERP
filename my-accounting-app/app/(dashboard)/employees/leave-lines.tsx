@@ -5,6 +5,7 @@ import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox } from '@/components/ui/kit'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { defaultLineName, needsLine, type LeaveLine } from '@/lib/leave-lines'
+import { stageList, type ApproverRoster } from '@/lib/leave-approval'
 
 // 계정 관리 › 휴가 결재선 (215, 2026-12-30 사용자 결정 — 시안 docs/mockups/휴가결재선_부서별_시안.html)
 // 결재선마다 1 · 2차 결재자 + 소속 직원, 3차는 전 결재선 공통. 결재선 · 결재자 · 직원 배정은 마스터 계정만.
@@ -53,7 +54,7 @@ export function LeaveLinesCard({ rows, data, canEdit, onManage }: { rows: LineEm
     <div className="bg-white border border-slate-300 rounded-xl px-4 py-3 mt-4">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="font-bold text-slate-900 text-sm">휴가 결재선</span>
-        <span className="text-xs text-slate-600">3차는 전 결재선 공통</span>
+        <span className="text-xs text-slate-600">직원에게 보이는 결재 순서 — 같은 사람이 맡은 단계는 한 번, 최종은 전 결재선 공통</span>
         {canEdit && <button type="button" onClick={onManage} className={btnCls('primary', 'sm', 'ml-auto')}>결재선 관리</button>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-2.5">
@@ -62,13 +63,23 @@ export function LeaveLinesCard({ rows, data, canEdit, onManage }: { rows: LineEm
           return (
             <div key={l.id} className="border border-slate-200 rounded-lg px-3 py-2.5 text-sm">
               <div className="flex justify-between font-bold text-slate-900">{l.name}<span className="text-xs text-slate-600 font-semibold">{mem.length}명</span></div>
-              {([1, 2] as const).map(s => (
-                <div key={s} className="flex items-center gap-1.5 flex-wrap py-0.5">
-                  <b className="w-7 text-xs text-slate-600">{s}차</b>
-                  <Pills ids={s === 1 ? l.step1 : l.step2} step={s} />
-                </div>
-              ))}
-              <div className="flex items-center gap-1.5 flex-wrap py-0.5"><b className="w-7 text-xs text-slate-600">3차</b><Pills ids={third} step={3} /></div>
+              {(() => {
+                // 화면 단계(2026-12-30) — 휴가 목록 · 신청 창과 같은 규칙(stageList)으로 1 · 2 · 3차를 합쳐 보인다
+                const person = (id: string) => { const e = byId.get(id); return { id, name: e?.name ?? '(알 수 없음)', position: e?.position ?? null } }
+                const roster: ApproverRoster = { 1: l.step1.filter(alive).map(person), 2: l.step2.filter(alive).map(person), 3: third.map(person) }
+                const stages = stageList(roster)
+                return stages.map((g, i) => {
+                  const filled = g.steps.filter(st => roster[st].length)
+                  const top = filled[filled.length - 1]
+                  const tone = g.steps.includes(3) ? 3 : (Math.min(i + 1, 2) as 1 | 2)
+                  return (
+                    <div key={g.steps.join('')} className="flex items-center gap-1.5 flex-wrap py-0.5">
+                      <b className="w-9 text-xs text-slate-600">{g.label}</b>
+                      {top ? <Pills ids={roster[top].map(p => p.id)} step={tone} /> : <span className="text-xs text-slate-500">없음</span>}
+                    </div>
+                  )
+                })
+              })()}
               <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-200 text-xs text-slate-700 leading-5">
                 {mem.length ? mem.map(r => r.name).join(' · ') : <span className="text-slate-500">소속 직원 없음</span>}
               </div>
@@ -79,7 +90,7 @@ export function LeaveLinesCard({ rows, data, canEdit, onManage }: { rows: LineEm
       {!third.length && <p className="text-xs text-red-700 mt-2">3차(공통) 결재자가 없습니다 — 결재가 끝나지 않는 휴가가 생깁니다. 결재선 관리에서 지정하세요.</p>}
       {unassigned.length > 0 && (
         <p className="text-xs text-amber-700 mt-2">
-          결재선이 없는 직원 {unassigned.length}명 — {unassigned.map(r => r.name).join(', ')}. 이 직원의 휴가는 3차가 한 번에 결재합니다{canEdit ? ' · 결재선 관리에서 배정하세요' : ' · 마스터 계정이 배정합니다'}.
+          결재선이 없는 직원 {unassigned.length}명 — {unassigned.map(r => r.name).join(', ')}. 이 직원의 휴가는 최종 결재자가 한 번에 결재합니다{canEdit ? ' · 결재선 관리에서 배정하세요' : ' · 마스터 계정이 배정합니다'}.
         </p>
       )}
     </div>
@@ -148,7 +159,7 @@ export function LeaveLinesManager({ rows, data, onClose, onSaved }: { rows: Line
 
   return (
     <Modal size="xl" title="휴가 결재선 관리" onClose={onClose}
-      desc="결재선마다 1 · 2차 결재자, 3차는 전 결재선 공통. 1 · 2차가 비면 다음 단계가 함께 결재합니다. 한 사람이 여러 결재선의 결재자가 될 수 있습니다."
+      desc="결재선마다 1 · 2차 결재자, 3차는 전 결재선 공통. 1 · 2차가 비면 다음 단계가 함께 결재합니다. 직원 화면에는 같은 사람이 맡은 단계를 합쳐 '1차 → 최종'처럼 결재자 수만큼만 보입니다. 한 사람이 여러 결재선의 결재자가 될 수 있습니다."
       footer={<button type="button" onClick={onClose} className={btnCls('secondary')}>닫기</button>}>
       {err && <div className="mb-3 px-3 py-2 bg-red-50 text-red-700 text-sm rounded-lg">{err}</div>}
 
@@ -208,7 +219,7 @@ export function LeaveLinesManager({ rows, data, onClose, onSaved }: { rows: Line
                     <option value="">결재선 없음</option>
                     {data.lines.filter(l => l.active || l.id === cur).map(l => <option key={l.id} value={l.id}>{l.name}{l.active ? '' : ' (숨김)'}</option>)}
                   </select>
-                  {!cur && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-800">3차가 한 번에 결재</span>}
+                  {!cur && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-800">최종 결재자가 한 번에 결재</span>}
                   {cur && want && cur !== want && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs bg-slate-100 text-slate-700">팀 기준과 다름</span>}
                 </td>
               </tr>
