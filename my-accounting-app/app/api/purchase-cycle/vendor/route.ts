@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { computeCycle, attachReviews, invTotal, type Cell, type ReviewRow, type ReviewedException } from '@/lib/purchase-cycle-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { withoutLegacyErp } from '@/lib/legacy-receivable'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const myCells = cellsResult.data.filter(c => c.vendor_id === vendorId)
+  const myCells = withoutLegacyErp(cellsResult.data.filter(c => c.vendor_id === vendorId), () => vendor.name as string)   // 옛 미수 등록용 가상 매입처 제외 (2026-12-30)
   myCells.sort((a, b) => a.month.localeCompare(b.month))
 
   const vname = new Map([[vendorId, vendor.name as string]])

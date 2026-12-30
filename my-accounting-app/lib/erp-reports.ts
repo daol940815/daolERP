@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { branchOnly, hasPrepayContact } from '@/lib/prepay-owner'
 import type { ErpReceivableRow, ErpPayableRow, ErpPaymentTerm, ErpAgingRow, AgingBuckets } from '@/types/erp'
 import { isMissingMatchTable } from '@/lib/erp-matching'
+import { isLegacyPurchaseVendor } from '@/lib/legacy-receivable'
 import { cutoffAlloc, outstandingOf, type ReceivableOrderLike } from '@/lib/receivable'
 
 const PAGE_SIZE = 1000
@@ -358,6 +359,7 @@ export async function buildPayableRows(
     const month   = it.settlement_month ?? '미지정'
     const key     = `${aliasId}|${month}`
     const alias  = aliasInfo.get(aliasId)
+    if (isLegacyPurchaseVendor(alias?.erp_name, (alias?.vendors as { name?: string } | null)?.name)) continue   // 옛 미수 등록용 가상 매입처 — 줄 돈이 아님 (2026-12-30)
     const settle = settleMap.get(key)
     groups.set(key, {
       alias_id: aliasId,

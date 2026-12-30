@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { computeCycle, attachReviews, type Cell, type ReviewRow } from '@/lib/purchase-cycle-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { withoutLegacyErp } from '@/lib/legacy-receivable'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -36,11 +37,13 @@ export async function GET(req: NextRequest) {
       { status: 500 },
     )
   }
-  const cells = cellsResult.data
+  // 거래처가 1,000곳을 넘어 단일 조회는 잘린다 — 이름이 '(알 수 없음)'이 되고 가상 매입처 제외도 새므로 끝까지 읽는다 (2026-12-30)
+  const vendorsResult = await fetchAllRows<{ id: string; name: string }>((f, t) =>
+    admin.from('vendors').select('id, name').order('id').range(f, t))
+  if ('error' in vendorsResult) return NextResponse.json({ error: vendorsResult.error }, { status: 500 })
+  const vname = new Map(vendorsResult.data.map(v => [v.id, v.name]))
 
-  const { data: vendors } = await admin.from('vendors').select('id, name')
-  const vname = new Map((vendors ?? []).map(v => [v.id as string, v.name as string]))
-
+  const cells = withoutLegacyErp(cellsResult.data, id => vname.get(id))   // 옛 미수 등록용 가상 매입처 제외 (2026-12-30)
   const { exceptions, summary } = computeCycle(cells, vname, now)
 
   // 확인 이력 — 테이블(061)이 아직 없으면 확인 기능만 조용히 비활성화

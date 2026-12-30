@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { NOT_VOID_OR } from '@/lib/card-sale-status'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
+import { isLegacyPurchaseVendor } from '@/lib/legacy-receivable'
 
 // ERP 매출처/매입처명 단위 대조: ERP 매출/매입 vs 입출금·카드·현금영수증·세금계산서
 //
@@ -141,13 +142,15 @@ export async function buildReconciliationRows(
       .range(from, to),
   )
   if ('error' in aliasesResult) return { error: aliasesResult.error }
-  const aliases = aliasesResult.data
 
   const vendorRowsResult = await fetchAllRows<{ id: string; name: string }>((from, to) =>
     admin.from('vendors').select('id, name').range(from, to),
   )
   if ('error' in vendorRowsResult) return { error: vendorRowsResult.error }
   const vendorName = new Map(vendorRowsResult.data.map(v => [v.id, v.name]))
+  // 매입 대조에서 옛 미수 등록용 가상 매입처('미수정산용')는 뺀다 — 줄 돈이 아님 (2026-12-30)
+  const aliases = direction === 'sales' ? aliasesResult.data
+    : aliasesResult.data.filter(a => !isLegacyPurchaseVendor(a.erp_name, a.vendor_id ? vendorName.get(a.vendor_id) : null))
 
   // ── 1) ERP 금액 (별칭 단위) ─────────────────────────
   const erpByAlias = new Map<string, ErpAgg>()

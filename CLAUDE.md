@@ -194,6 +194,8 @@
 
 ## 자주 걸리는 함정
 
+- **가상 매입처 '미수정산용'(2026-12-30 사용자 결정)**: 2026-11 이전 미수를 주문 한 줄로 등록할 때 쓰는 매입처(매입가 = 판매가). 줄 돈이 아니므로
+  주문 매입합계를 미지급 · 매입 대조로 세는 새 코드는 `lib/legacy-receivable.ts` `isLegacyPurchaseVendor` 로 뺄 것. 매출 · 미수 · 마진 원가에서는 빼지 않는다.
 - PostgREST max-rows=1000: 단일 조회·RPC 결과 모두 1000행에서 잘린다.
   `lib/fetch-all-rows.ts`의 `fetchAllRows`(range 페이지네이션) 사용. 대량 집계는
   JSONB 단일 응답 RPC 패턴 참고(`102_hub_summary_json.sql`).
