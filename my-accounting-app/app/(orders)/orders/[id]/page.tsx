@@ -122,6 +122,18 @@ export default function OrderDetailPage() {
   const [prepayQ, setPrepayQ] = useState('')
   // 고객 개인 선결제(1320) — 이 주문 고객의 개인 잔액. prepayFrom === PERSONAL 이면 개인 잔액으로 쓴다
   const [prepayPersonal, setPrepayPersonal] = useState<{ contact_id: string; label: string; balance: number } | null>(null)
+  // [원장 보기](2026-12-30) — 고른 잔액의 원장을 창 안에서 펼친다. key = PERSONAL 또는 매출처 id
+  type LedgerLine = { id: string; entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number; balance: number; order_id: string | null; order_no: string | null; memo: string | null }
+  const [prepayLedger, setPrepayLedger] = useState<{ key: string; lines: LedgerLine[] | null; deposit: number; deduction: number; balance: number; err: string | null } | null>(null)
+  const toggleLedger = async (key: string) => {
+    if (prepayLedger?.key === key) { setPrepayLedger(null); return }
+    setPrepayLedger({ key, lines: null, deposit: 0, deduction: 0, balance: 0, err: null })
+    const res = await fetch(`/api/orders-portal/orders/${id}/prepay?ledger=${key === PERSONAL ? 'personal' : key}`, { cache: 'no-store' })
+    const j = await res.json().catch(() => ({}))
+    setPrepayLedger(cur => cur?.key !== key ? cur : res.ok
+      ? { key, lines: (j.lines ?? []) as LedgerLine[], deposit: Number(j.deposit ?? 0), deduction: Number(j.deduction ?? 0), balance: Number(j.balance ?? 0), err: null }
+      : { key, lines: [], deposit: 0, deduction: 0, balance: 0, err: j.error ?? '원장을 불러오지 못했습니다.' })
+  }
   const [showLogs, setShowLogs] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [canReissue, setCanReissue] = useState(false)
@@ -186,7 +198,7 @@ export default function OrderDetailPage() {
 
   // 선결제 사용 / 해제 (514) — 원장 차감 + 수금 매칭, 해제는 둘 다 삭제
   const openPrepay = async (out: number) => {
-    setPrepayOpen(true); setPrepayErr(null); setPrepayAgree(''); setPrepaySources(null); setPrepayFrom(null); setPrepayShowOthers(false); setPrepayQ(''); setPrepayPersonal(null)
+    setPrepayOpen(true); setPrepayErr(null); setPrepayAgree(''); setPrepaySources(null); setPrepayFrom(null); setPrepayShowOthers(false); setPrepayQ(''); setPrepayPersonal(null); setPrepayLedger(null)
     setPrepayAmt(String(Math.max(0, Math.min(prepay?.balance ?? 0, out))))
     const res = await fetch(`/api/orders-portal/orders/${id}/prepay`, { cache: 'no-store' })
     const json = await res.json().catch(() => ({}))
@@ -595,8 +607,50 @@ export default function OrderDetailPage() {
           const shownOthers = others.filter(x => !q || x.name.replace(/\s/g, '').toLowerCase().includes(q))
           const showOthers = prepayShowOthers || cross || (!prepayPersonal && (!self || self.balance <= 0))
           const orderName = [order.bank_name, order.branch_name].filter(Boolean).join(' ')
+          // [원장 보기] 버튼 · 펼친 원장(한 줄에 한 건 — 긴 메모는 끝을 줄이고 마우스를 올리면 전체)
+          const ledgerBtn = (key: string) => (
+            <button type="button" onClick={e => { e.preventDefault(); e.stopPropagation(); toggleLedger(key) }}
+              className="text-xs text-blue-700 underline hover:text-blue-900 whitespace-nowrap">{prepayLedger?.key === key ? '원장 접기' : '원장 보기'}</button>
+          )
+          const ledgerBox = (key: string) => prepayLedger?.key !== key ? null : (
+            <div className="rounded-lg border border-slate-300 overflow-hidden bg-white">
+              {prepayLedger.lines == null ? <div className="px-2.5 py-2 text-xs text-slate-500">원장 불러오는 중…</div>
+                : prepayLedger.err ? <div className="px-2.5 py-2 text-xs text-red-700">{prepayLedger.err}</div>
+                : !prepayLedger.lines.length ? <div className="px-2.5 py-2 text-xs text-slate-500">원장 줄이 없습니다.</div> : (
+                <>
+                  <div className="max-h-52 overflow-auto">
+                    <table className="w-full text-xs table-fixed min-w-[34rem]">
+                      <thead>
+                        <tr className="text-left">
+                          <th className="py-1 px-2 w-14 whitespace-nowrap">일자</th>
+                          <th className="py-1 px-2 w-12 whitespace-nowrap">구분</th>
+                          <th className="py-1 px-2 w-28 whitespace-nowrap">주문</th>
+                          <th className="py-1 px-2">메모</th>
+                          <th className="py-1 px-2 w-24 text-right whitespace-nowrap">금액</th>
+                          <th className="py-1 px-2 w-24 text-right whitespace-nowrap">잔액</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {prepayLedger.lines.map(l => (
+                          <tr key={l.id} className="border-t border-slate-200">
+                            <td className="py-1 px-2 whitespace-nowrap tabular-nums text-slate-700" title={l.entry_date}>{l.entry_date.slice(5)}</td>
+                            <td className="py-1 px-2 whitespace-nowrap"><span className={`px-1.5 py-0.5 rounded font-bold ${l.entry_type === 'deposit' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>{l.entry_type === 'deposit' ? '입금' : '사용'}</span></td>
+                            <td className="py-1 px-2 whitespace-nowrap font-mono truncate">{l.order_id ? <a href={`/orders/${l.order_id}`} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">{l.order_no ?? '주문'}</a> : <span className="text-slate-400">-</span>}</td>
+                            <td className="py-1 px-2 whitespace-nowrap truncate font-semibold text-slate-900" title={l.memo ?? undefined}>{l.memo ?? <span className="font-normal text-slate-400">-</span>}</td>
+                            <td className={`py-1 px-2 text-right whitespace-nowrap tabular-nums ${l.entry_type === 'deposit' ? 'text-blue-700' : 'text-orange-700'}`}>{won(l.amount)}</td>
+                            <td className={`py-1 px-2 text-right whitespace-nowrap tabular-nums font-semibold ${l.balance < 0 ? 'text-red-700' : 'text-slate-900'}`}>{won(l.balance)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="px-2.5 py-1 text-xs text-slate-600 bg-slate-50 border-t border-slate-200">입금 {won(prepayLedger.deposit)} · 사용 {won(prepayLedger.deduction)} · 잔액 <b>{won(prepayLedger.balance)}</b> — 메모가 길면 마우스를 올리면 전체가 보입니다</div>
+                </>
+              )}
+            </div>
+          )
           return (
-          <Modal title="선결제 사용" desc={<>{orderName} · 이 주문 미수 <b className="tabular-nums text-red-600">{won(outstanding)}원</b></>} size="lg" onClose={() => { if (!prepayBusy) setPrepayOpen(false) }}
+          <Modal title="선결제 사용" desc={<>{orderName} · 이 주문 미수 <b className="tabular-nums text-red-600">{won(outstanding)}원</b></>} size={prepayLedger ? 'xl' : 'lg'} onClose={() => { if (!prepayBusy) setPrepayOpen(false) }}
             footer={<>
               <button onClick={() => setPrepayOpen(false)} disabled={prepayBusy} className={btnCls('secondary', 'md')}>취소</button>
               <button onClick={submitPrepay} disabled={prepayBusy || (!src && !usePersonal) || cap <= 0 || amt <= 0 || amt > cap || (cross && prepayAgree.trim().length < 2)} className={btnCls('primary', 'md')}>
@@ -614,17 +668,21 @@ export default function OrderDetailPage() {
                         <input type="radio" name="prepay-src" checked={usePersonal}
                           onChange={() => { setPrepayFrom(PERSONAL); setPrepayAmt(String(Math.min(prepayPersonal.balance, outstanding))) }} />
                         <b>{prepayPersonal.label}</b><span className="text-xs px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800">고객 개인 선결제</span>
+                        {ledgerBtn(PERSONAL)}
                         <span className="ml-auto tabular-nums">잔액 <b>{won(prepayPersonal.balance)}</b></span>
                       </label>
                     )}
+                    {prepayPersonal && ledgerBox(PERSONAL)}
                     {self && (
                       <label className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 ${prepayFrom === self.vendor_id ? 'border-slate-900 bg-slate-50' : 'border-slate-300 bg-white'} ${self.balance <= 0 ? 'opacity-50' : 'cursor-pointer'}`}>
                         <input type="radio" name="prepay-src" disabled={self.balance <= 0} checked={prepayFrom === self.vendor_id}
                           onChange={() => { setPrepayFrom(self.vendor_id); setPrepayAmt(String(Math.min(self.balance, outstanding))) }} />
                         <b>{self.name}</b><span className="text-xs px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">{prepayPersonal ? '지점 선결제' : '이 주문의 매출처'}</span>
+                        {ledgerBtn(self.vendor_id)}
                         <span className="ml-auto tabular-nums">잔액 <b>{won(self.balance)}</b></span>
                       </label>
                     )}
+                    {self && ledgerBox(self.vendor_id)}
                     {others.length > 0 && !showOthers && (
                       <button type="button" onClick={() => setPrepayShowOthers(true)} className="text-xs text-slate-700 underline hover:text-slate-900">
                         같은 업체의 다른 부서 잔액에서 쓰기 ({others.length}곳) — 부서끼리 협의한 경우
@@ -638,12 +696,16 @@ export default function OrderDetailPage() {
                         </div>
                         <div className="max-h-48 overflow-y-auto divide-y divide-slate-200">
                           {shownOthers.map(x => (
-                            <label key={x.vendor_id} className={`flex items-center gap-2 px-2.5 py-1.5 cursor-pointer ${prepayFrom === x.vendor_id ? 'bg-slate-100' : 'bg-white hover:bg-slate-50'}`}>
-                              <input type="radio" name="prepay-src" checked={prepayFrom === x.vendor_id}
-                                onChange={() => { setPrepayFrom(x.vendor_id); setPrepayAmt(String(Math.min(x.balance, outstanding))) }} />
-                              <span className={prepayFrom === x.vendor_id ? 'font-semibold' : ''}>{x.name}</span>
-                              <span className="ml-auto tabular-nums">잔액 <b>{won(x.balance)}</b></span>
-                            </label>
+                            <div key={x.vendor_id}>
+                              <label className={`flex items-center gap-2 px-2.5 py-1.5 cursor-pointer ${prepayFrom === x.vendor_id ? 'bg-slate-100' : 'bg-white hover:bg-slate-50'}`}>
+                                <input type="radio" name="prepay-src" checked={prepayFrom === x.vendor_id}
+                                  onChange={() => { setPrepayFrom(x.vendor_id); setPrepayAmt(String(Math.min(x.balance, outstanding))) }} />
+                                <span className={prepayFrom === x.vendor_id ? 'font-semibold' : ''}>{x.name}</span>
+                                {ledgerBtn(x.vendor_id)}
+                                <span className="ml-auto tabular-nums">잔액 <b>{won(x.balance)}</b></span>
+                              </label>
+                              {prepayLedger?.key === x.vendor_id && <div className="px-2.5 pb-2 bg-white">{ledgerBox(x.vendor_id)}</div>}
+                            </div>
                           ))}
                           {!shownOthers.length && <div className="px-2.5 py-2 text-xs text-slate-500">검색 결과가 없습니다.</div>}
                         </div>
@@ -671,8 +733,8 @@ export default function OrderDetailPage() {
                   </div>
                 </div>
                 <div className="flex-1 min-w-[12rem]">
-                  <label className="block text-xs text-slate-600 mb-0.5">메모 (선택)</label>
-                  <input value={prepayMemo} onChange={e => setPrepayMemo(e.target.value)} placeholder="예: 11/1 선결제분에서 차감" className={fieldBox()} />
+                  <label className="block text-xs text-slate-600 mb-0.5">메모 (선택) <span className="text-slate-500">— 무슨 돈을 쓰는지 적어 두면 원장에 남습니다</span></label>
+                  <input value={prepayMemo} onChange={e => setPrepayMemo(e.target.value)} placeholder="예: 1월 생일선물 초과분 차감" className={fieldBox()} />
                 </div>
               </div>
               {amt > cap && cap > 0 && <div className="text-xs text-red-700">최대 {won(cap)}원까지 쓸 수 있습니다(고른 잔액과 미수 중 작은 값).</div>}

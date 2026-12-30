@@ -292,3 +292,62 @@ export async function prepayReductionBlock(
   return `이 주문으로 받은 선결제 중 ${won(-after)}원이 이미 다른 주문에서 사용됐습니다${usedIn}. `
     + `그 주문의 결제 내역에서 선결제 사용을 해제한 뒤 다시 시도하세요.`
 }
+
+// ── 선결제 사용 창의 [원장 보기] (2026-12-30 사용자 결정 — 시안 docs/mockups/선결제_메모표시_시안.html) ──
+// 창 안에서 고른 잔액의 원장을 펼쳐 본다 — 다른 화면으로 가지 않고, 주문 권한만으로 본다.
+//   source = 'personal'(이 주문 고객의 개인 선결제) 또는 매출처 id(이 주문의 매출처 · 같은 업체의 다른 부서 — 사용 창 목록에 나올 수 있는 곳만).
+//   memo = 자동 문구('주문 D… 자동 등록 (…)' · '주문 D… 결제 · 이름')를 떼고 사람이 적은 부분만. 없으면 null.
+export interface PrepayLedgerLine { id: string; entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number; balance: number; order_id: string | null; order_no: string | null; memo: string | null }
+const userNote = (memo: string | null, orderNo: string | null): string | null => {
+  let m = (memo ?? '').trim()
+  if (!m) return null
+  m = m.replace(/^\[(고객 개인 선결제|다른 부서 사용|기존 ERP 미수 차감)\]\s*/, '')
+  const auto = m.match(/^주문\s+\S*\s+자동 (등록|차감)\s*\([^)]*\)\s*(?:—\s*)?/)
+  if (auto) return m.slice(auto[0].length).trim() || null
+  if (orderNo && m.startsWith(`주문 ${orderNo} 결제`)) {
+    const rest = m.slice(`주문 ${orderNo} 결제`.length).split(' · ').map(x => x.trim()).filter(Boolean)
+    return rest.length > 1 ? rest.slice(1).join(' · ') : null   // 첫 조각 = 처리한 직원 이름
+  }
+  return m
+}
+export async function loadPrepayLedgerFor(admin: SupabaseClient, orderId: string, source: string): Promise<{ error: string } | { lines: PrepayLedgerLine[]; deposit: number; deduction: number; balance: number }> {
+  const order = await loadOrder(admin, orderId)
+  if (!order) return { error: '주문을 찾을 수 없습니다.' }
+  const pc = await hasPrepayContact(admin)
+  type Row = { id: string; entry_date: string; entry_type: 'deposit' | 'deduction'; amount: number | null; memo: string | null; order_id: string | null; created_at: string | null }
+  let rows: Row[] = []
+  if (source === 'personal') {
+    if (!pc || !order.contact_id) return { lines: [], deposit: 0, deduction: 0, balance: 0 }
+    const r = await fetchAllRows<Row>((f, t) => admin.from('erp_prepayments').select('id, entry_date, entry_type, amount, memo, order_id, created_at')
+      .eq('direction', 'customer').eq('contact_id', order.contact_id as string).order('id').range(f, t))
+    if ('error' in r) return { error: r.error }
+    rows = r.data
+  } else {
+    const vendorId = await vendorOfOrder(admin, order)
+    if (!vendorId) return { error: '이 주문에 매출처가 연결돼 있지 않습니다.' }
+    if (source !== vendorId && !(await relatedVendors(admin, vendorId)).has(source)) return { error: '이 주문에서 볼 수 있는 선결제 원장이 아닙니다.' }
+    const aliasIds = await aliasIdsOfVendor(admin, source)
+    if (source === vendorId && order.customer_alias_id && !aliasIds.includes(order.customer_alias_id)) aliasIds.push(order.customer_alias_id)
+    for (let i = 0; i < aliasIds.length; i += 100) {
+      const r = await fetchAllRows<Row>((f, t) => branchOnly(admin.from('erp_prepayments').select('id, entry_date, entry_type, amount, memo, order_id, created_at')
+        .eq('direction', 'customer').in('alias_id', aliasIds.slice(i, i + 100)), pc).order('id').range(f, t))
+      if ('error' in r) return { error: r.error }
+      rows.push(...r.data)
+    }
+  }
+  rows.sort((a, b) => a.entry_date.localeCompare(b.entry_date) || (a.entry_type === b.entry_type ? String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) : a.entry_type === 'deposit' ? -1 : 1))
+  const orderIds = Array.from(new Set(rows.map(r => r.order_id).filter((x): x is string => !!x)))
+  const no = new Map<string, string | null>()
+  for (let i = 0; i < orderIds.length; i += 150) {
+    const { data } = await admin.from('erp_orders').select('id, order_no').in('id', orderIds.slice(i, i + 150))
+    for (const o of data ?? []) no.set(o.id as string, (o.order_no as string | null) ?? null)
+  }
+  let bal = 0, deposit = 0, deduction = 0
+  const lines = rows.map(r => {
+    const a = Number(r.amount ?? 0)
+    if (r.entry_type === 'deposit') { bal += a; deposit += a } else { bal -= a; deduction += a }
+    const orderNo = r.order_id ? no.get(r.order_id) ?? null : null
+    return { id: r.id, entry_date: r.entry_date, entry_type: r.entry_type, amount: a, balance: bal, order_id: r.order_id, order_no: orderNo, memo: userNote(r.memo, orderNo) }
+  })
+  return { lines, deposit, deduction, balance: bal }
+}
