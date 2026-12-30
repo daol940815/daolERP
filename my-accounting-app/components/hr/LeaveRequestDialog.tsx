@@ -20,6 +20,7 @@ type MyBal = { remainBase: number; remainComp: number; remainTotal: number; over
 
 export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const [form, setForm] = useState({ ...EMPTY_FORM })
+  const [myPeriod, setMyPeriod] = useState<{ label: string; start: string; end: string } | null>(null)
   const [skip, setSkip] = useState<Skip>({ ...EMPTY_SKIP })
   const [holidays, setHolidays] = useState<HolidayMap>({})
   const [approval, setApproval] = useState<{ ready: boolean; myLevel: ApproveLevel | null; roster: ApproverRoster }>(
@@ -35,10 +36,18 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
       setHolidays(j.holidays ?? {})
       setApproval({ ready: !!j.stepsReady, myLevel: j.myLevel ?? null, roster: j.roster ?? emptyRoster() })
     }).catch(() => setError('결재선 조회 실패'))
-    fetch('/api/attendance/my-balance').then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
-      setMyBal(ok && j.ready && j.managed ? j.balance : null)
-    }).catch(() => {})
   }, [])
+  // 잔여는 휴가 시작일이 속한 기간 기준(2026-12-30 — 연말에 1월 휴가를 신청하면 2027 전환 기간 잔여, 입사일 지나는 휴가는 새 기간)
+  useEffect(() => {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(form.start_date) ? form.start_date : ''
+    let alive = true
+    fetch(`/api/attendance/my-balance${d ? `?date=${d}` : ''}`).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+      if (!alive) return
+      setMyBal(ok && j.ready && j.managed ? j.balance : null)
+      setMyPeriod(ok && j.ready && j.period ? { label: j.period.label as string, start: j.period.start as string, end: j.period.end as string } : null)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [form.start_date])
 
   // 신청 전 미리보기 — 주말 · 공휴일을 뺀 근무일 일수 (서버도 같은 계산으로 0일 신청을 막는다)
   const formEnd = form.end_date || form.start_date
@@ -109,7 +118,7 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
             const after = Math.round((left - deduct) * 10) / 10
             return (
               <div>
-                내 연차 잔여 <b>기본 {myBal.remainBase} · 보상 {myBal.remainComp}</b>
+                내 연차 잔여{myPeriod ? <span className="text-slate-500"> ({myPeriod.label})</span> : null} <b>기본 {myBal.remainBase} · 보상 {myBal.remainComp}</b>
                 {myBal.over > 0 && <span className="text-red-600 font-semibold"> (이미 초과 {myBal.over}일 사용 중)</span>}
                 {deduct > 0 && after < 0 && (
                   <span className="block text-amber-700">
@@ -117,6 +126,9 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
                   </span>
                 )}
                 {deduct > 0 && after >= 0 && <span className="text-slate-500"> → 승인 시 잔여 {after}일</span>}
+                {valid && myPeriod && formEnd > myPeriod.end && (
+                  <span className="block text-slate-600">휴가가 {myPeriod.end} 뒤 새 연차 기간으로 넘어갑니다 — 넘어간 날은 새 기간 연차에서 빠집니다.</span>
+                )}
               </div>
             )
           })()}
