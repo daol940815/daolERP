@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>선결제 메모 표시 시안</title>
+<style>
+  :root { --ink:#0f172a; --sub:#334155; --mute:#64748b; --line:#cbd5e1; --bd:#94a3b8; --bg:#f1f5f9; --soft:#f8fafc; --red:#b91c1c; --vio:#86198f; --blue:#1d4ed8; --org:#c2410c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 "Pretendard","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; padding:24px 16px 56px; }
+  h1 { font-size:1.25rem; margin:0 0 4px; } h2 { font-size:1rem; margin:30px 0 4px; }
+  p.lead, p.note { color:var(--sub); margin:0 0 12px; font-size:.875rem; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:700; border-radius:999px; padding:1px 10px; margin:0 6px 8px 0; background:#e2e8f0; color:var(--sub); }
+  .tag.new { background:#dbeafe; color:#1e40af; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .card h3 { margin:0 0 8px; font-size:.875rem; } .card h3 small { font-weight:400; color:var(--mute); font-size:.75rem; margin-left:6px; }
+  table { width:100%; border-collapse:collapse; font-size:.8125rem; }
+  th { text-align:left; background:#e2e8f0; padding:6px 8px; white-space:nowrap; }
+  td { padding:6px 8px; border-bottom:1px solid #e2e8f0; vertical-align:middle; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.in { color:var(--blue); } td.out { color:var(--org); } td.b { font-weight:700; }
+  .hl { outline:2px solid #3b82f6; outline-offset:-2px; background:#eff6ff; }
+  .cell { border:1px solid var(--bd); border-radius:6px; padding:4px 8px; background:#fff; }
+  .bd { display:inline-block; font-size:.75rem; font-weight:700; border-radius:4px; padding:1px 6px; }
+  .bd.in { background:#dbeafe; color:var(--blue); } .bd.out { background:#ffedd5; color:var(--org); }
+  .lnk { color:var(--blue); text-decoration:underline; } .m { color:var(--mute); font-size:.75rem; }
+  .stage { background:#475569; border-radius:12px; padding:22px 14px; display:flex; justify-content:center; }
+  .modal { background:#fff; border-radius:12px; box-shadow:0 10px 30px rgba(15,23,42,.35); padding:18px; width:100%; max-width:640px; }
+  .modal h3 { margin:0; font-size:1rem; } .modal .desc { color:var(--sub); font-size:.875rem; margin-top:2px; } .r { color:var(--red); }
+  .q { font-size:.75rem; font-weight:700; color:var(--sub); margin:12px 0 4px; }
+  .opt { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:.875rem; }
+  .opt.on { border-color:var(--ink); background:var(--soft); }
+  .opt .top { display:flex; align-items:center; gap:8px; } .opt .bal { margin-left:auto; font-variant-numeric:tabular-nums; }
+  .chip { font-size:.75rem; border-radius:4px; padding:1px 6px; background:#e2e8f0; color:var(--sub); } .chip.me { background:#fae8ff; color:var(--vio); }
+  .radio { width:14px; height:14px; border:1.5px solid var(--bd); border-radius:50%; flex:none; position:relative; }
+  .radio.on { border-color:#2563eb; } .radio.on::after { content:""; position:absolute; inset:2.5px; border-radius:50%; background:#2563eb; }
+  .memos { margin:6px 0 0 22px; border-left:3px solid #93c5fd; padding:2px 0 2px 8px; font-size:.75rem; color:var(--sub); }
+  .memos div { padding:1px 0; }
+  .more { font-size:.75rem; color:var(--sub); text-decoration:underline; }
+  .foot { display:flex; justify-content:flex-end; gap:6px; margin-top:16px; }
+  .btn { border:1px solid var(--bd); border-radius:8px; padding:6px 12px; background:#fff; font-size:.875rem; } .btn.pri { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700; }
+  ul { margin:6px 0 0; padding-left:18px; font-size:.875rem; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>선결제 메모 — 원장과 사용 창에 보이기</h1>
+  <p class="lead">선결제 줄에 적은 메모가 지금은 그 주문 상세에만 남습니다. 이 메모를 선결제 원장과 [선결제 사용] 창에서도 보이게 합니다. 파란 테두리가 바뀌는 부분입니다. 가상 금액은 말씀하신 사례의 숫자를 썼고 이름은 가상입니다. 2026-12-30</p>
+
+  <h2>1. 적는 곳 — 주문서의 선결제 줄 메모 칸 (지금 있는 칸 그대로)</h2>
+  <p class="note">새 칸을 만들지 않습니다. 주문 상품 표의 메모 칸에 적으면 됩니다.</p>
+  <div class="card">
+    <table>
+      <tr><th style="width:16%">품명</th><th class="n">단가</th><th class="n">수량</th><th class="n">합계</th><th>메모</th></tr>
+      <tr><td>선결제</td><td class="n">116,760</td><td class="n">1</td><td class="n">116,760</td>
+        <td class="hl"><span class="cell">1월 생일선물 초과 결제분 — 홍길동 104,810 · 김영희 11,950, 2월 명단에서 차감</span></td></tr>
+    </table>
+  </div>
+
+  <h2>2. 선결제 원장 — 내용 칸에 메모가 붙습니다</h2>
+  <p class="note">고객 상세의 개인 선결제 원장과 지점 상세의 선결제 원장 모두 같습니다. 메모가 없는 선결제 줄은 지금과 똑같이 보입니다.</p>
+  <span class="tag">지금</span>
+  <div class="card">
+    <table>
+      <thead><tr><th>일자</th><th>구분</th><th>내용</th><th>주문</th><th class="n">입금액</th><th class="n">사용액</th><th class="n">잔액</th></tr></thead>
+      <tr><td>2026-12-30</td><td><span class="bd in">입금</span></td><td>주문 D261230-005 자동 등록 (품명: 선결제 · 고객 개인)</td><td><span class="lnk">D261230-005</span></td><td class="n in">116,760</td><td class="n"></td><td class="n b">116,760</td></tr>
+    </table>
+  </div>
+  <span class="tag new">바뀐 뒤</span>
+  <div class="card">
+    <table>
+      <thead><tr><th>일자</th><th>구분</th><th>내용</th><th>주문</th><th class="n">입금액</th><th class="n">사용액</th><th class="n">잔액</th></tr></thead>
+      <tr><td>2026-12-30</td><td><span class="bd in">입금</span></td>
+        <td class="hl">주문 D261230-005 자동 등록 (품명: 선결제 · 고객 개인)<br><b>1월 생일선물 초과 결제분 — 홍길동 104,810 · 김영희 11,950, 2월 명단에서 차감</b></td>
+        <td><span class="lnk">D261230-005</span></td><td class="n in">116,760</td><td class="n"></td><td class="n b">116,760</td></tr>
+    </table>
+  </div>
+
+  <h2>3. [선결제 사용] 창 — 고른 잔액의 입금 메모를 보여 줍니다</h2>
+  <p class="note">잔액 줄 아래에, 그 잔액을 만든 입금 중 메모가 있는 것을 최근 순으로 3건까지 보여 줍니다(더 있으면 "외 N건"). 메모가 하나도 없으면 이 묶음은 나오지 않습니다.</p>
+  <span class="tag new">바뀐 뒤</span>
+  <div class="stage"><div class="modal">
+    <h3>선결제 사용</h3>
+    <div class="desc">가나은행 판교센터 · 홍길동 부지점장님 · 이 주문 미수 <b class="r">1,180,000원</b></div>
+    <div class="q">어느 잔액에서 쓰나요?</div>
+    <div class="opt on">
+      <div class="top"><span class="radio on"></span><b>홍길동 부지점장님</b><span class="chip me">고객 개인 선결제</span><span class="bal">잔액 <b>116,760</b></span></div>
+      <div class="memos hl">
+        <div><b>12-30</b> 입금 116,760 — 1월 생일선물 초과 결제분 — 홍길동 104,810 · 김영희 11,950, 2월 명단에서 차감 <span class="lnk">D261230-005</span></div>
+      </div>
+    </div>
+    <div class="opt"><div class="top"><span class="radio"></span><b>가나은행 판교센터</b><span class="chip">지점 선결제</span><span class="bal">잔액 <b>0</b></span></div></div>
+    <span class="more">같은 업체의 다른 부서 잔액에서 쓰기 (8곳) — 부서끼리 협의한 경우</span>
+    <div class="foot"><span class="btn">취소</span><span class="btn pri">사용 (116,760원)</span></div>
+  </div></div>
+
+  <h2>4. 정리</h2>
+  <div class="card">
+    <ul>
+      <li>적는 곳은 지금 있는 <b>선결제 줄의 메모 칸</b>입니다. 새 입력 칸 · DB 변경은 없습니다.</li>
+      <li>메모는 주문을 저장할 때 원장에 함께 적힙니다. 주문 수정으로 메모를 고치면 원장도 따라 바뀝니다.</li>
+      <li>이미 저장된 선결제 주문은 그 주문을 한 번 다시 저장해야 원장에 메모가 붙습니다(자동으로 소급하지 않음).</li>
+      <li>지점 선결제에도 똑같이 적용됩니다.</li>
+      <li>메모는 안내일 뿐입니다 — "이 주문에만 쓸 수 있다"처럼 사용을 막지는 않습니다.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
