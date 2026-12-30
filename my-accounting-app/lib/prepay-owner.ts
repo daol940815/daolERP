@@ -118,3 +118,40 @@ export async function loadVendorContactPrepay(admin: SupabaseClient, vendorId: s
     return { contact_id: c.id as string, name: c.name as string, title: (hereA ?? other)?.title ?? null, here: !!hereA, home: hereA ? null : vn(other), deposit: s.deposit, deduction: s.deduction, balance: s.deposit - s.deduction, last: s.last }
   }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name, 'ko'))
 }
+
+// 다른 부서의 선결제 잔액으로 결제한 내역 (1317) — 쓴 쪽 매출처 상세 › 선결제 내역에 보여 준다(2026-12-30 사용자 지적: 쓴 부서에도 기록이 보여야 한다).
+//   원장 줄은 돈을 낸 부서 원장에만 있고(used_for_vendor_id = 쓴 부서), 여기서는 그 줄을 읽어 보여 주기만 한다 — 쓴 부서의 잔액 · 원장 합계에는 들어가지 않는다.
+export interface BorrowedPrepay { id: string; entry_date: string; amount: number; from_vendor_id: string | null; from_vendor_name: string | null; order_id: string | null; order_no: string | null; agree_note: string | null; created_by_name: string | null }
+export async function loadBorrowedPrepay(admin: SupabaseClient, vendorId: string): Promise<BorrowedPrepay[]> {
+  const r = await fetchAllRows<Record<string, unknown>>((f, t) =>
+    admin.from('erp_prepayments').select('*').eq('direction', 'customer').eq('entry_type', 'deduction').eq('used_for_vendor_id', vendorId).order('id').range(f, t))
+  if ('error' in r || !r.data.length) return []   // 1317 미적용이면 칸이 없어 오류 → 빈 목록
+  const aliasIds = Array.from(new Set(r.data.map(x => x.alias_id as string)))
+  const orderIds = Array.from(new Set(r.data.map(x => x.order_id as string | null).filter((x): x is string => !!x)))
+  const aliasVendor = new Map<string, string | null>()
+  for (let i = 0; i < aliasIds.length; i += 150) {
+    const { data } = await admin.from('erp_vendor_aliases').select('id, vendor_id').in('id', aliasIds.slice(i, i + 150))
+    for (const a of data ?? []) aliasVendor.set(a.id as string, (a.vendor_id as string | null) ?? null)
+  }
+  const vIds = Array.from(new Set(Array.from(aliasVendor.values()).filter((x): x is string => !!x)))
+  const vname = new Map<string, string>()
+  for (let i = 0; i < vIds.length; i += 150) {
+    const { data } = await admin.from('vendors').select('id, name').in('id', vIds.slice(i, i + 150))
+    for (const v of data ?? []) vname.set(v.id as string, v.name as string)
+  }
+  const ono = new Map<string, string | null>()
+  for (let i = 0; i < orderIds.length; i += 150) {
+    const { data } = await admin.from('erp_orders').select('id, order_no').in('id', orderIds.slice(i, i + 150))
+    for (const o of data ?? []) ono.set(o.id as string, (o.order_no as string | null) ?? null)
+  }
+  return r.data.map(x => {
+    const from = aliasVendor.get(x.alias_id as string) ?? null
+    const oid = (x.order_id as string | null) ?? null
+    return {
+      id: x.id as string, entry_date: String(x.entry_date).slice(0, 10), amount: Number(x.amount ?? 0),
+      from_vendor_id: from, from_vendor_name: from ? vname.get(from) ?? null : null,
+      order_id: oid, order_no: oid ? ono.get(oid) ?? null : ((x.legacy_order_no as string | null) ? `기존 ${x.legacy_order_no}` : null),
+      agree_note: (x.agree_note as string | null) ?? null, created_by_name: (x.created_by_name as string | null) ?? null,
+    }
+  }).sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+}

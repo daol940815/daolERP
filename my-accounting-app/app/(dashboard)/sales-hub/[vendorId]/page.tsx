@@ -850,7 +850,7 @@ export default function SalesHubDetailPage() {
             : t === '수금 내역' ? data.timeline.filter(e => e.kind !== 'invoice').length
             : t === '계산서' ? data.invoices.length
             : t === 'VIP 내역' ? data.vip_items.length
-            : t === '선결제 내역' ? data.prepay_ledger.length + data.prepay_items.length + (data.prepay_personal ?? []).length
+            : t === '선결제 내역' ? data.prepay_ledger.length + data.prepay_items.length + (data.prepay_personal ?? []).length + (data.prepay_borrowed ?? []).length
             : null
           return (
             <button key={t} onClick={() => setTab(t)}
@@ -1264,6 +1264,40 @@ export default function SalesHubDetailPage() {
               </div>
             )}
             {/* 고객 개인 선결제(1320) — 이 지점 고객이 개인으로 낸 선결제. 지점 잔액에는 들어가지 않는다. 원장은 고객 상세에서 */}
+            {/* 다른 부서 선결제 잔액으로 결제한 내역(1317) — 돈을 낸 부서 원장의 '다른 부서 사용' 줄을 쓴 쪽에서도 보여 준다. 이 매출처 잔액에는 들어가지 않는다 */}
+            {tab === '선결제 내역' && (data.prepay_borrowed ?? []).length > 0 && (
+              <div className="bg-white border border-slate-300 rounded-xl p-4 overflow-x-auto">
+                <div className="text-sm font-bold text-slate-900 mb-1">다른 부서 선결제로 결제한 내역 <span className="font-normal text-slate-500 text-xs">같은 업체의 다른 부서가 낸 선결제 잔액을 이 매출처 주문에 쓴 것 — 원장 줄은 돈을 낸 부서에 남고, 이 매출처의 잔액에는 들어가지 않습니다</span></div>
+                <table className="w-full text-sm min-w-[40rem] mt-2">
+                  <thead>
+                    <tr className="text-left">
+                      <th className="py-1.5 pr-3 whitespace-nowrap">일자</th>
+                      <th className="py-1.5 pr-3">잔액을 낸 부서</th>
+                      <th className="py-1.5 pr-3 whitespace-nowrap">주문</th>
+                      <th className="py-1.5 pr-3">협의 내용</th>
+                      <th className="py-1.5 text-right whitespace-nowrap">사용액</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.prepay_borrowed ?? []).map(b => (
+                      <tr key={b.id} className="border-b border-slate-200">
+                        <td className="py-1.5 pr-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">{b.entry_date}</td>
+                        <td className="py-1.5 pr-3">{b.from_vendor_id ? <Link href={`/sales-hub/${b.from_vendor_id}`} className="text-blue-700 hover:underline">{b.from_vendor_name ?? '-'}</Link> : '-'}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-xs">{b.order_id ? <Link href={`/orders/${b.order_id}`} className="text-blue-700 hover:underline">{b.order_no ?? '주문'}</Link> : (b.order_no ?? '-')}</td>
+                        <td className="py-1.5 pr-3 text-xs text-slate-700">{b.agree_note ?? '-'}{b.created_by_name && <span className="text-slate-500"> · {b.created_by_name}</span>}</td>
+                        <td className="py-1.5 text-right tabular-nums whitespace-nowrap text-orange-700">{won(b.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
+                      <td className="py-1.5 pr-3" colSpan={4}>합계</td>
+                      <td className="py-1.5 text-right tabular-nums text-orange-700">{won((data.prepay_borrowed ?? []).reduce((s, b) => s + b.amount, 0))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
             {tab === '선결제 내역' && (data.prepay_personal ?? []).length > 0 && (
               <div className="bg-white border border-slate-300 rounded-xl p-4 overflow-x-auto">
                 <div className="text-sm font-bold text-slate-900 mb-1">고객 개인 선결제 <span className="font-normal text-slate-500 text-xs">이 지점에서 받았거나 이 지점 주문에 쓴 개인 선결제 — 지점 잔액에 들어가지 않습니다. 잔액은 그 고객의 전체 개인 잔액</span></div>
