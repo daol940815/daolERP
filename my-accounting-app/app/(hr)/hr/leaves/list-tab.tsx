@@ -45,6 +45,10 @@ type Row = AttendanceLeave & {
   cancel_request_reply?: string | null
   // 진행 중 신청의 신청자 잔여(207) — 결재 권한자 · 인사·총무 · 본인에게만
   applicant_balance?: { remainBase: number; remainComp: number; remainTotal: number; over: number; managed: boolean } | null
+  // 215 — 신청자 결재선 명단 · 이 휴가에서 내 결재 단계 · 결재선 이름
+  roster?: ApproverRoster
+  my_level?: ApproveLevel | null
+  line_name?: string | null
 }
 interface Res {
   leaves: Row[]
@@ -53,6 +57,7 @@ interface Res {
   stepsReady: boolean
   roster: ApproverRoster
   can_edit: boolean
+  linesReady?: boolean
 }
 type Kpi = 'turn' | 'mine' | 'requested' | 'approved' | 'rejected' | 'canceled' | 'cancelreq'
 type TypeChip = 'all' | 'annual' | 'half' | 'sick' | 'official' | 'unpaid' | 'other'
@@ -166,7 +171,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
 
   const approve = async (r: Row) => {
     const s = r.current_step
-    const lv = data?.myLevel
+    const lv = r.my_level !== undefined ? r.my_level : data?.myLevel
     // 상위 결재 — 처리자 단계까지 한 번에 통과한다는 것을 알린다
     const span = data?.stepsReady && s && lv && lv > s ? STEPS.filter(x => x >= s && x <= lv && !r.steps.some(y => y.step === x)) : []
     const text = span.length > 1 ? `${span.join(' · ')}차를 함께 승인합니다.` : '승인합니다.'
@@ -211,7 +216,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
   }
 
   const myPending = rows.filter(r => r.employee_id === me && r.status === 'requested').length
-  const missingLevels = data?.stepsReady && !selfOnly ? STEPS.filter(l => !roster[l].length) : []
+  // 215 — 결재선이 부서별이면 1 · 2차는 결재선마다 다르므로 공통 3차만 확인(결재선 확인은 계정 관리 › 휴가 결재선)
+  const missingLevels = data?.stepsReady && !selfOnly ? STEPS.filter(l => (data.linesReady ? l === 3 : true) && !roster[l].length) : []
 
   const KpiCard = ({ k, label, tone }: { k: Kpi; label: string; tone: string }) => (
     <button onClick={() => setKpi(kpi === k ? null : k)}
@@ -331,7 +337,8 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
                       <td className="py-2 px-3 whitespace-nowrap">{LEAVE_TYPE_LABEL[r.leave_type]}</td>
                       <td className="py-2 px-3 tabular-nums text-xs whitespace-nowrap">{leavePeriodText(r, r.days)}</td>
                       <td className="py-2 px-3">
-                        <LeaveSteps steps={r.steps} status={r.status} myTurn={a.myTurn} roster={roster}
+                        {r.line_name && <span className="block text-xs text-slate-500 mb-0.5">{r.line_name}</span>}
+                        <LeaveSteps steps={r.steps} status={r.status} myTurn={a.myTurn} roster={r.roster ?? roster}
                           applicantId={r.employee_id} decidedByName={r.decided_by_name} stepsReady={!!data?.stepsReady} source={r.source} />
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
@@ -376,7 +383,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
                     {isOpen && (
                       <tr className="bg-slate-50/70 border-b border-slate-200">
                         <td colSpan={8} className="py-2.5 pl-10 pr-4">
-                          <History r={r} roster={roster} stepsReady={!!data?.stepsReady} />
+                          <History r={r} roster={r.roster ?? roster} stepsReady={!!data?.stepsReady} />
                         </td>
                       </tr>
                     )}

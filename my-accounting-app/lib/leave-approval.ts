@@ -78,7 +78,8 @@ export function leaveActions(args: {
   const proxy = s === 3 && myLevel === 2
   return {
     approve, proxy, reject: approve || proxy,
-    myTurn: turnLevel(s, roster, applicantId) === myLevel,
+    // 차례인 단계가 내 단계이거나, 그 단계 명단에 내가 있을 때(215 — 물류 · 요아럽처럼 1 · 2차가 같은 사람이면 1차 차례도 내 차례)
+    myTurn: (t => !!t && (t === myLevel || roster[t].some(p => p.id === myId)))(turnLevel(s, roster, applicantId)),
   }
 }
 
