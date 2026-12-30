@@ -73,7 +73,9 @@ export async function loadCardKinds(admin: SupabaseClient, ids: string[]): Promi
 }
 // 주문에 연결된 계산서 금액 — 과세 구분별 (2026-12-02, D261201-019 — 한 주문을 면세 · 과세 기록 두 개로 나눠 발행한 경우)
 // 구분을 모르는 계산서(tax_type 없음)는 'unknown' — 어느 기록과도 맞는 것으로 본다
-type InvKindAmt = Map<string, Map<RecVat | 'unknown', number>>
+// claims(2026-12-30) = 주문마다 계산서 발행 기록이 적어 둔 구분들('any' = 구분 미기재 기록). 한 주문에 과세 · 면세 계산서를 따로 발행하고 기록도 나눠 적은 경우,
+//   다른 구분의 계산서는 그 구분 기록의 몫이다 — 이 기록의 '구분 다름'으로 치지 않는다(D261229-001: 과세 계산서만 먼저 연결됐을 때 면세 기록이 '구분 다름 · 매칭 불가'로 막힘).
+type InvKindAmt = Map<string, Map<RecVat | 'unknown', number>> & { claims?: Map<string, Set<RecVat | 'any'>> }
 async function loadInvoiceKindAmounts(admin: SupabaseClient, orderIds: string[]): Promise<InvKindAmt> {
   const out: InvKindAmt = new Map()
   const links: { order_id: string; tax_invoice_id: string; amount: number }[] = []
@@ -91,18 +93,45 @@ async function loadInvoiceKindAmounts(admin: SupabaseClient, orderIds: string[])
     const m = out.get(l.order_id) ?? new Map<RecVat | 'unknown', number>()
     m.set(k, (m.get(k) ?? 0) + Number(l.amount ?? 0)); out.set(l.order_id, m)
   }
+  // 이 주문들의 계산서 발행 기록(취소 줄 제외)이 적어 둔 구분
+  const claims = new Map<string, Set<RecVat | 'any'>>()
+  if (out.size) {
+    const recLinks: { order_id: string; record_id: string }[] = []
+    for (const ch of chunk(Array.from(out.keys()), 150)) {
+      const { data } = await admin.from('order_payment_record_orders').select('order_id, record_id').in('order_id', ch)
+      recLinks.push(...((data ?? []) as typeof recLinks))
+    }
+    const kindOfRec = new Map<string, RecVat | 'any'>()
+    for (const ch of chunk(Array.from(new Set(recLinks.map(l => l.record_id))), 150)) {
+      const { data } = await admin.from('order_payment_records').select('*').in('id', ch)
+      for (const r of (data ?? []) as Record<string, unknown>[]) {
+        if (r.method !== 'invoice' || r.cancel_of) continue
+        kindOfRec.set(r.id as string, r.vat_kind === 'taxable' || r.vat_kind === 'exempt' ? r.vat_kind : 'any')
+      }
+    }
+    for (const l of recLinks) {
+      const k = kindOfRec.get(l.record_id); if (!k) continue
+      claims.set(l.order_id, (claims.get(l.order_id) ?? new Set<RecVat | 'any'>()).add(k))
+    }
+  }
+  out.claims = claims
   return out
 }
 // 계산서 발행 기록 1건이 볼 계산서 — 기록한 구분과 같은 계산서만(구분 모름 포함). 다른 구분 계산서는 같은 주문의 다른 기록 몫으로 본다.
-// 구분 다름 = 같은 구분 계산서가 한 장도 없고 다른 구분 계산서만 붙어 있을 때.
+// 구분 다름 = 같은 구분 계산서가 한 장도 없고, **주인 없는** 다른 구분 계산서만 붙어 있을 때.
+//   주인 없는 = 그 주문에 그 구분(또는 구분 미기재)의 계산서 발행 기록이 없는 것. 그 구분 기록이 따로 있으면 그 기록의 몫이라 이 기록과 무관하다(2026-12-30).
 function invoiceFitOf(vat: RecVat | null | undefined, orderIds: string[], amt: InvKindAmt) {
-  let same = 0, other = 0
+  let same = 0, other = 0, stray = 0
   const kinds = new Set<RecVat>()
   for (const id of orderIds) for (const [k, v] of Array.from(amt.get(id)?.entries() ?? [])) {
     if (!vat || k === 'unknown' || k === vat) { same += v; if (k !== 'unknown') kinds.add(k) }
-    else { other += v; if (!vat) kinds.add(k) }
+    else {
+      other += v; if (!vat) kinds.add(k)
+      const c = amt.claims?.get(id)
+      if (!(c?.has(k as RecVat) || c?.has('any'))) stray += v
+    }
   }
-  return { linked: same, kinds, kind_diff: !!vat && same === 0 && other !== 0, other_kind: other }
+  return { linked: same, kinds, kind_diff: !!vat && same === 0 && stray !== 0, other_kind: other }
 }
 // 계산서 발행 기록마다 연결된 계산서 몫 (2026-12-03, D261202-019 — 선결제 2,100,000을 같은 구분 기록 3건(610,000 · 640,000 · 750,000)으로 나눠 발행)
 // 주문에 연결된 계산서 줄(주문 ↔ 계산서)을 그 주문의 계산서 발행 기록들(취소 줄 뺀 주문별 금액)에 나눈다. 순서 (2026-12-08, D261202-028 · D261207-018 —
