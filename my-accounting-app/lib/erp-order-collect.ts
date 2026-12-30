@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadTxUsage } from './tx-used.server'
 import { syncInvoicesForOrders } from '@/lib/link-sync'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { billableOf } from '@/lib/receivable'
@@ -59,18 +60,23 @@ const addDays = (iso: string, days: number) => {
   const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10)
 }
 
+// 통장 = 쓴 금액 공용 계산(lib/tx-used.server.ts — 계산서 · 주문 수금 · 현금영수증 · 이전 처리분 일부, 2026-12-30). 카드 = 수금 매칭 + 이전 처리분 일부
 async function allocatedBySource(admin: SupabaseClient, keys: { type: string; id: string }[]) {
   const out = new Map<string, number>()
-  const ids = Array.from(new Set(keys.map(k => k.id)))
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data, error } = await admin.from('erp_payment_matches').select('source_type, source_id, amount').in('source_id', ids.slice(i, i + 150))
+  const cardIds = Array.from(new Set(keys.filter(k => k.type !== 'bank').map(k => k.id)))
+  for (let i = 0; i < cardIds.length; i += 150) {
+    const { data, error } = await admin.from('erp_payment_matches').select('source_type, source_id, amount').neq('source_type', 'bank').in('source_id', cardIds.slice(i, i + 150))
     if (error) throw new Error(error.message)
     for (const m of data ?? []) {
       const k = `${m.source_type}:${m.source_id}`
       out.set(k, (out.get(k) ?? 0) + (m.amount as number))
     }
   }
-  return addSettledPartials(admin, out)   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
+  const card = await addSettledPartials(admin, new Map(out))   // 이전 처리분 일부(1313)는 쓴 금액으로 센다
+  for (const [k, v] of Array.from(card)) if (!k.startsWith('bank:')) out.set(k, v)
+  const usage = await loadTxUsage(admin, keys.filter(k => k.type === 'bank').map(k => k.id))
+  for (const [id, u] of Array.from(usage)) out.set(`bank:${id}`, u.used)
+  return out
 }
 
 export async function loadOrderCollectSummary(admin: SupabaseClient, orderId: string): Promise<OrderCollectSummary | { error: string }> {

@@ -6,7 +6,7 @@ import {
   type AttendanceLeave, type HolidayMap, type LeaveType,
 } from '@/lib/attendance'
 import {
-  NO_ACTIONS, currentStep, isComplete, leaveActions, requestSteps, stepsToApprove,
+  NO_ACTIONS, currentStep, isComplete, leaveActions, requestSteps, stageLabelOf, stepsToApprove,
   type LeaveActions, type LeaveStep,
 } from '@/lib/leave-approval'
 import { levelPeople, loadApprovalCtx, loadSteps, turnPeople } from '@/lib/leave-approval.server'
@@ -19,7 +19,8 @@ import { sendPush, approverIds } from '@/lib/push-server'
 export const dynamic = 'force-dynamic'
 
 // 휴가 신청 · 3단계 결재 (200 · 204)
-// GET ?scope=self|all[&status=][&from=&to=]
+// GET ?scope=self|all[&status=][&from=&to=][&pending=1]
+//   pending=1: 처리할 건(결재 대기 · 취소 요청 중)은 기간 밖이어도 함께 내려준다(2026-12-30 — 연말에 다음 해 휴가 결재를 놓치지 않게)
 //   self: 내 신청 이력 / all: 전 직원 휴가 목록 — 전 직원이 본다(2026-11-04 결정).
 //   신청 사유 · 결재 사유는 본인 · 결재 권한자 · 인사·총무 수정 권한자에게만 내려준다(나머지는 null).
 //   행마다 결재 이력(steps) · 현재 단계 · 내가 할 수 있는 행동(actions)을 붙인다.
@@ -83,15 +84,23 @@ export async function GET(req: NextRequest) {
   const status = sp.get('status')
   const from = DATE_RE.test(sp.get('from') ?? '') ? sp.get('from') : null
   const to = DATE_RE.test(sp.get('to') ?? '') ? sp.get('to') : null
+  const withPending = sp.get('pending') === '1' && !status && !!(from || to)
 
   // 출처(source, 207) 포함 조회 — 207 미적용이면 출처 없이 다시 읽는다
   const fetchWith = (cols: string) => fetchAllRows<Row>((a, b) => {
+    const cancelCol = /cancel_request_status/.test(cols)
     let q = admin.from('attendance_leaves').select(cols)
       .order('created_at', { ascending: false }).range(a, b)
     if (scope === 'self') q = q.eq('employee_id', employeeId)
     if (status) q = q.eq('status', status)
-    if (from) q = q.gte('end_date', from)      // 기간과 겹치는 휴가
-    if (to) q = q.lte('start_date', to)
+    if (withPending) {
+      // 기간과 겹치는 휴가 + 기간과 상관없이 처리할 건
+      const inRange = [from && `end_date.gte.${from}`, to && `start_date.lte.${to}`].filter(Boolean).join(',')
+      q = q.or(['status.eq.requested', ...(cancelCol ? ['and(status.eq.approved,cancel_request_status.eq.pending)'] : []), `and(${inRange})`].join(','))
+    } else {
+      if (from) q = q.gte('end_date', from)      // 기간과 겹치는 휴가
+      if (to) q = q.lte('start_date', to)
+    }
     return q as unknown as PromiseLike<PgRes>
   })
   // 취소 요청 칸(208) → 출처(207) → 기본 순으로 내려가며 읽는다 — 마이그레이션 미적용 환경 보호
@@ -138,14 +147,19 @@ export async function GET(req: NextRequest) {
   const holidays = await loadHolidays(admin, hFrom, hTo)
 
   // 진행 중 신청의 신청자 잔여(207) — 결재 권한자 · 인사·총무 · 본인에게 행 펼침에서 보여준다
-  // 2027-01-01부터 입사일 기준(209) — 오늘이 속한 산정 기간 기준
-  const pendingApplicants = Array.from(new Set(base.filter(l => l.status === 'requested').map(l => l.employee_id as string)))
-  const balMap = new Map<string, ReturnType<typeof computeBalance> & { managed: boolean }>()
-  if (pendingApplicants.length) {
-    const { data: hs } = await admin.from('employees').select('id, hire_date').in('id', pendingApplicants)
-    const hires = new Map(pendingApplicants.map(id => [id, ((hs ?? []).find(h => h.id === id)?.hire_date as string | null) ?? null]))
-    const pb = await loadPeriodBalances(admin, hires, kstToday())
-    if (pb.ready) pb.map.forEach((v, id) => balMap.set(id, { ...v.balance, managed: v.managed }))
+  // 2027-01-01부터 입사일 기준(209) — 휴가 시작일이 속한 산정 기간 기준(2026-12-30 수정: 연말에 낸 1월 휴가를 2026 잔여로 보던 것)
+  const pendingLeaves = base.filter(l => l.status === 'requested')
+  const balMap = new Map<string, ReturnType<typeof computeBalance> & { managed: boolean }>()   // key = 휴가 id
+  if (pendingLeaves.length) {
+    const applicantIds = Array.from(new Set(pendingLeaves.map(l => l.employee_id as string)))
+    const { data: hs } = await admin.from('employees').select('id, hire_date').in('id', applicantIds)
+    const hireOf = (id: string) => ((hs ?? []).find(h => h.id === id)?.hire_date as string | null) ?? null
+    const byDate = new Map<string, typeof pendingLeaves>()
+    for (const l of pendingLeaves) byDate.set(l.start_date as string, [...(byDate.get(l.start_date as string) ?? []), l])
+    for (const [d, list] of Array.from(byDate.entries())) {
+      const pb = await loadPeriodBalances(admin, new Map(list.map(l => [l.employee_id as string, hireOf(l.employee_id as string)])), d)
+      if (pb.ready) for (const l of list) { const v = pb.map.get(l.employee_id as string); if (v) balMap.set(l.id as string, { ...v.balance, managed: v.managed }) }
+    }
   }
 
   const leaves = base.map(l => {
@@ -153,8 +167,12 @@ export async function GET(req: NextRequest) {
     const mine = l.employee_id === employeeId
     const st = l.status as string
     const steps = stepMap.get(id) ?? []
+    // 215 — 결재선은 신청자마다(1 · 2차 = 신청자 결재선, 3차 = 공통). 처리자 단계도 신청자 결재선 기준
+    const applicant = l.employee_id as string
+    const rowRoster = appr.rosterFor(applicant)
+    const rowLevel = appr.levelFor(employeeId, applicant)
     const acts: LeaveActions = appr.ready
-      ? leaveActions({ applicantId: l.employee_id as string, status: st, steps, myId: employeeId, myLevel, roster: appr.roster })
+      ? leaveActions({ applicantId: applicant, status: st, steps, myId: employeeId, myLevel: rowLevel, roster: rowRoster })
       : (st === 'requested' && legacyApprover && (hrAdmin || !mine))
         ? { approve: true, proxy: false, reject: true, myTurn: true }
         : NO_ACTIONS
@@ -170,7 +188,8 @@ export async function GET(req: NextRequest) {
       days: leaveDays(l as unknown as AttendanceLeave, undefined, undefined, holidays),
       steps: canSee ? steps : steps.map(s => ({ ...s, note: null })),
       current_step: appr.ready && st === 'requested' ? currentStep(steps) : null,
-      applicant_balance: canSee && st === 'requested' ? (balMap.get(l.employee_id as string) ?? null) : null,
+      applicant_balance: canSee && st === 'requested' ? (balMap.get(id) ?? null) : null,
+      roster: rowRoster, my_level: rowLevel, line_name: appr.lineName(applicant),
       actions: {
         ...acts,
         cancel: mine && st === 'requested',
@@ -189,6 +208,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     leaves, holidays, myEmployeeId: employeeId, myLevel,
     stepsReady: appr.ready, roster: appr.roster, cancelRequestReady: cancelReady,
+    // 215 — 내가 신청할 때의 결재선(신청 창 표시 · 자동 통과 단계)
+    linesReady: appr.linesReady,
+    myApply: { level: appr.levelFor(employeeId, employeeId), roster: appr.rosterFor(employeeId), line: appr.lineName(employeeId) },
     can_edit: hrAdmin,   // 승인된 휴가 취소 권한 (버튼 노출용 — 실제 차단은 POST에서)
   })
 }
@@ -227,7 +249,8 @@ export async function POST(req: NextRequest) {
     }
 
     const appr = await loadApprovalCtx(admin)
-    const myLevel = appr.levelOf(employeeId)
+    const myLevel = appr.levelFor(employeeId, employeeId)   // 215 — 내 결재선에서 내 단계(3차 공통이면 3)
+    const myRoster = appr.rosterFor(employeeId)
     const skipRaw = Array.isArray(raw.skip_steps) ? raw.skip_steps : []
     const pre = appr.ready ? requestSteps(myLevel, skipRaw.filter((n): n is number => n === 1 || n === 2)) : []
     const skipNote = str('skip_note').trim()
@@ -286,7 +309,7 @@ export async function POST(req: NextRequest) {
       await admin.from('attendance_leaves').update({ status: 'approved', decided_by: employeeId, decided_at: now }).eq('id', leaveId)
       const { data: masters } = await admin.from('employees').select('id').eq('is_master', true).eq('is_active', true)
       await sendPush(admin, (masters ?? []).map(m => m.id as string).filter(id => id !== employeeId), {
-        kind: 'leave_approve', title: `휴가 자동 승인 — ${myName} (3차 결재 권한자)`, body: what,
+        kind: 'leave_approve', title: `휴가 자동 승인 — ${myName} (최종 결재자)`, body: what,
         url: '/hr/leaves', tag: `leave:${leaveId}`,
       })
       return NextResponse.json({ ok: true, approved: true })
@@ -294,16 +317,16 @@ export async function POST(req: NextRequest) {
 
     const next = currentStep(steps)
     if (next) {
-      await sendPush(admin, turnPeople(next, appr.roster, employeeId), {
-        kind: 'leave_approve', title: `휴가 결재 요청 (${next}차) — ${myName}`, body: what,
+      await sendPush(admin, turnPeople(next, myRoster, employeeId), {
+        kind: 'leave_approve', title: `휴가 결재 요청 (${stageLabelOf(next, myRoster, steps)}) — ${myName}`, body: what,
         url: '/hr/leaves', tag: `leave:${leaveId}`,
       })
     }
     // 신청자 전결로 넘어간 단계의 권한자에게 사후 알림
     const skipped = pre.filter(p => p.action === 'skip').map(p => p.step)
     if (skipped.length) {
-      await sendPush(admin, skipped.flatMap(s => levelPeople(s, appr.roster, employeeId)), {
-        kind: 'leave_approve', title: `전결로 넘어간 휴가 — ${myName} (${skipped.join(' · ')}차)`,
+      await sendPush(admin, skipped.flatMap(s => levelPeople(s, myRoster, employeeId)), {
+        kind: 'leave_approve', title: `전결로 넘어간 휴가 — ${myName} (${Array.from(new Set(skipped.map(x => stageLabelOf(x, myRoster, steps)))).join(' · ')})`,
         body: `${what} · 전결 사유: ${skipNote}`, url: '/hr/leaves', tag: `leave-skip:${leaveId}`,
       })
     }
@@ -460,24 +483,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true })
     }
 
-    const myLevel = appr.levelOf(employeeId)
+    const myLevel = appr.levelFor(employeeId, applicantId)   // 215 — 신청자 결재선에서 내 단계
+    const roster = appr.rosterFor(applicantId)
     let steps: LeaveStep[]
     try { steps = (await loadSteps(admin, [id])).get(id) ?? [] }
     catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }) }
-    const acts = leaveActions({ applicantId, status: leave.status, steps, myId: employeeId, myLevel, roster: appr.roster })
+    const acts = leaveActions({ applicantId, status: leave.status, steps, myId: employeeId, myLevel, roster })
     const s = currentStep(steps)
     if (!myLevel || !s) {
-      return NextResponse.json({ error: '휴가 결재 권한이 없습니다. 결재 단계는 계정 관리 화면에서 마스터 계정이 지정합니다.' }, { status: 403 })
+      const line = appr.linesReady ? appr.lineName(applicantId) : null
+      return NextResponse.json({ error: appr.linesReady
+        ? `이 직원(${line ?? '결재선 없음'})의 휴가 결재자가 아닙니다. 결재선은 계정 관리 › 휴가 결재선에서 마스터 계정이 정합니다.`
+        : '휴가 결재 권한이 없습니다. 결재 단계는 계정 관리 화면에서 마스터 계정이 지정합니다.' }, { status: 403 })
     }
     if (action === 'approve' && !acts.approve) {
-      return NextResponse.json({ error: `지금은 ${s}차 단계입니다. ${s}차 이상 결재 권한자만 승인할 수 있습니다${s === 3 && myLevel === 2 ? ' — 3차 권한자가 부재 중이면 "3차 전결"을 쓰세요' : ''}.` }, { status: 403 })
+      return NextResponse.json({ error: `지금은 ${stageLabelOf(s, roster, steps)} 결재 단계입니다. 이 단계 이상 결재자만 승인할 수 있습니다${s === 3 && myLevel === 2 ? ' — 최종 결재자가 부재 중이면 "최종 전결"을 쓰세요' : ''}.` }, { status: 403 })
     }
     if (action === 'proxy') {
-      if (!acts.proxy) return NextResponse.json({ error: '3차 전결은 3차 단계에서 2차 결재 권한자만 할 수 있습니다.' }, { status: 403 })
+      if (!acts.proxy) return NextResponse.json({ error: '최종 전결은 최종 결재 단계에서 바로 앞 단계(2차) 결재자만 할 수 있습니다.' }, { status: 403 })
       if (!note) return NextResponse.json({ error: '전결 사유를 입력하세요 (예: 부사장님 출장).' }, { status: 400 })
     }
     if (action === 'reject' && !acts.reject) {
-      return NextResponse.json({ error: `지금은 ${s}차 단계입니다. 이 단계를 처리할 권한이 없습니다.` }, { status: 403 })
+      return NextResponse.json({ error: `지금은 ${stageLabelOf(s, roster, steps)} 결재 단계입니다. 이 단계를 처리할 권한이 없습니다.` }, { status: 403 })
     }
 
     const add: { step: number; action: string; note: string | null }[] =
@@ -511,8 +538,8 @@ export async function POST(req: NextRequest) {
       }).eq('id', id).eq('status', 'requested')
       if (action === 'proxy') {
         // 3차 전결 — 3차 권한자에게 사후 알림
-        await sendPush(admin, levelPeople(3, appr.roster, applicantId).filter(p => p !== employeeId), {
-          kind: 'leave_approve', title: `3차 전결 처리됨 — ${myName}`, body: `${what} · 전결 사유: ${note}`,
+        await sendPush(admin, levelPeople(3, roster, applicantId).filter(p => p !== employeeId), {
+          kind: 'leave_approve', title: `최종 전결 처리됨 — ${myName}`, body: `${what} · 전결 사유: ${note}`,
           url: '/hr/leaves', tag: `leave-proxy:${id}`,
         })
       }
@@ -520,8 +547,8 @@ export async function POST(req: NextRequest) {
     }
     const next = currentStep(after)
     if (next) {
-      await sendPush(admin, turnPeople(next, appr.roster, applicantId), {
-        kind: 'leave_approve', title: `휴가 결재 요청 (${next}차) — ${who?.name ?? ''}`, body: what,
+      await sendPush(admin, turnPeople(next, roster, applicantId), {
+        kind: 'leave_approve', title: `휴가 결재 요청 (${stageLabelOf(next, roster, after)}) — ${who?.name ?? ''}`, body: what,
         url: '/hr/leaves', tag: `leave:${id}`,
       })
     }

@@ -1,4 +1,5 @@
 'use client'
+import { leaveCsv, usedByMonthOf } from '@/lib/leave-balance-csv'
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { LEAVE_TYPE_LABEL, type LeaveType } from '@/lib/attendance'
@@ -59,10 +60,9 @@ export default function PeriodStatus({ year, yearSelect, reloadKey }: { year: nu
   const ym = date.slice(0, 7)
   const renewThisMonth = rows.filter(r => r.next_start.slice(0, 7) === ym).length
 
+  // 양식 = 연도 보기와 같은 사용자 지정 연차현황 CSV(2026-12-30) — 1월~12월은 그 사람 산정 기간 안의 달 번호별 사용(lib/leave-balance-csv.ts)
   const download = () => {
-    const head = ['이름', '직함', '팀', '입사일', '근속', '기간 시작', '기간 끝', '구분', '기본', '보상 · 이월', '사용', '남은 기본', '남은 보상', '초과', '기간 끝까지(일)', '다음 갱신', '다음 기본']
-    const lines = shown.map(r => [r.name, r.position ?? '', r.team ?? '', r.hire_date ?? '', r.years, r.period_start, r.period_end, r.period_kind_label, r.base, r.comp, r.used, r.remainBase, r.remainComp, r.over, r.days_left, r.next_start, r.next_days ?? ''].join(','))
-    const blob = new Blob(['﻿' + [head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob([leaveCsv(shown.map(r => ({ ...r, usedByMonth: usedByMonthOf(r.monthly ?? []) })))], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `연차현황_입사일기준_${date}.csv`; a.click()
   }
 

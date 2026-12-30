@@ -49,11 +49,13 @@ interface LogRow {
   changer: { name: string } | { name: string }[] | null
 }
 
-export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, cardViewReady = false, salaryManagerReady = false, onClose, onSaved }: {
+export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady = false, linesReady = false, cardViewReady = false, salaryManagerReady = false, onClose, onSaved }: {
   emp: PermEmp
   others: PermEmp[]
   canEdit: boolean
   leaveLevelReady?: boolean
+  /** 휴가 결재선 부서별(215) — 1 · 2차는 결재선 관리에서, 여기서는 3차(공통)만 */
+  linesReady?: boolean
   cardViewReady?: boolean
   salaryManagerReady?: boolean
   onClose: () => void
@@ -221,7 +223,19 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
             <tr className="border-b border-slate-200">
               <td className="py-2 px-3 font-medium">휴가 결재 단계</td>
               <td colSpan={3} className="text-center py-2">
-                {leaveLevelReady ? (
+                {leaveLevelReady && linesReady ? (
+                  <div className="inline-flex border border-slate-400 rounded overflow-hidden text-xs">
+                    {([[null, leaveLevel === 1 || leaveLevel === 2 ? `결재선 ${leaveLevel}차` : '결재선대로'], [3, '3차(공통)']] as [number | null, string][]).map(([v, l]) => {
+                      const on = v === 3 ? leaveLevel === 3 : leaveLevel !== 3
+                      return (
+                        <button key={String(v)} type="button" disabled={!canEdit} onClick={() => setLeaveLevel(v === 3 ? 3 : on ? leaveLevel : null)}
+                          className={`px-2 py-0.5 ${on ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'} disabled:cursor-default`}>
+                          {l}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : leaveLevelReady ? (
                   <div className="inline-flex border border-slate-400 rounded overflow-hidden text-xs">
                     {([null, 1, 2, 3] as (number | null)[]).map(v => (
                       <button key={String(v)} type="button" disabled={!canEdit} onClick={() => setLeaveLevel(v)}
@@ -232,7 +246,9 @@ export default function PermissionPanel({ emp, others, canEdit, leaveLevelReady 
                   </div>
                 ) : <span className="text-xs text-slate-500">204 마이그레이션 후 설정</span>}
               </td>
-              <td className="py-2 px-3 text-xs text-slate-500">숫자가 높을수록 상위. 2차는 3차 전결 가능. 본인 휴가는 자기 단계 이하 자동 통과</td>
+              <td className="py-2 px-3 text-xs text-slate-500">{linesReady
+                ? '1 · 2차는 부서별 결재선에서 정합니다(계정 관리 › 휴가 결재선 › 결재선 관리). 3차는 모든 결재선 공통'
+                : '숫자가 높을수록 상위. 2차는 3차 전결 가능. 본인 휴가는 자기 단계 이하 자동 통과'}</td>
             </tr>
             <tr className="border-b border-slate-200">
               <td className="py-2 px-3 font-medium">카드 정보 보기</td>

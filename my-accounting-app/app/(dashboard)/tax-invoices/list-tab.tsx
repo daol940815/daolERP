@@ -63,6 +63,14 @@ interface Candidate {
   account_alias: string | null
   // 이미 계산서에 연결된 결제 내역 (거래 목록 API가 내려줌) — 잔여 금액 계산용
   invoice_links?: { amount: number }[]
+  // 후보 API가 계산한 내역의 남은 금액(계산서 · 주문 수금 · 현금영수증 · 이전 처리분을 뺀 것, 2026-12-30)
+  left?: number
+  short?: number   // 단수 차이 후보 — 내역이 계산서 남은 금액보다 1~9원 적음
+}
+// 다 쓴 같은 금액 내역 — 어디에 쓰였는지 · 주문 수금이면 그 주문과 연결 안내 (2026-12-30)
+interface SpentCandidate extends Candidate {
+  uses: { kind: string; id: string | null; label: string; amount: number }[]
+  orders: { order_id: string; order_no: string | null; amount: number; linked: boolean; link_amount: number }[]
 }
 
 // 거래에서 계산서 연결에 아직 쓸 수 있는 잔여 금액
@@ -82,12 +90,14 @@ function PreIssueBadge({ txDate, issueDate }: { txDate: string; issueDate: strin
 
 // ── 매칭 후보 선택 모달 ────────────────────────────────────────────
 function MatchPickerModal({
-  invoice, onClose, onMatched, onOtherChanged,
+  invoice, onClose, onMatched, onOtherChanged, canLinkOrder, onNotice,
 }: {
   invoice: TaxInvoice
   onClose: () => void
   onMatched: (inv: TaxInvoice) => void
   onOtherChanged: () => void
+  canLinkOrder: boolean            // 주문 ↔ 계산서 연결 권한(수금 · 정산 작업 수정)
+  onNotice: (msg: string) => void  // 창이 닫힌 뒤 목록에 띄울 안내(키워드 학습 · 단수 차이)
 }) {
   // 남은 금액 처리(2026-12-21) — 붙인 통장 거래의 금액이 계산서에 붙인 합보다 크면 이 창 안에서 처리한다(다른 계산서 · 환불 · 그 밖).
   //   남은 금액이 있으면 계산서가 확인됨이 돼도 창을 닫지 않는다. 계정을 따로 묻는 창(1319)은 이 화면에서 띄우지 않는다.
@@ -103,13 +113,12 @@ function MatchPickerModal({
   useEffect(() => { loadRest() }, [loadRest])
   const [currentInvoice, setCurrentInvoice] = useState<TaxInvoice>(invoice)
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
+  const [spent, setSpent] = useState<SpentCandidate[]>([])
   const [prepayVendor, setPrepayVendor] = useState(false)
-  const [aliasPrompt, setAliasPrompt] = useState<{ matched: TaxInvoice; suggestion: string } | null>(null)
-  const [aliasInput, setAliasInput]   = useState('')
-  const [savingAlias, setSavingAlias] = useState(false)
+  const [orderLinking, setOrderLinking] = useState<string | null>(null)
 
   // 금액 연결 전 확인 단계 (분할/합산 결제를 위해, 후보 금액 그대로가 아니라 직접 지정한 금액만큼만 연결)
-  const [confirmTarget, setConfirmTarget] = useState<{ txId: string; label: string; suggestion: string } | null>(null)
+  const [confirmTarget, setConfirmTarget] = useState<{ txId: string; label: string } | null>(null)
   const [confirmAmount, setConfirmAmount] = useState('')
   const [linking, setLinking]             = useState(false)
   const [linkError, setLinkError]         = useState<string | null>(null)
@@ -132,18 +141,29 @@ function MatchPickerModal({
   const [manualResults, setManualResults] = useState<Candidate[] | null>(null)
   const [manualLoading, setManualLoading] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-    fetch(`/api/tax-invoices/${invoice.id}/match-candidates`)
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return
-        setCandidates(Array.isArray(d.candidates) ? d.candidates : [])
-        setPrepayVendor(!!d.prepayVendor)
-      })
-      .catch(() => { if (!cancelled) setCandidates([]) })
-    return () => { cancelled = true }
+  const loadCandidates = useCallback(async () => {
+    const d = await fetch(`/api/tax-invoices/${invoice.id}/match-candidates`, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+    setCandidates(Array.isArray(d?.candidates) ? d.candidates : [])
+    setSpent(Array.isArray(d?.used) ? d.used : [])
+    setPrepayVendor(!!d?.prepayVendor)
+    return d?.invoice as TaxInvoice | null | undefined
   }, [invoice.id])
+  useEffect(() => { loadCandidates() }, [loadCandidates])
+
+  // 주문 수금에 이미 쓴 입금 → 그 주문과 이 계산서를 연결한다(같은 돈 — 연결하면 입금이 계산서로 자동으로 넘어온다, 2026-12-30)
+  const linkOrder = async (o: SpentCandidate['orders'][number]) => {
+    if (!(await confirmDialog(`주문 ${o.order_no ?? ''}과 이 계산서를 ${won(o.link_amount)} 연결합니다.\n그 주문 수금에 붙은 입금이 이 계산서의 입금으로 자동으로 넘어옵니다.`))) return
+    setOrderLinking(o.order_id)
+    const res = await fetch('/api/sales-cycle/invoice-candidates', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ links: [{ orderId: o.order_id, taxInvoiceId: invoice.id, amount: o.link_amount, issueDate: invoice.issue_date }] }) })
+    const j = await res.json().catch(() => ({}))
+    setOrderLinking(null)
+    if (!res.ok) { await alertDialog(j.error ?? '주문과 계산서를 연결하지 못했습니다.'); return }
+    const fresh = await loadCandidates()
+    if (fresh) { setCurrentInvoice(fresh); onMatched(fresh) }
+    onOtherChanged()
+    onNotice(`주문 ${o.order_no ?? ''}과 계산서를 연결했습니다 — 입금이 계산서로 넘어왔습니다.`)
+  }
 
   const handleManualSearch = async () => {
     setManualLoading(true)
@@ -168,17 +188,34 @@ function MatchPickerModal({
     setManualResults(results)
   }
 
+  // 이미 붙인 뒤 1~9원만 남은 계산서 — 단수 차이로 확인됨(수동 확인 + 메모). 기존 상태 변경 API 그대로(2026-12-30)
+  const settleRoundOff = async () => {
+    const diff = remaining
+    if (!(await confirmDialog(`남은 ${won(diff)}을 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n입금 연결은 그대로이고, 차이는 분개하지 않습니다(결산 때 세무사 정리).`))) return
+    const memo = `단수 차이 ${diff}원(입금 ${won(paidTotal)})`
+    const prev = currentInvoice.payment_memo?.trim()
+    setLinking(true)
+    const res = await fetch(`/api/tax-invoices/${invoice.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_status: 'matched', payment_memo: prev ? `${prev} · ${memo}` : memo }) })
+    const j = await res.json().catch(() => ({}))
+    setLinking(false)
+    if (!res.ok || !j.data) { await alertDialog(j.error ?? '확인됨으로 바꾸지 못했습니다.'); return }
+    setCurrentInvoice(j.data); onMatched(j.data)
+    onNotice(`단수 차이 ${won(diff)}으로 확인됨`)
+    onClose()
+  }
+
   const openConfirm = (c: Candidate) => {
-    // 거래의 잔여 금액(이미 다른 계산서에 연결된 만큼 차감)을 기본값 상한으로
+    // 거래의 잔여 금액(서버 후보는 계산서 · 주문 수금 · 현금영수증 · 이전 처리분까지 뺀 left, 직접 찾기는 계산서 연결만 뺀 값)을 기본값 상한으로
     const amountKey = invoice.direction === 'sales' ? 'amount_in' : 'amount_out'
-    const candidateAmount = txRemaining(c, amountKey) || (c.amount_in || c.amount_out)
+    const candidateAmount = c.left ?? (txRemaining(c, amountKey) || (c.amount_in || c.amount_out))
     const defaultAmount   = remaining > 0 ? Math.min(remaining, candidateAmount) : candidateAmount
     setLinkError(null)
     setConfirmAmount(String(defaultAmount))
-    setConfirmTarget({ txId: c.id, label: `${c.description} · ${txDT(c.tx_date, c.tx_time)}`, suggestion: (c.counterparty_name ?? c.description).trim() })
+    setConfirmTarget({ txId: c.id, label: `${c.description} · ${txDT(c.tx_date, c.tx_time)}` })
   }
 
-  const handleConfirmLink = async () => {
+  const handleConfirmLink = async (roundOff?: boolean) => {
     if (!confirmTarget) return
     const amount = Number(confirmAmount)
     if (!Number.isFinite(amount) || amount <= 0) { setLinkError('연결할 금액을 올바르게 입력하세요.'); return }
@@ -187,38 +224,41 @@ function MatchPickerModal({
     const res = await fetch(`/api/tax-invoices/${invoice.id}/payments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transactionId: confirmTarget.txId, amount }),
+      body: JSON.stringify({ transactionId: confirmTarget.txId, amount, roundOff }),
     })
     const json = await res.json()
     setLinking(false)
+    // 1원 단위 차이(1~9원) — 사람이 확인하면 내역의 남은 금액만 붙이고 계산서는 확인됨(2026-12-30 사용자 결정)
+    //   over = 계산서 금액을 붙이려는데 내역이 1~9원 적음 / short = 내역을 다 붙여도 계산서가 1~9원 남음(아니오 = 부분 확인으로 붙임)
+    if (!res.ok && json.code === 'round_off') {
+      const ok = await confirmDialog(json.kind === 'short'
+        ? `이 내역 ${won(json.left)}을 다 붙여도 계산서가 ${won(json.diff)} 남습니다.\n${won(json.diff)}은 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n(아니오를 누르면 부분 확인으로 붙입니다. 차이는 분개하지 않습니다 — 결산 때 세무사가 정리)`
+        : `금액이 ${won(json.diff)} 다릅니다 — 내역의 남은 금액 ${won(json.left)} · 붙이려는 금액 ${won(amount)}.\n${won(json.left)}만 붙이고 ${won(json.diff)}은 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n(차이는 분개하지 않습니다 — 결산 때 세무사가 정리)`)
+      if (ok) return handleConfirmLink(true)
+      if (json.kind === 'short') return handleConfirmLink(false)
+      setLinkError(json.error); return
+    }
     if (!res.ok || !json.data) { setLinkError(json.error ?? '연결에 실패했습니다.'); return }
     const rest = await loadRest()   // 붙인 거래에 금액이 남으면 이 창에서 이어서 처리한다
 
     const updated: TaxInvoice = json.data
     setCurrentInvoice(updated)
     onMatched(updated)
-
-    const suggestion = confirmTarget.suggestion
     setConfirmTarget(null)
     setConfirmAmount('')
+    loadCandidates()
+
+    // 입금자명 학습 결과(429) — 바로 저장 · 학습 후보로 보류 · 단수 차이
+    const learn = json.learn as { saved?: string; held?: { keyword: string; reasons: { text: string }[]; stored: boolean } } | null
+    const notes = [
+      json.round_off ? `단수 차이 ${won(json.round_off)}으로 확인됨` : '',
+      learn?.saved ? `통장 키워드 "${learn.saved}" 기록` : '',
+      learn?.held ? `입금자명 "${learn.held.keyword}"는 ${learn.held.reasons.map(r => r.text).join(' · ')}라 키워드로 넣지 않았습니다${learn.held.stored ? '(키워드 관리 › 학습 후보)' : ''}` : '',
+    ].filter(Boolean)
+    if (notes.length) onNotice(`매칭했습니다 — ${notes.join(' · ')}`)
 
     if (updated.payment_status === 'matched') {
       if (rest.some(r => r.needs)) return   // 남은 금액 처리 묶음을 보여 준다 — 창을 닫지 않는다
-      if (updated.vendor_id && suggestion) {
-        // 제안된 표현이 이미 별칭에 있거나 거래처명과 같으면 물어볼 필요가 없다
-        // (없을 때만 프롬프트 — "이미 저장된 별칭도 계속 확인" 반복 제거)
-        const norm = (s: string) => s.replace(/\s|주식회사|\(주\)|㈜/g, '').toLowerCase()
-        const v = await fetch(`/api/vendors/${updated.vendor_id}`).then(r => r.json()).catch(() => null)
-        const vname = v?.data?.name as string | undefined
-        const aliases = (v?.data?.match_aliases as string[] | null) ?? []
-        const known = (vname && norm(vname) === norm(suggestion))
-          || aliases.some(a => norm(a) === norm(suggestion))
-        if (!known) {
-          setAliasInput(suggestion)
-          setAliasPrompt({ matched: updated, suggestion })
-          return
-        }
-      }
       onClose()
     }
   }
@@ -247,33 +287,6 @@ function MatchPickerModal({
     if (!res.ok && json.error) await alertDialog(json.error)
   }
 
-  const handleSaveAlias = async () => {
-    if (!aliasPrompt) return
-    const alias = aliasInput.trim()
-    if (!alias) { onMatched(aliasPrompt.matched); onClose(); return }
-
-    setSavingAlias(true)
-    const vendorId = aliasPrompt.matched.vendor_id as string
-    const vendorRes = await fetch(`/api/vendors/${vendorId}`).then(r => r.json()).catch(() => null)
-    const existing: string[] = vendorRes?.data?.match_aliases ?? []
-    const merged = existing.includes(alias) ? existing : [...existing, alias]
-
-    await fetch(`/api/vendors/${vendorId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ match_aliases: merged }),
-    })
-    setSavingAlias(false)
-    onMatched(aliasPrompt.matched)
-    onClose()
-  }
-
-  const handleSkipAlias = () => {
-    if (!aliasPrompt) return
-    onMatched(aliasPrompt.matched)
-    onClose()
-  }
-
   if (confirmTarget) {
     return (
       <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50" onClick={onClose}>
@@ -300,41 +313,11 @@ function MatchPickerModal({
               취소
             </button>
             <button
-              onClick={handleConfirmLink}
+              onClick={() => handleConfirmLink()}
               disabled={linking}
               className={btnCls('primary', 'md')}
             >
               {linking ? '연결 중...' : '연결'}
-            </button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (aliasPrompt) {
-    return (
-      <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50" onClick={onClose}>
-        <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-          <h2 className="text-lg font-bold text-slate-900 mb-1">매칭 별칭으로 저장할까요?</h2>
-          <p className="text-sm text-slate-600 mb-4">
-            거래내역의 표현을 거래처 별칭으로 저장하면, 다음부터 이 거래처의 세금계산서를 자동으로 더 정확하게 매칭할 수 있습니다.
-          </p>
-          <input
-            autoFocus
-            value={aliasInput}
-            onChange={e => setAliasInput(e.target.value)}
-            placeholder="예: 입금자명 또는 적요 표현"
-            className={fieldBox()}
-          />
-          <div className="flex gap-2 mt-5 justify-end">
-            <button onClick={handleSkipAlias} className={btnCls('secondary', 'md')}>건너뛰기</button>
-            <button
-              onClick={handleSaveAlias}
-              disabled={savingAlias || !aliasInput.trim()}
-              className={btnCls('primary', 'md')}
-            >
-              {savingAlias ? '저장 중...' : '별칭으로 저장'}
             </button>
           </div>
         </div>
@@ -388,11 +371,17 @@ function MatchPickerModal({
             {remaining > 0 && (
               <p className="text-xs text-amber-600 mt-2">남은 금액 {won(remaining)}을 추가로 연결해야 확인 완료됩니다.</p>
             )}
+            {remaining >= 1 && remaining <= 9 && currentInvoice.payment_status !== 'matched' && (
+              <div className="mt-2 flex items-center gap-2 flex-wrap rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                <span>남은 {won(remaining)}이 1원 단위 차이면 단수 차이로 보고 확인됨으로 둘 수 있습니다(분개 없음 — 결산 때 세무사 정리).</span>
+                <button onClick={settleRoundOff} disabled={linking} className={btnCls('secondary', 'sm')}>단수 차이로 확인됨</button>
+              </div>
+            )}
           </div>
         )}
 
         <p className="text-xs text-slate-500 mb-3">
-          금액이 일치하는 거래내역 중 사업자번호·거래처명이 일치하는 항목을 우선 표시합니다.
+          금액이 남은 금액(또는 합계)과 같은 거래내역 중 사업자번호 · 거래처명 · 키워드가 일치하는 항목을 우선 표시합니다.
           발행일 이후 거래가 위로 정렬되며, 발행 전 거래는 배지로 구분됩니다.
         </p>
         {prepayVendor && (
@@ -422,9 +411,41 @@ function MatchPickerModal({
                     {c.counterparty_name ? ` · 보낸분/받는분: ${c.counterparty_name}` : ''}
                   </p>
                 </div>
-                <span className="font-medium text-slate-900 shrink-0">{won(c.amount_in || c.amount_out)}</span>
+                <span className="font-medium text-slate-900 shrink-0 text-right">
+                  {won(c.amount_in || c.amount_out)}
+                  {c.left != null && c.left < (c.amount_in || c.amount_out) && <span className="block text-xs font-normal text-sky-700">남은 금액 {won(c.left)}</span>}
+                  {c.short != null && <span className="block text-xs font-normal text-amber-700">{won(c.short)} 적음 — 단수 차이</span>}
+                </span>
               </button>
             ))}
+          </div>
+        )}
+
+        {spent.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-bold text-slate-700 mb-1.5">이미 다른 곳에 쓰인 같은 금액 입금 · 출금 — 붙일 수 없습니다</p>
+            <div className="space-y-1.5">
+              {spent.map(c => (
+                <div key={c.id} className="px-3 py-2 border border-slate-200 rounded-lg bg-slate-50 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-slate-700 truncate">{c.description}</p>
+                      <p className="text-xs text-slate-500">{txDT(c.tx_date, c.tx_time)} · {c.account_alias ?? '-'}{c.counterparty_name ? ` · 보낸분/받는분: ${c.counterparty_name}` : ''}</p>
+                    </div>
+                    <span className="text-slate-700 shrink-0 text-right">{won(c.amount_in || c.amount_out)}<span className="block text-xs">남은 금액 {won(c.left ?? 0)}</span></span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">쓰인 곳: {c.uses.map(u => u.amount ? `${u.label} ${won(u.amount)}` : u.label).join(' · ') || '-'}</p>
+                  {c.orders.filter(o => !o.linked).map(o => (
+                    <div key={o.order_id} className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 flex items-center gap-2 flex-wrap">
+                      <span>주문 {o.order_no ?? ''} 수금에 이미 쓰였습니다. 같은 거래면 주문과 이 계산서를 연결하세요 — 입금이 계산서로 자동으로 넘어옵니다.</span>
+                      {canLinkOrder && o.link_amount > 0
+                        ? <button onClick={() => linkOrder(o)} disabled={orderLinking !== null} className={btnCls('primary', 'sm')}>{orderLinking === o.order_id ? '연결 중...' : `주문 ${o.order_no ?? ''}과 연결`}</button>
+                        : <span className="text-amber-800">{canLinkOrder ? '계산서에 연결할 금액이 남지 않았습니다.' : '연결은 수금 · 정산 작업 수정 권한자가 합니다 — 수금 담당에게 요청하세요.'}</span>}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1439,6 +1460,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
       {matchingInvoice && (
         <MatchPickerModal
           invoice={matchingInvoice}
+          canLinkOrder={canLinkOrder}
+          onNotice={showMsg}
           onOtherChanged={load}
           onClose={() => setMatchingInvoice(null)}
           onMatched={inv => {

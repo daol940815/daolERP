@@ -13,7 +13,7 @@ const KIND_TONE: Record<GrantKind, string> = {
   carry: 'bg-pink-100 text-pink-800', adjust: 'bg-slate-100 text-slate-800',
   transition: 'bg-indigo-100 text-indigo-800', monthly: 'bg-teal-100 text-teal-800',   // 209 입사일 기준
 }
-const KINDS: GrantKind[] = ['comp', 'adjust', 'base', 'carry']
+const KINDS: GrantKind[] = ['comp', 'adjust', 'base', 'monthly', 'carry']   // 월 발생 수동 추가 (2026-12-30 — 2026년 1년 미만 월 발생처럼 갱신 추천에 안 나오는 건)
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
 
 export default function GrantsTab() {
@@ -98,12 +98,12 @@ export default function GrantsTab() {
             <div>
               <label className="block text-xs text-slate-600 font-semibold mb-1">사유 {f.kind === 'comp' || f.kind === 'adjust' ? '(필수)' : '(선택)'}</label>
               <input value={f.reason} onChange={e => setF(s => ({ ...s, reason: e.target.value }))}
-                placeholder={f.kind === 'comp' ? '예: 주말근무 · 추석 카탈로그 작업' : f.kind === 'adjust' ? '예: 엑셀 이관 오류 정정 (빼려면 일수에 -)' : ''} className={inp} />
+                placeholder={f.kind === 'comp' ? '예: 주말근무 · 추석 카탈로그 작업' : f.kind === 'adjust' ? '예: 엑셀 이관 오류 정정 (빼려면 일수에 -)' : f.kind === 'monthly' ? '예: 1년 미만 월 발생 (12월 개근)' : ''} className={inp} />
             </div>
             <button onClick={add} disabled={busy} className={btnCls('primary', 'md')}>부여</button>
           </div>
           <p className="text-xs text-slate-500 mt-2">
-            보상 = 주말근무 · 행사 등으로 주는 연차 · 조정 = 오류 정정(음수 가능, 사유 필수) · 기본 · 전환 비례 · 월 발생 · 이월은 보통 이번 달 갱신 탭에서 확정합니다(2027-01-01부터 입사일 기준 — 부여일이 속한 기간에 자동으로 들어감).
+            보상 = 주말근무 · 행사 등으로 주는 연차 · 조정 = 오류 정정(음수 가능, 사유 필수) · 월 발생 = 입사 1년 미만 직원이 한 달 개근해 생긴 1일(날짜 = 발생일, 한 번에 1일) · 기본 · 전환 비례 · 월 발생 · 이월은 보통 이번 달 갱신 탭에서 확정합니다(2027-01-01부터 입사일 기준 — 부여일이 속한 기간에 자동으로 들어감).
             연도는 날짜의 연도로 들어갑니다.
           </p>
         </div>

@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { addInvoicePayment } from '@/lib/tax-invoice-payments.server'
 import { loadInvoiceRest } from '@/lib/journal/bank-invoice-confirm'
 import { logLink } from '@/lib/match-log'
+import { loadTxUsage, txLeft } from '@/lib/tx-used.server'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -18,19 +19,18 @@ export async function POST(req: NextRequest) {
     .map(l => ({ invoice_id: l.invoice_id!, transaction_id: l.transaction_id!, amount: Math.round(Number(l.amount)) }))
   if (!links.length) return NextResponse.json({ error: '연결할 것이 없습니다.' }, { status: 400 })
 
-  // 입금 · 출금 남은 금액 검사 — 이번에 붙일 합이 내역 금액을 넘지 않게
+  // 입금 · 출금 남은 금액 검사 — 이번에 붙일 합이 내역의 남은 금액(계산서 · 주문 수금 · 현금영수증 · 이전 처리분을 뺀 것, lib/tx-used.server.ts)을 넘지 않게
   const txIds = Array.from(new Set(links.map(l => l.transaction_id)))
   const cap = new Map<string, number>()
+  const usage = await loadTxUsage(admin, txIds)
   for (let i = 0; i < txIds.length; i += 150) {
-    const c = txIds.slice(i, i + 150)
-    const [{ data: txs }, { data: pays }, { data: epm }] = await Promise.all([
-      admin.from('transactions').select('id, amount_in, amount_out').in('id', c),
-      admin.from('tax_invoice_payments').select('transaction_id, tax_invoice_id, amount, from_order_sync').in('transaction_id', c),
-      admin.from('erp_payment_matches').select('source_id, amount, from_invoice_id').eq('source_type', 'bank').in('source_id', c),
-    ])
-    for (const t of txs ?? []) cap.set(t.id as string, Math.max(Number(t.amount_in ?? 0), Number(t.amount_out ?? 0)))
-    for (const p of pays ?? []) if (!p.from_order_sync && !links.some(l => l.transaction_id === p.transaction_id && l.invoice_id === p.tax_invoice_id)) cap.set(p.transaction_id as string, (cap.get(p.transaction_id as string) ?? 0) - Number(p.amount))
-    for (const m of epm ?? []) if (!m.from_invoice_id) cap.set(m.source_id as string, (cap.get(m.source_id as string) ?? 0) - Number(m.amount))
+    const { data: txs } = await admin.from('transactions').select('id, amount_in, amount_out').in('id', txIds.slice(i, i + 150))
+    for (const t of txs ?? []) {
+      const u = usage.get(t.id as string)
+      // 이번에 다시 붙이는 같은 계산서의 기존 행은 덮어쓰므로 쓴 금액에서 뺀다
+      const again = links.filter(l => l.transaction_id === t.id).reduce((x, l) => x + (u?.invoice.get(l.invoice_id) ?? 0), 0)
+      cap.set(t.id as string, txLeft(Math.max(Number(t.amount_in ?? 0), Number(t.amount_out ?? 0)), u) + again)
+    }
   }
 
   const failed: { invoice_id: string; transaction_id: string; error: string }[] = []

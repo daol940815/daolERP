@@ -5,6 +5,8 @@ import { can, GROUP_KEYS, type PermLevel, type Permissions } from '@/lib/permiss
 import { sweepResigned } from '@/lib/resign.server'
 import { dueSoon } from '@/lib/resign'
 import { kstToday } from '@/lib/attendance'
+import { defaultLineName } from '@/lib/leave-lines'
+import { syncApproverLevels } from '@/lib/leave-approval.server'
 
 export const dynamic = 'force-dynamic'
 
@@ -148,6 +150,16 @@ export async function GET() {
       data = data.map(e => ({ ...e, company: m.get(e.id as string) ?? 'daol' }))
     }
   }
+  // 휴가 결재선(215) — 미적용이면 linesReady=false (화면이 회사 전체 결재선 카드를 그대로 보인다)
+  let linesReady = true
+  if (data?.length) {
+    const { data: ll, error: llErr } = await admin.from('employees').select('id, leave_line_id')
+    if (llErr) linesReady = false
+    else {
+      const m = new Map((ll ?? []).map(r => [r.id as string, (r.leave_line_id as string | null) ?? null]))
+      data = data.map(e => ({ ...e, leave_line_id: m.get(e.id as string) ?? null }))
+    }
+  }
   // 계정 없음 탭 '쓰인 곳'(2026-12-21) — 로그인 계정 없는 재직 이름의 현재 담당 지점 · 상담일지 · 영업일지 건수와 마지막 기록일
   const noLogin = (data ?? []).filter(e => !e.auth_user_id && e.is_active !== false).map(e => e.id as string)
   if (noLogin.length) {
@@ -172,7 +184,7 @@ export async function GET() {
   }
   return NextResponse.json({
     employees: data ?? [],
-    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady, companyReady, salaryManagerReady,
+    permissionsReady, birthdayReady, leaveLevelReady, workPhoneReady, resignReady, cardViewReady, companyReady, salaryManagerReady, linesReady,
     me: { employeeId: g.me.employeeId, isMaster: g.me.isMaster, canEdit: g.me.isMaster || can(g.me, 'hr', 'edit') },
   })
 }
@@ -232,6 +244,8 @@ export async function POST(req: NextRequest) {
         const { error: lErr } = await admin.from('employees').update({ leave_approve_level: lvAfter }).eq('id', id)
         if (lErr) return NextResponse.json({ error: lErr.message }, { status: 500 })
         leaveLevelChange = { before: lvBefore, after: lvAfter }
+        // 휴가 결재선(215) — 3차를 풀면 결재선에서 맡은 1 · 2차로 되돌린다(미적용이면 조용히 넘어간다)
+        await syncApproverLevels(admin).catch(() => null)
       }
     }
     // 고객 카드 정보 보기(122) — 따로 저장해 122 미적용이어도 나머지 권한 저장은 된다. null = 기본 규칙
@@ -331,14 +345,24 @@ export async function POST(req: NextRequest) {
     // 같은 이름의 계정 없는 기존 직원(담당 배정용으로만 등록)이 있으면 그 행을 확장
     const { data: exist } = await admin.from('employees')
       .select('id').eq('name', name).eq('is_active', true).is('auth_user_id', null).maybeSingle()
+    // 휴가 결재선(215) — 로그인 계정이 있으면 팀 · 법인으로 기본 결재선을 붙인다(마스터가 계정 관리 › 휴가 결재선에서 바꿀 수 있다)
+    const autoLine = async (empId: string): Promise<string | null> => {
+      if (!authUserId) return null
+      const want = defaultLineName(fields.team, body.company)
+      if (!want) return null
+      const { data: line, error: lErr } = await admin.from('leave_approval_lines').select('id, name').eq('name', want).eq('active', true).maybeSingle()
+      if (lErr || !line) return null   // 215 미적용 · 결재선 없음 → 배정 없이 등록
+      const { error: aErr } = await admin.from('employees').update({ leave_line_id: line.id }).eq('id', empId).is('leave_line_id', null)
+      return aErr ? null : (line.name as string)
+    }
     if (exist) {
       const { error } = await admin.from('employees').update(fields).eq('id', exist.id)
       if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-      return NextResponse.json({ ok: true, merged: true })
+      return NextResponse.json({ ok: true, merged: true, leave_line: await autoLine(exist.id as string) })
     }
-    const { error } = await admin.from('employees').insert(fields)
+    const { data: ins, error } = await admin.from('employees').insert(fields).select('id').single()
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, leave_line: await autoLine(ins.id as string) })
   }
 
   if (action === 'update') {

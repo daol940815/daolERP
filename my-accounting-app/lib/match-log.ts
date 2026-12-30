@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getCurrentUser } from './user-role'
+import { describeTxUsage, loadTxUsage, txLeft } from './tx-used.server'
 
 // 수금 매칭의 "누가 · 언제" 와 매칭 · 해제 이력 (1307, 2026-11-18 사용자 요청)
 //   매칭: erp_payment_matches.matched_by_id · matched_by_name 을 채우고(시각 = created_at) 이력에 'match' 한 줄
@@ -34,6 +35,8 @@ async function writeLogs(admin: SupabaseClient, action: 'match' | 'unmatch', row
 
 export async function insertMatches(admin: SupabaseClient, rows: Record<string, unknown>[], origin: string, editor?: Who | null): Promise<{ error: { message: string } | null }> {
   if (!rows.length) return { error: null }
+  const over = await bankOverUse(admin, rows)
+  if (over) return { error: { message: over } }
   const who = await whoOf(editor)
   let res = await admin.from('erp_payment_matches').insert(rows.map(r => ({ ...r, matched_by_id: who.employeeId, matched_by_name: who.employeeName }))).select('id, order_id, source_type, source_id, amount, paid_date, record_id')
   if (res.error && /matched_by_id|matched_by_name|schema cache/i.test(res.error.message)) {
@@ -62,4 +65,34 @@ export async function loadRecentUnmatches(admin: SupabaseClient, limit = 50): Pr
     .select('id, order_id, order_no, source_type, amount, paid_date, origin, reason_text, employee_name, created_at')
     .eq('action', 'unmatch').order('created_at', { ascending: false }).limit(limit)
   return error ? [] : ((data ?? []) as UnmatchLog[])
+}
+
+// 통장 입금을 주문 수금에 붙이기 전 마지막 검사(2026-12-30 — docs/accounting-track.md '계산서 · 통장 매칭 점검')
+// 계산서 · 현금영수증 · 이전 처리분에 이미 쓴 금액까지 빼고 남은 금액을 넘으면 막는다. 계산서에 붙은 입금이면 주문 ↔ 계산서 연결을 안내한다.
+// 넘어온 행(from_invoice_id) · 마이너스(환불) 행은 검사하지 않는다.
+async function bankOverUse(admin: SupabaseClient, rows: Record<string, unknown>[]): Promise<string | null> {
+  const want = new Map<string, number>()
+  for (const r of rows) {
+    if (r.source_type !== 'bank' || r.from_invoice_id || !(Number(r.amount) > 0)) continue
+    want.set(r.source_id as string, (want.get(r.source_id as string) ?? 0) + Number(r.amount))
+  }
+  if (!want.size) return null
+  const ids = Array.from(want.keys())
+  const { data: txs, error } = await admin.from('transactions').select('id, tx_date, amount_in, amount_out, counterparty_name, description').in('id', ids)
+  if (error) return null   // 검사를 못 하면 막지 않는다(각 화면이 자기 쪽 검사를 이미 했다)
+  const usage = await loadTxUsage(admin, ids)
+  const labels = await describeTxUsage(admin, usage)
+  for (const t of txs ?? []) {
+    const amt = Math.max(Number(t.amount_in ?? 0), Number(t.amount_out ?? 0))
+    const left = txLeft(amt, usage.get(t.id as string))
+    const need = want.get(t.id as string) ?? 0
+    if (need <= left) continue
+    const uses = (labels.get(t.id as string) ?? []).filter(l => l.kind !== 'order')
+    const who = (t.counterparty_name || t.description || '').trim()
+    const inv = uses.filter(l => l.kind === 'invoice')
+    return `${String(t.tx_date).slice(0, 10)} ${who} 입금의 남은 금액(${Math.max(0, left).toLocaleString('ko-KR')}원)보다 많이 붙일 수 없습니다.`
+      + (uses.length ? ` 이미 쓴 곳: ${uses.map(l => l.amount ? `${l.label} ${l.amount.toLocaleString('ko-KR')}원` : l.label).join(' · ')}.` : '')
+      + (inv.length ? ' 같은 거래의 계산서면 주문 상세 › 계산서 연결로 이 주문과 그 계산서를 연결하세요 — 입금이 수금으로 자동으로 넘어옵니다.' : '')
+  }
+  return null
 }

@@ -1667,7 +1667,9 @@ export type ExcessChoice = { kind: 'prior'; reason: unknown; memo: string } | { 
 export async function confirmRecord(admin: SupabaseClient, recordId: string, rawSources: ConfirmSource[], editor: Editor, opts: { learnKeyword?: string | null; excess?: ExcessChoice | null } = {}): Promise<{ error: string } | { ok: true; inserted: number; keyword?: string | null; warning?: string | null }> {
   const r = await confirmRecordInner(admin, recordId, rawSources, editor, opts.excess ?? null)
   if ('error' in r || !opts.learnKeyword) return r
-  return { ...r, keyword: await learnFromConfirm(admin, recordId, rawSources, opts.learnKeyword) }
+  const lk = await learnFromConfirm(admin, recordId, rawSources, opts.learnKeyword)
+  // 키워드가 보류되면(429 — 사람 이름 · 겹침 · 다른 지점 이름 · 2글자) 안내를 경고 끝에 붙인다
+  return { ...r, keyword: lk?.keyword ?? null, warning: [r.warning, lk?.held ? `통장 키워드 ${lk.held}` : null].filter(Boolean).join(' ') || null }
 }
 
 // 카드 일괄 확정 (2026-12-10 사용자 승인) — 매칭 대기에서 체크한 묶음들을 차례로 확정한다. 새 판정은 없다:
@@ -1920,7 +1922,7 @@ export async function confirmRecordBankGroup(admin: SupabaseClient, rawIds: unkn
 
 // 통장 확정 뒤 키워드 기록(2026-11-25) — 기록의 매출처에 입금자 표기를 통장 키워드로 남기고, 거래처가 비어 있는 입금에 매출처를 붙인다.
 // 실패해도 확정은 그대로다. 돌려주는 값 = 새로 기록한 키워드(없으면 null)
-async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources: ConfirmSource[], text: string): Promise<string | null> {
+async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources: ConfirmSource[], text: string): Promise<{ keyword: string | null; held: string | null } | null> {
   try {
     const { data: rec } = await admin.from('order_payment_records').select('vendor_id').eq('id', recordId).maybeSingle()
     const vendorId = (rec?.vendor_id as string | null) ?? null
@@ -1929,8 +1931,8 @@ async function learnFromConfirm(admin: SupabaseClient, recordId: string, sources
     const { data: filled } = await admin.from('transactions').update({ vendor_id: vendorId }).in('id', bankIds).is('vendor_id', null).select('id')
     // 이미 계정이 확정된 입금이면 분개 줄의 거래처도 맞춘다(2026-12-08 분개 점검). 미확정이면 아무 일도 없다
     for (const t of filled ?? []) await syncTransactionJournal(admin, t.id as string).catch(() => null)
-    const r = await addBankKeyword(admin, vendorId, text)
-    return r.keyword
+    const r = await addBankKeyword(admin, vendorId, text, { transaction_id: bankIds[0] ?? null, origin: '결제 확인' })
+    return { keyword: r.keyword, held: r.held ?? null }
   } catch { return null }
 }
 

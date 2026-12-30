@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase-server'
 import { addInvoicePayment } from '@/lib/tax-invoice-payments.server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { MATCH_RULES, lagDays, makeIdentityScorer } from '@/lib/matching-rules'
+import { loadTxUsage, txLeft } from '@/lib/tx-used.server'
+import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -54,24 +56,24 @@ export async function POST(req: NextRequest) {
   )
   if ('error' in allPaysResult) return NextResponse.json({ error: allPaysResult.error }, { status: 500 })
   const partiallyPaidIds = new Set<string>()
-  const usedAmountByTx = new Map<string, number>()
   const targetIds = new Set(invoices.map(inv => inv.id))
   for (const p of allPaysResult.data) {
     if (targetIds.has(p.tax_invoice_id)) partiallyPaidIds.add(p.tax_invoice_id)
-    usedAmountByTx.set(p.transaction_id, (usedAmountByTx.get(p.transaction_id) ?? 0) + p.amount)
   }
 
   // 매칭된 거래처들의 학습된 별칭(입금자명 등)을 조회해 N+1 쿼리 방지 (URL 한도 대비 100개 청크)
   const vendorIds = Array.from(new Set((invoices ?? []).map(inv => inv.vendor_id).filter((v): v is string => !!v)))
   const aliasMap = new Map<string, string[]>()
+  const hasBank = await bankKeywordsColumnExists(admin)
   for (let i = 0; i < vendorIds.length; i += 100) {
-    const { data: vendors, error: vErr } = await admin
+    // 키워드 = 계산서 키워드 + 통장 키워드(2026-12-30 — 423 뒤 학습분도 신원 점수에 들어간다)
+    const { data: vendors, error: vErr } = await (admin
       .from('vendors')
-      .select('id, match_aliases')
-      .in('id', vendorIds.slice(i, i + 100))
+      .select((hasBank ? 'id, match_aliases, bank_keywords' : 'id, match_aliases') as string)
+      .in('id', vendorIds.slice(i, i + 100)) as unknown as PromiseLike<{ data: { id: string; match_aliases: string[] | null; bank_keywords?: string[] | null }[] | null; error: { message: string } | null }>)
     if (vErr) return NextResponse.json({ error: vErr.message }, { status: 500 })
     for (const v of vendors ?? []) {
-      aliasMap.set(v.id as string, (v.match_aliases as string[] | null) ?? [])
+      aliasMap.set(v.id, Array.from(new Set([...(v.match_aliases ?? []), ...(hasBank ? bankKeywordsOf(v, true) : [])])).filter(Boolean))
     }
   }
 
@@ -100,6 +102,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 내역의 쓴 금액 — 계산서 · 주문 수금 · 현금영수증 · 이전 처리분(공용 계산, 2026-12-30). 대상 계산서 금액과 같은 내역만 읽는다
+  const candIds = new Set<string>()
+  for (const inv of invoices) for (const t of ((inv.direction === 'sales' ? txByAmountIn : txByAmountOut).get(inv.total_amount) ?? [])) candIds.add(t.id)
+  const usage = await loadTxUsage(admin, Array.from(candIds))
+
   // 날짜 판정 기준값은 매칭 공통 규칙(lib/matching-rules.ts)을 따른다
   const { AUTO_MARGIN_DAYS, AUTO_MAX_LAG_DAYS, AUTO_PRE_GUARD_DAYS } = MATCH_RULES
 
@@ -112,12 +119,12 @@ export async function POST(req: NextRequest) {
     if (partiallyPaidIds.has(inv.id)) continue
 
     // 이번 실행에서 쓴 거래(usedTx)뿐 아니라 이전 실행/수동 매칭에서
-    // 이미 다른 계산서에 연결된 거래(usedAmountByTx)도 제외한다
+    // 이미 다른 곳(계산서 · 주문 수금 · 현금영수증 · 이전 처리분)에 쓴 거래도 제외한다
     const txs = ((inv.direction === 'sales' ? txByAmountIn : txByAmountOut).get(inv.total_amount) ?? [])
       .filter(t => {
         if (usedTx.has(t.id)) return false
         const cap = (inv.direction === 'sales' ? t.amount_in : t.amount_out) ?? 0
-        return cap - (usedAmountByTx.get(t.id) ?? 0) >= inv.total_amount
+        return txLeft(cap, usage.get(t.id)) >= inv.total_amount
       })
     if (!txs.length) continue
 
