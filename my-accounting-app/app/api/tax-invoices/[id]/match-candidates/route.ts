@@ -63,10 +63,21 @@ export async function GET(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const rows = amountMatches ?? []
+  // 1~9원 적은 내역(단수 차이 후보, 2026-12-30) — 다 붙이면 계산서가 몇 원 남는 경우. 붙일 때 단수 차이 확인 창이 뜬다
+  const { data: nearRows } = target > 9 ? await admin
+    .from('transactions')
+    .select('id, tx_date, tx_time, description, counterparty_name, amount_in, amount_out, account_alias, vendor_id, confirmed_account_id')
+    .gte(amountCol, target - 9).lt(amountCol, target)
+    .is('transfer_pair_id', null)
+    .order('tx_date', { ascending: false })
+    .limit(100) : { data: [] }
+  const seen = new Set((amountMatches ?? []).map(t => t.id as string))
+  const rows = [...(amountMatches ?? []), ...(nearRows ?? []).filter(t => !seen.has(t.id as string))]
   const usage = await loadTxUsage(admin, rows.map(t => t.id as string))
   const leftOf = (tx: (typeof rows)[number]) => txLeft(Number((sales ? tx.amount_in : tx.amount_out) ?? 0), usage.get(tx.id as string), { invoiceId: id })
   const available = rows.filter(tx => leftOf(tx) >= target)
+  // 단수 차이 후보 — 남은 금액이 계산서보다 1~9원 적은 내역(같은 금액 내역은 위 available · spent 에서 다룬다)
+  const short = rows.filter(tx => { const l = leftOf(tx); return l > 0 && target - l >= 1 && target - l <= 9 })
   const spent = rows.filter(tx => leftOf(tx) < target && Number((sales ? tx.amount_in : tx.amount_out) ?? 0) === target)
 
   const scoreOf = makeIdentityScorer(invoice, aliases)
@@ -107,7 +118,7 @@ export async function GET(
 
   const { data: inv } = await admin.from('tax_invoices').select(TAX_INVOICE_SELECT).eq('id', id).single()
   return NextResponse.json({
-    candidates: rank(available).map(s => ({ ...s.tx, left: leftOf(s.tx) })),
+    candidates: [...rank(available).map(s => ({ ...s.tx, left: leftOf(s.tx) })), ...rank(short).map(s => ({ ...s.tx, left: leftOf(s.tx), short: target - leftOf(s.tx) }))],
     used, prepayVendor, target, invoice: inv ?? null,
   })
 }

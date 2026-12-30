@@ -65,6 +65,7 @@ interface Candidate {
   invoice_links?: { amount: number }[]
   // 후보 API가 계산한 내역의 남은 금액(계산서 · 주문 수금 · 현금영수증 · 이전 처리분을 뺀 것, 2026-12-30)
   left?: number
+  short?: number   // 단수 차이 후보 — 내역이 계산서 남은 금액보다 1~9원 적음
 }
 // 다 쓴 같은 금액 내역 — 어디에 쓰였는지 · 주문 수금이면 그 주문과 연결 안내 (2026-12-30)
 interface SpentCandidate extends Candidate {
@@ -151,7 +152,7 @@ function MatchPickerModal({
 
   // 주문 수금에 이미 쓴 입금 → 그 주문과 이 계산서를 연결한다(같은 돈 — 연결하면 입금이 계산서로 자동으로 넘어온다, 2026-12-30)
   const linkOrder = async (o: SpentCandidate['orders'][number]) => {
-    if (!(await confirmDialog(`주문 ${o.order_no ?? ''}과 이 계산서를 ${won(o.link_amount)}원 연결합니다.\n그 주문 수금에 붙은 입금이 이 계산서의 입금으로 자동으로 넘어옵니다.`))) return
+    if (!(await confirmDialog(`주문 ${o.order_no ?? ''}과 이 계산서를 ${won(o.link_amount)} 연결합니다.\n그 주문 수금에 붙은 입금이 이 계산서의 입금으로 자동으로 넘어옵니다.`))) return
     setOrderLinking(o.order_id)
     const res = await fetch('/api/sales-cycle/invoice-candidates', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ links: [{ orderId: o.order_id, taxInvoiceId: invoice.id, amount: o.link_amount, issueDate: invoice.issue_date }] }) })
@@ -187,6 +188,23 @@ function MatchPickerModal({
     setManualResults(results)
   }
 
+  // 이미 붙인 뒤 1~9원만 남은 계산서 — 단수 차이로 확인됨(수동 확인 + 메모). 기존 상태 변경 API 그대로(2026-12-30)
+  const settleRoundOff = async () => {
+    const diff = remaining
+    if (!(await confirmDialog(`남은 ${won(diff)}을 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n입금 연결은 그대로이고, 차이는 분개하지 않습니다(결산 때 세무사 정리).`))) return
+    const memo = `단수 차이 ${diff}원(입금 ${won(paidTotal)})`
+    const prev = currentInvoice.payment_memo?.trim()
+    setLinking(true)
+    const res = await fetch(`/api/tax-invoices/${invoice.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_status: 'matched', payment_memo: prev ? `${prev} · ${memo}` : memo }) })
+    const j = await res.json().catch(() => ({}))
+    setLinking(false)
+    if (!res.ok || !j.data) { await alertDialog(j.error ?? '확인됨으로 바꾸지 못했습니다.'); return }
+    setCurrentInvoice(j.data); onMatched(j.data)
+    onNotice(`단수 차이 ${won(diff)}으로 확인됨`)
+    onClose()
+  }
+
   const openConfirm = (c: Candidate) => {
     // 거래의 잔여 금액(서버 후보는 계산서 · 주문 수금 · 현금영수증 · 이전 처리분까지 뺀 left, 직접 찾기는 계산서 연결만 뺀 값)을 기본값 상한으로
     const amountKey = invoice.direction === 'sales' ? 'amount_in' : 'amount_out'
@@ -197,7 +215,7 @@ function MatchPickerModal({
     setConfirmTarget({ txId: c.id, label: `${c.description} · ${txDT(c.tx_date, c.tx_time)}` })
   }
 
-  const handleConfirmLink = async (roundOff = false) => {
+  const handleConfirmLink = async (roundOff?: boolean) => {
     if (!confirmTarget) return
     const amount = Number(confirmAmount)
     if (!Number.isFinite(amount) || amount <= 0) { setLinkError('연결할 금액을 올바르게 입력하세요.'); return }
@@ -211,9 +229,13 @@ function MatchPickerModal({
     const json = await res.json()
     setLinking(false)
     // 1원 단위 차이(1~9원) — 사람이 확인하면 내역의 남은 금액만 붙이고 계산서는 확인됨(2026-12-30 사용자 결정)
+    //   over = 계산서 금액을 붙이려는데 내역이 1~9원 적음 / short = 내역을 다 붙여도 계산서가 1~9원 남음(아니오 = 부분 확인으로 붙임)
     if (!res.ok && json.code === 'round_off') {
-      const ok = await confirmDialog(`금액이 ${won(json.diff)}원 다릅니다 — 내역의 남은 금액 ${won(json.left)}원 · 붙이려는 금액 ${won(amount)}원.\n${won(json.left)}원만 붙이고 ${won(json.diff)}원은 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n(차이는 분개하지 않습니다 — 결산 때 세무사가 정리)`)
+      const ok = await confirmDialog(json.kind === 'short'
+        ? `이 내역 ${won(json.left)}을 다 붙여도 계산서가 ${won(json.diff)} 남습니다.\n${won(json.diff)}은 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n(아니오를 누르면 부분 확인으로 붙입니다. 차이는 분개하지 않습니다 — 결산 때 세무사가 정리)`
+        : `금액이 ${won(json.diff)} 다릅니다 — 내역의 남은 금액 ${won(json.left)} · 붙이려는 금액 ${won(amount)}.\n${won(json.left)}만 붙이고 ${won(json.diff)}은 단수 차이로 보고 이 계산서를 확인됨으로 둘까요?\n(차이는 분개하지 않습니다 — 결산 때 세무사가 정리)`)
       if (ok) return handleConfirmLink(true)
+      if (json.kind === 'short') return handleConfirmLink(false)
       setLinkError(json.error); return
     }
     if (!res.ok || !json.data) { setLinkError(json.error ?? '연결에 실패했습니다.'); return }
@@ -229,7 +251,7 @@ function MatchPickerModal({
     // 입금자명 학습 결과(429) — 바로 저장 · 학습 후보로 보류 · 단수 차이
     const learn = json.learn as { saved?: string; held?: { keyword: string; reasons: { text: string }[]; stored: boolean } } | null
     const notes = [
-      json.round_off ? `단수 차이 ${won(json.round_off)}원으로 확인됨` : '',
+      json.round_off ? `단수 차이 ${won(json.round_off)}으로 확인됨` : '',
       learn?.saved ? `통장 키워드 "${learn.saved}" 기록` : '',
       learn?.held ? `입금자명 "${learn.held.keyword}"는 ${learn.held.reasons.map(r => r.text).join(' · ')}라 키워드로 넣지 않았습니다${learn.held.stored ? '(키워드 관리 › 학습 후보)' : ''}` : '',
     ].filter(Boolean)
@@ -349,6 +371,12 @@ function MatchPickerModal({
             {remaining > 0 && (
               <p className="text-xs text-amber-600 mt-2">남은 금액 {won(remaining)}을 추가로 연결해야 확인 완료됩니다.</p>
             )}
+            {remaining >= 1 && remaining <= 9 && currentInvoice.payment_status !== 'matched' && (
+              <div className="mt-2 flex items-center gap-2 flex-wrap rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                <span>남은 {won(remaining)}이 1원 단위 차이면 단수 차이로 보고 확인됨으로 둘 수 있습니다(분개 없음 — 결산 때 세무사 정리).</span>
+                <button onClick={settleRoundOff} disabled={linking} className={btnCls('secondary', 'sm')}>단수 차이로 확인됨</button>
+              </div>
+            )}
           </div>
         )}
 
@@ -386,6 +414,7 @@ function MatchPickerModal({
                 <span className="font-medium text-slate-900 shrink-0 text-right">
                   {won(c.amount_in || c.amount_out)}
                   {c.left != null && c.left < (c.amount_in || c.amount_out) && <span className="block text-xs font-normal text-sky-700">남은 금액 {won(c.left)}</span>}
+                  {c.short != null && <span className="block text-xs font-normal text-amber-700">{won(c.short)} 적음 — 단수 차이</span>}
                 </span>
               </button>
             ))}
