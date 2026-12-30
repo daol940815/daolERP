@@ -106,7 +106,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
   const flash = onFlash
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/attendance/leaves?scope=${selfOnly ? 'self' : 'all'}&from=${from}&to=${to}`)
+    const res = await fetch(`/api/attendance/leaves?scope=${selfOnly ? 'self' : 'all'}&from=${from}&to=${to}&pending=1`)
     const json = await res.json().catch(() => ({}))
     setLoading(false)
     if (!res.ok) { setError(json.error ?? '조회 실패'); return }
@@ -283,7 +283,7 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
         {data?.can_edit && !selfOnly && <KpiCard k="cancelreq" label="취소 요청" tone="text-amber-600" />}
       </div>
 
-      <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} className="mt-3" />
+      <PeriodPresets from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t) }} className="mt-3" future />
       <div className="flex items-center gap-2 flex-wrap mt-2">
         <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="border border-slate-400 rounded-lg px-2 py-1 text-sm" />
         <span className="text-slate-500 text-sm">~</span>
@@ -335,7 +335,10 @@ export default function ListTab({ reloadKey, initialKpi, onFlash, selfOnly = fal
                         {mine && <span className="ml-1.5 text-xs px-1.5 rounded-full bg-amber-100 text-amber-800 font-bold">본인</span>}
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">{LEAVE_TYPE_LABEL[r.leave_type]}</td>
-                      <td className="py-2 px-3 tabular-nums text-xs whitespace-nowrap">{leavePeriodText(r, r.days)}</td>
+                      <td className="py-2 px-3 tabular-nums text-xs whitespace-nowrap">
+                        {leavePeriodText(r, r.days)}
+                        {(r.end_date < from || r.start_date > to) && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-800" title="고른 기간 밖이지만 처리할 건(결재 대기 · 취소 요청)이라 함께 보입니다">기간 밖</span>}
+                      </td>
                       <td className="py-2 px-3">
                         {r.line_name && <span className="block text-xs text-slate-500 mb-0.5">{r.line_name}</span>}
                         <LeaveSteps steps={r.steps} status={r.status} myTurn={a.myTurn} roster={r.roster ?? roster}
