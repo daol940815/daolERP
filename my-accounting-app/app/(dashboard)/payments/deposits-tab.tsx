@@ -239,7 +239,7 @@ function ErpMatchingContent() {
     const json = await res.json()
     setWorking(false)
     if (!res.ok) { showMsg(json.error ?? '배분 실패'); return }
-    showMsg(`${allocations.length}건 배분 완료 (${won(sum)})${json.keyword ? ` · 통장 키워드 "${json.keyword}" 기록` : ''}`)
+    showMsg(`${allocations.length}건 배분 완료 (${won(sum)})${json.keyword ? ` · 통장 키워드 "${json.keyword}" 기록` : ''}${json.keyword_held ? ` · 통장 키워드 보류 ${json.keyword_held}` : ''}`)
     restDlg.ask(json.need_rest)
     load()
   }

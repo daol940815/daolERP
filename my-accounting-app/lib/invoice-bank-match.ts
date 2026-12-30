@@ -164,7 +164,10 @@ export async function buildMatchPreview(admin: SupabaseClient, q: {
   }
   const epmR = await fetchAllRows<{ source_id: string; amount: number; from_invoice_id?: string | null }>((f, t) =>
     admin.from('erp_payment_matches').select('source_id, amount, from_invoice_id').eq('source_type', 'bank').range(f, t))
-  if (!('error' in epmR)) for (const m of epmR.data) if (!m.from_invoice_id) txUsed.set(m.source_id, (txUsed.get(m.source_id) ?? 0) + Number(m.amount))
+  if (!('error' in epmR)) for (const m of epmR.data) if (!m.from_invoice_id) txUsed.set(m.source_id, (txUsed.get(m.source_id) ?? 0) + Math.abs(Number(m.amount)))   // 환불 출금은 음수로 붙는다
+  // 현금영수증에 붙인 금액(2026-12-30 — 쓴 금액 공용 규칙 lib/tx-used.server.ts 와 같게)
+  const rcR = await fetchAllRows<{ transaction_id: string; amount: number }>((f, t) => admin.from('cash_receipt_payments').select('transaction_id, amount').range(f, t))
+  if (!('error' in rcR)) for (const r of rcR.data) txUsed.set(r.transaction_id, (txUsed.get(r.transaction_id) ?? 0) + Math.abs(Number(r.amount)))
   const settle = await loadSettlements(admin)
   for (const [k, v] of Array.from(settle.partial)) if (k.startsWith('bank:')) { const id = k.slice(5); txUsed.set(id, (txUsed.get(id) ?? 0) + v) }
 

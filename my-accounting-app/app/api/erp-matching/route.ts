@@ -135,10 +135,12 @@ export async function POST(req: NextRequest) {
   // 주문이 계산서에 연결돼 있으면 이 통장 입금을 계산서 입금으로도 넘긴다 (1302 2단계)
   if (body.source_type === 'bank') await syncInvoicesForOrders(admin, rows.map(r => r.order_id))
 
-  const learned = body.source_type === 'bank' && typeof body.learn_keyword === 'string' && source.vendor_id
-    ? (await addBankKeyword(admin, source.vendor_id, body.learn_keyword).catch(() => ({ keyword: null }))).keyword : null
+  const lr = body.source_type === 'bank' && typeof body.learn_keyword === 'string' && source.vendor_id
+    ? await addBankKeyword(admin, source.vendor_id, body.learn_keyword, { transaction_id: body.source_id, origin: '입금대장' }).catch(() => null) : null
+  const learned = lr?.keyword ?? null
+  const keyword_held = lr?.held ?? null   // 429 — 저장하지 않고 학습 후보로 보낸 경우 안내
   const need_rest = body.source_type === 'bank' ? await (await import('@/lib/journal/bank-invoice-confirm')).loadInvoiceRest(admin, [body.source_id]) : []
-  return NextResponse.json({ ok: true, inserted: rows.length, records_confirmed: sync.confirmed, records_released: sync.released, keyword: learned, need_rest })
+  return NextResponse.json({ ok: true, inserted: rows.length, records_confirmed: sync.confirmed, records_released: sync.released, keyword: learned, keyword_held, need_rest })
 }
 
 // DELETE /api/erp-matching?id=  { reason: { code, text } } — 매칭 해제. 사유 필수(1307, 2026-11-18) — 해제 이력에 사유 · 사람 · 시각이 남는다

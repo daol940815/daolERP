@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { bankKwHit } from './keyword-learn'
 
 // ── 매칭 공통 규칙 (docs/matching-rules.md 에 도구별 적용표) ─────────────────
 //
@@ -58,7 +59,8 @@ export function makeIdentityScorer(inv: InvoiceIdentity, aliases: string[]) {
     if (inv.vendor_id && tx.vendor_id === inv.vendor_id)          score += 3
     if (bizDigits && haystackDigits.includes(bizDigits))          score += 2
     if (name && haystack.includes(name))                          score += 2
-    if (aliases.some(alias => alias && haystack.includes(alias))) score += 2
+    // 키워드(통장 + 계산서): 2글자 이하는 따로 떨어진 낱말일 때만(429 결정 — lib/keyword-learn.ts)
+    if (aliases.some(alias => alias && bankKwHit(haystack, alias))) score += 2
     return score
   }
 }

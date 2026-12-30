@@ -9,7 +9,9 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 type Tab = 'bank' | 'invoice'
 interface Kw { text: string; hits: number; dup_with: string[]; suspicious: string | null }
 interface V { id: string; name: string; type: string | null; keywords: Kw[] }
-type Kpi = 'all' | 'dup' | 'sus' | 'unused'
+type Kpi = 'all' | 'dup' | 'sus' | 'unused' | 'cand'
+interface Cand { id: string; vendor_id: string; vendor_name: string; keyword: string; reasons: { code: string; text: string }[]; seen_count: number; origin: string | null; updated_at: string
+  tx: { tx_date: string; amount: number; who: string } | null; invoice: { issue_date: string; total: number } | null; order_no: string | null }
 
 const TYPE_LABEL: Record<string, string> = { customer: '매출처', vendor: '매입처', both: '매출 · 매입' }
 const SOURCE: Record<Tab, { word: string; hitWord: string; usedBy: string }> = {
@@ -30,6 +32,7 @@ export default function KeywordTabView({ tab }: { tab: Tab }) {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const [shown, setShown] = useState(100)
+  const [pending, setPending] = useState<number | null>(null)   // 학습 후보 수(429) — null = 칸 없음(미적용)
   const S = SOURCE[tab]
 
   const load = useCallback(async () => {
@@ -37,7 +40,7 @@ export default function KeywordTabView({ tab }: { tab: Tab }) {
     const res = await fetch(`/api/keywords?tab=${tab}`)
     const j = await res.json().catch(() => ({}))
     if (!res.ok) { setError(j.error ?? '조회 실패'); setRows([]) }
-    else { setRows(j.vendors ?? []); setSince(j.since ?? ''); setCanEdit(!!j.can_edit) }
+    else { setRows(j.vendors ?? []); setSince(j.since ?? ''); setCanEdit(!!j.can_edit); setPending(typeof j.candidates_pending === 'number' ? j.candidates_pending : null) }
     setLoading(false)
   }, [tab])
   useEffect(() => { load() }, [load])
@@ -88,12 +91,17 @@ export default function KeywordTabView({ tab }: { tab: Tab }) {
       {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {error && <div className="mb-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
 
-      <KpiGrid cols={4}>
+      <KpiGrid cols={tab === 'bank' && pending !== null ? 5 : 4}>
         <KpiCard label="키워드 있는 거래처" value={`${counts.vendors}곳`} sub={`키워드 ${counts.keywords}개`} active={kpi === 'all'} onClick={() => setKpi('all')} />
         <KpiCard label="다른 거래처와 겹침" value={`${counts.dup}개`} sub={tab === 'bank' ? '겹치면 자동 연결이 둘 다 건너뜀' : '같은 상호가 두 거래처에 걸림'} tone="amber" active={kpi === 'dup'} onClick={() => setKpi('dup')} />
-        <KpiCard label="의심 키워드" value={`${counts.sus}개`} sub="숫자만 · 2글자 이하 · 흔한 말" tone="red" active={kpi === 'sus'} onClick={() => setKpi('sus')} />
+        <KpiCard label="의심 키워드" value={`${counts.sus}개`} sub={tab === 'bank' ? '2글자 이하 · 흔한 말 · 사람 이름 · 다른 지점 이름' : '숫자만 · 2글자 이하 · 흔한 말'} tone="red" active={kpi === 'sus'} onClick={() => setKpi('sus')} />
         <KpiCard label="최근 6개월 안 쓰임" value={`${counts.unused}개`} sub={`${S.hitWord} 0건`} active={kpi === 'unused'} onClick={() => setKpi('unused')} />
+        {tab === 'bank' && pending !== null && (
+          <KpiCard label="학습 후보" value={`${pending}개`} sub="연결에서 배웠지만 보류 — 등록 · 버리기" tone="amber" active={kpi === 'cand'} onClick={() => setKpi('cand')} />
+        )}
       </KpiGrid>
+
+      {kpi === 'cand' ? <CandidateList canEdit={canEdit} onChanged={() => load()} /> : (<>
 
       <div className="flex items-center gap-1.5 flex-wrap mb-3">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="거래처 이름 · 키워드 검색" className={fieldBox({ noWidth: true, extra: 'w-64 mr-1.5' })} />
@@ -159,11 +167,83 @@ export default function KeywordTabView({ tab }: { tab: Tab }) {
             )}
           </TableCard>
         )}
+      </>)}
 
       <p className="text-xs text-slate-500 mt-3 leading-relaxed">
         키워드를 빼도 이미 연결된 원본은 그대로입니다 — 앞으로의 추천 · 자동 연결에만 영향이 있습니다. 누가 · 언제 넣었는지는 기록돼 있지 않습니다.
-        {tab === 'bank' ? ' 통장 키워드는 결제 확인에서 입금을 확정할 때 자동으로 쌓입니다(체크 칸).' : ' 계산서 키워드는 매출처 · 매입처 연결 키워드 화면의 거래처 펼침에서도 고칠 수 있습니다(같은 칸).'}
+        {tab === 'bank' ? ' 통장 키워드는 결제 확인 · 입금대장 · 계산서 입금 연결에서 입금자명으로 자동으로 쌓입니다. 2글자 이하 · 사람 이름 · 다른 매출처에 있음 · 다른 지점 이름이면 바로 넣지 않고 학습 후보로 보냅니다.' : ' 계산서 키워드는 매출처 · 매입처 연결 키워드 화면의 거래처 펼침에서도 고칠 수 있습니다(같은 칸).'}
       </p>
+    </div>
+  )
+}
+
+// 학습 후보(429, 2026-12-30) — 연결에서 배웠지만 보류한 입금자명. 등록 = 통장 키워드에 넣음 · 버리기 = 다시 후보로 올리지 않음(연결은 그대로)
+function CandidateList({ canEdit, onChanged }: { canEdit: boolean; onChanged: () => void }) {
+  const [rows, setRows] = useState<Cand[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [code, setCode] = useState<string>('')
+  const load = useCallback(async () => {
+    const res = await fetch('/api/keywords?view=candidates', { cache: 'no-store' })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { setError(j.error ?? '조회 실패'); setRows([]); return }
+    setError(null); setRows(j.candidates ?? [])
+  }, [])
+  useEffect(() => { load() }, [load])
+  const decide = async (c: Cand, action: 'register' | 'discard') => {
+    if (action === 'register' && !(await confirmDialog(`"${c.keyword}"를 ${c.vendor_name}의 통장 키워드로 등록합니다.\n보류 이유: ${c.reasons.map(r => r.text).join(' · ')}`))) return
+    setBusy(c.id); setMsg(null)
+    const res = await fetch('/api/keywords', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ candidate_id: c.id, action }) })
+    const j = await res.json().catch(() => ({}))
+    setBusy(null)
+    setMsg(res.ok ? j.message : (j.error ?? '처리하지 못했습니다.'))
+    load(); onChanged()
+  }
+  const won = (n: number) => n.toLocaleString('ko-KR')
+  const CODES: [string, string][] = [['', '전체'], ['person', '사람 이름으로 보임'], ['dup', '다른 매출처에 있음'], ['branch', '다른 지점 이름'], ['short', '2글자 이하']]
+  const list = (rows ?? []).filter(c => !code || c.reasons.some(r => r.code === code))
+  return (
+    <div>
+      {msg && <div className="mb-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
+      {error && <div className="mb-3 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg">{error}</div>}
+      <div className="flex items-center gap-1.5 flex-wrap mb-3">
+        {CODES.map(([k, l]) => <button key={k} onClick={() => setCode(k)} className={chipCls(code === k)}>{l}</button>)}
+      </div>
+      {rows === null ? <div className="text-center py-16 text-slate-500">불러오는 중...</div>
+        : list.length === 0 ? <div className="text-center py-16 text-slate-500 text-sm">보류된 학습 후보가 없습니다.</div>
+        : (
+          <TableCard>
+            <table className={tbl.table}>
+              <thead><tr><th className={tbl.th}>입금자명</th><th className={tbl.th}>연결한 거래처</th><th className={tbl.th}>보류 이유</th><th className={tbl.th}>배운 연결</th><th className={tbl.th}></th></tr></thead>
+              <tbody>
+                {list.map(c => (
+                  <tr key={c.id} className={tbl.tr}>
+                    <td className={tbl.td}><span className={tbl.name}>{c.keyword}</span>{c.seen_count > 1 && <span className={tbl.sub}>{c.seen_count}번 나옴</span>}</td>
+                    <td className={tbl.td}>{c.vendor_name}</td>
+                    <td className={tbl.td}>
+                      {c.reasons.map(r => (
+                        <span key={r.code} className={`inline-block mr-1 mb-0.5 rounded px-1.5 py-0.5 text-xs font-medium ${r.code === 'person' || r.code === 'short' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{r.text}</span>
+                      ))}
+                    </td>
+                    <td className={tbl.td + ' text-xs'}>
+                      {c.tx ? `${c.tx.tx_date} ${c.tx.who} ${won(c.tx.amount)}` : '-'}
+                      {c.invoice ? <span className={tbl.sub}>계산서 {c.invoice.issue_date} {won(c.invoice.total)}</span> : c.order_no ? <span className={tbl.sub}>주문 {c.order_no}</span> : null}
+                      {c.origin && <span className={tbl.sub}>{c.origin}</span>}
+                    </td>
+                    <td className={tbl.td + ' whitespace-nowrap'}>
+                      {canEdit && <>
+                        <button onClick={() => decide(c, 'register')} disabled={busy === c.id} className={btnCls('secondary', 'sm') + ' mr-1'}>키워드로 등록</button>
+                        <button onClick={() => decide(c, 'discard')} disabled={busy === c.id} className={btnCls('secondary', 'sm')}>버리기</button>
+                      </>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableCard>
+        )}
+      <p className="text-xs text-slate-500 mt-2">버린 말은 같은 거래처에서 다시 후보로 올라오지 않습니다. 이미 연결된 입금 · 계산서는 그대로입니다.</p>
     </div>
   )
 }

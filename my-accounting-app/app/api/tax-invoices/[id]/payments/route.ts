@@ -42,23 +42,25 @@ export async function POST(
 ) {
   const admin = createAdminClient()
   const { id } = await params
-  const body = await req.json().catch(() => null) as { transactionId?: string; amount?: number } | null
+  const body = await req.json().catch(() => null) as { transactionId?: string; amount?: number; roundOff?: boolean } | null
 
   if (!body?.transactionId || !body.amount) {
     return NextResponse.json({ error: '거래내역과 연결할 금액이 필요합니다.' }, { status: 400 })
   }
 
-  const result = await addInvoicePayment(admin, id, body.transactionId, body.amount)
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+  // 서버가 방향 · 내역의 남은 금액을 다시 검사한다(2026-12-30). 막히면 code 로 화면이 단수 차이 확인 · 주문 ↔ 계산서 연결 안내를 띄운다
+  const result = await addInvoicePayment(admin, id, body.transactionId, body.amount, { roundOff: body.roundOff === true })
+  if (!result.ok) return NextResponse.json({ error: result.error, code: result.code ?? null, left: result.left ?? null, diff: result.diff ?? null, orders: result.orders ?? [] }, { status: 400 })
+  const linkedAmount = result.round_off ? body.amount - result.round_off : body.amount
   // 누가 · 언제 붙였는지 이력에 남긴다 (1307)
-  await logLink(admin, 'match', [{ source_type: 'invoice_payment', source_id: body.transactionId, amount: body.amount }], '계산서 입금 연결')
+  await logLink(admin, 'match', [{ source_type: 'invoice_payment', source_id: body.transactionId, amount: linkedAmount }], result.round_off ? `계산서 입금 연결 — 단수 차이 ${result.round_off}원` : '계산서 입금 연결')
 
   const { data, error } = await admin.from('tax_invoices').select(TAX_INVOICE_SELECT).eq('id', id).single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // 계산서 대금이 입금 · 출금의 일부면 화면이 창을 띄워 나머지 금액의 계정을 받는다(1319)
   const need_rest = await loadInvoiceRest(admin, [body.transactionId])
-  return NextResponse.json({ data, need_rest })
+  return NextResponse.json({ data, need_rest, learn: result.learn ?? null, round_off: result.round_off ?? null })
 }
 
 // 매출 계산서의 입금 해제는 사유 필수(1307, 2026-11-18) — body.reason { code, text }. 매입 계산서는 받지 않는다(결제처리 범위 밖).
