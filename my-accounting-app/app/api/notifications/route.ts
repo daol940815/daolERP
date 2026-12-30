@@ -187,10 +187,11 @@ export async function GET() {
     const myLevel = appr.levelOf(empId)
     if (appr.ready) {
       if (myLevel && pend.length) {
+        // 215 — 신청자 결재선 기준으로 내 차례인지(다른 부서 휴가는 알림 없음)
         const steps = await loadSteps(admin, pend.map(l => l.id)).catch(() => new Map<string, LeaveStep[]>())
         leaveTurn = pend.filter(l => leaveActions({
           applicantId: l.employee_id, status: l.status, steps: steps.get(l.id) ?? [],
-          myId: empId, myLevel, roster: appr.roster,
+          myId: empId, myLevel: appr.levelFor(empId, l.employee_id), roster: appr.rosterFor(l.employee_id),
         }).myTurn)
       }
     } else if (approver) leaveTurn = pend
