@@ -152,6 +152,7 @@ export async function POST(req: NextRequest) {
     if (!DATE_RE.test(grantDate)) return NextResponse.json({ error: '날짜 형식은 YYYY-MM-DD' }, { status: 400 })
     if (!days || !isHalfStep(days)) return NextResponse.json({ error: '일수는 0.5 단위로 입력하세요(0 제외).' }, { status: 400 })
     if (kind !== 'adjust' && days < 0) return NextResponse.json({ error: '음수는 "조정"으로만 넣을 수 있습니다.' }, { status: 400 })
+    if (kind === 'monthly' && days > 1) return NextResponse.json({ error: '월 발생은 한 번에 1일까지입니다. 달마다 발생일로 따로 넣어 주세요.' }, { status: 400 })
     if ((kind === 'comp' || kind === 'adjust') && !reason) {
       return NextResponse.json({ error: `${GRANT_KIND_LABEL[kind]} 연차는 사유를 입력해야 합니다.` }, { status: 400 })
     }
