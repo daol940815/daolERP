@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchAllRows } from './fetch-all-rows'
 import { bankKeywordsColumnExists, normKeyword } from './vendor-keywords.server'
+import { looksLikePerson } from './keyword-learn'
 
 // ── 키워드 관리 (2026-11-26 사용자 결정 — 시안 docs/mockups/통장키워드_관리_시안.html) ──
 // 화면 /keywords?tab=bank|invoice (점검 · 정리 도구). 두 탭은 같은 모양.
@@ -15,11 +16,13 @@ export const KEYWORD_COL: Record<KeywordTab, 'bank_keywords' | 'match_aliases'> 
 export const HIT_MONTHS = 6
 
 const COMMON = new Set(['이체', '입금', '송금', '대체', '타행', '타행이체', '계좌이체', '인터넷', '모바일', '인터넷뱅킹', '모바일뱅킹', 'cms', '펌뱅킹', '창구', '현금', '주식회사', '(주)', '㈜', '은행', '지점', '본점'])
-export function suspicious(kw: string): string | null {
+// 2026-12-30(429): 통장 키워드는 사람 이름으로 보이는 말도 의심(대신 입금한 사람 이름이 다른 매출처로 새어 나간다 — lib/keyword-learn.ts)
+export function suspicious(kw: string, tab: KeywordTab = 'invoice'): string | null {
   const n = normKeyword(kw)
   if (/^\d+$/.test(n)) return '숫자만이라 다른 입금 · 계산서까지 걸릴 수 있음'
-  if (n.length <= 2) return '2글자 이하라 다른 입금 · 계산서까지 걸릴 수 있음'
+  if (n.length <= 2) return tab === 'bank' ? '2글자 이하 — 입금자명에 따로 떨어진 낱말일 때만 맞음' : '2글자 이하라 다른 입금 · 계산서까지 걸릴 수 있음'
   if (COMMON.has(n)) return '흔한 말이라 다른 입금 · 계산서까지 걸릴 수 있음'
+  if (tab === 'bank' && looksLikePerson(kw)) return '사람 이름으로 보임 — 대신 입금한 사람이면 다른 매출처 입금까지 걸림'
   return null
 }
 
@@ -58,6 +61,21 @@ export async function loadKeywordAdmin(admin: SupabaseClient, tab: KeywordTab): 
     if ('error' in r) return { error: r.error }
     for (const x of r.data) texts.push(normKeyword(x.counterparty_name))
   }
+  // 다른 매출처의 지점 이름(126 지점명 칸, 통장 탭만) — '부천상동역' = 하나은행 부천상동역지점
+  const branchOwners = new Map<string, { id: string; name: string }[]>()
+  if (tab === 'bank') {
+    const br = await fetchAllRows<{ id: string; name: string; branch_name: string | null; status: string | null }>((f, t) =>
+      admin.from('vendors').select('id, name, branch_name, status').not('branch_name', 'is', null).range(f, t))
+    if (!('error' in br)) for (const v of br.data) {
+      if (v.status === 'merged' || !v.branch_name) continue
+      const full = normKeyword(v.branch_name), bare = full.replace(/(지점|점)$/, '')
+      for (const k of Array.from(new Set([full, bare]))) if (k.length >= 2) { const l = branchOwners.get(k) ?? []; l.push({ id: v.id, name: v.name }); branchOwners.set(k, l) }
+    }
+  }
+  const branchNote = (vid: string, text: string) => {
+    const others = (branchOwners.get(normKeyword(text)) ?? []).filter(o => o.id !== vid)
+    return others.length ? `다른 지점 이름 — ${others.slice(0, 2).map(o => o.name).join(', ')}` : null
+  }
   const hitCache = new Map<string, number>()
   const hitsOf = (n: string) => {
     if (hitCache.has(n)) return hitCache.get(n)!
@@ -69,7 +87,7 @@ export async function loadKeywordAdmin(admin: SupabaseClient, tab: KeywordTab): 
     id: v.id, name: v.name, type: v.type,
     keywords: Array.from(new Set((v[col] as string[]).filter(Boolean))).map(text => {
       const n = normKeyword(text)
-      return { text, hits: hitsOf(n), dup_with: (owners.get(n) ?? []).filter(o => o.id !== v.id).map(o => o.name), suspicious: suspicious(text) }
+      return { text, hits: hitsOf(n), dup_with: (owners.get(n) ?? []).filter(o => o.id !== v.id).map(o => o.name), suspicious: [suspicious(text, tab), tab === 'bank' ? branchNote(v.id, text) : null].filter(Boolean).join(' · ') || null }
     }),
   })).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   return { vendors: out, since }
@@ -94,7 +112,7 @@ export async function editKeyword(admin: SupabaseClient, tab: KeywordTab, vendor
     next = [...cur, kw]
     const dup = await admin.from('vendors').select('id, name').contains(col, [kw]).neq('id', vendorId).neq('status', 'merged').limit(3)
     if (!dup.error && dup.data?.length) warning = `"${kw}" — ${dup.data.map(d => d.name).join(', ')}에도 있음${tab === 'bank' ? ' (자동 연결은 둘 다 건너뜀)' : ''}`
-    const s = suspicious(kw); if (s && !warning) warning = `"${kw}" — ${s}`
+    const s = suspicious(kw, tab); if (s && !warning) warning = `"${kw}" — ${s}`
   } else if (op.remove != null) {
     next = cur.filter(k => k !== op.remove)
     if (next.length === cur.length) return { error: '이미 지워졌습니다. 화면을 새로 고쳐 주세요.' }

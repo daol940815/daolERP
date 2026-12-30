@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { syncTransactionJournal } from '@/lib/journal/bank-posting'
 import { reconcileInvoiceLinked } from '@/lib/journal/bank-invoice-confirm'
-import { bankKeywordsColumnExists, bankKeywordsOf } from '@/lib/vendor-keywords.server'
+import { learnBankKeyword, type LearnResult } from '@/lib/keyword-learn.server'
+import { loadTxUsage, txLeft } from '@/lib/tx-used.server'
 import { FROM_ORDER_BLOCK, syncInvoicePaymentsFromOrders, syncOrderMatchesFromInvoices } from '@/lib/link-sync'
 import { logLink } from './match-log'
 
@@ -72,7 +73,10 @@ export async function recalcInvoiceStatus(admin: Admin, invoiceId: string) {
   }
 }
 
-type Result = { ok: true } | { ok: false; error: string }
+// 막힘 이유(code) — tx_dir: 방향이 틀림 · tx_used: 내역의 남은 금액보다 큼 · round_off: 1원 단위 차이(사람이 확인하면 단수 차이로 처리)
+export interface OrderUse { order_id: string; order_no: string | null; label: string; amount: number; linked: boolean; link_amount: number }
+type Result = { ok: true; learn?: LearnResult | null; round_off?: number }
+  | { ok: false; error: string; code?: 'tx_dir' | 'tx_used' | 'round_off'; left?: number; diff?: number; orders?: OrderUse[] }
 
 // ── 매칭 학습 (거래처 마스터 정책 §7) ─────────────────────────
 // 사용자가 계산서와 거래내역을 연결한 판단을 데이터로 축적한다:
@@ -80,21 +84,21 @@ type Result = { ok: true } | { ok: false; error: string }
 //   ② 입금자명/적요를 거래처 별칭으로 저장 (같은 표기가 다시 오면 자동 인식)
 //   ③ 거래처에 사업자번호가 없으면 계산서의 번호로 백필 (최상위 매칭 키 확보)
 // 부분결제 연결에서도 학습한다. 실패해도 연결 자체에는 영향을 주지 않는다.
-async function learnFromPaymentLink(admin: Admin, invoiceId: string, transactionId: string) {
+async function learnFromPaymentLink(admin: Admin, invoiceId: string, transactionId: string): Promise<LearnResult | null> {
   try {
     const { data: inv } = await admin
       .from('tax_invoices')
       .select('vendor_id, counterparty_biz_number')
       .eq('id', invoiceId)
       .single()
-    if (!inv?.vendor_id) return
+    if (!inv?.vendor_id) return null
 
     const { data: tx } = await admin
       .from('transactions')
       .select('vendor_id, counterparty_name, description')
       .eq('id', transactionId)
       .single()
-    if (!tx) return
+    if (!tx) return null
 
     // ① 거래내역 거래처 태깅 (비어 있을 때만 — 수동 지정 존중)
     if (!tx.vendor_id) {
@@ -103,31 +107,17 @@ async function learnFromPaymentLink(admin: Admin, invoiceId: string, transaction
       await syncTransactionJournal(admin, transactionId).catch(() => null)
     }
 
-    // 423: 통장 적요 표현은 통장 키워드(bank_keywords)에 학습한다 — 계산서 키워드와 섞지 않는다. 컬럼 없으면 옛 칸.
-    const hasBank = await bankKeywordsColumnExists(admin)
-    const { data: vendor } = await (admin
-      .from('vendors')
-      .select((hasBank ? 'name, match_aliases, biz_number, bank_keywords' : 'name, match_aliases, biz_number') as string)
-      .eq('id', inv.vendor_id)
-      .single() as unknown as PromiseLike<{ data: { name: string; match_aliases: string[] | null; biz_number: string | null; bank_keywords?: string[] | null } | null; error: { message: string } | null }>)
-    if (!vendor) return
-
-    // ② 입금자명/적요 → 통장 키워드 자동 저장
-    const alias = ((tx.counterparty_name as string | null) ?? (tx.description as string | null) ?? '').trim()
-    const existing = bankKeywordsOf(vendor as { bank_keywords?: string[] | null; match_aliases?: string[] | null }, hasBank)
-    const updates: Record<string, unknown> = {}
-    if (alias.length >= 2 && alias !== vendor.name && !existing.includes(alias)) {
-      updates[hasBank ? 'bank_keywords' : 'match_aliases'] = [...existing, alias]
-    }
     // ③ 사업자번호 백필
-    if (!vendor.biz_number && inv.counterparty_biz_number) {
-      updates.biz_number = inv.counterparty_biz_number
+    if (inv.counterparty_biz_number) {
+      const { data: v } = await admin.from('vendors').select('biz_number').eq('id', inv.vendor_id).maybeSingle()
+      if (v && !v.biz_number) await admin.from('vendors').update({ biz_number: inv.counterparty_biz_number }).eq('id', inv.vendor_id)
     }
-    if (Object.keys(updates).length) {
-      await admin.from('vendors').update(updates).eq('id', inv.vendor_id)
-    }
+
+    // ② 입금자명/적요 → 통장 키워드. 2글자 이하 · 사람 이름 · 다른 매출처에 있음 · 다른 지점 이름이면 학습 후보로(429, 2026-12-30)
+    const text = ((tx.counterparty_name as string | null) ?? (tx.description as string | null) ?? '').trim()
+    return await learnBankKeyword(admin, inv.vendor_id as string, text, { transaction_id: transactionId, tax_invoice_id: invoiceId, origin: '계산서 입금 연결' })
   } catch {
-    // 학습 실패는 조용히 무시 (연결 결과에 영향 없음)
+    return null   // 학습 실패는 조용히 무시 (연결 결과에 영향 없음)
   }
 }
 
@@ -136,17 +126,19 @@ async function learnFromPaymentLink(admin: Admin, invoiceId: string, transaction
 // 수정(음수) 계산서는 음수 금액으로 연결한다(상계) — 순액 지급 시 원 계산서와
 // 같은 출금에 함께 연결하면 거래 배분 합이 실제 출금액과 일치한다 (063).
 export async function addInvoicePayment(
-  admin: Admin, invoiceId: string, transactionId: string, amount: number,
+  admin: Admin, invoiceId: string, transactionId: string, amountIn: number,
   // auto = 시스템이 붙인 것(자동 매칭) — 계정 자동 확정을 하지 않고 추천만 채운다. 사람이 붙였으면 전액 계산서 대금인 내역의 계정을 확정한다(1319)
-  opts: { auto?: boolean; userId?: string | null } = {},
+  // roundOff = 1원 단위 차이(1~9원)를 사람이 단수 차이로 확인함(2026-12-30 사용자 결정) — 내역의 남은 금액만 붙이고 계산서는 확인됨(수동 확인 · 메모)
+  opts: { auto?: boolean; userId?: string | null; roundOff?: boolean } = {},
 ): Promise<Result> {
+  let amount = amountIn
   if (!Number.isFinite(amount) || amount === 0) {
     return { ok: false, error: '연결할 금액은 0이 될 수 없습니다.' }
   }
 
   const { data: invoice } = await admin
     .from('tax_invoices')
-    .select('total_amount')
+    .select('total_amount, direction, payment_memo')
     .eq('id', invoiceId)
     .single()
   if (!invoice) return { ok: false, error: '세금계산서를 찾을 수 없습니다.' }
@@ -173,6 +165,46 @@ export async function addInvoicePayment(
     return { ok: false, error: `합계금액을 초과합니다. (연결 가능 금액: ${remaining.toLocaleString('ko-KR')}원)` }
   }
 
+  // 통장 내역 쪽 검사(2026-12-30 — 저장할 때 서버가 다시 본다): 방향 · 남은 금액(계산서 · 주문 수금 · 현금영수증 · 이전 처리분을 모두 뺀 것)
+  const sales = invoice.direction === 'sales'
+  const { data: tx } = await admin.from('transactions').select('amount_in, amount_out').eq('id', transactionId).maybeSingle()
+  if (!tx) return { ok: false, error: '통장 내역을 찾을 수 없습니다.' }
+  const txAmt = Number((sales ? tx.amount_in : tx.amount_out) ?? 0)
+  if (!(txAmt > 0)) return { ok: false, code: 'tx_dir', error: sales ? '매출 계산서에는 통장 입금만 붙일 수 있습니다.' : '매입 계산서에는 통장 출금만 붙일 수 있습니다.' }
+  let roundOff = 0
+  if (amount > 0) {
+    const usage = await loadTxUsage(admin, [transactionId])
+    const u = usage.get(transactionId)
+    const left = txLeft(txAmt, u, { invoiceId })
+    if (amount > left) {
+      const diff = amount - left
+      // 1원 단위 차이(1~9원) · 계산서 남은 금액을 다 붙이려는 경우 — 사람이 확인하면 단수 차이로 처리
+      if (left > 0 && diff <= 9 && amount === remaining) {
+        if (!opts.roundOff) return { ok: false, code: 'round_off', left, diff, error: `금액이 ${diff}원 다릅니다. 내역의 남은 금액은 ${left.toLocaleString('ko-KR')}원입니다.` }
+        amount = left; roundOff = diff
+      } else {
+        // 주문 수금에 이미 쓰인 입금이면 주문 ↔ 계산서 연결을 안내한다(같은 돈을 양쪽에 따로 붙이지 않게)
+        const orders: OrderUse[] = []
+        if (sales && u?.order.size) {
+          const ids = Array.from(u.order.keys())
+          const [{ data: os }, { data: links }] = await Promise.all([
+            admin.from('erp_orders').select('id, order_no, bank_name, branch_name').in('id', ids),
+            admin.from('erp_order_invoices').select('order_id, amount').eq('tax_invoice_id', invoiceId),
+          ])
+          const linkedSum = (links ?? []).reduce((x, l) => x + Number(l.amount ?? 0), 0)
+          for (const o of os ?? []) {
+            const a = u.order.get(o.id as string) ?? 0
+            orders.push({ order_id: o.id as string, order_no: (o.order_no as string | null) ?? null, label: [o.bank_name, o.branch_name].filter(Boolean).join(' '), amount: a,
+              linked: (links ?? []).some(l => l.order_id === o.id), link_amount: Math.max(0, Math.min(a, total - linkedSum)) })
+          }
+        }
+        const where = orders.length ? ` 이 입금은 ${orders.map(o => `주문 ${o.order_no ?? ''} 수금`).join(', ')}에 이미 쓰였습니다.` : ''
+        return { ok: false, code: 'tx_used', left: Math.max(0, left), orders,
+          error: `통장 내역의 남은 금액(${Math.max(0, left).toLocaleString('ko-KR')}원)보다 큰 금액은 붙일 수 없습니다.${where}${orders.some(o => !o.linked) ? ' 같은 거래면 주문과 이 계산서를 연결하세요 — 입금이 계산서로 자동으로 넘어옵니다.' : ''}` }
+      }
+    }
+  }
+
   const { error } = await admin
     .from('tax_invoice_payments')
     .upsert({ tax_invoice_id: invoiceId, transaction_id: transactionId, amount, from_order_sync: false }, { onConflict: 'tax_invoice_id,transaction_id' })   // 직접 붙이면 직접 행(넘어온 행이 있었어도 덮어씀)
@@ -185,14 +217,21 @@ export async function addInvoicePayment(
     }
   }
 
+  if (roundOff) {
+    // 단수 차이 — 계산서는 확인됨(수동 확인)으로 두고 메모를 남긴다. 차이는 분개하지 않는다(결산 때 세무사가 정리)
+    const memo = `단수 차이 ${roundOff}원(입금 ${amount.toLocaleString('ko-KR')}원)`
+    const prev = (invoice.payment_memo as string | null)?.trim()
+    const { error: me } = await admin.from('tax_invoices').update({ payment_manual: true, payment_memo: prev ? `${prev} · ${memo}` : memo }).eq('id', invoiceId)
+    if (me) await admin.from('tax_invoices').update({ payment_memo: prev ? `${prev} · ${memo}` : memo }).eq('id', invoiceId)   // 1302 전 — 메모만
+  }
   await recalcInvoiceStatus(admin, invoiceId)
-  await learnFromPaymentLink(admin, invoiceId, transactionId)
+  const learn = opts.auto ? null : await learnFromPaymentLink(admin, invoiceId, transactionId)   // 자동 매칭은 배우지 않는다(2026-12-30)
   // 이 계산서가 주문에 연결돼 있으면 붙인 입금을 주문 수금으로도 넘긴다 (1302 — 매출 계산서만, 내부에서 판정)
   await syncOrderMatchesFromInvoices(admin, [invoiceId], '계산서 입금 연결')
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])   // 직접 붙인 것과 겹치는 넘어온 행을 정리
   // 계정 자동 확정(전액 계산서 대금 · 사람이 붙인 경우) · 분개 재전기(계산서 몫 분할) · 추천 채우기
   await reconcileInvoiceLinked(admin, [transactionId], { autoConfirm: !opts.auto, userId: opts.userId ?? null })
-  return { ok: true }
+  return { ok: true, learn, round_off: roundOff || undefined }
 }
 
 // 넘어온 입금(from_order_sync — 주문 수금에서 자동으로 넘어옴, 1302 2단계)은 여기서 지우지 않는다. 주문 쪽 수금을 풀면 함께 풀린다.

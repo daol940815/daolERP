@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadTxUsage } from './tx-used.server'
 import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { normalizeName } from '@/lib/name-similarity'
 
@@ -33,16 +34,10 @@ export async function recalcReceiptStatus(admin: Admin, receiptId: string) {
 }
 
 // 입금 1건이 이미 쓰인 금액 — 계산서 결제연결 + 현금영수증 연결 합 (남은 입금액 계산용)
+// 내역의 쓴 금액 — 계산서 · 주문 수금 · 현금영수증 · 이전 처리분(공용 계산 lib/tx-used.server.ts, 2026-12-30). 전체 이전 처리분은 다 쓴 것
 export async function usedAmountByTx(admin: Admin, txIds: string[]): Promise<Map<string, number>> {
   const used = new Map<string, number>()
-  for (let i = 0; i < txIds.length; i += 100) {
-    const slice = txIds.slice(i, i + 100)
-    const [a, b] = await Promise.all([
-      admin.from('tax_invoice_payments').select('transaction_id, amount').in('transaction_id', slice),
-      admin.from('cash_receipt_payments').select('transaction_id, amount').in('transaction_id', slice),
-    ])
-    for (const p of [...(a.data ?? []), ...(b.data ?? [])]) used.set(p.transaction_id, (used.get(p.transaction_id) ?? 0) + Math.abs(p.amount as number))
-  }
+  for (const [id, u] of Array.from(await loadTxUsage(admin, txIds))) used.set(id, u.full ? Number.MAX_SAFE_INTEGER : u.used)
   return used
 }
 
@@ -65,8 +60,8 @@ export async function addReceiptPayment(
   const inflow = (tx.amount_in as number) ?? 0
   if (inflow <= 0) return { ok: false, error: '입금 거래만 연결할 수 있습니다.' }
   const used = await usedAmountByTx(admin, [transactionId])
-  const txRemain = inflow - (used.get(transactionId) ?? 0)
-  if (amount > txRemain) return { ok: false, error: `입금의 남은 금액(${txRemain.toLocaleString('ko-KR')}원)을 넘을 수 없습니다. 계산서나 다른 영수증에 이미 연결돼 있습니다.` }
+  const txRemain = Math.max(0, inflow - (used.get(transactionId) ?? 0))
+  if (amount > txRemain) return { ok: false, error: `입금의 남은 금액(${txRemain.toLocaleString('ko-KR')}원)을 넘을 수 없습니다. 계산서 · 주문 수금 · 다른 영수증 · 이전 처리분에 이미 쓰였습니다.` }
 
   const { error } = await admin.from('cash_receipt_payments').insert({ cash_receipt_id: receiptId, transaction_id: transactionId, amount, matched_by: matchedBy })
   if (error) return { ok: false, error: error.message }
@@ -147,7 +142,7 @@ export async function loadReceiptCandidates(
   const nameNorm = normalizeName(r.counterparty_name ?? '')
   const candidates: ReceiptCandidate[] = rows.map(t => {
     const inflow = t.amount_in ?? 0
-    const rem = inflow - (used.get(t.id) ?? 0)
+    const rem = Math.max(0, inflow - (used.get(t.id) ?? 0))
     const lag = daysBetween(t.tx_date, r.tx_date)
     const hay = normalizeName(`${t.description ?? ''} ${t.counterparty_name ?? ''}`)
     const nameHit = !!nameNorm && nameNorm.length >= 2 && hay.includes(nameNorm)
