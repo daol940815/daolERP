@@ -45,8 +45,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>선결제 메모 — 원장과 사용 창에 보이기</h1>
-  <p class="lead">선결제 줄에 적은 메모가 지금은 그 주문 상세에만 남습니다. 이 메모를 선결제 원장과 [선결제 사용] 창에서도 보이게 합니다. 파란 테두리가 바뀌는 부분입니다. 가상 금액은 말씀하신 사례의 숫자를 썼고 이름은 가상입니다. 2026-12-30</p>
+  <h1>선결제 메모 — 원장에 보이기</h1>
+  <p class="lead">선결제 줄에 적은 메모가 지금은 그 주문 상세에만 남습니다. 이 메모를 선결제 원장에서 보이게 합니다. [선결제 사용] 창에는 메모를 넣지 않고 원장으로 가는 링크만 둡니다. 파란 테두리가 바뀌는 부분입니다. 가상 금액은 말씀하신 사례의 숫자를 썼고 이름은 가상입니다. 2026-12-30</p>
 
   <h2>1. 적는 곳 — 주문서의 선결제 줄 메모 칸 (지금 있는 칸 그대로)</h2>
   <p class="note">새 칸을 만들지 않습니다. 주문 상품 표의 메모 칸에 적으면 됩니다.</p>
@@ -59,7 +59,7 @@
   </div>
 
   <h2>2. 선결제 원장 — 내용 칸에 메모가 붙습니다</h2>
-  <p class="note">고객 상세의 개인 선결제 원장과 지점 상세의 선결제 원장 모두 같습니다. 메모가 없는 선결제 줄은 지금과 똑같이 보입니다.</p>
+  <p class="note">고객 상세의 개인 선결제 원장과 지점 상세의 선결제 원장 모두 같습니다. 선결제가 여러 건 쌓여도 입금 · 사용이 날짜순으로 한 줄씩 나오므로, 어느 돈이 무엇이고 언제 썼는지 메모로 짝지어 볼 수 있습니다. 메모가 없는 줄은 지금과 똑같이 보입니다.</p>
   <span class="tag">지금</span>
   <div class="card">
     <table>
@@ -67,42 +67,53 @@
       <tr><td>2026-12-30</td><td><span class="bd in">입금</span></td><td>주문 D261230-005 자동 등록 (품명: 선결제 · 고객 개인)</td><td><span class="lnk">D261230-005</span></td><td class="n in">116,760</td><td class="n"></td><td class="n b">116,760</td></tr>
     </table>
   </div>
-  <span class="tag new">바뀐 뒤</span>
+  <span class="tag new">바뀐 뒤 — 여러 건이 쌓인 경우</span>
   <div class="card">
     <table>
       <thead><tr><th>일자</th><th>구분</th><th>내용</th><th>주문</th><th class="n">입금액</th><th class="n">사용액</th><th class="n">잔액</th></tr></thead>
       <tr><td>2026-12-30</td><td><span class="bd in">입금</span></td>
         <td class="hl">주문 D261230-005 자동 등록 (품명: 선결제 · 고객 개인)<br><b>1월 생일선물 초과 결제분 — 홍길동 104,810 · 김영희 11,950, 2월 명단에서 차감</b></td>
         <td><span class="lnk">D261230-005</span></td><td class="n in">116,760</td><td class="n"></td><td class="n b">116,760</td></tr>
+      <tr><td>2027-01-15</td><td><span class="bd in">입금</span></td>
+        <td class="hl">주문 D270115-011 자동 등록 (품명: 선결제 · 고객 개인)<br><b>설 선물용</b></td>
+        <td><span class="lnk">D270115-011</span></td><td class="n in">300,000</td><td class="n"></td><td class="n b">416,760</td></tr>
+      <tr><td>2027-02-02</td><td><span class="bd out">사용</span></td>
+        <td>[고객 개인 선결제] 주문 D270202-004 결제 · 김다올 · <b>1월 생일선물 초과분 차감</b> <span class="m">(사용할 때 적는 메모 — 지금도 있는 칸)</span></td>
+        <td><span class="lnk">D270202-004</span></td><td class="n"></td><td class="n out">116,760</td><td class="n b">300,000</td></tr>
+      <tr><td>2027-02-03</td><td><span class="bd in">입금</span></td>
+        <td>주문 D270203-020 자동 등록 (품명: 선결제 · 고객 개인) <span class="m">(메모 없음 — 지금과 같음)</span></td>
+        <td><span class="lnk">D270203-020</span></td><td class="n in">50,000</td><td class="n"></td><td class="n b">350,000</td></tr>
     </table>
   </div>
 
-  <h2>3. [선결제 사용] 창 — 고른 잔액의 입금 메모를 보여 줍니다</h2>
-  <p class="note">잔액 줄 아래에, 그 잔액을 만든 입금 중 메모가 있는 것을 최근 순으로 3건까지 보여 줍니다(더 있으면 "외 N건"). 메모가 하나도 없으면 이 묶음은 나오지 않습니다.</p>
+  <h2>3. [선결제 사용] 창 — 메모는 넣지 않고 원장으로 가는 링크만</h2>
+  <p class="note">잔액은 한 덩어리라 창에 입금 메모를 늘어놓으면 "무엇을 쓰는지" 오히려 헷갈립니다. 창에는 잔액만 두고, 옆의 [원장 보기]로 새 창에서 원장을 확인합니다. 무슨 돈을 쓰는지는 아래 메모 칸에 적어 원장에 남깁니다.</p>
   <span class="tag new">바뀐 뒤</span>
   <div class="stage"><div class="modal">
     <h3>선결제 사용</h3>
     <div class="desc">가나은행 판교센터 · 홍길동 부지점장님 · 이 주문 미수 <b class="r">1,180,000원</b></div>
     <div class="q">어느 잔액에서 쓰나요?</div>
     <div class="opt on">
-      <div class="top"><span class="radio on"></span><b>홍길동 부지점장님</b><span class="chip me">고객 개인 선결제</span><span class="bal">잔액 <b>116,760</b></span></div>
-      <div class="memos hl">
-        <div><b>12-30</b> 입금 116,760 — 1월 생일선물 초과 결제분 — 홍길동 104,810 · 김영희 11,950, 2월 명단에서 차감 <span class="lnk">D261230-005</span></div>
-      </div>
+      <div class="top"><span class="radio on"></span><b>홍길동 부지점장님</b><span class="chip me">고객 개인 선결제</span><span class="lnk hl" style="font-size:.75rem">원장 보기</span><span class="bal">잔액 <b>416,760</b></span></div>
     </div>
-    <div class="opt"><div class="top"><span class="radio"></span><b>가나은행 판교센터</b><span class="chip">지점 선결제</span><span class="bal">잔액 <b>0</b></span></div></div>
+    <div class="opt"><div class="top"><span class="radio"></span><b>가나은행 판교센터</b><span class="chip">지점 선결제</span><span class="lnk hl" style="font-size:.75rem">원장 보기</span><span class="bal">잔액 <b>0</b></span></div></div>
     <span class="more">같은 업체의 다른 부서 잔액에서 쓰기 (8곳) — 부서끼리 협의한 경우</span>
+    <div style="display:flex;gap:8px;align-items:flex-end;margin-top:12px;flex-wrap:wrap">
+      <div><div class="m">사용 금액 *</div><div class="cell" style="width:130px;text-align:right;font-weight:700;background:#fffbeb;border-color:#fcd34d">116,760</div></div>
+      <div style="flex:1;min-width:200px"><div class="m">메모 (선택) — 무슨 돈을 쓰는지 적어 두면 원장에 남습니다</div><div class="cell hl">1월 생일선물 초과분 차감</div></div>
+    </div>
     <div class="foot"><span class="btn">취소</span><span class="btn pri">사용 (116,760원)</span></div>
   </div></div>
 
   <h2>4. 정리</h2>
   <div class="card">
     <ul>
-      <li>적는 곳은 지금 있는 <b>선결제 줄의 메모 칸</b>입니다. 새 입력 칸 · DB 변경은 없습니다.</li>
-      <li>메모는 주문을 저장할 때 원장에 함께 적힙니다. 주문 수정으로 메모를 고치면 원장도 따라 바뀝니다.</li>
+      <li>메모를 보는 곳은 <b>선결제 원장</b>입니다(고객 상세 › 개인 선결제 · 지점 상세 › 선결제 내역). [선결제 사용] 창에는 메모를 넣지 않습니다(2026-12-30 결정).</li>
+      <li>적는 곳은 지금 있는 <b>선결제 줄의 메모 칸</b>(받을 때)과 <b>사용 창의 메모 칸</b>(쓸 때)입니다. 새 입력 칸 · DB 변경은 없습니다.</li>
+      <li>받을 때 메모는 주문을 저장할 때 원장에 함께 적힙니다. 주문 수정으로 메모를 고치면 원장도 따라 바뀝니다.</li>
       <li>이미 저장된 선결제 주문은 그 주문을 한 번 다시 저장해야 원장에 메모가 붙습니다(자동으로 소급하지 않음).</li>
-      <li>지점 선결제에도 똑같이 적용됩니다.</li>
-      <li>메모는 안내일 뿐입니다 — "이 주문에만 쓸 수 있다"처럼 사용을 막지는 않습니다.</li>
+      <li>잔액은 지금처럼 한 덩어리입니다 — 입금 건별로 남은 금액을 따로 세지 않습니다. 메모는 기록이고, "이 주문에만 쓸 수 있다"처럼 사용을 막지는 않습니다.</li>
+      <li>[원장 보기]는 고객 개인이면 고객 상세의 개인 선결제 탭, 지점이면 지점 상세의 선결제 내역 탭을 새 창으로 엽니다.</li>
     </ul>
   </div>
 </div>
