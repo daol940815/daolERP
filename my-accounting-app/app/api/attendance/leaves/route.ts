@@ -19,7 +19,8 @@ import { sendPush, approverIds } from '@/lib/push-server'
 export const dynamic = 'force-dynamic'
 
 // 휴가 신청 · 3단계 결재 (200 · 204)
-// GET ?scope=self|all[&status=][&from=&to=]
+// GET ?scope=self|all[&status=][&from=&to=][&pending=1]
+//   pending=1: 처리할 건(결재 대기 · 취소 요청 중)은 기간 밖이어도 함께 내려준다(2026-12-30 — 연말에 다음 해 휴가 결재를 놓치지 않게)
 //   self: 내 신청 이력 / all: 전 직원 휴가 목록 — 전 직원이 본다(2026-11-04 결정).
 //   신청 사유 · 결재 사유는 본인 · 결재 권한자 · 인사·총무 수정 권한자에게만 내려준다(나머지는 null).
 //   행마다 결재 이력(steps) · 현재 단계 · 내가 할 수 있는 행동(actions)을 붙인다.
@@ -83,15 +84,23 @@ export async function GET(req: NextRequest) {
   const status = sp.get('status')
   const from = DATE_RE.test(sp.get('from') ?? '') ? sp.get('from') : null
   const to = DATE_RE.test(sp.get('to') ?? '') ? sp.get('to') : null
+  const withPending = sp.get('pending') === '1' && !status && !!(from || to)
 
   // 출처(source, 207) 포함 조회 — 207 미적용이면 출처 없이 다시 읽는다
   const fetchWith = (cols: string) => fetchAllRows<Row>((a, b) => {
+    const cancelCol = /cancel_request_status/.test(cols)
     let q = admin.from('attendance_leaves').select(cols)
       .order('created_at', { ascending: false }).range(a, b)
     if (scope === 'self') q = q.eq('employee_id', employeeId)
     if (status) q = q.eq('status', status)
-    if (from) q = q.gte('end_date', from)      // 기간과 겹치는 휴가
-    if (to) q = q.lte('start_date', to)
+    if (withPending) {
+      // 기간과 겹치는 휴가 + 기간과 상관없이 처리할 건
+      const inRange = [from && `end_date.gte.${from}`, to && `start_date.lte.${to}`].filter(Boolean).join(',')
+      q = q.or(['status.eq.requested', ...(cancelCol ? ['and(status.eq.approved,cancel_request_status.eq.pending)'] : []), `and(${inRange})`].join(','))
+    } else {
+      if (from) q = q.gte('end_date', from)      // 기간과 겹치는 휴가
+      if (to) q = q.lte('start_date', to)
+    }
     return q as unknown as PromiseLike<PgRes>
   })
   // 취소 요청 칸(208) → 출처(207) → 기본 순으로 내려가며 읽는다 — 마이그레이션 미적용 환경 보호
