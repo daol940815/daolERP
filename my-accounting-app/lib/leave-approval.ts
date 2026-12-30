@@ -150,11 +150,56 @@ export function stepCell(step: ApproveLevel, steps: LeaveStep[], status: string,
   return { text: '-', tone: 'wait' }
 }
 
-/** 진행 상태 배지 문구 — '2차 진행' / '승인' / '반려' / '취소' */
-export function progressLabel(status: string, steps: LeaveStep[], stepsReady: boolean): string {
+// ── 화면 단계 (2026-12-30 사용자 결정 — 결재자 수만큼만 보이기) ─────────────
+// 저장은 1 · 2 · 3차 그대로. 화면에서만 같은 사람이 맡은 이웃 단계를 한 칸으로 합치고, 결재자 없는 단계는 다음 칸에 붙인다.
+// 예: 요아럽(1 · 2차 정이경, 3차 강시현) → '1차 정이경 → 최종 강시현' / 경영지원(1 · 2차 없음) → '최종 강시현'.
+// 마지막(3차가 든) 칸은 '최종'. 이력이 서로 다르면(결재선이 바뀌기 전 처리분 등) 합치지 않고 나눠 보인다.
+export interface StepStage { steps: ApproveLevel[]; label: string }
+
+export function stageList(roster?: ApproverRoster | null, steps: LeaveStep[] = []): StepStage[] {
+  const label = (groups: ApproveLevel[][]) => groups.map((g, i) => ({ steps: g, label: g.includes(3) ? '최종' : `${i + 1}차` }))
+  if (!roster) return label(STEPS.map(s => [s]))
+  const key = (l: ApproveLevel) => roster[l].map(p => p.id).sort().join(',')
+  const groups: ApproveLevel[][] = []
+  let empty: ApproveLevel[] = []
+  for (const s of STEPS) {
+    if (!roster[s].length) { empty.push(s); continue }
+    const last = groups[groups.length - 1]
+    if (last && !empty.length && key(last[last.length - 1]) === key(s)) last.push(s)
+    else groups.push([...empty, s])
+    empty = []
+  }
+  if (empty.length) { if (groups.length) groups[groups.length - 1].push(...empty); else groups.push(empty) }
+  // 이력이 엇갈리면 나눈다 — 처리된 단계끼리 (행동 · 처리자)가 같고, 반려가 아니면 모두 처리됐거나 모두 안 됐을 때만 합친다
+  const hist = new Map(steps.map(x => [x.step, x]))
+  const out: ApproveLevel[][] = []
+  for (const g of groups) {
+    const rows = g.map(s => hist.get(s)).filter((r): r is LeaveStep => !!r)
+    const same = rows.every(r => r.action === rows[0].action && r.actor_id === rows[0].actor_id)
+    const whole = rows.length === 0 || rows.length === g.length || rows.some(r => r.action === 'reject')
+    if (g.length === 1 || (same && whole)) out.push(g)
+    else out.push(...g.map(s => [s]))
+  }
+  return label(out)
+}
+
+/** 칸에 보일 단계 — 반려된 단계 → 아직 안 된 첫 단계 → 마지막 단계 */
+export function stageStep(stage: StepStage, steps: LeaveStep[]): ApproveLevel {
+  const done = new Set(steps.map(s => s.step))
+  return stage.steps.find(s => steps.some(x => x.step === s && x.action === 'reject'))
+    ?? stage.steps.find(s => !done.has(s))
+    ?? stage.steps[stage.steps.length - 1]
+}
+
+/** 단계(1 · 2 · 3)의 화면 이름 — '1차' · '2차' · '최종' */
+export const stageLabelOf = (step: ApproveLevel, roster?: ApproverRoster | null, steps: LeaveStep[] = []) =>
+  stageList(roster, steps).find(g => g.steps.includes(step))?.label ?? `${step}차`
+
+/** 진행 상태 배지 문구 — '1차 진행' · '최종 진행' / '승인' / '반려' / '취소' */
+export function progressLabel(status: string, steps: LeaveStep[], stepsReady: boolean, roster?: ApproverRoster | null): string {
   if (status === 'approved') return '승인'
   if (status === 'rejected') return '반려'
   if (status === 'canceled') return '취소'
   const s = stepsReady ? currentStep(steps) : null
-  return s ? `${s}차 진행` : '승인 대기'
+  return s ? `${stageLabelOf(s, roster, steps)} 진행` : '승인 대기'
 }

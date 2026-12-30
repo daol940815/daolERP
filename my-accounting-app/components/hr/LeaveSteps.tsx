@@ -1,11 +1,12 @@
 'use client'
 
 import {
-  STEPS, STEP_TONE_CLASS, stepCell,
+  STEP_TONE_CLASS, stageList, stageStep, stepCell,
   type ApproverRoster, type LeaveStep,
 } from '@/lib/leave-approval'
 
-// 휴가 결재 진행 칸 — 1차 · 2차 · 3차 (204). 휴가 목록 · 내 근태가 같이 쓴다.
+// 휴가 결재 진행 칸 (204). 휴가 목록 · 내 근태가 같이 쓴다.
+// 2026-12-30: 결재자 수만큼만 칸을 보인다(같은 사람 단계는 한 칸, 마지막은 '최종' — stageList). 저장은 1 · 2 · 3차 그대로.
 // 이력이 없는 승인 건은 3단계 결재 도입 전 승인(기존 방식)으로 표시한다.
 
 export default function LeaveSteps({ steps, status, myTurn, roster, applicantId, decidedByName, stepsReady, source }: {
@@ -37,12 +38,12 @@ export default function LeaveSteps({ steps, status, myTurn, roster, applicantId,
   }
   return (
     <div className="flex gap-0.5">
-      {STEPS.map(st => {
-        const c = stepCell(st, steps, status, { myTurn, roster, applicantId })
+      {stageList(roster, steps).map(g => {
+        const c = stepCell(stageStep(g, steps), steps, status, { myTurn, roster, applicantId })
         return (
-          <span key={st} className={`rounded-md border px-1.5 py-0.5 text-xs leading-tight min-w-[64px] max-w-[120px] truncate ${STEP_TONE_CLASS[c.tone]}`}
-            title={`${st}차 ${c.text}`}>
-            <b className="block text-[0.59375rem] font-bold opacity-70">{st}차</b>
+          <span key={g.steps.join('')} className={`rounded-md border px-1.5 py-0.5 text-xs leading-tight min-w-[64px] max-w-[120px] truncate ${STEP_TONE_CLASS[c.tone]}`}
+            title={`${g.label} ${c.text}`}>
+            <b className="block text-[0.59375rem] font-bold opacity-70">{g.label}</b>
             {c.text}
           </span>
         )

@@ -5,7 +5,7 @@ import {
   LEAVE_TYPE_LABEL, REQUEST_LEAVE_TYPES, leaveDays,
   type AttendanceLeave, type HolidayMap, type LeaveType,
 } from '@/lib/attendance'
-import { emptyRoster, type ApproveLevel, type ApproverRoster } from '@/lib/leave-approval'
+import { emptyRoster, stageList, type ApproveLevel, type ApproverRoster, type StepStage } from '@/lib/leave-approval'
 import { Modal } from '@/components/ui/modal'
 import { btnCls, fieldBox, labelCls } from '@/components/ui/kit'
 
@@ -73,7 +73,7 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
     const json = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setError(json.error ?? '신청 실패'); return }
-    onDone(approval.myLevel === 3 ? '휴가 신청 완료 (3차 결재 권한자 — 자동 승인)' : '휴가 신청 완료 (결재 진행 중)')
+    onDone(approval.myLevel === 3 ? '휴가 신청 완료 (최종 결재자 — 자동 승인)' : '휴가 신청 완료 (결재 진행 중)')
   }
 
   return (
@@ -144,36 +144,45 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
 }
 
 // 결재선 — 단계별 권한자 · 본인 단계 자동 통과 · 1 · 2차 전결 선택 (2026-11-04 결정)
+// 2026-12-30: 결재자 수만큼만 줄을 보인다(같은 사람이 맡은 단계는 한 줄, 마지막은 '최종' — stageList). 저장은 1 · 2 · 3차 그대로.
 function ApprovalLine({ approval, skip, setSkip }: {
   approval: { myLevel: ApproveLevel | null; roster: ApproverRoster; line?: string | null; linesReady?: boolean }
   skip: Skip
   setSkip: (f: (s: Skip) => Skip) => void
 }) {
   const lv = approval.myLevel ?? 0
-  const names = (l: ApproveLevel) => approval.roster[l].map(p => `${p.name}${p.position ? ` ${p.position}` : ''}`).join(' · ') || '지정된 권한자 없음'
-  const empty = (l: ApproveLevel) => l < 3 && !approval.roster[l].length   // 결재선에 이 단계 결재자가 없음(경영지원 등) — 다음 단계가 함께 결재
+  const roster = approval.roster
+  const empty = (l: ApproveLevel) => l < 3 && !roster[l].length   // 결재선에 이 단계 결재자가 없음(경영지원 등) — 다음 단계가 함께 결재
   const anySkip = (skip.s1 && lv < 1 && !empty(1)) || (skip.s2 && lv < 2 && !empty(2))
-  const Row = ({ l }: { l: ApproveLevel }) => (
-    <div className="flex items-center gap-3 py-1">
-      <span className="w-8 text-xs font-bold text-slate-600">{l}차</span>
-      <span className="w-48 text-xs text-slate-800 truncate">{l <= lv ? '본인' : empty(l) ? '-' : names(l)}</span>
-      {l <= lv ? <span className="text-xs text-slate-500">자동 통과</span>
-        : empty(l) ? <span className="text-xs text-slate-500">결재자 없음 — 다음 단계가 함께 결재</span>
-        : l === 3 ? <span className="text-xs text-slate-500">신청자 전결 불가 — 부재 시 2차 권한자가 전결</span>
-        : (
-          <label className="text-xs text-slate-800 flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" checked={l === 1 ? skip.s1 : skip.s2}
-              onChange={e => setSkip(s => (l === 1 ? { ...s, s1: e.target.checked } : { ...s, s2: e.target.checked }))} />
-            전결 (승인권자 부재)
-          </label>
-        )}
-    </div>
-  )
+  const deputy = roster[2].map(p => p.name).join(' · ')
+  const Row = ({ g }: { g: StepStage }) => {
+    const filled = g.steps.filter(l => roster[l].length)          // 결재자가 있는 단계
+    const top = filled[filled.length - 1]
+    const names = top ? roster[top].map(p => `${p.name}${p.position ? ` ${p.position}` : ''}`).join(' · ') : '지정된 결재자 없음'
+    const mine = g.steps.every(l => l <= lv)
+    const skippable = filled.filter(l => l < 3 && l > lv)
+    const checked = skippable.length > 0 && skippable.every(l => (l === 1 ? skip.s1 : skip.s2))
+    return (
+      <div className="flex items-center gap-3 py-1">
+        <span className="w-8 text-xs font-bold text-slate-600">{g.label}</span>
+        <span className="w-48 text-xs text-slate-800 truncate">{mine ? '본인' : names}</span>
+        {mine ? <span className="text-xs text-slate-500">자동 통과</span>
+          : g.steps.includes(3) ? <span className="text-xs text-slate-500">신청자 전결 불가{deputy ? ` — 부재 시 ${deputy} 전결` : ''}</span>
+          : skippable.length ? (
+            <label className="text-xs text-slate-800 flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={checked}
+                onChange={e => { const v = e.target.checked; setSkip(s => ({ ...s, ...(skippable.includes(1) ? { s1: v } : {}), ...(skippable.includes(2) ? { s2: v } : {}) })) }} />
+              전결 (결재자 부재)
+            </label>
+          ) : null}
+      </div>
+    )
+  }
   return (
     <div className="mt-3 border border-slate-300 rounded-lg px-3 py-2">
-      <div className="text-xs font-bold text-slate-600 mb-0.5">결재선{approval.line ? ` · ${approval.line}` : approval.linesReady ? ' · 지정 안 됨 (3차가 한 번에 결재)' : ''}</div>
-      <Row l={1} /><Row l={2} /><Row l={3} />
-      {lv === 3 && <p className="text-xs text-slate-600 mt-1">3차 결재 권한자 본인 신청은 신청 즉시 승인되고 마스터 계정에 알림이 갑니다.</p>}
+      <div className="text-xs font-bold text-slate-600 mb-0.5">결재선{approval.line ? ` · ${approval.line}` : approval.linesReady ? ' · 지정 안 됨 (최종 결재자가 한 번에 결재)' : ''}</div>
+      {stageList(roster).map(g => <Row key={g.steps.join('')} g={g} />)}
+      {lv === 3 && <p className="text-xs text-slate-600 mt-1">최종 결재자 본인 신청은 신청 즉시 승인되고 마스터 계정에 알림이 갑니다.</p>}
       {anySkip && (
         <div className="mt-1.5">
           <label className={labelCls}>전결 사유 (필수)</label>
