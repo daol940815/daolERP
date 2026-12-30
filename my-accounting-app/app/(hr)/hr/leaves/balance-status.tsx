@@ -1,4 +1,5 @@
 'use client'
+import { leaveCsv } from '@/lib/leave-balance-csv'
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { LEAVE_TYPE_LABEL } from '@/lib/attendance'
@@ -53,10 +54,9 @@ function YearStatus({ year, yearSelect, reloadKey }: { year: number; yearSelect:
     .filter(r => !q.trim() || r.name.includes(q.trim()))
   const sum = (f: (r: BalanceRow) => number) => Math.round(rows.reduce((a, r) => a + f(r), 0) * 10) / 10
 
+  // 양식 = 사용자 지정 연차현황_2026.csv 와 같게(2026-12-30) — 규칙은 lib/leave-balance-csv.ts. 화면의 팀 · 칩 · 검색 필터는 그대로 적용
   const download = () => {
-    const head = ['이름', '직함', '팀', '입사일', '기본', '보상', '부여 합계', ...MONTHS.map(m => `${m + 1}월`), '사용 합계', '잔여 기본', '잔여 보상', '잔여 합계', '초과']
-    const lines = shown.map(r => [r.name, r.position ?? '', r.team ?? '', r.hire_date ?? '', r.base, r.comp, r.granted, ...r.usedByMonth, r.used, r.remainBase, r.remainComp, r.remainTotal, r.over].join(','))
-    const blob = new Blob(['﻿' + [head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob([leaveCsv(shown)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `연차현황_${year}.csv`; a.click()
   }
 
