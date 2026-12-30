@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 계산서 · 통장 매칭 점검 개선 (남은 금액 · 주문 연결 안내 · 키워드 학습)</title><style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; font-size: 13px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 14px; line-height: 1.8; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 1px solid #94a3b8; background: #fff; border-radius: 999px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; color: #334155; }
+  .tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .screen { display: none; } .screen.on { display: block; }
+  h1 { font-size: 20px; font-weight: 700; } h2 { font-size: 14px; font-weight: 700; margin-bottom: 6px; } h3 { font-size: 13px; font-weight: 700; margin: 12px 0 6px; }
+  .sub { font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .b { display: inline-block; border-radius: 5px; padding: 1px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; margin-right: 3px; }
+  .b-green { background: #dcfce7; color: #15803d; } .b-blue { background: #dbeafe; color: #1d4ed8; } .b-slate { background: #f1f5f9; color: #475569; }
+  .b-amber { background: #fef3c7; color: #b45309; } .b-red { background: #fee2e2; color: #b91c1c; } .b-violet { background: #ede9fe; color: #6d28d9; }
+  .btn { border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-dark { background: #0f172a; color: #fff; } .btn-line { background: #fff; color: #334155; border: 1px solid #94a3b8; } .btn-sm { padding: 2px 8px; }
+  .btn-off { background: #e2e8f0; color: #64748b; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #e2e8f0; font-size: 12.5px; vertical-align: middle; }
+  th { background: #e2e8f0; border-bottom: 1px solid #94a3b8; font-weight: 700; color: #0f172a; }
+  tr.dim td { color: #64748b; background: #f8fafc; }
+  .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .muted { color: #64748b; } .mono { font-family: ui-monospace, Consolas, monospace; }
+  .dlg { background: #fff; border: 1px solid #94a3b8; border-radius: 14px; box-shadow: 0 10px 30px #0f172a22; overflow: hidden; margin-bottom: 14px; }
+  .dlg-h { padding: 14px 18px; border-bottom: 1px solid #cbd5e1; } .dlg-b { padding: 12px 18px; } .dlg-f { padding: 12px 18px; border-top: 1px solid #cbd5e1; background: #f8fafc; display: flex; gap: 8px; align-items: center; }
+  .warn { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 10px 12px; color: #78350f; line-height: 1.75; margin: 8px 0; }
+  .info { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 10px; padding: 10px 12px; color: #1e3a8a; line-height: 1.75; margin: 8px 0; }
+  .bad { background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 10px 12px; color: #7f1d1d; line-height: 1.75; margin: 8px 0; }
+  .toast { display: inline-block; background: #0f172a; color: #fff; border-radius: 10px; padding: 9px 14px; font-size: 12.5px; line-height: 1.7; margin: 6px 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .cols > div { min-width: 0; }
+  .lbl { font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 4px; }
+  .explain { font-size: 12.5px; color: #334155; line-height: 1.9; } .explain li { margin-left: 18px; }
+  .kpis { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; } .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 7px 12px; background: #fff; min-width: 150px; }
+  .kpi b { font-size: 18px; display: block; } .kpi.on { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+  .chips { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; } .chip { border: 1px solid #94a3b8; border-radius: 999px; padding: 3px 10px; font-size: 12px; background: #fff; }
+  .chip.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .ok { color: #15803d; font-weight: 700; } .no { color: #b91c1c; font-weight: 700; }
+</style></head><body><div class="wrap">
+
+<h1>계산서 · 통장 매칭 — 점검 결과 개선 시안</h1>
+<p class="sub">2026-12-30 · 점검 결과(docs/accounting-track.md '계산서 · 통장 매칭 점검')에서 나온 개선 제안 6가지 · 1 · 2 · 4번 탭 예시는 점검에서 실제로 나온 건 · 3번 탭의 숫자(거래처 수 · 날짜 · 금액)는 예시</p>
+
+<div class="note">
+  점검 결과: 돈이 실제로 두 번 쓰인 입금은 없었다. 다만 <b>같은 입금을 주문 수금과 계산서에 따로 붙인 9건</b>(그중 3건은 주문 ↔ 계산서 연결이 빠짐) ·
+  <b>입금보다 큰 금액을 붙인 1건</b>(KT 7원) · <b>엉뚱한 거래처로 판정될 수 있는 통장 키워드</b>(사람 이름 · 다른 지점 이름 · 2글자 지점명)가 있었다.<br>
+  원인은 화면마다 "이 입금에서 남은 금액"을 다르게 계산하고, 저장할 때 다시 검사하지 않으며, 입금자명을 확인 없이 키워드로 배우기 때문이다.
+  이 시안은 <b>막는 것(1 · 2)</b>과 <b>배우는 것(3 · 4)</b>을 고친다. 확정은 언제나 사람이 한다 — 시스템은 막거나 안내만 한다.
+</div>
+
+<div class="tabs">
+  <button class="on" onclick="go(0)">1. 입금 남은 금액 · 저장 검사</button>
+  <button onclick="go(1)">2. 주문 수금에 쓴 입금 — 연결 안내</button>
+  <button onclick="go(2)">3. 키워드 학습 후보</button>
+  <button onclick="go(3)">4. 키워드 비교 규칙</button>
+  <button onclick="go(4)">5. 바뀌는 것 · 정할 것</button>
+</div>
+
+<!-- 1 -->
+<div class="screen on">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h2>계산서 매칭 — 2026-07-06 주식회사 케이티 · 매입 · 62,147원</h2>
+      <p class="sub">회계 › 계산서 내역 › 미확인 줄 [매칭]. 지금: 계산서 총액과 같은 금액의 출금만 보이고, [연결]은 출금 금액을 넘어도 저장된다.</p>
+    </div>
+    <div class="dlg-b">
+      <table>
+        <thead><tr><th>출금일</th><th>받는 분 · 적요</th><th class="r">출금</th><th class="r">남은 금액</th><th>근거</th><th class="r">붙일 금액</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>2026-07-27</td><td>KT70074</td><td class="r">62,140</td><td class="r">62,140</td><td><span class="b b-blue">통장 키워드 'KT'</span><span class="b b-slate">발행 21일 뒤</span></td><td class="r">62,140</td><td><button class="btn btn-dark btn-sm">연결</button></td></tr>
+          <tr class="dim"><td>2026-06-25</td><td>KT70074</td><td class="r">62,147</td><td class="r">0</td><td>2026-06 KT 계산서에 다 쓰임</td><td class="r">-</td><td><button class="btn btn-off btn-sm">연결</button></td></tr>
+        </tbody>
+      </table>
+      <div class="warn">
+        <b>금액이 7원 다릅니다.</b> 출금 62,140원 · 계산서 62,147원 — 출금보다 많이 붙일 수 없어 62,140원만 붙입니다.<br>
+        <label><input type="checkbox" checked> 남은 7원은 단수 차이로 보고 이 계산서를 <b>확인됨</b>으로 둡니다</label>
+        <span class="muted">(차이가 1,000원 이하일 때만 나오는 칸 — 기준은 5번 탭에서 정함)</span>
+      </div>
+      <p class="sub">바뀌는 점: ① 후보를 계산서 <b>총액</b>이 아니라 <b>남은 금액</b> 기준으로 찾는다(일부 입금된 계산서의 나머지 입금도 나옴) ·
+        ② 다 쓴 출금도 흐리게 보여 주고 어디에 쓰였는지 적는다 · ③ [연결]을 누르면 서버가 출금의 남은 금액 · 방향(매입 계산서 ↔ 출금)을 다시 검사한다.</p>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <div class="lbl">"남은 금액" — 모든 화면이 같은 계산 하나를 쓴다</div>
+      <table>
+        <thead><tr><th>빼는 것</th><th>지금 계산서 창</th><th>지금 미리보기</th><th>지금 주문 수금</th><th>바뀐 뒤</th></tr></thead>
+        <tbody>
+          <tr><td>계산서에 붙인 금액(직접)</td><td class="ok">뺌</td><td class="ok">뺌</td><td class="no">안 뺌</td><td class="ok">뺌</td></tr>
+          <tr><td>주문 수금에 붙인 금액(직접)</td><td class="no">안 뺌</td><td class="ok">뺌</td><td class="ok">뺌</td><td class="ok">뺌</td></tr>
+          <tr><td>현금영수증에 붙인 금액</td><td class="no">안 뺌</td><td class="no">안 뺌</td><td class="no">안 뺌</td><td class="ok">뺌</td></tr>
+          <tr><td>이전 처리분(일부 · 전체)</td><td class="no">안 뺌</td><td class="ok">뺌</td><td class="ok">뺌</td><td class="ok">뺌</td></tr>
+        </tbody>
+      </table>
+      <p class="sub">넘어온 행(주문 → 계산서 · 계산서 → 주문 자동 동기화)은 원래 붙인 쪽에서만 센다 — 같은 돈을 두 번 빼지 않는다.</p>
+    </div>
+    <div class="card">
+      <div class="lbl">합계 매칭 [확정] — 전부 붙거나, 하나도 안 붙는다</div>
+      <div class="bad">지금: 계산서 3장을 출금 1건에 확정하다 두 번째에서 막히면, 첫 번째만 붙은 채 남는다.</div>
+      <div class="info">바뀐 뒤: 저장 전에 3장 모두 검사(출금 남은 금액 ≥ 합계 · 각 계산서 남은 금액 · 방향) → 하나라도 안 되면 아무것도 붙이지 않고 이유를 보여 준다.<br>
+        <span class="muted">예) "2026-11-05 계산서는 이미 220,000원이 붙어 남은 금액이 110,000원입니다."</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="screen">
+  <div class="dlg">
+    <div class="dlg-h">
+      <h2>계산서 매칭 — 2026-11-27 삼성화재해상보험(주) · 매출 · 6,545,000원</h2>
+      <p class="sub">같은 입금이 이미 주문 수금에 붙어 있으면, 계산서에 또 붙이지 않고 <b>주문 ↔ 계산서 연결</b>을 안내한다(연결하면 그 입금이 계산서 입금으로 자동으로 넘어온다).</p>
+    </div>
+    <div class="dlg-b">
+      <table>
+        <thead><tr><th>입금일</th><th>입금자</th><th class="r">입금</th><th class="r">남은 금액</th><th>쓰인 곳</th><th></th></tr></thead>
+        <tbody>
+          <tr class="dim"><td>2026-11-27</td><td>삼성화재해상보험(주</td><td class="r">6,545,000</td><td class="r">0</td><td>주문 <span class="mono">D261126-020</span> 삼성화재 수도권마케팅2팀 수금 6,545,000</td><td><button class="btn btn-off btn-sm">연결</button></td></tr>
+        </tbody>
+      </table>
+      <div class="warn">
+        <b>이 입금은 주문 D261126-020 수금에 이미 쓰였습니다.</b> 같은 거래의 계산서라면 주문과 계산서를 연결하세요 —
+        연결하면 입금이 이 계산서로 자동으로 넘어와 <b>확인됨</b>이 되고, 주문 미수는 그대로(이미 0원)입니다.<br>
+        <div style="margin-top:6px; display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+          <button class="btn btn-dark">주문 D261126-020과 이 계산서 연결</button>
+          <button class="btn btn-line">주문 열기</button>
+          <span class="muted">주문 청구 6,545,000 · 계산서 6,545,000 — 금액 같음</span>
+        </div>
+      </div>
+      <p class="sub">권한: 주문 ↔ 계산서 연결은 수금 · 정산 작업 수정 권한자만. 권한이 없으면 버튼 대신 "수금 담당에게 연결을 요청하세요"와 [업무 요청] 링크.</p>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <div class="lbl">반대쪽도 같다 — 결제 확인 · 주문 상세의 수금 매칭</div>
+      <table>
+        <thead><tr><th>입금일</th><th>입금자</th><th class="r">남은 금액</th><th>쓰인 곳</th></tr></thead>
+        <tbody><tr class="dim"><td>2026-12-14</td><td>육군복지기금출납명령</td><td class="r">0</td><td>계산서 2026-12-10 육군본부 1,950,000</td></tr></tbody>
+      </table>
+      <div class="warn">이 입금은 계산서(2026-12-10 육군본부)에 이미 붙어 있습니다. <button class="btn btn-dark btn-sm">이 주문과 그 계산서 연결</button> — 연결하면 수금으로 자동으로 넘어옵니다.</div>
+      <p class="sub">지금은 주문 쪽 남은 금액이 계산서에 쓴 금액을 빼지 않아 그대로 붙는다(점검에서 나온 9건이 이렇게 생김).</p>
+    </div>
+    <div class="card">
+      <div class="lbl">이미 양쪽에 붙어 있는 것 — 점검 결과 정리</div>
+      <table>
+        <thead><tr><th>상태</th><th class="r">건수</th><th>처리</th></tr></thead>
+        <tbody>
+          <tr><td>주문 · 계산서 연결됨(같은 돈)</td><td class="r">6</td><td>그대로 — 점검 SQL이 넘침으로 세지 않게 고침(제안 5)</td></tr>
+          <tr><td>연결 빠짐(삼성화재 · 육군 2)</td><td class="r">3</td><td>주문 상세 › [계산서 연결]로 지금 바로 처리 가능</td></tr>
+          <tr><td>KT 7원</td><td class="r">1</td><td>연결을 62,140으로 고치고 계산서 확인됨</td></tr>
+        </tbody>
+      </table>
+      <p class="sub">기존 건을 자동으로 고치지 않는다(사람이 판단). 이후 새로 생기는 것만 막는다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="screen">
+  <div class="card">
+    <div class="lbl">연결한 뒤 — 지금은 입금자명을 확인 없이 통장 키워드로 저장한다</div>
+    <div class="toast">연결했습니다. 입금자명 '강재훈'은 사람 이름으로 보여 키워드로 저장하지 않고 <u>학습 후보</u>로 보냈습니다.</div><br>
+    <div class="toast">연결했습니다. 입금자명 '시화금융센터'를 하나은행 시화금융센터지점의 통장 키워드로 저장했습니다.</div>
+    <p class="sub">바로 저장: 다른 매출처에 없고 · 3글자 이상이고 · 사람 이름 · 다른 지점 이름이 아닌 것. 나머지는 학습 후보로 — 사람이 [키워드로 등록]해야 쓰인다.</p>
+  </div>
+
+  <div class="card">
+    <h2>회계 › 키워드 관리 › 통장 키워드</h2>
+    <div class="kpis">
+      <div class="kpi"><span class="muted">키워드 있는 거래처</span><b>412곳</b><span class="muted">키워드 655개</span></div>
+      <div class="kpi"><span class="muted">다른 거래처와 겹침</span><b>22개</b><span class="muted">겹치면 신원 모름으로 넘어감</span></div>
+      <div class="kpi"><span class="muted">의심 키워드</span><b>21개</b><span class="muted">2글자 · 흔한 말 · <span style="font-weight:700;color:#6d28d9">사람 이름 · 다른 지점명</span></span></div>
+      <div class="kpi on"><span class="b b-violet">새</span><span class="muted">학습 후보</span><b>4개</b><span class="muted">연결에서 배웠지만 보류</span></div>
+    </div>
+    <div class="chips"><span class="chip on">학습 후보</span><span class="chip">사람 이름으로 보임</span><span class="chip">다른 매출처에 있음</span><span class="chip">다른 지점 이름</span><span class="chip">2글자 이하</span></div>
+    <table>
+      <thead><tr><th>입금자명</th><th>연결한 거래처</th><th>보류 이유</th><th>배운 연결</th><th></th></tr></thead>
+      <tbody>
+        <tr><td>강재훈</td><td>제주 담은 귤</td><td><span class="b b-amber">사람 이름으로 보임</span><span class="b b-red">롯데쇼핑㈜에도 있음</span></td><td>2026-12-03 입금 330,000 → 계산서 12-01</td><td><button class="btn btn-line btn-sm">키워드로 등록</button> <button class="btn btn-line btn-sm">버리기</button></td></tr>
+        <tr><td>부천상동역</td><td>하나은행 도곡동지점</td><td><span class="b b-red">다른 지점 이름 — 하나은행 부천상동역지점</span></td><td>2026-11-18 입금 450,000 → 계산서 11-12</td><td><button class="btn btn-line btn-sm">키워드로 등록</button> <button class="btn btn-line btn-sm">버리기</button></td></tr>
+        <tr><td>홍보부</td><td>하나은행 영업부</td><td><span class="b b-red">다른 지점 이름 — 하나은행 홍보부</span></td><td>2026-11-25 입금 1,210,000 → 계산서 11-20</td><td><button class="btn btn-line btn-sm">키워드로 등록</button> <button class="btn btn-line btn-sm">버리기</button></td></tr>
+        <tr><td>목동</td><td>하나은행 목동지점</td><td><span class="b b-amber">2글자 — 입금자명과 똑같을 때만 쓰임</span></td><td>2026-12-08 입금 275,000 → 계산서 12-05</td><td><button class="btn btn-line btn-sm">키워드로 등록</button> <button class="btn btn-line btn-sm">버리기</button></td></tr>
+      </tbody>
+    </table>
+    <p class="sub">[키워드로 등록]은 지금 키워드 추가와 같다(겹침 경고 그대로). [버리기]는 후보만 지운다 — 연결은 그대로.
+      이미 저장된 위험 키워드(강재훈 · 오승준 · 이정원 · 정원 · 부천상동역 · 용산역 · 홍보부 등)는 '의심 키워드' 칩에 새 이유로 함께 나온다 — 사람이 지운다.</p>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="screen">
+  <div class="cols">
+    <div class="card">
+      <div class="lbl">2글자 이하 키워드 — 입금자명과 똑같을 때만 맞음</div>
+      <p class="sub">예: 하나은행 강남지점 키워드 '강남' (지금은 글자가 들어 있기만 하면 맞음)</p>
+      <table>
+        <thead><tr><th>입금자명</th><th>지금</th><th>바뀐 뒤</th></tr></thead>
+        <tbody>
+          <tr><td>강남</td><td class="ok">강남지점</td><td class="ok">강남지점</td></tr>
+          <tr><td>하나강남</td><td class="ok">강남지점</td><td class="ok">강남지점 <span class="muted">(은행 약칭 + 점포명 규칙 — 그대로)</span></td></tr>
+          <tr><td>신한강남</td><td class="no">강남지점(오판)</td><td class="muted">신원 모름</td></tr>
+          <tr><td>강남구청</td><td class="no">강남지점(오판)</td><td class="muted">신원 모름</td></tr>
+          <tr><td>KB강남역</td><td class="no">강남지점(오판)</td><td class="muted">신원 모름</td></tr>
+        </tbody>
+      </table>
+      <p class="sub">비교할 때 띄어쓰기 · (주) · 주식회사 표기는 빼고 본다.</p>
+    </div>
+    <div class="card">
+      <div class="lbl">키워드를 읽는 칸 — 모든 후보 계산이 같은 칸</div>
+      <table>
+        <thead><tr><th>화면</th><th>지금 읽는 칸</th><th>바뀐 뒤</th></tr></thead>
+        <tbody>
+          <tr><td>계산서 매칭 미리보기</td><td>통장 키워드 + 계산서 키워드</td><td>통장 키워드 + 계산서 키워드</td></tr>
+          <tr><td>계산서 [매칭] 창 후보 순서</td><td class="no">계산서 키워드만</td><td class="ok">통장 키워드 + 계산서 키워드</td></tr>
+          <tr><td>합계 매칭 후보 순서</td><td class="no">계산서 키워드만</td><td class="ok">통장 키워드 + 계산서 키워드</td></tr>
+          <tr><td>매입처 관리 결제 예외 [1:1 자동매칭]</td><td class="no">계산서 키워드만</td><td class="ok">통장 키워드 + 계산서 키워드</td></tr>
+        </tbody>
+      </table>
+      <p class="sub">통장 키워드(423)가 생긴 뒤 배운 입금자명이 [매칭] 창 후보 순서에 반영되지 않던 것을 고친다. 학습은 통장 키워드에만 한다(지금과 같음).</p>
+    </div>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="screen">
+  <div class="card">
+    <h2>바뀌는 것</h2>
+    <ul class="explain">
+      <li><b>제안 1</b> 입금 남은 금액 계산 하나로(계산서 · 주문 수금 · 현금영수증 · 이전 처리분) — 계산서 [매칭] 창 · 합계 매칭 · 미리보기 · 결제 확인 · 주문 상세 수금 매칭 · 현금영수증 매칭이 같이 쓴다.
+        저장할 때 서버가 다시 검사(남은 금액 · 방향). 합계 확정은 전부 아니면 하나도. [매칭] 창 후보는 남은 금액 기준.</li>
+      <li><b>제안 2</b> 키워드 읽는 칸 통일(통장 + 계산서 키워드).</li>
+      <li><b>제안 3</b> 2글자 이하 키워드는 입금자명과 똑같을 때만(은행 약칭 + 점포명 규칙은 그대로).</li>
+      <li><b>제안 4</b> 자동 학습 거르기 — 사람 이름으로 보임 · 다른 매출처에 이미 있음 · 다른 지점 이름 · 2글자 이하 → 학습 후보(키워드 관리 새 칩). 의심 키워드 이유에 사람 이름 · 다른 지점명 추가.</li>
+      <li><b>제안 5</b> 점검 SQL — 주문 · 계산서가 연결된 같은 돈은 넘침으로 세지 않음.</li>
+      <li><b>제안 6</b> 같은 입금을 주문 · 계산서에 따로 붙이려 하면 막고 [주문 ↔ 계산서 연결]을 안내(양쪽 화면).</li>
+    </ul>
+    <h3>분개 점검</h3>
+    <ul class="explain">
+      <li>막는 검사 · 안내 · 학습 거르기는 분개를 만들거나 바꾸지 않는다.</li>
+      <li>[주문 ↔ 계산서 연결] 버튼은 지금 주문 상세의 계산서 연결과 같은 동작 — 넘어온 계산서 입금이 생기고 계산서 상태가 바뀐다. 통장 입금의 계정 · 분개는 지금 그 길과 같다(새 분개 길 없음).</li>
+      <li>단수 차이 확인됨: 계산서는 확인됨이 되지만 차이(예 7원)는 분개하지 않는다 — 미지급금 · 외상매출금에 그 차이가 남으니 결산 때 세무사가 잡이익 · 잡손실로 정리.</li>
+    </ul>
+    <h3>DB</h3>
+    <ul class="explain"><li>학습 후보를 담을 표 하나(429 — 입금자명 · 거래처 · 이유 · 배운 연결 · 처리 상태). 나머지는 DB 변경 없음. 기존 연결 · 키워드는 자동으로 고치지 않는다.</li></ul>
+  </div>
+  <div class="card">
+    <h2>정할 것</h2>
+    <ul class="explain">
+      <li><b>단수 차이 기준</b> — 권장: 차이가 1,000원 이하일 때만 "남은 금액을 단수 차이로 보고 확인됨" 칸을 보여 준다(기본 체크). 그보다 크면 지금처럼 부분 확인.</li>
+      <li><b>사람 이름 판정</b> — 권장: 한글 2~3글자이고 조직을 뜻하는 말(은행 · 지점 · 센터 · 공사 · 학교 · 부 · 실 · 팀 · 과 · 청 · 원 등)이 없으면 사람 이름으로 본다. 4글자는 상호(파라블라 등)가 많아 넣지 않는다.</li>
+      <li><b>다른 지점 이름</b> — 권장: 키워드가 다른 매출처의 지점명(126 지점명 칸)과 같으면 보류.</li>
+      <li><b>자동 매칭(매입처 관리 결제 예외 [1:1 자동매칭])</b> — 권장: 이번에는 키워드 칸 통일 · 남은 금액 검사만. 미리보기로 바꾸는 것은 따로.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+<script>
+function go(n){document.querySelectorAll('.tabs button').forEach((b,i)=>b.classList.toggle('on',i===n));document.querySelectorAll('.screen').forEach((s,i)=>s.classList.toggle('on',i===n))}
+</script>
+</body></html>
