@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시안 — 휴가 결재선 부서별</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', -apple-system, 'Malgun Gothic', sans-serif; background: #f1f5f9; color: #0f172a; padding: 24px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .note { background: #fefce8; border: 1px solid #fde047; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #713f12; margin-bottom: 16px; line-height: 1.75; }
+  .note b { color: #422006; }
+  .ask { background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a; }
+  .ask ol { margin-left: 18px; }
+  h2 { font-size: 15px; font-weight: 700; margin: 26px 0 10px; }
+  h2 small { font-size: 12px; font-weight: 500; color: #64748b; margin-left: 6px; }
+  .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 16px; }
+  .lines { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .line { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+  .line h4 { font-size: 13px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .line h4 span { font-size: 11px; color: #64748b; font-weight: 600; }
+  .step { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+  .step b { width: 30px; font-size: 11px; color: #475569; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; }
+  .s1 { background: #e0f2fe; color: #075985; } .s2 { background: #ede9fe; color: #5b21b6; } .s3 { background: #fce7f3; color: #9d174d; }
+  .none { color: #94a3b8; font-size: 11.5px; }
+  .mem { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; color: #475569; font-size: 11.5px; line-height: 1.7; }
+  .new { outline: 1px dashed #f59e0b; outline-offset: 2px; }
+  .btn { display: inline-block; border: 1px solid #94a3b8; border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; background: #fff; }
+  .btn.p { background: #0f172a; color: #fff; border-color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; font-size: 11px; color: #334155; font-weight: 700; padding: 7px 8px; border-bottom: 1px solid #e2e8f0; background: #f1f5f9; }
+  td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; }
+  .sel { border: 1px solid #94a3b8; border-radius: 6px; padding: 2px 6px; font-size: 12px; background: #eff6ff; }
+  .muted { color: #64748b; font-size: 11px; }
+  .flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+  .flow .arr { color: #94a3b8; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; background: #f1f5f9; color: #475569; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="note">
+  <b>요청 (2026-12-30)</b> — 휴가 결재선을 부서별로. 지금은 회사 전체 결재선 1개(직원마다 1 · 2 · 3차 단계)라 홍창의 부장이 모든 직원의 1차가 된다.<br>
+  <b>바꾸는 것</b>: 결재선 여러 개 + 직원마다 소속 결재선 1개. 3차는 전 결재선 공통(강시현). 1 · 2차가 같은 사람이면 한 번에 통과, 결재자 본인 휴가는 본인 단계까지 자동 통과 — 지금 규칙 그대로.<br>
+  <b>그대로</b>: 휴가 보기 범위(결재 권한자는 전 직원 휴가를 본다) · 전결 · 3차 부재 시 2차 전결 · 취소 요청. 바뀌는 건 <b>누가 결재 버튼 · '내 차례' 알림을 받는지</b>뿐. 노란 점선 = 새로 생기는 것.
+</div>
+
+<h2>1. 계정 관리 › 휴가 결재선 <small>지금 "휴가 결재선" 한 줄 요약 자리 — 결재선마다 칸</small></h2>
+<div class="card new">
+  <div style="display:flex;align-items:center;margin-bottom:10px"><b style="font-size:14px">휴가 결재선</b><span class="muted" style="margin-left:8px">3차는 전 결재선 공통</span><span style="margin-left:auto"></span><span class="btn p">결재선 관리 (마스터)</span></div>
+  <div class="lines">
+    <div class="line"><h4>영업 · 영업지원 <span>6명</span></h4>
+      <div class="step"><b>1차</b><span class="pill s1">홍창의 부장</span></div>
+      <div class="step"><b>2차</b><span class="pill s2">옥광일 대표</span><span class="pill s2">김재형 대표</span></div>
+      <div class="step"><b>3차</b><span class="pill s3">강시현 부사장</span></div>
+      <div class="mem">김재형 · 옥광일 · 홍창의 · 김주연 · 김승현 · 한정호</div></div>
+    <div class="line"><h4>경영지원 <span>2명</span></h4>
+      <div class="step"><b>1차</b><span class="none">없음 → 3차가 한 번에</span></div>
+      <div class="step"><b>2차</b><span class="none">없음</span></div>
+      <div class="step"><b>3차</b><span class="pill s3">강시현 부사장</span></div>
+      <div class="mem">강시현 · 오철준</div></div>
+    <div class="line"><h4>물류 <span>4명</span></h4>
+      <div class="step"><b>1차</b><span class="pill s1">구본신 실장</span></div>
+      <div class="step"><b>2차</b><span class="pill s2">구본신 실장</span></div>
+      <div class="step"><b>3차</b><span class="pill s3">강시현 부사장</span></div>
+      <div class="mem">구본신 · 김혜성 <span class="badge">요아럽 법인</span> · 주삼재 · 최효순 <span class="badge">다올커머스</span></div></div>
+    <div class="line"><h4>요아럽 <span>3명</span></h4>
+      <div class="step"><b>1차</b><span class="pill s1">정이경 본부장</span></div>
+      <div class="step"><b>2차</b><span class="pill s2">정이경 본부장</span></div>
+      <div class="step"><b>3차</b><span class="pill s3">강시현 부사장</span></div>
+      <div class="mem">정이경 · 이동훈 · 오연수</div></div>
+  </div>
+  <p class="muted" style="margin-top:8px">결재선이 없는 직원 <b>0명</b> — 있으면 "확인 필요"에 뜨고, 그 직원 휴가는 3차가 한 번에 결재합니다.</p>
+</div>
+
+<h2>2. 결재선 관리 창 <small>마스터 계정만 — 결재선 · 결재자 · 직원 배정</small></h2>
+<div class="two">
+  <div class="card new">
+    <b style="font-size:13px">결재선 · 결재자</b>
+    <table style="margin-top:8px">
+      <thead><tr><th>결재선</th><th>1차</th><th>2차</th><th></th></tr></thead>
+      <tbody>
+        <tr><td><b>영업 · 영업지원</b></td><td><span class="sel">홍창의 ▾</span></td><td><span class="sel">옥광일, 김재형 ▾</span></td><td><span class="btn">이름 바꾸기</span></td></tr>
+        <tr><td><b>경영지원</b></td><td><span class="sel">없음 ▾</span></td><td><span class="sel">없음 ▾</span></td><td><span class="btn">이름 바꾸기</span></td></tr>
+        <tr><td><b>물류</b></td><td><span class="sel">구본신 ▾</span></td><td><span class="sel">구본신 ▾</span></td><td><span class="btn">이름 바꾸기</span></td></tr>
+        <tr><td><b>요아럽</b></td><td><span class="sel">정이경 ▾</span></td><td><span class="sel">정이경 ▾</span></td><td><span class="btn">이름 바꾸기</span></td></tr>
+        <tr><td colspan="4"><span class="btn">+ 결재선 추가</span> <span class="muted">· 3차(공통): </span><span class="sel">강시현 ▾</span></td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:6px">한 사람이 여러 결재선의 결재자가 될 수 있습니다. 결재선은 지우지 않고 숨김(소속 직원이 없을 때만).</p>
+  </div>
+  <div class="card new">
+    <b style="font-size:13px">직원 배정</b> <span class="muted">처음엔 팀으로 자동 — 다르면 고르기</span>
+    <table style="margin-top:8px">
+      <thead><tr><th>직원</th><th>팀 · 법인</th><th>결재선</th></tr></thead>
+      <tbody>
+        <tr><td>홍창의</td><td>영업지원팀</td><td><span class="sel">영업 · 영업지원 ▾</span></td></tr>
+        <tr><td>오철준</td><td>경영지원팀</td><td><span class="sel">경영지원 ▾</span></td></tr>
+        <tr><td>구본신</td><td>요아럽 · <span class="badge">요아럽</span></td><td><span class="sel">물류 ▾</span> <span class="badge b-amber">팀과 다름</span></td></tr>
+        <tr><td>김혜성</td><td>요아럽 · <span class="badge">요아럽</span></td><td><span class="sel">물류 ▾</span> <span class="badge b-amber">팀과 다름</span></td></tr>
+        <tr><td>주삼재</td><td>물류 · <span class="badge">다올커머스</span></td><td><span class="sel">물류 ▾</span></td></tr>
+        <tr><td>정이경</td><td>요아럽 · <span class="badge">요아럽</span></td><td><span class="sel">요아럽 ▾</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h2>3. 휴가 신청 창 · 휴가 목록 <small>신청자의 결재선이 보인다</small></h2>
+<div class="two">
+  <div class="card new">
+    <b style="font-size:13px">휴가 신청 — 최효순 (물류)</b>
+    <div class="flow" style="margin-top:8px">
+      <span class="muted">결재선 물류:</span>
+      <span class="pill s1">1 · 2차 구본신</span><span class="arr">→</span><span class="pill s3">3차 강시현</span>
+    </div>
+    <p class="muted" style="margin-top:6px">1 · 2차가 같은 사람이라 구본신 실장이 한 번 승인하면 1 · 2차가 같이 통과합니다. "1 · 2차 부재 전결" 체크는 지금처럼.</p>
+    <div class="flow" style="margin-top:12px">
+      <span class="muted">오철준 (경영지원):</span>
+      <span class="none">1 · 2차 없음</span><span class="arr">→</span><span class="pill s3">3차 강시현</span>
+    </div>
+    <div class="flow" style="margin-top:6px">
+      <span class="muted">구본신 본인 (물류 결재자):</span>
+      <span class="none">1 · 2차 자동 통과</span><span class="arr">→</span><span class="pill s3">3차 강시현</span>
+    </div>
+  </div>
+  <div class="card">
+    <b style="font-size:13px">휴가 목록 · 알림 — 무엇이 바뀌나</b>
+    <ul style="margin:8px 0 0 16px;font-size:12.5px;line-height:1.9;color:#334155">
+      <li><b>보기</b>: 지금처럼 결재 권한자 · 인사 · 총무 · 마스터는 전 직원 휴가를 본다(사용자 결정).</li>
+      <li><b>결재 버튼 · '내 차례' 노란 줄 · 알림</b>: 그 휴가 신청자의 결재선 결재자에게만. 홍창의 부장에게 물류 직원 휴가 알림이 가지 않는다.</li>
+      <li><b>결재 진행 칸</b>: 신청자 결재선의 1 · 2 · 3차 이름으로 표시.</li>
+      <li><b>이미 진행 중인 휴가</b>: 적용 순간의 결재선으로 이어서 처리(지난 승인 이력은 그대로).</li>
+    </ul>
+  </div>
+</div>
+
+<div class="note ask" style="margin-top:18px">
+  <b>확인할 것 (권장안 먼저)</b>
+  <ol>
+    <li><b>결재선 이름</b> — 영업 · 영업지원 / 경영지원 / 물류 / 요아럽(권장). 바꾸려면 알려 주세요.</li>
+    <li><b>관리 권한</b> — 결재선 · 결재자 · 직원 배정은 마스터 계정만(권장, 지금 결재 단계 지정과 같음). 인사 · 총무 수정 권한자도 직원 배정은 하게 할지.</li>
+    <li><b>처음 배정</b> — 팀으로 자동(영업팀 · 영업지원팀 → 영업 · 영업지원, 경영지원팀 → 경영지원, 물류 → 물류, 요아럽 → 요아럽) + 구본신 · 김혜성은 물류로. 215 실행 때 한 번에 넣고, 이후 새 직원은 등록할 때 팀으로 자동 · 다르면 고름.</li>
+  </ol>
+</div>
+
+</div>
+</body>
+</html>
