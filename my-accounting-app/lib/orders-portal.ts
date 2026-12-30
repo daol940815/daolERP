@@ -627,17 +627,19 @@ export async function syncPrepayDeposits(admin: SupabaseClient, orderId: string)
   const pc = await hasPrepayContact(admin)
   const ownerContact = pc ? ((order.prepay_contact_id as string | null) ?? null) : null
   const { data: items } = await admin.from('erp_order_items')
-    .select('line_no, line_total, is_canceled, is_prepayment').eq('order_id', orderId).order('line_no')
+    .select('line_no, line_total, is_canceled, is_prepayment, memo').eq('order_id', orderId).order('line_no')
   const valid = order.canceled_at ? [] : (items ?? []).filter(it => it.is_prepayment && !it.is_canceled)
+  // 선결제 줄의 메모를 원장에 함께 남긴다(2026-12-30 사용자 결정) — 무슨 돈인지 원장에서 보이게. 메모를 고치고 다시 저장하면 원장도 따라 바뀐다
+  const noteOf = (it: { memo?: unknown }) => { const m = String(it.memo ?? '').trim().slice(0, 200); return m ? ` — ${m}` : '' }
   const base = { direction: 'customer', alias_id: order.customer_alias_id as string, entry_date: order.order_date as string, order_id: orderId, ...(pc ? { contact_id: ownerContact } : {}) }
   const wanted = [
     ...valid.filter(it => Number(it.line_total ?? 0) > 0).map((it, i) => ({
       ...base, entry_type: 'deposit', amount: Number(it.line_total), source_key: `${prefix}${i + 1}`,
-      memo: `주문 ${order.order_no ?? ''} 자동 등록 (품명: 선결제${ownerContact ? ' · 고객 개인' : ''})`,
+      memo: `주문 ${order.order_no ?? ''} 자동 등록 (품명: 선결제${ownerContact ? ' · 고객 개인' : ''})${noteOf(it)}`,
     })),
     ...valid.filter(it => Number(it.line_total ?? 0) < 0).map((it, i) => ({
       ...base, entry_type: 'deduction', amount: -Number(it.line_total), source_key: `${prefix}u${i + 1}`,
-      memo: `주문 ${order.order_no ?? ''} 자동 차감 (마이너스 선결제 품목)`,
+      memo: `주문 ${order.order_no ?? ''} 자동 차감 (마이너스 선결제 품목)${noteOf(it)}`,
     })),
   ]
   if (wanted.length && !order.customer_alias_id) return '매출처 별칭이 없어 선결제 원장에 등록하지 못했습니다.'

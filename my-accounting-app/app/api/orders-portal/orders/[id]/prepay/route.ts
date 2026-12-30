@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { getCurrentUser } from '@/lib/user-role'
 import { can } from '@/lib/permissions'
-import { applyPrepayUse, listPrepaySources, releasePrepay } from '@/lib/prepay'
+import { applyPrepayUse, listPrepaySources, loadPrepayLedgerFor, releasePrepay } from '@/lib/prepay'
 import { resolveReason } from '@/lib/payment-reasons'
 
 export const dynamic = 'force-dynamic'
@@ -12,9 +12,16 @@ export const dynamic = 'force-dynamic'
 //   GET 응답의 personal = 이 주문 고객의 개인 선결제 잔액(1320 — 있을 때만). POST from_contact: true = 그 개인 잔액으로 사용
 //   POST   { amount, memo?, from_vendor_id?, agree_note?, from_contact? }  → 원장 차감 + 수금 매칭(prepay). from_vendor_id = 다른 부서 잔액으로 사용(협의 내용 필수)
 //   DELETE ?match_id=  { reason: { code, text } }  → 둘 다 삭제 (잔액 복원). 사유 필수(1307, 2026-11-18)
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+//   GET ?ledger=personal | <매출처 id>  → 그 잔액의 원장(사용 창 [원장 보기], 2026-12-30) — 이 주문의 사용 창 목록에 나올 수 있는 곳만
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const me = await getCurrentUser()
   if (!me) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 })
+  const ledger = new URL(req.url).searchParams.get('ledger')
+  if (ledger) {
+    const lr = await loadPrepayLedgerFor(createAdminClient(), params.id, ledger)
+    if ('error' in lr) return NextResponse.json({ error: lr.error }, { status: 400 })
+    return NextResponse.json(lr)
+  }
   const r = await listPrepaySources(createAdminClient(), params.id)
   if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 })
   return NextResponse.json(r)
