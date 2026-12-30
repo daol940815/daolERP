@@ -75,8 +75,9 @@ export async function recalcInvoiceStatus(admin: Admin, invoiceId: string) {
 
 // 막힘 이유(code) — tx_dir: 방향이 틀림 · tx_used: 내역의 남은 금액보다 큼 · round_off: 1원 단위 차이(사람이 확인하면 단수 차이로 처리)
 export interface OrderUse { order_id: string; order_no: string | null; label: string; amount: number; linked: boolean; link_amount: number }
-type Result = { ok: true; learn?: LearnResult | null; round_off?: number }
-  | { ok: false; error: string; code?: 'tx_dir' | 'tx_used' | 'round_off'; left?: number; diff?: number; orders?: OrderUse[] }
+//   round_off 의 kind — over: 계산서 남은 금액이 내역보다 1~9원 큼(내역 남은 금액만 붙임) · short: 내역을 다 붙여도 계산서가 1~9원 남음
+type Result = { ok: true; learn?: LearnResult | null; round_off?: number; amount?: number }
+  | { ok: false; error: string; code?: 'tx_dir' | 'tx_used' | 'round_off'; kind?: 'over' | 'short'; left?: number; diff?: number; orders?: OrderUse[] }
 
 // ── 매칭 학습 (거래처 마스터 정책 §7) ─────────────────────────
 // 사용자가 계산서와 거래내역을 연결한 판단을 데이터로 축적한다:
@@ -129,7 +130,9 @@ export async function addInvoicePayment(
   admin: Admin, invoiceId: string, transactionId: string, amountIn: number,
   // auto = 시스템이 붙인 것(자동 매칭) — 계정 자동 확정을 하지 않고 추천만 채운다. 사람이 붙였으면 전액 계산서 대금인 내역의 계정을 확정한다(1319)
   // roundOff = 1원 단위 차이(1~9원)를 사람이 단수 차이로 확인함(2026-12-30 사용자 결정) — 내역의 남은 금액만 붙이고 계산서는 확인됨(수동 확인 · 메모)
-  opts: { auto?: boolean; userId?: string | null; roundOff?: boolean } = {},
+  //   undefined = 아직 안 물어봄(차이가 있으면 code round_off 로 묻는다) · true = 단수 차이로 처리 · false = 단수 처리 없이(short 면 부분 확인으로 붙임)
+  // askShort = 내역을 다 붙여도 계산서가 1~9원 남는 경우(short)도 묻는다 — 계산서 개별 매칭 창에서만(다른 경로는 전처럼 부분 확인으로 붙인다)
+  opts: { auto?: boolean; userId?: string | null; roundOff?: boolean; askShort?: boolean } = {},
 ): Promise<Result> {
   let amount = amountIn
   if (!Number.isFinite(amount) || amount === 0) {
@@ -179,8 +182,8 @@ export async function addInvoicePayment(
     if (amount > left) {
       const diff = amount - left
       // 1원 단위 차이(1~9원) · 계산서 남은 금액을 다 붙이려는 경우 — 사람이 확인하면 단수 차이로 처리
-      if (left > 0 && diff <= 9 && amount === remaining) {
-        if (!opts.roundOff) return { ok: false, code: 'round_off', left, diff, error: `금액이 ${diff}원 다릅니다. 내역의 남은 금액은 ${left.toLocaleString('ko-KR')}원입니다.` }
+      if (left > 0 && diff <= 9 && amount === remaining && opts.roundOff !== false) {
+        if (opts.roundOff !== true) return { ok: false, code: 'round_off', kind: 'over', left, diff, error: `금액이 ${diff}원 다릅니다. 내역의 남은 금액은 ${left.toLocaleString('ko-KR')}원입니다.` }
         amount = left; roundOff = diff
       } else {
         // 주문 수금에 이미 쓰인 입금이면 주문 ↔ 계산서 연결을 안내한다(같은 돈을 양쪽에 따로 붙이지 않게)
@@ -202,6 +205,11 @@ export async function addInvoicePayment(
         return { ok: false, code: 'tx_used', left: Math.max(0, left), orders,
           error: `통장 내역의 남은 금액(${Math.max(0, left).toLocaleString('ko-KR')}원)보다 큰 금액은 붙일 수 없습니다.${where}${orders.some(o => !o.linked) ? ' 같은 거래면 주문과 이 계산서를 연결하세요 — 입금이 계산서로 자동으로 넘어옵니다.' : ''}` }
       }
+    } else if ((opts.askShort || opts.roundOff === true) && total > 0 && amount === left && remaining - amount >= 1 && remaining - amount <= 9 && opts.roundOff !== false) {
+      // 내역의 남은 금액을 다 붙여도 계산서가 1~9원 남는 경우(KT 62,140 출금 ↔ 계산서 62,147) — 사람이 확인하면 단수 차이로 확인됨
+      const diff = remaining - amount
+      if (opts.roundOff !== true) return { ok: false, code: 'round_off', kind: 'short', left, diff, error: `이 내역을 다 붙여도 계산서가 ${diff}원 남습니다.` }
+      roundOff = diff
     }
   }
 
@@ -231,7 +239,7 @@ export async function addInvoicePayment(
   await syncInvoicePaymentsFromOrders(admin, [invoiceId])   // 직접 붙인 것과 겹치는 넘어온 행을 정리
   // 계정 자동 확정(전액 계산서 대금 · 사람이 붙인 경우) · 분개 재전기(계산서 몫 분할) · 추천 채우기
   await reconcileInvoiceLinked(admin, [transactionId], { autoConfirm: !opts.auto, userId: opts.userId ?? null })
-  return { ok: true, learn, round_off: roundOff || undefined }
+  return { ok: true, learn, round_off: roundOff || undefined, amount }
 }
 
 // 넘어온 입금(from_order_sync — 주문 수금에서 자동으로 넘어옴, 1302 2단계)은 여기서 지우지 않는다. 주문 쪽 수금을 풀면 함께 풀린다.
