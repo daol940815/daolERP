@@ -6,6 +6,8 @@ import PermissionPanel, { type PermEmp } from './permission-panel'
 import StorageUsageCard from '@/components/attachments/StorageUsageCard'
 import CardViewLogCard from '@/components/customer-cards/card-view-log'
 import ResignDialog from './resign-dialog'
+import { LeaveLinesCard, LeaveLinesManager, useLeaveLines } from './leave-lines'
+import { needsLine } from '@/lib/leave-lines'
 import { dDay, resignState } from '@/lib/resign'
 
 import { btnCls, chipCls, fieldBox } from '@/components/ui/kit'
@@ -30,6 +32,7 @@ interface Emp extends PermEmp {
   resign_due?: number            // 노무 체크 기한 3일 안 · 지남 건수
   has_records?: boolean          // 업무 기록 있음 → 삭제 대신 퇴사 처리
   company?: 'daol' | 'yoalab'    // 소속 법인 (213)
+  leave_line_id?: string | null  // 휴가 결재선 (215)
   usage?: { vendors: number; consults: number; journals: number; last: string | null }   // 계정 없음 탭 '쓰인 곳'
 }
 
@@ -128,6 +131,10 @@ export default function EmployeesPage() {
   const [permTarget, setPermTarget] = useState<Emp | null>(null)
   const [resignReady, setResignReady] = useState(false)          // 퇴사 처리(210)
   const [resignId, setResignId] = useState<string | null>(null)
+  const [linesReady, setLinesReady] = useState(false)            // 휴가 결재선 부서별(215)
+  const [linesOpen, setLinesOpen] = useState(false)
+  const [linesKey, setLinesKey] = useState(0)
+  const lines = useLeaveLines(linesReady ? linesKey : null)
   const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(null), 4000) }
@@ -145,6 +152,7 @@ export default function EmployeesPage() {
       setLeaveLevelReady(json.leaveLevelReady === true); setCardViewReady(json.cardViewReady === true); setWorkPhoneReady(json.workPhoneReady === true)
       setSalaryManagerReady(json.salaryManagerReady === true)
       setCompanyReady(json.companyReady === true)
+      setLinesReady(json.linesReady === true); setLinesKey(k => k + 1)
     }
     setSelected(new Set())
     setLoading(false)
@@ -209,12 +217,20 @@ export default function EmployeesPage() {
     if (n.has(id)) { n.delete(id) } else { n.add(id) }
     return n
   })
+  // 휴가 결재선(215) — 직원 배정은 결재선 API 값이 최신(관리 창에서 저장한 직후에도 맞게)
+  const lineInfo = useMemo(() => lines.data && linesReady ? {
+    assign: lines.data.assign,
+    activeIds: new Set(lines.data.lines.filter(l => l.active).map(l => l.id)),
+    name: new Map(lines.data.lines.map(l => [l.id, l.name])),
+  } : null, [lines.data, linesReady])
+  const lineRows = useMemo(() => (lines.data ? rows.map(r => ({ ...r, leave_line_id: lines.data!.assign[r.id] ?? null })) : rows), [rows, lines.data])
   // 확인 필요 — 입사일 없음 · 팀 없음(직원 · 마스터) · 아르바이트 근무 종료일 지남(재직 상태)
   const needsCheck = (r: Emp): string[] => {
     const t = tabOf(r)
     const out: string[] = []
     if ((t === 'staff' || t === 'master') && !r.hire_date) out.push('입사일 없음')
     if (t === 'staff' && !r.team) out.push('팀 없음')
+    if (lineInfo && (t === 'staff' || t === 'master') && needsLine(r) && !lineInfo.activeIds.has(lineInfo.assign[r.id] ?? '')) out.push('결재선 없음')
     if (t === 'parttime' && r.is_active && r.work_end && r.work_end < today) out.push('근무 종료일 지남')
     return out
   }
@@ -252,7 +268,7 @@ export default function EmployeesPage() {
   // 비밀번호는 어디에도 저장하지 않으므로 들어가지 않는다. 검색 · 칩 필터와 무관하게 전원.
   const downloadExcel = async () => {
     const XLSX = await import('xlsx')
-    const head = ['분류', '법인', '팀', '직급', '이름', '로그인 ID', '로그인 계정', '권한', '휴가 결재', '고용 형태', '근무 기간(아르바이트)',
+    const head = ['분류', '법인', '팀', '직급', '이름', '로그인 ID', '로그인 계정', '권한', '휴가 결재', '휴가 결재선', '고용 형태', '근무 기간(아르바이트)',
       '입사일', '생일', '업무용 핸드폰', '개인 연락처', '상태', '퇴사일', '확인 필요', '쓰인 곳(계정 없음)']
     const line = (e: Emp) => [
       TAB_LABEL[tabOf(e)],
@@ -261,6 +277,7 @@ export default function EmployeesPage() {
       e.auth_user_id ? '발급' : e.login_id ? 'ID만 있음' : '없음',
       permSummary(e) + (e.can_approve && !e.is_master ? ' · 승인' : ''),
       e.leave_approve_level ? `${e.leave_approve_level}차` : '',
+      lineInfo ? lineInfo.name.get(lineInfo.assign[e.id] ?? '') ?? '' : '',
       e.employment_type === 'parttime' ? '아르바이트' : '정규 · 계약',
       e.employment_type === 'parttime' ? [e.work_start, e.work_end].filter(Boolean).join(' ~ ') : '',
       e.hire_date ?? '', e.birth_date ?? '', e.work_phone ?? '', e.phone ?? '',
@@ -269,14 +286,14 @@ export default function EmployeesPage() {
       e.usage ? (e.usage.vendors + e.usage.consults + e.usage.journals === 0 ? '없음'
         : `담당 지점 ${e.usage.vendors} · 상담일지 ${e.usage.consults} · 영업일지 ${e.usage.journals}${e.usage.last ? ` · 마지막 ${e.usage.last}` : ''}`) : '',
     ]
-    const widths = [8, 14, 11, 9, 10, 12, 10, 16, 8, 10, 22, 11, 11, 14, 14, 24, 11, 18, 40].map(w => ({ wch: w }))
+    const widths = [8, 14, 11, 9, 10, 12, 10, 16, 8, 14, 10, 22, 11, 11, 14, 14, 24, 11, 18, 40].map(w => ({ wch: w }))
     const wb = XLSX.utils.book_new()
     const order: Tab[] = ['staff', 'master', 'parttime', 'nologin', 'gone']
     const all = order.flatMap(t => sortTab(rows.filter(r => tabOf(r) === t), t, today))
     const add = (name: string, list: Emp[]) => {
       const ws = XLSX.utils.aoa_to_sheet([head, ...list.map(line)])
       ws['!cols'] = widths
-      ws['!autofilter'] = { ref: `A1:S${list.length + 1}` }
+      ws['!autofilter'] = { ref: `A1:T${list.length + 1}` }
       XLSX.utils.book_append_sheet(wb, ws, name)
     }
     add(`전체 ${all.length}명`, all)
@@ -327,7 +344,13 @@ export default function EmployeesPage() {
       {msg && <div className="my-3 px-4 py-2.5 bg-slate-900 text-white text-sm rounded-lg">{msg}</div>}
       {error && <div className="my-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
 
-      {tab === 'staff' && leaveLevelReady && !loading && <LeaveApprovalLine rows={rows} />}
+      {tab === 'staff' && leaveLevelReady && !loading && (linesReady
+        ? (lines.data && <LeaveLinesCard rows={lineRows} data={lines.data} canEdit={meInfo.isMaster} onManage={() => setLinesOpen(true)} />)
+        : <LeaveApprovalLine rows={rows} />)}
+      {linesOpen && lines.data && (
+        <LeaveLinesManager rows={lineRows} data={lines.data} onClose={() => { setLinesOpen(false); load() }}
+          onSaved={(d, m) => { lines.setData(d); flash(m) }} />
+      )}
       {tab === 'master' && meInfo.isMaster && <StorageUsageCard />}
       {tab === 'master' && meInfo.isMaster && <CardViewLogCard />}
 
@@ -524,7 +547,7 @@ export default function EmployeesPage() {
                       {permSummary(r)}
                     </button>
                     {r.can_approve && !r.is_master && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">승인</span>}
-                    {r.leave_approve_level && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-violet-50 text-violet-700">휴가 {r.leave_approve_level}차</span>}
+                    {r.leave_approve_level && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-violet-50 text-violet-700">휴가 {r.leave_approve_level === 3 && lineInfo ? '3차(공통)' : `${r.leave_approve_level}차`}</span>}
                     {r.employment_type === 'parttime' && <span className="ml-1 px-1.5 py-0.5 rounded text-xs bg-amber-50 text-amber-700">아르바이트{r.work_end ? ` ~${r.work_end}` : ''}</span>}
                   </td>
                   <td className="py-2 px-3 tabular-nums text-slate-600 text-xs">{r.hire_date ?? '-'}</td>
@@ -616,6 +639,7 @@ export default function EmployeesPage() {
           others={rows.filter(r => r.id !== permTarget.id)}
           canEdit={meInfo.isMaster}
           leaveLevelReady={leaveLevelReady}
+          linesReady={linesReady}
           cardViewReady={cardViewReady}
           salaryManagerReady={salaryManagerReady}
           onClose={() => setPermTarget(null)}

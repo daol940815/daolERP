@@ -23,8 +23,8 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
   const [myPeriod, setMyPeriod] = useState<{ label: string; start: string; end: string } | null>(null)
   const [skip, setSkip] = useState<Skip>({ ...EMPTY_SKIP })
   const [holidays, setHolidays] = useState<HolidayMap>({})
-  const [approval, setApproval] = useState<{ ready: boolean; myLevel: ApproveLevel | null; roster: ApproverRoster }>(
-    { ready: false, myLevel: null, roster: emptyRoster() })
+  const [approval, setApproval] = useState<{ ready: boolean; myLevel: ApproveLevel | null; roster: ApproverRoster; line: string | null; linesReady: boolean }>(
+    { ready: false, myLevel: null, roster: emptyRoster(), line: null, linesReady: false })
   const [myBal, setMyBal] = useState<MyBal | null>(null)   // 연차 대상(그해 부여 있음)일 때만
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -34,7 +34,9 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
     fetch('/api/attendance/leaves?scope=self').then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
       if (!ok) { setError(j.error ?? '결재선 조회 실패'); return }
       setHolidays(j.holidays ?? {})
-      setApproval({ ready: !!j.stepsReady, myLevel: j.myLevel ?? null, roster: j.roster ?? emptyRoster() })
+      // 215 — 내 결재선(myApply)이 오면 그것을 쓴다. 없으면 회사 전체 결재선(204)
+      const mine = j.myApply as { level: ApproveLevel | null; roster: ApproverRoster; line: string | null } | undefined
+      setApproval({ ready: !!j.stepsReady, myLevel: mine ? mine.level : (j.myLevel ?? null), roster: mine?.roster ?? j.roster ?? emptyRoster(), line: mine?.line ?? null, linesReady: !!j.linesReady })
     }).catch(() => setError('결재선 조회 실패'))
   }, [])
   // 잔여는 휴가 시작일이 속한 기간 기준(2026-12-30 — 연말에 1월 휴가를 신청하면 2027 전환 기간 잔여, 입사일 지나는 휴가는 새 기간)
@@ -61,7 +63,7 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
   const submit = async () => {
     if (!form.start_date) { setError('시작일을 입력하세요.'); return }
     if (formEnd < form.start_date) { setError('종료일이 시작일보다 빠릅니다.'); return }
-    const skipSteps = [skip.s1 && 1, skip.s2 && 2].filter((n): n is number => !!n).filter(n => n > (approval.myLevel ?? 0))
+    const skipSteps = [skip.s1 && 1, skip.s2 && 2].filter((n): n is number => !!n).filter(n => n > (approval.myLevel ?? 0) && approval.roster[n as 1 | 2].length > 0)
     if (skipSteps.length && !skip.note.trim()) { setError('전결할 때는 전결 사유를 입력하세요.'); return }
     setBusy(true); setError(null)
     const res = await fetch('/api/attendance/leaves', {
@@ -143,18 +145,20 @@ export default function LeaveRequestDialog({ onClose, onDone }: { onClose: () =>
 
 // 결재선 — 단계별 권한자 · 본인 단계 자동 통과 · 1 · 2차 전결 선택 (2026-11-04 결정)
 function ApprovalLine({ approval, skip, setSkip }: {
-  approval: { myLevel: ApproveLevel | null; roster: ApproverRoster }
+  approval: { myLevel: ApproveLevel | null; roster: ApproverRoster; line?: string | null; linesReady?: boolean }
   skip: Skip
   setSkip: (f: (s: Skip) => Skip) => void
 }) {
   const lv = approval.myLevel ?? 0
   const names = (l: ApproveLevel) => approval.roster[l].map(p => `${p.name}${p.position ? ` ${p.position}` : ''}`).join(' · ') || '지정된 권한자 없음'
-  const anySkip = (skip.s1 && lv < 1) || (skip.s2 && lv < 2)
+  const empty = (l: ApproveLevel) => l < 3 && !approval.roster[l].length   // 결재선에 이 단계 결재자가 없음(경영지원 등) — 다음 단계가 함께 결재
+  const anySkip = (skip.s1 && lv < 1 && !empty(1)) || (skip.s2 && lv < 2 && !empty(2))
   const Row = ({ l }: { l: ApproveLevel }) => (
     <div className="flex items-center gap-3 py-1">
       <span className="w-8 text-xs font-bold text-slate-600">{l}차</span>
-      <span className="w-48 text-xs text-slate-800 truncate">{l <= lv ? '본인' : names(l)}</span>
+      <span className="w-48 text-xs text-slate-800 truncate">{l <= lv ? '본인' : empty(l) ? '-' : names(l)}</span>
       {l <= lv ? <span className="text-xs text-slate-500">자동 통과</span>
+        : empty(l) ? <span className="text-xs text-slate-500">결재자 없음 — 다음 단계가 함께 결재</span>
         : l === 3 ? <span className="text-xs text-slate-500">신청자 전결 불가 — 부재 시 2차 권한자가 전결</span>
         : (
           <label className="text-xs text-slate-800 flex items-center gap-1.5 cursor-pointer">
@@ -167,7 +171,7 @@ function ApprovalLine({ approval, skip, setSkip }: {
   )
   return (
     <div className="mt-3 border border-slate-300 rounded-lg px-3 py-2">
-      <div className="text-xs font-bold text-slate-600 mb-0.5">결재선</div>
+      <div className="text-xs font-bold text-slate-600 mb-0.5">결재선{approval.line ? ` · ${approval.line}` : approval.linesReady ? ' · 지정 안 됨 (3차가 한 번에 결재)' : ''}</div>
       <Row l={1} /><Row l={2} /><Row l={3} />
       {lv === 3 && <p className="text-xs text-slate-600 mt-1">3차 결재 권한자 본인 신청은 신청 즉시 승인되고 마스터 계정에 알림이 갑니다.</p>}
       {anySkip && (
