@@ -1,9 +1,8 @@
 import ExcelJS from 'exceljs'
 
-// 매출처 관리(지점) 엑셀 — 서식 한 곳 (2026-12-31 사용자 제공 양식 '매출처관리_지점_2026-12-31_옥광일.xlsx' 그대로)
-//  · 시트: '매출처 관리(지점)'(전체) + 은행 5곳(하나은행 · IBK기업은행 · 우리은행 · 신한은행 · KB국민은행) + '기타업체'.
-//    은행 시트는 소속 업체(업체명)가 그 은행이거나 이름이 '은행명 …'으로 시작하는 줄(hubXlsxBankOf), 나머지는 모두 기타업체. 줄 순서는 첫 시트와 같다.
-//  · 은행 · 기타업체 시트는 매출처명 · 담당직원 두 칸만 보이고 나머지 칸은 숨김(값은 들어 있음 — 숨기기 취소로 펼친다).
+// 매출처 관리(지점) 엑셀 — 서식 한 곳 (2026-12-31 사용자 제공 양식 '매출처관리_지점_2026-12-31_옥광일.xlsx'의 첫 시트 그대로)
+//  · 시트는 '매출처 관리(지점)' 하나 — 전과 같다. 서식만 바꾼다(2026-12-31 사용자 확인: "시트는 매출처 관리(지점)만 나오고 서식만 변경").
+//    양식 파일 뒤쪽의 은행별 · 기타업체 시트는 사용자가 작업용으로 따로 만든 것이라 내보내지 않는다.
 //  · 머리줄: 남색 바탕 · 흰 굵은 글자 · 가운데, 칸 사이 흰 선. 본문: 맑은 고딕 10, 줄마다 옅은 회색 가로선, 눈금선 없음.
 //  · 첫 줄 · 첫 칸 고정, 자동 필터, 상태 칸 조건부 서식(수금지연 빨강 · 정상 초록 · 주문 없음 회색), A4 가로 · 한 쪽 너비 · 머리줄 반복 인쇄.
 // 칸을 추가 · 삭제 · 이동하면 HUB_XLSX_COLUMNS 한 곳만 고친다(너비 · 정렬 · 숫자 서식이 같이 따라온다).
@@ -34,9 +33,6 @@ export const HUB_XLSX_COLUMNS: { key: string; width: number; kind: Kind }[] = [
   { key: '이탈', width: 9.88671875, kind: 'center' },
 ]
 export const HUB_XLSX_MAIN_SHEET = '매출처 관리(지점)'
-export const HUB_XLSX_BANKS = ['하나은행', 'IBK기업은행', '우리은행', '신한은행', 'KB국민은행']
-export const HUB_XLSX_ETC_SHEET = '기타업체'
-const SHOWN_IN_GROUP_SHEETS = new Set(['매출처명', '담당직원'])   // 은행 · 기타업체 시트에서 보이는 칸
 
 export type HubXlsxRow = Record<string, string | number>
 
@@ -48,7 +44,7 @@ const thin = (argb: string) => ({ style: 'thin' as const, color: { argb } })
 const bodyFont = { name: FONT, size: 10, color: { argb: INK } }
 const bodyStyle = (kind: Kind, first: boolean): Partial<ExcelJS.Style> => ({
   font: kind === 'name' ? { ...bodyFont, bold: true } : bodyFont,
-  // 줄마다 위 · 아래 옅은 선 — 첫 시트의 머리줄 바로 아래 줄만 아래 선만(양식 그대로. 은행 · 기타업체 시트는 첫 줄도 위 · 아래)
+  // 줄마다 위 · 아래 옅은 선 — 머리줄 바로 아래 줄은 아래 선만(양식 그대로)
   border: first ? { bottom: thin(LINE) } : { top: thin(LINE), bottom: thin(LINE) },
   alignment: kind === 'name' || kind === 'text' ? { horizontal: 'left', vertical: 'middle', indent: 1 }
     : kind === 'center' ? { horizontal: 'center', vertical: 'middle' }
@@ -62,7 +58,7 @@ const headStyle = (i: number, last: number): Partial<ExcelJS.Style> => ({
   border: i === 0 ? { right: thin(WHITE) } : i === last ? { left: thin(WHITE) } : { left: thin(WHITE), right: thin(WHITE) },
 })
 
-function addSheet(wb: ExcelJS.Workbook, name: string, rows: HubXlsxRow[], compact: boolean) {
+function addSheet(wb: ExcelJS.Workbook, name: string, rows: HubXlsxRow[]) {
   const cols = HUB_XLSX_COLUMNS
   const lastCol = cols.length - 1
   const ws = wb.addWorksheet(name, {
@@ -74,11 +70,7 @@ function addSheet(wb: ExcelJS.Workbook, name: string, rows: HubXlsxRow[], compac
       printTitlesRow: '1:1',
     },
   })
-  cols.forEach((c, i) => {
-    const col = ws.getColumn(i + 1)
-    col.width = c.width
-    if (compact && !SHOWN_IN_GROUP_SHEETS.has(c.key)) col.hidden = true
-  })
+  cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width })
 
   const head = ws.getRow(1)
   head.height = 27.95
@@ -92,7 +84,7 @@ function addSheet(wb: ExcelJS.Workbook, name: string, rows: HubXlsxRow[], compac
     cols.forEach((c, i) => {
       const cell = row.getCell(i + 1)
       cell.value = r[c.key] ?? ''
-      cell.style = (ri === 0 && !compact ? styles.first : styles.rest)[i]
+      cell.style = (ri === 0 ? styles.first : styles.rest)[i]
     })
   })
 
@@ -110,19 +102,9 @@ function addSheet(wb: ExcelJS.Workbook, name: string, rows: HubXlsxRow[], compac
   })
 }
 
-// 어느 은행 시트에 넣을 줄인가 — 소속 업체(업체명)가 그 은행이면 그 은행, 아니면 매출처 이름이 '은행명 …'으로 시작할 때
-// (소속 업체를 아직 지정하지 않은 지점 — 양식에서도 은행 시트에 들어 있었다). 어디에도 안 맞으면 기타업체.
-export function hubXlsxBankOf(r: HubXlsxRow): string | null {
-  const group = String(r['업체명'] ?? ''), name = String(r['매출처명'] ?? '')
-  return HUB_XLSX_BANKS.find(b => group === b) ?? HUB_XLSX_BANKS.find(b => name === b || name.startsWith(`${b} `)) ?? null
-}
-
 export async function buildHubXlsx(rows: HubXlsxRow[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
-  addSheet(wb, HUB_XLSX_MAIN_SHEET, rows, false)
-  const bankOf = rows.map(hubXlsxBankOf)
-  for (const b of HUB_XLSX_BANKS) addSheet(wb, b, rows.filter((_, i) => bankOf[i] === b), true)
-  addSheet(wb, HUB_XLSX_ETC_SHEET, rows.filter((_, i) => bankOf[i] === null), true)
+  addSheet(wb, HUB_XLSX_MAIN_SHEET, rows)
   return finishXlsx(Buffer.from(await wb.xlsx.writeBuffer()))
 }
 

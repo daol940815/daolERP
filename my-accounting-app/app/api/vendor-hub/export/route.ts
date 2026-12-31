@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
     }
   })
 
-  // 서식 · 시트 구성은 lib/vendor-hub-xlsx.ts 한 곳(2026-12-31 사용자 제공 양식) — 전체 시트 + 은행 5곳 + 기타업체
+  // 서식은 lib/vendor-hub-xlsx.ts 한 곳(2026-12-31 사용자 제공 양식) — 시트는 전처럼 '매출처 관리(지점)' 하나
   const buf = await buildHubXlsx(out)
   const fname = `매출처관리_지점_${new Date().toISOString().slice(0, 10)}.xlsx`
   return new Response(new Uint8Array(buf), {
