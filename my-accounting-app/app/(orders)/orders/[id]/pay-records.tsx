@@ -527,6 +527,10 @@ export default function PayRecords({ orderId, data, outstanding, onChanged, vend
             <b className="text-sm text-slate-900">결제 취소 — 어떤 상황인가요?</b>
             <span className="text-xs text-slate-700">{SHORT[choose.method]} {choose.pay_date} · {clueOf(choose)} · {won(choose.amount)}원 · {choose.confirmed_at ? '매칭 완료' : '매칭 대기'}</span>
           </div>
+          {/* 2026-12-31 — 주문을 고치려고(취소 · 재등록) 결제 취소를 누른 사례 안내 */}
+          <div className="mb-2 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-xs text-slate-800">
+            주문 내용(품목 · 금액 · 매입가)을 고치려는 것이라면 <b>결제 취소가 필요 없습니다</b> — 위쪽 [취소·재등록]을 누르면 결제 기록과 매칭이 새 주문으로 그대로 옮겨집니다.
+          </div>
           <button type="button" onClick={() => openAct('cancel', choose)}
             className="block w-full text-left mb-2 px-3 py-2.5 rounded-xl border-2 border-orange-300 bg-orange-50 hover:border-orange-500">
             <b className="block text-sm text-slate-900">(가) 고객 결제를 실제로 되돌렸습니다</b>

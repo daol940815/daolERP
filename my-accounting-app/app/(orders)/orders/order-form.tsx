@@ -890,6 +890,12 @@ export default function OrderForm({ orderId, consultId, reissueId, groupSender }
           주문 <b className="tabular-nums">{reissueFromNo}</b> 취소·재등록 중 —
           저장하면 원본 주문이 취소 처리되고 새 주문번호로 등록됩니다.
           수금·발주 상태는 새 주문으로 승계됩니다.
+          {/* 2026-12-31 — 재등록하려고 결제 기록을 '결제 취소'한 사례(D261229-032): 취소 줄이 확정될 수 없어 취소 대기로 남는다 */}
+          <span className="block mt-1.5 px-2.5 py-1.5 rounded border border-amber-300 bg-white text-xs text-slate-900">
+            <b>결제 기록 · 수금 매칭 · 계산서 연결은 손대지 않아도 됩니다</b> — 저장하면 새 주문으로 그대로 옮겨집니다.
+            재등록 전에 결제 기록을 &lsquo;결제 취소&rsquo;하지 마세요(결제 취소는 고객 결제를 실제로 되돌렸을 때만 씁니다).
+            금액이 달라져 결제가 모자라거나 남으면 저장한 뒤 새 주문의 결제 내역에서 처리합니다.
+          </span>
           <span className="block text-xs mt-0.5 text-amber-700">
             주문일은 원본 값으로 채워져 있습니다 — 집계(월 매출) 기준을 유지하려면 그대로 두고,
             주문일 자체를 잘못 입력했던 경우에만 수정하세요.
