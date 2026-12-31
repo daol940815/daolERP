@@ -16,6 +16,7 @@ import Pager, { pageSlice } from '@/components/ui/pager'
 import UnlinkedLabelsChip from './unlinked-labels'
 import { deleteVendorFlow } from './vendor-delete-flow'
 import { MISMATCH_SAVE_BLOCK } from '@/lib/vendor-mismatch-policy'
+import { STAFF_NONE } from '@/lib/my-customers'
 
 // 한 쪽에 보이는 매출처 수 (2026-12-08 — 상위 300곳만 보이던 제한을 쪽 넘김으로 바꿈)
 const PAGE_SIZES = [50, 100, 300]
@@ -187,9 +188,11 @@ export default function SalesHubPage() {
   const staffNames = useMemo(() => {
     const s = new Set<string>()
     rows.forEach(r => staffOf(r).forEach(n => s.add(n)))
-    if (staffFilter && staffFilter !== 'me') s.add(staffFilter)   // 맡은 지점이 없어도 고른 이름은 보이게
+    if (staffFilter && staffFilter !== 'me' && staffFilter !== STAFF_NONE) s.add(staffFilter)   // 맡은 지점이 없어도 고른 이름은 보이게
     return Array.from(s).sort((a, b) => a.localeCompare(b, 'ko'))
   }, [rows, staffFilter])
+  // 담당직원이 한 명도 없는 지점 수 — 필터 목록의 '없음' 옆에 보인다(비활성은 '비활성 포함'을 켰을 때만)
+  const noStaffCount = useMemo(() => rows.filter(r => (showInactive || r.is_active !== false) && !staffOf(r).length).length, [rows, showInactive])
 
   // 검색: 거래처명 + ERP 별칭 표기 + 사업자번호(숫자 3자리 이상), 공백·대소문자 무시
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '')
@@ -203,7 +206,8 @@ export default function SalesHubPage() {
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staffFilter && staffFilter !== 'me' && !staffOf(r).includes(staffFilter)) return false
+    if (staffFilter === STAFF_NONE) { if (staffOf(r).length) return false }   // 담당직원 없음 (2026-12-31)
+    else if (staffFilter && staffFilter !== 'me' && !staffOf(r).includes(staffFilter)) return false
     if (statusFilter && r.status !== statusFilter) return false
     if (vipOnly && r.vip_total <= 0) return false
     if (outstandingOnly && r.outstanding <= 0) return false
@@ -495,6 +499,7 @@ export default function SalesHubPage() {
         <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)}
           className="border border-slate-400 rounded px-2 py-1 text-xs">
           <option value="">담당직원: 전체</option>
+          <option value={STAFF_NONE}>담당직원: 없음 ({noStaffCount}곳)</option>
           {staffNames.map(n => <option key={n} value={n}>담당직원: {n}{n === meName ? ' (나)' : ''}</option>)}
         </select>
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
