@@ -350,7 +350,9 @@ export default function ConsultationsPage() {
                     }
                     router.push(`/orders/consultations/${r.id}`)
                   }}
-                  className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.deleted_at ? 'opacity-60' : ''}`}>
+                  // 삭제된 상담 — 흐림은 줄(tr)이 아니라 칸마다 준다(2026-12-31 사용자 결정, 주문내역과 같은 방식). 줄 전체를 흐리게 하면 사유 창까지 흐려지고 아래 삭제 줄에 가려진다.
+                  // 상태 칸(data-keep)만 그대로 두고 그 안의 꼬리표는 따로 흐리게. 새 칸을 추가하면 흐림은 자동으로 따라온다.
+                  className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.deleted_at ? '[&>td:not([data-keep])]:opacity-60' : ''}`}>
                   <td className="py-2 pl-3 pr-1" onClick={e => e.stopPropagation()}>
                     {r.line_no != null && (
                       <input type="checkbox" disabled={!canWrite} checked={checked.has(key)} onChange={() => toggleCheck(key)} />
@@ -403,12 +405,12 @@ export default function ConsultationsPage() {
                       <span className="text-red-600">{r.req_reply_by ?? ''} — 재요청 필요</span>
                     ) : !r.req_state ? <span className="text-slate-400">-</span> : null}
                   </td>
-                  <td className="py-2 px-3">
+                  <td className="py-2 px-3" data-keep="">
                     {r.deleted_at ? (
-                      <ReasonBadge label="삭제됨" cls="bg-red-100 text-red-700" title="삭제 사유"
+                      <ReasonBadge floating label="삭제됨" cls="bg-red-100 text-red-700" title="삭제 사유"
                         reason={r.delete_reason} by={r.deleted_by_name} at={r.deleted_at} />
                     ) : r.status === '종결' ? (
-                      <ReasonBadge label={r.status_info?.label ?? '종결'} cls={KIND_BADGE.closed} title="종결 사유"
+                      <ReasonBadge floating label={r.status_info?.label ?? '종결'} cls={KIND_BADGE.closed} title="종결 사유"
                         reason={r.close_reason} by={r.closed_by_name} at={r.closed_at} />
                     ) : (
                       <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium ${r.status_info ? KIND_BADGE[r.status_info.kind] : STATUS_BADGE[r.status] ?? 'bg-slate-100 text-slate-600'}`}>
@@ -421,7 +423,7 @@ export default function ConsultationsPage() {
                     )}
                     {/* (b) 정책: 지점·담당자 마스터 연결이 끝나야 주문 전환 가능 */}
                     {!r.master_linked && (
-                      <span className="ml-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-600 border border-orange-200"
+                      <span className={`ml-1 inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-orange-50 text-orange-600 border border-orange-200${r.deleted_at ? ' opacity-60' : ''}`}
                         title="자유 입력된 업체·지점·담당자가 매출처 마스터에 연결되지 않았습니다 — 상담일지를 열어 마스터 등록/선택 후 전환할 수 있습니다">
                         마스터 미연결
                       </span>

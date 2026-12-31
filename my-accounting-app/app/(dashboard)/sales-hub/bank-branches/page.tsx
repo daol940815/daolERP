@@ -74,6 +74,16 @@ export default function BankBranchesPage() {
 
   const canEdit = !!b?.can_edit
   const kpi = b?.kpi
+  // 엑셀 — 지금 고른 카드(상태) · 은행 · 지역 · 검색 조건 그대로, 줄 수 제한 없이 받는다 (2026-12-31 사용자 요청)
+  const STATUS_NAME: Record<Status, string> = { all: '전체 점포', linked: '매출처 있음', unlinked: '미거래 점포', missing: '점포 목록에 없음' }
+  const exportCount = status === 'missing' ? (b?.missing_rows ?? []).length : (b?.row_total ?? 0)
+  const exportHref = (() => {
+    const p = new URLSearchParams({ status })
+    if (group) p.set('group', group)
+    if (status !== 'missing') { if (sido) p.set('sido', sido); if (sigungu) p.set('sigungu', sigungu) }
+    if (qApplied) p.set('q', qApplied)
+    return `/api/vendor-hub/bank-branches/export?${p}`
+  })()
   const card = (s: Status, label: string, v: number | undefined, sub: string) => (
     <button onClick={() => setStatus(s)}
       className={`text-left bg-white border rounded-xl px-4 py-3 ${status === s ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-300 hover:border-slate-400'}`}>
@@ -93,6 +103,13 @@ export default function BankBranchesPage() {
             은행연합회 점포 현황{b?.base_month ? ` (${b.base_month} 기준)` : ''} 전체입니다. 거래 없는 점포는 &ldquo;매출처로 등록&rdquo;을 누르면 은행연합회 표기로 매출처가 만들어지고, 그다음부터는 지점 담당 · 영업일지 · 주문을 지금처럼 씁니다.
           </p>
         </div>
+        {/* API 주소라 next/link 가 아닌 일반 링크(미리 불러오기 방지) */}
+        {b?.available && (
+          <a href={exportHref} title="지금 고른 카드 · 은행 · 지역 · 검색 조건의 목록을 전부 받습니다"
+            className={btnCls('secondary', 'md', 'whitespace-nowrap')}>
+            ↓ 엑셀 — {STATUS_NAME[status]} {loading ? '' : `${n(exportCount)}곳`}
+          </a>
+        )}
       </div>
       {msg && <div className="mt-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800">{msg}</div>}
 

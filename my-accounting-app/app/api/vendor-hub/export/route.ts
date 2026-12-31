@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { buildHubList, type HubListRow } from '@/lib/vendor-hub'
 import { getCurrentUser } from '@/lib/user-role'
-import * as XLSX from 'xlsx'
+import { buildHubXlsx } from '@/lib/vendor-hub-xlsx'
 import { displayOf } from '@/lib/vendor-group-change'
+import { STAFF_NONE } from '@/lib/my-customers'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -67,7 +68,8 @@ export async function GET(req: NextRequest) {
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
+    if (staff === STAFF_NONE) { if ((r.staff_names ?? []).length) return false }   // 담당직원 없음 (화면과 동일, 2026-12-31)
+    else if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
     if (status && r.status !== status) return false
     if (sp.get('vip') === '1' && r.vip_total <= 0) return false
     if (sp.get('outstanding') === '1' && r.outstanding <= 0) return false
@@ -108,17 +110,10 @@ export async function GET(req: NextRequest) {
     }
   })
 
-  const wb = XLSX.utils.book_new()
-  const ws = XLSX.utils.json_to_sheet(out)
-  ws['!cols'] = [
-    { wch: 28 }, { wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 8 }, { wch: 16 },
-    { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 9 }, { wch: 14 }, { wch: 12 },
-    { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 6 }, { wch: 6 },
-  ]
-  XLSX.utils.book_append_sheet(wb, ws, '매출처 관리(지점)')
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Uint8Array
+  // 서식은 lib/vendor-hub-xlsx.ts 한 곳(2026-12-31 사용자 제공 양식) — 시트는 전처럼 '매출처 관리(지점)' 하나
+  const buf = await buildHubXlsx(out)
   const fname = `매출처관리_지점_${new Date().toISOString().slice(0, 10)}.xlsx`
-  return new Response(buf.buffer as ArrayBuffer, {
+  return new Response(new Uint8Array(buf), {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fname)}`,

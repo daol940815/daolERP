@@ -9,6 +9,7 @@ import { isManagerLike } from '@/lib/permissions'
 import { encryptPayment, encryptionReady } from '@/lib/payment-crypto'
 import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_MIGRATION_HINT, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
+import { customerStaffOf, fillVendorStaffIfEmpty } from '@/lib/customer-staff'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
 import { resolveContact } from '@/lib/contact-resolve'
@@ -332,6 +333,8 @@ export async function POST(req: NextRequest) {
 
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만) — 다음 상담·주문에서 담당자를 고르면 바로 채워지게
   const phoneFilled = await fillContactPhonesIfEmpty(admin, parsed.fields.contact_id, { phone: parsed.fields.phone, tel: parsed.fields.tel })
+  // 담당직원이 한 명도 없는 매출처면 고른 고객의 다올 담당을 지점 담당직원으로 (2026-12-31 — 빈 경우만 · 작성자는 쓰지 않는다)
+  await fillVendorStaffIfEmpty(admin, parsed.fields.vendor_id, await customerStaffOf(admin, parsed.fields.vendor_id, parsed.fields.contact_id))
 
   // 업무일지 자동 기재 (실패해도 상담 저장은 유지)
   // 영업일지(contact_activities)가 아니라 업무일지 — 상담일지 작성은 "ERP에서 한 업무"다.

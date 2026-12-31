@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase-server'
 import { bankKeywordsColumnExists } from '@/lib/vendor-keywords.server'
-import { keepEndedContactTrace, loadEndedContacts, vendorLinkedCounts, type EndedContact } from '@/lib/vendor-delete-guard'
+import { keepEndedContactTrace, loadEmptyLabels, loadEndedContacts, removeEmptyLabels, vendorLinkedCounts, type EmptyLabel, type EndedContact } from '@/lib/vendor-delete-guard'
 
 const VENDOR_FIELDS = 'id, name, biz_number, type, contact_name, contact_phone, email, note, match_aliases, card_numbers, ledger_balance, ledger_balance_updated_at, is_active, created_at, updated_at'
 // 423(통장 키워드) 실행 전에는 컬럼이 없어 select가 통째로 실패하므로 프로브 뒤에만 붙인다
@@ -102,11 +102,12 @@ export async function DELETE(
 
   // 매출처(customer · both)는 연결된 데이터가 있으면 지우지 않는다(2026-12-17 — 매출처 관리의 삭제와 같은 기준).
   // vendors 삭제는 담당자 배정을 함께 지우고 주문 · 상담 · 별칭의 연결을 비운다. 매입처(vendor)는 지금 동작 그대로.
+  let emptyLabels: EmptyLabel[] = []   // 주문 없는 주문 표기 — 매출처와 함께 지운다(2026-12-31, 매출처 관리의 삭제와 같게)
   {
     const { data: v } = await admin.from('vendors').select('type').eq('id', id).maybeSingle()
     if (v && (v.type === 'customer' || v.type === 'both')) {
       let linked: Record<string, number>
-      try { linked = await vendorLinkedCounts(admin, id) }
+      try { linked = await vendorLinkedCounts(admin, id); emptyLabels = await loadEmptyLabels(admin, id) }
       catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 }) }
       if (Object.keys(linked).length) {
         const summary = Object.entries(linked).map(([k, n]) => `${k} ${n}건`).join(' · ')
@@ -122,6 +123,7 @@ export async function DELETE(
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (ended.length) await keepEndedContactTrace(admin, (v0?.name as string | undefined) ?? '', ended)
+  if (emptyLabels.length) await removeEmptyLabels(admin, emptyLabels)
 
   return NextResponse.json({ success: true })
 }

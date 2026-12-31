@@ -9,7 +9,7 @@ import { loadIndividualDetail } from '@/lib/individual-customer'
 import { findSameNameVendors } from '@/lib/vendor-master'
 import { logNameChange } from '@/lib/vendor-names'
 import { contactLabel } from '@/lib/contact-label'
-import { keepEndedContactTrace, loadEndedContacts, vendorLinkedCounts } from '@/lib/vendor-delete-guard'
+import { keepEndedContactTrace, loadEmptyLabels, loadEndedContacts, removeEmptyLabels, vendorLinkedCounts, type EmptyLabel } from '@/lib/vendor-delete-guard'
 import { applyBranchRename, previewBranchRename } from '@/lib/vendor-change'
 import { displayOf } from '@/lib/vendor-group-change'
 import { vendorBranchOf } from '@/lib/vendor-group-names'
@@ -46,9 +46,10 @@ export async function GET(
   // 삭제 전 미리보기 (2026-12-29) — 지울 수 있는가(막는 연결)와 함께 지워지는 것. 화면이 삭제 확인 창에 그대로 보여 준다
   if (sp.get('delete_preview') === '1') {
     try {
-      const [{ data: v }, linked, ended, staff, links] = await Promise.all([
+      const [{ data: v }, linked, emptyLabels, ended, staff, links] = await Promise.all([
         admin.from('vendors').select('name').eq('id', params.vendorId).maybeSingle(),
         vendorLinkedCounts(admin, params.vendorId),
+        loadEmptyLabels(admin, params.vendorId),
         loadEndedContacts(admin, params.vendorId),
         admin.from('vendor_staff').select('id', { count: 'exact', head: true }).eq('vendor_id', params.vendorId).not('ended_at', 'is', null),
         admin.from('contact_name_links').select('id', { count: 'exact', head: true }).eq('vendor_id', params.vendorId),
@@ -59,6 +60,7 @@ export async function GET(
         ended_contacts: ended.map(e => contactLabel(e.name, e.title)),
         ended_staff: staff.error ? 0 : staff.count ?? 0,
         name_links: links.error ? 0 : links.count ?? 0,
+        empty_labels: emptyLabels.map(l => l.erp_name),   // 함께 지워지는 주문 표기(주문 · 선결제 원장 없음)
       })
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 })
@@ -207,6 +209,7 @@ export async function DELETE(
   const admin = createAdminClient()
   const vid = params.vendorId
 
+  let emptyLabels: EmptyLabel[] = []
   try {
     const linked = await vendorLinkedCounts(admin, vid)
     if (Object.keys(linked).length) {
@@ -215,6 +218,7 @@ export async function DELETE(
         linked,
       }, { status: 409 })
     }
+    emptyLabels = await loadEmptyLabels(admin, vid)   // 주문 없는 주문 표기 — 매출처와 함께 지운다(2026-12-31)
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : '연결 검사 실패' }, { status: 500 })
   }
@@ -225,5 +229,6 @@ export async function DELETE(
   const { error } = await admin.from('vendors').delete().eq('id', vid)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   const traced = ended.length ? await keepEndedContactTrace(admin, (v0?.name as string | undefined) ?? '', ended) : 0
-  return NextResponse.json({ ok: true, deleted: true, ended_contacts: ended.length, traced })
+  const labels = await removeEmptyLabels(admin, emptyLabels)
+  return NextResponse.json({ ok: true, deleted: true, ended_contacts: ended.length, traced, labels_removed: labels.removed, labels_left: labels.left })
 }
