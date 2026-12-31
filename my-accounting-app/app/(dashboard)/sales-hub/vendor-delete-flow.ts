@@ -13,6 +13,7 @@ interface DeletePreview {
   ended_contacts: string[]                // 함께 지워지는 이전 거래처 담당자(표시 이름)
   ended_staff: number                     // 함께 지워지는 해제된 담당직원 기록
   name_links: number                      // 함께 지워지는 담당자 표기 연결
+  empty_labels?: string[]                 // 함께 지워지는 주문 표기(주문 · 선결제 원장이 없는 것, 2026-12-31)
   error?: string
 }
 
@@ -38,6 +39,7 @@ export async function deleteVendorFlow(vendorId: string, vendorName: string): Pr
     pv.ended_contacts?.length ? `이전 거래처 담당자 ${pv.ended_contacts.length}명(${pv.ended_contacts.slice(0, 5).join(', ')}${pv.ended_contacts.length > 5 ? ' 외' : ''})의 이 매출처 소속 이력 — 고객 기록은 남고, 고객 메모에 '이전 소속: ${vendorName}'이 적힙니다` : '',
     pv.ended_staff ? `해제된 담당직원 기록 ${pv.ended_staff}건` : '',
     pv.name_links ? `담당자 표기 연결 ${pv.name_links}건` : '',
+    pv.empty_labels?.length ? `주문이 없는 주문 표기 ${pv.empty_labels.length}개(${pv.empty_labels.slice(0, 3).join(', ')}${pv.empty_labels.length > 3 ? ' 외' : ''})` : '',
   ].filter(Boolean)
   const msg = `'${vendorName}' 매출처를 삭제합니다.\n삭제하면 되돌릴 수 없습니다.\n\n`
     + (gone.length ? `함께 지워지는 것\n${gone.map(g => `· ${g}`).join('\n')}` : '주문 · 상담일지 · 계산서 등 연결된 데이터는 없습니다.')
