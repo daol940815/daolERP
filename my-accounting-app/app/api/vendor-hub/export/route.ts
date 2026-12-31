@@ -4,6 +4,7 @@ import { buildHubList, type HubListRow } from '@/lib/vendor-hub'
 import { getCurrentUser } from '@/lib/user-role'
 import * as XLSX from 'xlsx'
 import { displayOf } from '@/lib/vendor-group-change'
+import { STAFF_NONE } from '@/lib/my-customers'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -67,7 +68,8 @@ export async function GET(req: NextRequest) {
         || (digits.length >= 3 && (r.biz_number ?? '').replace(/\D/g, '').includes(digits))
       if (!hit) return false
     }
-    if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
+    if (staff === STAFF_NONE) { if ((r.staff_names ?? []).length) return false }   // 담당직원 없음 (화면과 동일, 2026-12-31)
+    else if (staff && !(r.staff_names ?? []).includes(staff)) return false   // 주 · 보조 담당 모두 (화면과 동일, 2026-12-03)
     if (status && r.status !== status) return false
     if (sp.get('vip') === '1' && r.vip_total <= 0) return false
     if (sp.get('outstanding') === '1' && r.outstanding <= 0) return false
