@@ -53,7 +53,8 @@ interface Row {
 interface Kpi {
   count: number; total: number; outstanding: number   // count = 취소 제외 (2026-12-23)
   rows_cnt?: number                             // 목록 줄 수 (전체 목록은 취소 주문 포함)
-  canceled_cnt?: number                         // 목록에 있는 취소 주문 수
+  canceled_cnt?: number                         // 기간의 취소 주문 수 (숨긴 것 포함)
+  canceled_others?: { count: number; hidden: boolean } | null   // 다른 직원의 취소 주문 — 기본 목록에서 숨김 (2026-12-31)
   open_cnt: number; match_wait_cnt: number; direct_cnt: number
   po_none_cnt: number; po_partial_cnt: number; po_unsent_cnt?: number; po_full_cnt: number
   reply?: { wait: number; my_wait: number; my_req_wait: number; to_me: number; unable: number }
@@ -144,6 +145,7 @@ export default function OrdersHomePage() {
   const [projectOnly, setProjectOnly] = useState(false)   // 프로젝트 주문만 — 기본 목록은 프로젝트 주문을 뺀다 (1600 2단계)
   const [mine, setMine] = useState<MineFilter>('all')   // 내 상담일지 · 상담자 · 주문처리 건 (2026-11-10)
   const [reply, setReply] = useState('all')   // 완료 회신 필터 (515): all|my_wait|my_req_wait|wait|to_me|unable
+  const [allCanceled, setAllCanceled] = useState(false)   // 숨긴 다른 직원의 취소 주문까지 보기 (2026-12-31)
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
 
@@ -172,6 +174,7 @@ export default function OrdersHomePage() {
     setCollect(pick('collect')); setPo(pick('po'))
     setPrepay(sp.get('prepay') === '1'); setVip(sp.get('vip') === '1'); setInvoice(sp.get('invoice') === '1'); setNewBranch(sp.get('new_branch') === '1')
     setProjectOnly(sp.get('project') === 'only')
+    setAllCanceled(sp.get('canceled') === 'all')
     const pg = Number(sp.get('page'))
     const pageNo = Number.isInteger(pg) && pg > 1 ? pg : 1
     restoredPage.current = pageNo
@@ -203,8 +206,9 @@ export default function OrdersHomePage() {
     if (projectOnly) p.set('project', 'only')
     if (mine !== 'all') p.set('mine', mine)
     if (reply !== 'all') p.set('reply', reply)
+    if (allCanceled) p.set('canceled', 'all')
     return p
-  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, projectOnly, mine, reply])
+  }, [conds, from, to, collect, po, prepay, vip, invoice, newBranch, projectOnly, mine, reply, allCanceled])
 
   // 입력값을 조건 칩으로 — 전체 항목은 띄어쓰기로 나눠 단어마다(지정어 "업체-하나은행"도 인식), 항목을 고르면 입력 그대로 한 조건
   const addCond = () => {
@@ -430,6 +434,16 @@ export default function OrdersHomePage() {
       </div>
 
       {error && <div className="mt-3 px-4 py-2.5 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
+
+      {/* 다른 직원의 취소 주문 숨김 안내 (2026-12-31 사용자 결정) — 기본 목록에서만. 엑셀도 이 상태를 그대로 따른다 */}
+      {!!kpi?.canceled_others?.count && (
+        <div className="flex items-center justify-end gap-2 mt-3 text-xs text-slate-600">
+          <span title="내가 상담일지 작성 · 주문 요청 · 상담 · 주문 입력 · 취소한 건이 아닌 취소 주문입니다. 검색하거나 '취소만' 칩을 켜면 모두 보입니다. 엑셀 다운로드도 화면과 같습니다.">
+            다른 직원 취소 {won(kpi.canceled_others.count)}건 {kpi.canceled_others.hidden ? '숨김' : '함께 표시 중'}
+          </span>
+          <Button size="sm" onClick={() => setAllCanceled(v => !v)}>{kpi.canceled_others.hidden ? '모두 보기' : '다시 숨기기'}</Button>
+        </div>
+      )}
 
       {/* 목록 */}
       <div className="bg-white border border-slate-300 rounded-xl mt-3 overflow-x-auto">

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
 
   const result = await loadFilteredOrders(admin, me, filterFromSearchParams(sp))
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: 500 })
-  const { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount } = result
+  const { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount, canceledOthers } = result
 
   // 취소 주문(511)은 금액·수금 KPI에서 제외 — 목록에는 취소 배지로 표시 (상계 효과)
   const active = filtered.filter(o => !o.canceled_at)
@@ -41,7 +41,8 @@ export async function GET(req: NextRequest) {
     // 결제 상태(lib/pay-state.ts) — 요약 카드 보조 문구용
     open_cnt: active.filter(o => o.pay && o.pay.stage !== 'done').length,
     match_wait_cnt: active.filter(o => o.pay?.stage === 'match_wait' || o.pay?.stage === 'partial_match').length,
-    canceled_cnt: filtered.filter(o => o.canceled_at).length,
+    canceled_cnt: filtered.filter(o => o.canceled_at).length + (canceledOthers?.hidden ? canceledOthers.count : 0),   // 숨긴 것까지 전체 취소 수
+    canceled_others: canceledOthers,   // 다른 직원의 취소 주문 — 기본 목록에서 숨김 (2026-12-31)
     canceled_all_cnt: canceledCount,   // 취소만 칩 숫자 (수금 필터 적용 전)
     project_cnt: projectCount,   // 프로젝트 주문 칩 숫자 (1600 2단계)
     direct_cnt: filtered.filter(o => o.source === 'direct').length,
