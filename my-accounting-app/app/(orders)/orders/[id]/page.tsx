@@ -826,6 +826,10 @@ export default function OrderDetailPage() {
                 {v.invoice_total != null && v.invoice_total !== v.amount && (
                   <span className="text-xs text-slate-500">발행 {won(v.invoice_total)}원 중 이 주문 분배분</span>
                 )}
+                {/* 취소(마이너스) 계산서는 입금을 받는 계산서가 아니다 — 금액 비교(0 >= 음수)로 '입금 완료'라고 나오던 것을 고침(2026-12-31) */}
+                {(v.invoice_total ?? v.amount) < 0 ? (
+                  <span className="text-xs text-slate-600">취소 계산서 — 입금 대상 아님</span>
+                ) : (
                 <span className={`text-xs ${
                   v.invoice_total != null && v.paid_sum >= v.invoice_total ? 'text-emerald-700'
                     : v.paid_sum > 0 ? 'text-amber-600' : 'text-slate-500'}`}>
@@ -834,6 +838,7 @@ export default function OrderDetailPage() {
                     ? `계산서 입금 완료${v.paid_last_date ? ` (${v.paid_last_date})` : ''}`
                     : v.paid_sum > 0 ? `계산서 부분 입금 ${won(v.paid_sum)}원` : '계산서 입금 대기'}
                 </span>
+                )}
                 {invoiceLink?.can_link && (
                   <button onClick={() => unlinkInvoice(v.id, v.amount)}
                     title="이 주문과 계산서의 연결을 풉니다. 이 연결로 계산서 입금에서 넘어온 수금도 함께 풀리고, 직접 붙인 수금은 그대로 남습니다."
