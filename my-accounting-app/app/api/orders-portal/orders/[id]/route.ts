@@ -21,7 +21,7 @@ import { loadReceivableMap, collectStatusFrom } from '@/lib/orders-portal-list'
 import { can } from '@/lib/permissions'
 import { prepayBalanceOf, prepayUsedOf, vendorOfOrder, prepayReductionBlock, personalPrepayOf } from '@/lib/prepay'
 import { contactLabel } from '@/lib/contact-label'
-import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
+import { fillCustomerStaffIfEmpty, fillVendorStaffIfEmpty } from '@/lib/customer-staff'
 import { loadOrderReplyDetail } from '@/lib/order-reply'
 import { loadRecordsOfOrder } from '@/lib/payment-records'
 import { loadPayStateMap } from '@/lib/pay-state-server'
@@ -375,6 +375,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   await autoRelinkAfterEdit(admin, params.id, result.released, { employeeId: me.employeeId, employeeName: me.employeeName }).catch(() => 0)
   // 고객 다올 담당이 비어 있으면 상담자로 자동 저장 (112 — 빈 경우만)
   await fillCustomerStaffIfEmpty(admin, parsed.input.vendor_id, parsed.input.contact_id, parsed.input.counselor_employee_id)
+  // 담당직원이 한 명도 없는 매출처면 이 주문의 다올담당을 지점 담당직원으로 (2026-12-31 — 빈 경우만)
+  await fillVendorStaffIfEmpty(admin, parsed.input.vendor_id, parsed.input.counselor_employee_id)
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만)
   await fillContactPhonesIfEmpty(admin, parsed.input.contact_id, { phone: parsed.input.phone, tel: parsed.input.contact })
 
