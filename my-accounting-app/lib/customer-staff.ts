@@ -44,13 +44,18 @@ export async function fillCustomerStaffIfEmpty(
 //   - 주문 저장: 주문서의 다올담당 → 그 매출처의 주담당(현재 담당직원이 0명일 때만 — 한 명이라도 있으면 건드리지 않는다)
 //   - 상담일지 저장: 상담일지에는 다올담당 칸이 없다 → 고른 고객의 다올 담당이 있으면 그 직원(작성자는 쓰지 않는다 — 2026-11-05 "상담자는 작성자가 아니다")
 // 반환: 지정했으면 true. 실패는 조용히 넘긴다(주문 · 상담 저장을 막지 않는다).
+const OWN_COMPANY = '다올커머스'   // lib/po-form.ts COMPANY_NAME 과 같은 값
+export const isOwnCompanyVendor = (name: string | null | undefined) => (name ?? '').replace(/\s+/g, '').startsWith(OWN_COMPANY)
 export async function fillVendorStaffIfEmpty(
   admin: SupabaseClient, vendorId: string | null | undefined, employeeId: string | null | undefined,
 ): Promise<boolean> {
   if (!vendorId || !employeeId) return false
   try {
-    const { data: v } = await admin.from('vendors').select('type, status').eq('id', vendorId).maybeSingle()
+    const { data: v } = await admin.from('vendors').select('type, status, name').eq('id', vendorId).maybeSingle()
     if (!v || v.status === 'merged' || !(v.type === 'customer' || v.type === 'both')) return false
+    // 자사 매출처(다올커머스 — 내부 주문)는 주문마다 다올담당이 달라 한 사람을 담당으로 박지 않는다
+    //   (2026-12-31 조회: 주문 31건에 다올담당 8명). 필요하면 매출처 상세에서 사람이 지정한다.
+    if (isOwnCompanyVendor(v.name as string | null)) return false
     const { data: cur, error } = await admin.from('vendor_staff').select('id').eq('vendor_id', vendorId).is('ended_at', null).limit(1)
     if (error || cur?.length) return false
     const { data: e } = await admin.from('employees').select('id, is_active').eq('id', employeeId).maybeSingle()
