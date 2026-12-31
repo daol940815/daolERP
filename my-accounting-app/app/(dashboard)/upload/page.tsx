@@ -314,6 +314,9 @@ export default function UploadPage() {
     const parts = [`${kind} ${(data.imported ?? 0).toLocaleString()}건 — 신규 ${(data.created ?? 0).toLocaleString()}`]
     if (data.updated)        parts.push(`갱신 ${data.updated.toLocaleString()}`)
     if (data.vendorsCreated) parts.push(`신규 거래처 ${data.vendorsCreated}`)
+    // 매출 계산서는 새 매출처를 만들지 않는다(2026-12-31) — 못 찾은 상대처는 계산서 내역 › '거래처 미연결'에서 직접 연결
+    if (data.vendor_linked != null) parts.push(`거래처 자동 연결 ${Number(data.vendor_linked).toLocaleString()}`)
+    if (data.vendor_unlinked) parts.push(`거래처 미연결 ${Number(data.vendor_unlinked).toLocaleString()}건(계산서 내역 › 거래처 미연결에서 연결)`)
     if (data.skipped)        parts.push(`건너뜀 ${data.skipped}`)
     if (data.mismatched)     parts.push(`사업자번호 위치 어긋남 ${data.mismatched}`)
     if (data.self_rows)      parts.push(`상대방이 우리 회사인 행 제외 ${data.self_rows}`)
