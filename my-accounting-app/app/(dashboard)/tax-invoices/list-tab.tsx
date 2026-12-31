@@ -13,6 +13,7 @@ import SearchableSelect from '@/components/ui/SearchableSelect'
 import { getPeriodRange } from '@/lib/period-presets'
 import { lagDays } from '@/lib/matching-rules'
 import CancelPairsModal from './cancel-pairs-modal'
+import VendorLinkDialog from './vendor-link-dialog'
 import InvoiceLinkModal from '../sales-cycle/invoice-link-modal'
 import { useReasonDialog } from '@/components/payments/ReasonDialog'
 import { useAskDialog } from '@/components/ui/ask-dialog'
@@ -700,6 +701,8 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
   const [vendorNames, setVendorNames] = useState<{ id: string; name: string; is_active?: boolean }[]>([])
   const [unlinkedOnly, setUnlinkedOnly] = useState(false)
   const [linkingId, setLinkingId] = useState<string | null>(null)
+  // 매출 계산서 거래처 연결 창(2026-12-31) — 미연결 매출 계산서는 줄 안의 선택 칸 대신 이 창으로 붙인다(후보 · 기억하기)
+  const [vendorLinkFor, setVendorLinkFor] = useState<TaxInvoice | null>(null)
   // 원본 상세 등에서 특정 계산서로 바로 진입 (?invoiceId=) — 그 건만 표시
   const [focusId, setFocusId]         = useState<string | null>(() => searchParams.get('invoiceId'))
   const [exporting, setExporting]     = useState(false)
@@ -1297,7 +1300,7 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
                         연결: {vendorNameOf.get(inv.vendor_id) ?? '(알 수 없는 거래처)'}
                       </button>
                     ) : (
-                      <button onClick={e => { e.stopPropagation(); setLinkingId(inv.id) }} title="거래처 마스터에 연결되지 않음 — 클릭해 연결"
+                      <button onClick={e => { e.stopPropagation(); if (direction === 'sales') setVendorLinkFor(inv); else setLinkingId(inv.id) }} title="거래처 마스터에 연결되지 않음 — 클릭해 연결"
                         className="mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium bg-orange-100 text-orange-700 hover:bg-orange-200">
                         거래처 미연결 — 연결하기
                       </button>
@@ -1452,6 +1455,17 @@ function TaxInvoiceListContent({ direction: initialDir, taxType: initialTax }: L
         </div>
       )}
 
+      {vendorLinkFor && (
+        <VendorLinkDialog invoice={vendorLinkFor} onClose={() => setVendorLinkFor(null)}
+          onLinked={r => {
+            setVendorLinkFor(null)
+            const ids = new Set(r.linked_ids)
+            setInvoices(prev => prev.map(i => ids.has(i.id) ? { ...i, vendor_id: r.vendor.id } : i))
+            // 방금 사업자번호 · 다른 이름이 저장된 거래처가 목록에 없을 수 있다(이름 표시용) — 한 번 채워 둔다
+            setVendorNames(prev => prev.some(v => v.id === r.vendor.id) ? prev : [...prev, { id: r.vendor.id, name: r.vendor.name }])
+            showMsg(`계산서 ${r.linked}건을 ${r.vendor.name}에 연결했습니다${r.remembered ? (r.remember === 'biz' ? ` — 사업자번호 ${r.remembered} 저장` : ` — 다른 이름 '${r.remembered}' 저장`) : ''}${r.post_failed ? ` · 분개 다시 맞추기 실패 ${r.post_failed}건` : ''}`)
+          }} />
+      )}
       {orderLinkFor && orderLinkFor.vendor_id && (
         <InvoiceLinkModal vendorId={orderLinkFor.vendor_id} vendorName={orderLinkFor.counterparty_name ?? ''} focusInvoiceId={orderLinkFor.id}
           onClose={() => { setOrderLinkFor(null); load() }} onApplied={() => {}} />

@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/fetch-all-rows'
 import { STMT_BIZ_NO } from '@/lib/trade-statement'
 import { syncTaxInvoiceJournal } from '@/lib/journal/tax-invoice-posting'
 import * as XLSX from 'xlsx'
+import { buildInvoiceVendorIndex } from '@/lib/invoice-vendor-match'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
@@ -270,8 +271,8 @@ export async function POST(req: NextRequest) {
   // 거래처를 못 보고 같은 사업자번호로 새 거래처를 만들었다 (2026-10-22 확인: 동명 100그룹 216행).
   // 활성 거래처만 — 병합된(merged)·비활성 행까지 읽으면 같은 사업자번호가 병합 행에 매칭돼
   // 새 계산서가 죽은 거래처에 붙는다 (2026-10-22 413 검증에서 발견, 414로 정리).
-  const vendorsResult = await fetchAllRows<{ id: string; name: string; biz_number: string | null; type: string; default_account_id: string | null; match_aliases: string[] | null }>((f, t) =>
-    admin.from('vendors').select('id, name, biz_number, type, default_account_id, match_aliases')
+  const vendorsResult = await fetchAllRows<{ id: string; name: string; biz_number: string | null; type: string; default_account_id: string | null; match_aliases: string[] | null; is_active: boolean | null }>((f, t) =>
+    admin.from('vendors').select('id, name, biz_number, type, default_account_id, match_aliases, is_active')
       .eq('status', 'active').range(f, t))
   if ('error' in vendorsResult) return NextResponse.json({ error: vendorsResult.error }, { status: 500 })
   const vendors = vendorsResult.data
@@ -334,17 +335,31 @@ export async function POST(req: NextRequest) {
   const seenNew = new Set<string>()
   const typeUpgrades = new Set<string>()
 
+  // 매출 계산서는 새 매출처를 만들지 않는다(2026-12-31 사용자 결정) — 등록 창과 같은 이름 규칙으로 찾고(lib/invoice-vendor-match.ts),
+  // 하나로 정해지지 않으면 거래처 미연결로 둔다. 사람이 계산서 내역 › 거래처 연결 창에서 붙이면 그 짝을 기억해 다음부터 자동으로 붙는다.
+  // 전에는 홈택스 상호 그대로 새 거래처를 만들어 같은 곳이 둘씩 생겼다(예: '(주)하나은행중산지점' ↔ '하나은행 중산지점').
+  // 매입 계산서는 전과 같다(자동 등록 — 매입처 허브 트랙 소관).
+  const salesIndex = direction === 'sales' ? buildInvoiceVendorIndex(vendors ?? []) : null
+  const vendorOf = (row: { counterparty_name: string | null; counterparty_biz_number: string | null }): { id: string; type: string } | undefined => {
+    if (salesIndex) {
+      const r = salesIndex.find(row.counterparty_name, row.counterparty_biz_number)
+      return r && 'vendor' in r ? { id: r.vendor.id, type: r.vendor.type ?? 'customer' } : undefined
+    }
+    return (row.counterparty_biz_number ? vendorByBiz.get(row.counterparty_biz_number) : undefined)
+      ?? (row.counterparty_name ? vendorByName.get(row.counterparty_name.toLowerCase()) : undefined)
+  }
+
   for (const row of parsed) {
     if (!row.counterparty_name) continue
     const key = row.counterparty_biz_number ?? row.counterparty_name.toLowerCase()
 
-    const existing = (row.counterparty_biz_number ? vendorByBiz.get(row.counterparty_biz_number) : undefined)
-      ?? vendorByName.get(row.counterparty_name.toLowerCase())
+    const existing = vendorOf(row)
 
     if (existing) {
       if (existing.type !== desiredType && existing.type !== 'both') typeUpgrades.add(existing.id)
       continue
     }
+    if (salesIndex) continue   // 매출: 못 찾은 상대처는 만들지 않고 미연결로
     if (seenNew.has(key)) continue
     seenNew.add(key)
     newVendorRows.push({ name: row.counterparty_name, biz_number: row.counterparty_biz_number, type: desiredType })
@@ -392,8 +407,7 @@ export async function POST(req: NextRequest) {
 
     const vendorId = (existing?.vendor_id != null)
       ? existing.vendor_id
-      : ((row.counterparty_biz_number ? vendorByBiz.get(row.counterparty_biz_number) : undefined)
-          ?? (row.counterparty_name ? vendorByName.get(row.counterparty_name.toLowerCase()) : undefined))?.id ?? null
+      : vendorOf(row)?.id ?? null
 
     // 자동분류 우선순위 (매입 일괄 분류 화면과 동일):
     //   ① 기존 확정값 유지 → ② 거래처 확정 이력 과반 → ③ 거래처 기본계정 → ④ 품목 키워드
@@ -460,6 +474,9 @@ export async function POST(req: NextRequest) {
     posted,
     post_failed: postFailed,
     vendorsCreated,
+    // 매출 계산서의 거래처 연결 결과(2026-12-31) — 새 매출처를 만들지 않으므로 미연결 건수를 알려 준다. 매입은 null
+    vendor_linked: salesIndex ? rowsToUpsert.filter(r => r.vendor_id).length : null,
+    vendor_unlinked: salesIndex ? rowsToUpsert.filter(r => !r.vendor_id).length : null,
     total: dataRows.length,
     // 파일에서 판별한 구분 — 화면 선택과 달랐으면 Corrected에 값이 들어간다 (파일 쪽으로 저장됨)
     detected: { direction, taxType: effectiveTaxType, title: meta.title, selfBiz },
