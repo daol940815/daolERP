@@ -10,7 +10,7 @@ import { prepayReductionBlock } from '@/lib/prepay'
 import { notifyOrderRequestDone } from '@/lib/order-request'
 import { notifyOrderEntered } from '@/lib/order-reply'
 import { isManagerLike } from '@/lib/permissions'
-import { fillCustomerStaffIfEmpty } from '@/lib/customer-staff'
+import { fillCustomerStaffIfEmpty, fillVendorStaffIfEmpty } from '@/lib/customer-staff'
 import { getCurrentUser } from '@/lib/user-role'
 import { existingCardId } from '@/lib/customer-cards'
 import {
@@ -197,6 +197,8 @@ export async function POST(req: NextRequest) {
 
   // 고객 다올 담당이 비어 있으면 이 주문의 상담자로 자동 저장 (112, 2026-11-05 — 빈 경우만)
   await fillCustomerStaffIfEmpty(admin, input.vendor_id, input.contact_id, input.counselor_employee_id)
+  // 담당직원이 한 명도 없는 매출처면 이 주문의 다올담당을 지점 담당직원으로 (2026-12-31 — 빈 경우만)
+  const vendorStaffFilled = await fillVendorStaffIfEmpty(admin, input.vendor_id, input.counselor_employee_id)
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만): 핸드폰 = phone, 유선 = contact
   const phoneFilled = await fillContactPhonesIfEmpty(admin, input.contact_id, { phone: input.phone, tel: input.contact })
 
@@ -265,7 +267,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     id: orderId, order_no: orderNo, total_amount: total,
     warning: [prepayWarn, stockWarn, projectWarn, payWarn].filter(Boolean).join(' / ') || null,
-    roster_attached: rosterAttached, phone_filled: phoneFilled,
+    roster_attached: rosterAttached, phone_filled: phoneFilled, vendor_staff_filled: vendorStaffFilled,
     pay_request_id: payRequestId,
     consult_groups_left: groupInfo?.multi ? groupInfo.remaining : 0,   // 남은 보내는분 그룹 수 — 화면이 보내는분별 주문서 화면으로 돌아간다
     consult_multi: groupInfo?.multi === true,

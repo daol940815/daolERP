@@ -10,6 +10,7 @@ import { isManagerLike } from '@/lib/permissions'
 import { decryptPayment, encryptPayment, encryptionReady, maskPayment } from '@/lib/payment-crypto'
 import { existingCardId } from '@/lib/customer-cards'
 import { parseConsultBody, consultItemRows, insertConsultItems, compatConsultFields, CONSULT_509_HINT, CONSULT_706_HINT } from '@/lib/consultations'
+import { customerStaffOf, fillVendorStaffIfEmpty } from '@/lib/customer-staff'
 import { fillContactPhonesIfEmpty } from '@/lib/contact-phone-sync'
 import { recordWorkLog, consultContent } from '@/lib/work-log'
 import { isOrderAssignee, parseOrderRequest, saveOrderRequest, transferOrderRequest, loadRequestHistory, endRequestOnConsultEnd } from '@/lib/order-request'
@@ -354,6 +355,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (itemErr) return NextResponse.json({ error: `품목 저장 실패: ${itemErr}` }, { status: 500 })
   // 담당자 연락처 → 인물 마스터 (116, 빈 칸만)
   const phoneFilled = await fillContactPhonesIfEmpty(admin, parsed.fields.contact_id, { phone: parsed.fields.phone, tel: parsed.fields.tel })
+  // 담당직원이 한 명도 없는 매출처면 고른 고객의 다올 담당을 지점 담당직원으로 (2026-12-31 — 빈 경우만 · 작성자는 쓰지 않는다)
+  await fillVendorStaffIfEmpty(admin, parsed.fields.vendor_id, await customerStaffOf(admin, parsed.fields.vendor_id, parsed.fields.contact_id))
 
   await recordWorkLog(admin, {
     employeeId: me.employeeId,
