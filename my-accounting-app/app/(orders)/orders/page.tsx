@@ -464,9 +464,10 @@ export default function OrdersHomePage() {
                 return (
                   <Fragment key={r.id}>
                     <tr onClick={() => openOrder(r.id)}
-                      className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.canceled_at ? 'relative opacity-60' : ''}`}>
+                      className={`border-b border-slate-200 cursor-pointer hover:bg-blue-50/40 ${r.canceled_at ? 'relative [&>td:not([data-keep])]:opacity-60' : ''}`}>
                       <td className="py-2 px-3">
-                        {/* 취소 주문 — 줄 전체를 가로지르는 빨간 직선 하나 (2026-11-25 사용자 요청). 줄(tr)이 기준이라 칸마다 끊기지 않고, 눌러지지 않게 pointer-events-none */}
+                        {/* 취소 주문 — 줄 전체를 가로지르는 빨간 직선 하나 (2026-11-25 사용자 요청). 줄(tr)이 기준이라 칸마다 끊기지 않고, 눌러지지 않게 pointer-events-none.
+                            흐림은 줄(tr)이 아니라 칸마다 준다(2026-12-31 사용자 결정) — 줄 전체를 흐리게 하면 사유 창까지 흐려지고 아래 취소 줄에 가려진다. 구분 칸(data-keep)만 그대로 두고 그 안의 꼬리표를 따로 흐리게 */}
                         {r.canceled_at && <span aria-hidden className="pointer-events-none absolute left-2 right-2 top-1/2 h-0.5 -translate-y-1/2 bg-red-600" />}
                         <div className="tabular-nums text-xs font-semibold whitespace-nowrap">{r.order_date}</div>
                         <div className="tabular-nums text-xs text-slate-500 whitespace-nowrap">{r.order_no ?? '-'}</div>
@@ -498,12 +499,12 @@ export default function OrdersHomePage() {
                         <span className="text-slate-500"> / {r.requester_name ?? r.staff_name ?? '-'} / {r.channel ?? '-'}</span>
                       </td>
                       {/* 구분 칸 (2026-11-25 사용자 결정) — 지점 칸에 붙던 꼬리표를 따로 모음. 순서 고정: 취소 → 수정됨 → 선결제 → VIP → 계산서 */}
-                      <td className="py-2 px-3">
+                      <td className="py-2 px-3" data-keep="">
                         <div className="flex flex-wrap gap-1">
                           {/* 취소·재등록(511): 취소 주문은 집계 제외 상계, 당일 수정건은 '수정됨' 표시 */}
                           {r.canceled_at && (
                             <span>
-                              <ReasonBadge label="취소" cls="bg-red-50 text-red-600" title="취소 사유"
+                              <ReasonBadge floating label="취소" cls="bg-red-50 text-red-600" title="취소 사유"
                                 reason={r.cancel_reason} by={r.canceled_by_name} at={r.canceled_at} />
                             </span>
                           )}
@@ -511,13 +512,13 @@ export default function OrdersHomePage() {
                             <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-600">수정됨</span>
                           )}
                           {r.is_prepay && (
-                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600">선결제</span>
+                            <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-600${r.canceled_at ? ' opacity-60' : ''}`}>선결제</span>
                           )}
                           {r.is_vip && (
-                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-rose-50 text-rose-600" title="품명 'VIP' 품목 — 매출 · 미수 집계에서 빠짐">VIP</span>
+                            <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-rose-50 text-rose-600${r.canceled_at ? ' opacity-60' : ''}`} title="품명 'VIP' 품목 — 매출 · 미수 집계에서 빠짐">VIP</span>
                           )}
                           {r.has_invoice && (
-                            <span className="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600">계산서</span>
+                            <span className={`inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600${r.canceled_at ? ' opacity-60' : ''}`}>계산서</span>
                           )}
                           {!r.canceled_at && !r.last_edited_at && !r.is_prepay && !r.is_vip && !r.has_invoice && <span className="text-slate-400 text-xs">-</span>}
                         </div>
