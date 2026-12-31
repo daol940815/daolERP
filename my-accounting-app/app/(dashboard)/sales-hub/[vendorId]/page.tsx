@@ -25,6 +25,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useAskDialog } from '@/components/ui/ask-dialog'
 import { deleteVendorFlow } from '../vendor-delete-flow'
 import { vendorBranchOf } from '@/lib/vendor-group-names'
+import ReasonBadge from '@/components/ui/ReasonBadge'
 // 매출처 허브 — 거래처 360° 상세(B)
 // 목록(A)의 기간이 URL로 넘어와 기본값이 되고, 여기서 바꿔도 목록에는 영향이 없다.
 
@@ -204,13 +205,15 @@ export default function SalesHubDetailPage() {
   const [custFilter, setCustFilter] = useState<string | null>(null)
   const custGroups = useMemo(() => {
     if (!data || !isPersonal) return []
-    const m = new Map<string, { count: number; net: number; outstanding: number; last: string }>()
+    // 취소 주문은 주문수 · 최근 주문일에 넣지 않고 따로 센다(2026-12-31)
+    const m = new Map<string, { count: number; canceled: number; net: number; outstanding: number; last: string | null }>()
     for (const o of data.orders) {
       const key = (o.manager_name ?? '').trim()
       let g = m.get(key)
-      if (!g) { g = { count: 0, net: 0, outstanding: 0, last: o.order_date }; m.set(key, g) }
+      if (!g) { g = { count: 0, canceled: 0, net: 0, outstanding: 0, last: null }; m.set(key, g) }
+      if (o.canceled_at) { g.canceled++; continue }
       g.count++; g.net += o.net; g.outstanding += o.outstanding
-      if (o.order_date > g.last) g.last = o.order_date
+      if (!g.last || o.order_date > g.last) g.last = o.order_date
     }
     return Array.from(m.entries())
       .map(([name, g]) => ({ name, ...g }))
@@ -222,6 +225,9 @@ export default function SalesHubDetailPage() {
     return data.orders.filter(o => (o.manager_name ?? '').trim() === custFilter)
   }, [data, custFilter])
   useEffect(() => { if (tab !== '주문 내역') setCustFilter(null) }, [tab])  // 필터는 주문 내역 탭에서만
+  // 주문 수 = 취소 안 된 주문. 취소 주문은 줄은 보이되 숫자에서 빠진다(2026-12-31)
+  const canceledCount = useMemo(() => (data?.orders ?? []).filter(o => o.canceled_at).length, [data])
+  const liveCount = (data?.orders.length ?? 0) - canceledCount
 
   // 계산서 딥링크용 tax_type 맵 + 타임라인 이벤트별 원본 화면 링크
   const invTaxType = useMemo(() => new Map((data?.invoices ?? []).map(i => [i.id, i.tax_type ?? 'taxable'])), [data])
@@ -797,7 +803,7 @@ export default function SalesHubDetailPage() {
       {/* KPI 6 — 기간/누적 */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mt-4">
         {[
-          { tag: '기간', label: '매출', value: eok(data.kpi.net), sub: `주문 ${data.orders.length}건`, cls: '' },
+          { tag: '기간', label: '매출', value: eok(data.kpi.net), sub: `주문 ${liveCount}건${canceledCount ? ` · 취소 ${canceledCount}건 별도` : ''}`, cls: '' },
           { tag: '기간', label: '수금액', value: eok(data.kpi.collected), sub: `계산서매칭 ${eok(data.kpi.paid_invoice)} · 카드 ${eok(data.kpi.paid_card)}`, cls: '' },
           { tag: '기간', label: '미수 잔액', value: eok(data.kpi.outstanding), sub: 'ERP 미수금 기준', cls: data.kpi.outstanding > 0 ? 'text-red-600' : '' },
           { tag: '누적', label: '평균 수금일', value: data.kpi.avg_collect_days != null ? `${data.kpi.avg_collect_days}일` : '-', sub: '계산서 발행→입금 (금액 가중)', cls: '' },
@@ -844,7 +850,7 @@ export default function SalesHubDetailPage() {
       <div ref={tabsRef} className="flex gap-0.5 border-b border-slate-300 mt-5 scroll-mt-4">
         {TABS.filter(t => (t !== '소속 부서' || (billing?.children.length ?? 0) > 0)
           && (t !== '하위 조직' || (!!org?.available && (org.child_count > 0 || org.can_edit)))).map(t => {
-          const count = t === '주문 내역' ? data.orders.length
+          const count = t === '주문 내역' ? liveCount
             : t === '소속 부서' ? (billing?.children.length ?? 0)
             : t === '하위 조직' ? (org?.child_count ?? 0)
             : t === '수금 내역' ? data.timeline.filter(e => e.kind !== 'invoice').length
@@ -888,10 +894,13 @@ export default function SalesHubDetailPage() {
                         onClick={() => setCustFilter(custFilter === g.name ? null : g.name)}
                         className={`border-b border-slate-200 cursor-pointer ${custFilter === g.name ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>
                         <td className="py-1.5 px-3 font-medium">{g.name ? honorify(g.name) : '(고객명 없음)'}</td>
-                        <td className="py-1.5 px-3 text-right tabular-nums">{g.count}</td>
+                        <td className="py-1.5 px-3 text-right tabular-nums">
+                          {g.count}
+                          {g.canceled > 0 && <span className="ml-1 text-xs text-slate-500" title="취소된 주문 — 주문수에 넣지 않습니다">취소 {g.canceled}</span>}
+                        </td>
                         <td className="py-1.5 px-3 text-right tabular-nums">{won(g.net)}</td>
                         <td className={`py-1.5 px-3 text-right tabular-nums ${g.outstanding > 0 ? 'text-red-600' : 'text-slate-500'}`}>{won(g.outstanding)}</td>
-                        <td className="py-1.5 px-3 tabular-nums text-xs">{g.last}</td>
+                        <td className="py-1.5 px-3 tabular-nums text-xs">{g.last ?? <span className="text-slate-400">-</span>}</td>
                       </tr>
                     ))}
                     {!custGroups.length && <tr><td colSpan={5} className="text-center py-8 text-slate-500 text-sm">기간 내 주문이 없습니다.</td></tr>}
@@ -914,7 +923,10 @@ export default function SalesHubDetailPage() {
                     title="청구처 법인 계산서와 이 매출처(또는 소속 부서) 주문을 연결합니다">계산서 ↔ 주문 연결</button>
                 )}
               </div>
-              <div className="px-4 pb-1 text-xs text-slate-500">주문번호 → 배송 → 계산서 → 수금 → 미수까지 한 줄</div>
+              <div className="px-4 pb-1 text-xs text-slate-500">
+                주문번호 → 배송 → 계산서 → 수금 → 미수까지 한 줄
+                {canceledCount > 0 && ` · 취소 주문 ${canceledCount}건은 흐리게 줄을 그어 보여 줍니다(주문 수 · 매출에 넣지 않음)`}
+              </div>
               <table className="w-full text-sm min-w-[760px]">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 text-xs border-b border-slate-300">
@@ -941,6 +953,40 @@ export default function SalesHubDetailPage() {
                       ? { t: '완료', c: 'bg-green-100 text-green-700' }
                       : o.paid_alloc > 0 || o.outstanding < o.net ? { t: '일부', c: 'bg-amber-100 text-amber-700' }
                       : { t: '미수', c: 'bg-red-100 text-red-700' }
+                    // 취소 주문 — 주문내역 화면과 같은 모양(흐리게 + 빨간 줄 + 취소 표시). 계산서 · 수금 · 미수는 비운다(2026-12-31)
+                    //  줄(tr) 전체를 흐리게 하면 사유 창까지 흐려지고 아래 줄에 가려진다 — 칸마다 흐리게 하고 취소 표시 칸만 그대로 둔다.
+                    if (o.canceled_at) {
+                      const dim = 'opacity-60'
+                      return (
+                        <tr key={o.id} className="border-b border-slate-200 relative">
+                          <td className={`py-1.5 px-3 text-xs tabular-nums ${dim}`}>
+                            {o.order_no
+                              ? <Link href={`/orders/${o.id}`} className="text-blue-600 hover:underline" title="취소된 주문 상세 열기">{o.order_no}</Link>
+                              : <span className="text-slate-600">-</span>}
+                          </td>
+                          <td className={`py-1.5 px-3 tabular-nums text-xs ${dim}`}>{o.order_date}</td>
+                          <td className={`py-1.5 px-3 text-xs ${dim}`}>{o.manager_name ? honorify(o.manager_name) : <span className="text-slate-400">-</span>}</td>
+                          <td className={`py-1.5 px-3 ${dim}`}>{o.item_summary}</td>
+                          <td className={`py-1.5 px-3 text-right tabular-nums text-slate-500 ${dim}`} title="취소 전 금액 — 매출에 들어가지 않습니다">{o.canceled_total ? won(o.canceled_total) : '-'}</td>
+                          <td className={`py-1.5 px-3 ${dim}`}><span className="text-slate-400 text-xs">-</span></td>
+                          <td className="py-1.5 px-3" colSpan={2}>
+                            {/* 줄 전체를 가로지르는 빨간 직선 하나 — 줄(tr)이 기준, 눌러지지 않게 pointer-events-none. 취소 표시 · 재등록 링크는 줄 위에 온다 */}
+                            <span aria-hidden className="pointer-events-none absolute left-2 right-2 top-1/2 h-0.5 -translate-y-1/2 bg-red-600 opacity-60" />
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                              <ReasonBadge floating label="취소" cls="bg-red-50 text-red-600" title="취소 사유"
+                                reason={o.cancel_reason} by={o.canceled_by_name} at={o.canceled_at} />
+                              {o.reissued_to && (
+                                <Link href={`/orders/${o.reissued_to.id}`} title="수정 후 다시 등록한 새 주문 열기"
+                                  className="relative px-1 rounded bg-white text-xs text-blue-700 hover:underline tabular-nums">
+                                  재등록 {o.reissued_to.order_no ?? '새 주문'}
+                                </Link>
+                              )}
+                            </span>
+                          </td>
+                          <td className={`py-1.5 px-3 text-right text-slate-400 text-xs ${dim}`}>-</td>
+                        </tr>
+                      )
+                    }
                     return (
                       <tr key={o.id} className="border-b border-slate-200">
                         <td className="py-1.5 px-3 text-xs tabular-nums">

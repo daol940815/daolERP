@@ -84,6 +84,11 @@ interface OrderLite {
   manager_name?: string | null
   updated_at?: string | null
   source?: string | null
+  // 취소 · 재등록(511) — 매출처 상세가 취소 줄을 구분해 보여 준다(2026-12-31)
+  canceled_at?: string | null
+  cancel_reason?: string | null
+  canceled_by?: string | null
+  reissued_to_order_id?: string | null
 }
 
 // net = 비제외 품목 합(표준 순매출) / excluded = 제외 품목 합(참고)
@@ -305,6 +310,51 @@ export async function buildHubList(
     }
   }
 
+  // 취소 주문은 주문 수 · 최근 주문일에서 뺀다(2026-12-31 사용자 결정). 금액은 품목이 모두 취소라 이미 0이다.
+  // 요약 함수(408)는 취소 주문도 한 건으로 세므로 여기서 한 번 보정한다 — 함수 · 폴백 두 길 공통.
+  {
+    const cR = await fetchAllRows<{ customer_alias_id: string | null; order_date: string }>((f, t) =>
+      admin.from('erp_orders').select('customer_alias_id, order_date')
+        .not('canceled_at', 'is', null).not('customer_alias_id', 'is', null).order('id').range(f, t))
+    if (!('error' in cR) && cR.data.length) {   // 511 미적용이면 보정 없이 전처럼
+      const lastCanceled = new Map<string, string>()
+      for (const o of cR.data) {
+        const vid = aliasToVendor.get(o.customer_alias_id as string)
+        const a = vid ? acc.get(vid) : undefined
+        if (!vid || !a) continue
+        const inPeriod = (!fromDate || o.order_date >= fromDate) && (!toDate || o.order_date <= toDate)
+        if (inPeriod && a.order_count > 0) a.order_count--
+        const d = lastCanceled.get(vid)
+        if (!d || o.order_date > d) lastCanceled.set(vid, o.order_date)
+      }
+      // 마지막 주문일이 취소 주문 날짜와 같은 매출처만 '취소 안 된 마지막 주문일'을 다시 읽는다
+      const aliasesOf = new Map<string, string[]>()
+      const recheck = Array.from(lastCanceled.entries()).filter(([vid, d]) => acc.get(vid)?.last === d).map(([vid]) => vid)
+      if (recheck.length) {
+        const want = new Set(recheck)
+        for (const a of aliasResult.data) {
+          if (!want.has(a.vendor_id)) continue
+          const arr = aliasesOf.get(a.vendor_id) ?? []
+          arr.push(a.id); aliasesOf.set(a.vendor_id, arr)
+        }
+        await Promise.all(recheck.map(async vid => {
+          const ids = aliasesOf.get(vid) ?? []
+          let last: string | null = null
+          let failed = false
+          for (let i = 0; i < ids.length; i += 100) {
+            const { data, error } = await admin.from('erp_orders').select('order_date')
+              .in('customer_alias_id', ids.slice(i, i + 100)).is('canceled_at', null)
+              .order('order_date', { ascending: false }).limit(1)
+            if (error) { failed = true; break }
+            const d = (data?.[0]?.order_date as string | undefined) ?? null
+            if (d && (!last || d > last)) last = d
+          }
+          if (!failed) acc.get(vid)!.last = last
+        }))
+      }
+    }
+  }
+
   // 주문이 없는 매출처도 행으로 (병합된 거래처 제외, 비활성은 화면에서 '비활성 포함'으로 토글)
   for (const v of vendorsResult.data) {
     if ((v.type === 'customer' || v.type === 'both') && v.status !== 'merged') get(v.id)
@@ -407,6 +457,12 @@ export interface HubOrderRow {
   invoice_linked: number    // 계산서 배분액
   paid_alloc: number        // 주문 수금배분액
   outstanding: number       // ERP 미수
+  // 취소 주문(2026-12-31) — 줄은 남기되 주문 수 · 최근 주문일에서 뺀다. 금액은 품목이 모두 취소라 원래 0
+  canceled_at: string | null
+  cancel_reason: string | null
+  canceled_by_name: string | null
+  canceled_total: number    // 취소 전 금액(순매출에 들어갔을 품목 합) — 참고 표시용
+  reissued_to: { id: string; order_no: string | null } | null   // 수정 후 재등록한 새 주문
 }
 
 export interface HubTimelineEvent {
@@ -559,12 +615,16 @@ export async function buildHubDetail(
   // 주문 (해당 매출처 전체 — 기간 필터는 메모리)
   let orders: OrderLite[] = []
   if (aliasIds.length) {
-    const r = await fetchAllRows<OrderLite>((f, t) =>
+    const base = 'id, order_no, order_date, customer_alias_id, total_amount, outstanding_amount, collect_status, staff_name, manager_name, updated_at, source'
+    const read = (cols: string) => fetchAllRows<OrderLite>((f, t) =>
       admin.from('erp_orders')
-        .select('id, order_no, order_date, customer_alias_id, total_amount, outstanding_amount, collect_status, staff_name, manager_name, updated_at, source')
+        .select(cols)
         .in('customer_alias_id', aliasIds)
         .order('order_date', { ascending: false })
-        .range(f, t))
+        .range(f, t).returns<OrderLite[]>())
+    // 취소 칸(511)까지 읽는다 — 미적용 환경이면 없이 다시 읽는다(취소 구분 없이 전처럼)
+    let r = await read(`${base}, canceled_at, cancel_reason, canceled_by, reissued_to_order_id`)
+    if ('error' in r) r = await read(base)
     if ('error' in r) return r
     orders = r.data
   }
@@ -660,6 +720,7 @@ export async function buildHubDetail(
   // ERP 담당 추천 (주문 staff_name 빈도) — 이미 배정된 이름 제외
   const staffNameCount = new Map<string, number>()
   for (const o of orders) {
+    if (o.canceled_at) continue   // 취소 주문은 추천 근거로 세지 않는다
     const n = (o.staff_name ?? '').trim()
     if (n) staffNameCount.set(n, (staffNameCount.get(n) ?? 0) + 1)
   }
@@ -699,8 +760,30 @@ export async function buildHubDetail(
   let vipTotal = 0
   let lastOrder: string | null = null
 
+  // 취소한 사람 이름 · 재등록한 새 주문번호 (취소 줄 표시용)
+  const cancelerName = new Map<string, string>()
+  {
+    const ids = Array.from(new Set(orders.map(o => o.canceled_by).filter((x): x is string => !!x)))
+    if (ids.length) {
+      const r = await fetchByIds<{ id: string; name: string | null }>(ids, 100, (slice, f, t) =>
+        admin.from('employees').select('id, name').in('id', slice).range(f, t))
+      if (!('error' in r)) for (const e of r.data) if (e.name) cancelerName.set(e.id, e.name)
+    }
+  }
+  const orderNoById = new Map(orders.map(o => [o.id, o.order_no]))
+  {
+    // 새 주문이 다른 매출처로 간 경우(지점을 고쳐 재등록)도 번호는 보여 준다
+    const ids = Array.from(new Set(orders.map(o => o.reissued_to_order_id).filter((x): x is string => !!x && !orderNoById.has(x))))
+    if (ids.length) {
+      const r = await fetchByIds<{ id: string; order_no: string | null }>(ids, 100, (slice, f, t) =>
+        admin.from('erp_orders').select('id, order_no').in('id', slice).range(f, t))
+      if (!('error' in r)) for (const e of r.data) orderNoById.set(e.id, e.order_no)
+    }
+  }
+
   for (const o of orders) {
-    if (!lastOrder || o.order_date > lastOrder) lastOrder = o.order_date
+    const canceled = !!o.canceled_at
+    if (!canceled && (!lastOrder || o.order_date > lastOrder)) lastOrder = o.order_date   // 최근 주문일 = 취소 안 된 주문
     const flags = flaggedLocal.get(o.id)
     vipTotal += flags?.vip ?? 0
     const oNet = flags?.net ?? 0
@@ -719,7 +802,9 @@ export async function buildHubDetail(
     const age = Math.floor((new Date(t0).getTime() - new Date(o.order_date).getTime()) / 86400000)
     if (oOut > 0 && age > 90) over90 += oOut
 
-    const items = (itemsByOrder.get(o.id) ?? []).filter(it => !it.is_canceled)
+    // 취소 주문은 품목이 모두 취소라 '(품목 없음)'이 된다 — 무엇을 취소했는지 보이게 취소 품목으로 요약한다
+    const allItems = itemsByOrder.get(o.id) ?? []
+    const items = canceled ? allItems : allItems.filter(it => !it.is_canceled)
     const first = items.find(it => it.item_name)?.item_name ?? '(품목 없음)'
     const extra = Math.max(0, items.length - 1)
     orderRows.push({
@@ -729,10 +814,16 @@ export async function buildHubDetail(
       manager_name: o.manager_name ?? null,
       item_summary: extra > 0 ? `${first} 외 ${extra}` : first,
       net: oNet,
-      delivery: computeOrderDeliveryStatus((itemsByOrder.get(o.id) ?? []) as never[]),
+      delivery: canceled ? null : computeOrderDeliveryStatus(allItems as never[]),
       invoice_linked: Math.min(invAlloc.get(o.id) ?? 0, oNet),
       paid_alloc: Math.min(payAlloc.get(o.id) ?? 0, oNet),
       outstanding: oOut,
+      canceled_at: o.canceled_at ?? null,
+      cancel_reason: o.cancel_reason ?? null,
+      canceled_by_name: o.canceled_by ? cancelerName.get(o.canceled_by) ?? null : null,
+      canceled_total: canceled ? allItems.reduce((s, it) => s + (it.is_vip || it.is_prepayment ? 0 : it.line_total ?? 0), 0) : 0,
+      reissued_to: o.reissued_to_order_id
+        ? { id: o.reissued_to_order_id, order_no: orderNoById.get(o.reissued_to_order_id) ?? null } : null,
     })
   }
 
