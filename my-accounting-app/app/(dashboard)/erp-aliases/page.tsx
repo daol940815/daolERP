@@ -496,7 +496,7 @@ function ErpAliasesContent() {
 
   const handleDeleteVendor = async (a: AliasRow) => {
     if (!a.vendor_id || !a.vendors) return
-    if (!(await confirmDialog(`'${a.vendors.name}' 거래처를 삭제하시겠습니까?\n연결된 ERP명·거래내역·세금계산서의 거래처 정보는 해제됩니다.`))) return
+    if (!(await confirmDialog(`'${a.vendors.name}' 거래처를 삭제하시겠습니까?\n연결된 ERP명·거래내역·세금계산서의 거래처 정보는 해제됩니다.${isCustomer ? '\n(매출처는 주문 · 선결제가 달린 표기가 있으면 삭제되지 않고, 주문이 없는 표기는 매출처와 함께 지워집니다.)' : ''}`))) return
     setWorking(true)
     const res = await fetch(`/api/vendors/${a.vendor_id}`, { method: 'DELETE' })
     setWorking(false)
