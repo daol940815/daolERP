@@ -72,6 +72,7 @@ export interface OrderListFilter {
   project?: 'exclude' | 'only' | 'all'   // 프로젝트 주문(1600 2단계) — 주문 현황 기본 = 빼기, 칩 = 그것만. 비우면 전부
   mine?: MineFilter          // all|journal(내 상담일지 건)|counselor(내 상담자 건)|handled(내 주문처리 건)
   reply?: string | null      // all|wait|my_wait|my_req_wait|to_me|unable — 완료 회신 (515)
+  showAllCanceled?: boolean  // 기본 목록에서 숨긴 다른 직원의 취소 주문까지 보기 (canceled=all, 2026-12-31)
 }
 
 export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
@@ -90,6 +91,7 @@ export function filterFromSearchParams(sp: URLSearchParams): OrderListFilter {
     project: sp.get('project') === 'only' ? 'only' : sp.get('project') === 'all' ? 'all' : 'exclude',
     mine: parseMine(sp.get('mine')),
     reply: sp.get('reply') ?? 'all',
+    showAllCanceled: sp.get('canceled') === 'all',
   }
 }
 
@@ -237,7 +239,7 @@ export async function loadFilteredOrders(
   admin: SupabaseClient,
   me: CurrentUser,
   f: OrderListFilter,
-): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; projectMap: Map<string, OrderProjectTag>; projectCount: number; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number; timings: StageMark[] } | { error: string }> {
+): Promise<{ filtered: OrderListRow[]; prepayIds: Set<string>; vipIds: Set<string>; invoiceIds: Set<string>; newBranchIds: Set<string>; projectMap: Map<string, OrderProjectTag>; projectCount: number; poStatus: Map<string, PoStatus>; replyMap: Map<string, ReplyInfo>; replyCounts: ReplyCounts; mineCounts: MineCounts; canceledCount: number; canceledOthers: CanceledOthers | null; timings: StageMark[] } | { error: string }> {
   // 1) 기간 필터로 주문 로드 (나머지 필터는 메모리) — 511 미적용이면 기존 컬럼으로 폴백
   const baseCols = 'id, order_no, order_date, bank_name, branch_name, manager_name, phone, contact, staff_name, total_amount, outstanding_amount, collect_status, source, memo, created_at, counselor_employee_id, created_by_employee_id, consultation_id, contact_id'
   const loadBase = (cols: string) => fetchAllRows<OrderListRow>((pf, pt) => {
@@ -281,6 +283,14 @@ export async function loadFilteredOrders(
     ? timer.run('labels', async () => (await import('./vendor-merge-relabel')).loadOldLabels(admin, 'order')).catch(() => new Map<string, OldLabel>())
     : Promise.resolve(new Map<string, OldLabel>())
 
+  // 상태 칩을 하나라도 켰는지 ('취소만'은 따로) — 켜면 취소 주문을 모두 뺀다 (2026-12-23)
+  const statusChipOn = f.collect === 'canceled' ? false
+    : (!!f.collect && f.collect !== 'all') || (!!f.po && f.po !== 'all') || (!!f.reply && f.reply !== 'all')
+      || !!f.prepayOnly || !!f.vipOnly || !!f.invoiceOnly || !!f.newBranchOnly || f.project === 'only'
+      || (!!f.mine && f.mine !== 'all')
+  // 기본 목록 = 검색도 칩도 없는 목록. 여기서만 취소 주문을 관련자에게만 보인다 (2026-12-31 사용자 결정)
+  const isDefaultList = !tokens.length && !statusChipOn && f.collect !== 'canceled'
+
   // 3) 선결제·계산서 주문 집합 (배지·필터 공용)
   // 내 상담건 원천: 내가 쓴 상담일지 · 상담자 이름이 나인 품목(상담자 칸이 비어 있는 옛 주문용)
   const empId = me.employeeId
@@ -304,10 +314,16 @@ export async function loadFilteredOrders(
           admin.from('erp_order_items').select('order_id').eq('channel', me.employeeName as string).range(pf, pt),
         )
       : Promise.resolve({ data: [] as { order_id: string }[] }),
+    // 내가 주문 진행을 요청한 상담일지 — 기본 목록의 취소 주문 관련자 판정에만 쓴다 (705 미적용이면 오류 → 빈 목록)
+    empId && isDefaultList
+      ? fetchAllRows<{ id: string }>((pf, pt) =>
+          admin.from('erp_consultations').select('id').eq('order_requested_by', empId).range(pf, pt),
+        )
+      : Promise.resolve({ data: [] as { id: string }[] }),
     loadNewBranchOrderIds(admin),   // 신규 지점 첫 주문 (2026-12-03)
     loadOrderProjects(admin).catch(() => new Map<string, OrderProjectTag>()),   // 프로젝트 주문 (1600 2단계)
   ]))
-  const [base, tokenItemIds, oldLabels, [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, newBranchIds, projectMap]] =
+  const [base, tokenItemIds, oldLabels, [prepayResult, vipResult, invoiceResult, myConsultResult, myChannelResult, myRequestResult, newBranchIds, projectMap]] =
     await Promise.all([baseP, tokenP, oldLabelsP, badgesP])
   if ('error' in base) return { error: base.error }
   const prepayIds = new Set('error' in prepayResult ? [] : prepayResult.data.map(r => r.order_id))
@@ -315,6 +331,8 @@ export async function loadFilteredOrders(
   const invoiceIds = new Set('error' in invoiceResult ? [] : invoiceResult.data.map(r => r.order_id))
   const myConsultIds = new Set('error' in myConsultResult ? [] : myConsultResult.data.map(r => r.id))
   const myChannelOrderIds = new Set('error' in myChannelResult ? [] : myChannelResult.data.map(r => r.order_id))
+
+  const myRequestIds = new Set('error' in myRequestResult ? [] : myRequestResult.data.map(r => r.id))
 
   // 내 상담일지 · 상담자 · 주문처리 건 판정 (계정 id 우선, 옛 주문은 이름으로). 직원 연결이 없는 계정은 해당 없음
   const isMyJournal = (o: OrderListRow): boolean =>
@@ -359,13 +377,9 @@ export async function loadFilteredOrders(
     return true
   })
   // 취소 주문 (2026-12-23 사용자 결정): '취소만' 칩 말고는 상태 칩 · 칩 숫자에서 뺀다.
-  //  칩을 하나도 켜지 않은 '전체' 목록에만 줄 그은 채 남긴다(주문번호로 찾았을 때 취소된 것이 보이게) — 건수 요약은 취소 별도.
+  //  칩을 하나도 켜지 않은 '전체' 목록에만 줄 그은 채 남긴다 — 건수 요약은 취소 별도.
   //  '취소만' 칩 숫자는 수금 필터 적용 전 기준, 다른 칩(선결제만 등)과 함께 켜면 그 안의 취소 주문
   const canceledCount = filtered.filter(o => o.canceled_at).length
-  const statusChipOn = f.collect === 'canceled' ? false
-    : (!!f.collect && f.collect !== 'all') || (!!f.po && f.po !== 'all') || (!!f.reply && f.reply !== 'all')
-      || !!f.prepayOnly || !!f.vipOnly || !!f.invoiceOnly || !!f.newBranchOnly || f.project === 'only'
-      || (!!f.mine && f.mine !== 'all')
   if (statusChipOn) filtered = filtered.filter(o => !o.canceled_at)
   // 프로젝트 주문 칩 숫자는 프로젝트 필터 적용 전 기준 (취소 제외)
   const projectCount = filtered.filter(o => projectMap.has(o.id) && !o.canceled_at).length
@@ -373,6 +387,20 @@ export async function loadFilteredOrders(
   //  기본 목록에서 빼는 것은 내부 행사 · 홍보 · 판촉 프로젝트 주문만. '프로젝트 주문' 칩은 성격과 관계없이 프로젝트 주문 전부.
   if (f.project === 'only') filtered = filtered.filter(o => projectMap.has(o.id))
   else if (f.project === 'exclude') filtered = filtered.filter(o => { const t = projectMap.get(o.id); return !t || t.kind === 'client' })
+
+  // 취소 주문은 관련자에게만 (2026-12-31 사용자 결정 — 실무 건의): 기본 목록에서 다른 직원의 취소 주문을 숨기고 건수만 알린다.
+  //  관련자 = 상담일지 작성자 · 주문 진행 요청자 · 상담자 · 입력자 · 취소한 사람. 보기 편의일 뿐 권한 차단이 아니다 —
+  //  검색 · '취소만' 칩 · '모두 보기'(canceled=all)에서는 전부 보인다. 마스터 계정도 같은 기준
+  let canceledOthers: CanceledOthers | null = null
+  if (isDefaultList) {
+    const isOthers = (o: OrderListRow): boolean => !!o.canceled_at && !(
+      isMyJournal(o) || isMyCounselor(o) || isMyHandled(o)
+      || (!!empId && o.canceled_by === empId)
+      || (!!o.consultation_id && myRequestIds.has(o.consultation_id)))
+    const count = filtered.filter(isOthers).length
+    canceledOthers = { count, hidden: count > 0 && !f.showAllCanceled }
+    if (canceledOthers.hidden) filtered = filtered.filter(o => !isOthers(o))
+  }
 
   // 3-0) 내 주문 버튼 — 버튼 숫자는 이 필터 적용 전, 아래 수금 · 발주 · 회신 필터 적용 후 기준
   const mineOf = (all: OrderListRow[]): MineCounts => {
@@ -479,9 +507,11 @@ export async function loadFilteredOrders(
       ? (a.order_date < b.order_date ? 1 : -1)
       : (a.created_at < b.created_at ? 1 : -1))
 
-  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount, timings: timer.marks }
+  return { filtered, prepayIds, vipIds, invoiceIds, newBranchIds, projectMap, projectCount, poStatus, replyMap, replyCounts, mineCounts, canceledCount, canceledOthers, timings: timer.marks }
 }
 
+/** 기본 목록에 걸린 다른 직원의 취소 주문 수와 숨김 여부 (검색 · 칩을 쓴 목록이면 null) */
+export interface CanceledOthers { count: number; hidden: boolean }
 export interface MineCounts { journal: number; counselor: number; handled: number }
 
 export interface ReplyCounts { wait: number; my_wait: number; my_req_wait: number; to_me: number; unable: number }
